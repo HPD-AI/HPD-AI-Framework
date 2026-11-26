@@ -34,7 +34,7 @@ internal sealed class CreateGoalInputHandler : IAgentInputHandler<CreateGoalInpu
     {
         Messages = messages, SessionId = input.SessionId, ThreadId = input.ThreadId, AgentId = input.AgentId,
         ClientInputId = input.ClientInputId, ThreadExecutionId = input.ThreadExecutionId,
-        RunConfig = input.RunConfig, SubAgentRunConfig = input.SubAgentRunConfig
+        RunConfig = input.RunConfig, SubAgentRunConfigs = input.SubAgentRunConfigs
     };
 }
 

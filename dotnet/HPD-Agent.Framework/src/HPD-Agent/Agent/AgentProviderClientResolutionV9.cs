@@ -148,7 +148,7 @@ public sealed partial class Agent
         var scope = _serviceProvider?.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
         var runAuthentication = runConfig?.Provider?.Authentication;
-        if (runAuthentication is not null)
+        if (runAuthentication is not null && runConfig?.AuthenticationIsInherited != true)
         {
             var authorizer = _serviceProvider?.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)

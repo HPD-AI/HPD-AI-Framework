@@ -293,11 +293,11 @@ HPD.Agent.TUI.Composition.AgentTuiFooterContext.Scope.get -> HPD.Agent.TUI.Runti
 HPD.Agent.TUI.Composition.AgentTuiFooterContext.Shell.get -> HPD.Agent.TUI.Models.ChatShellModel!
 HPD.Agent.TUI.Composition.AgentTuiFooterContext.State.get -> HPD.Agent.TUI.Composition.IAgentTuiStateStore!
 HPD.Agent.TUI.Composition.AgentTuiInputRunConfig
-HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.AgentTuiInputRunConfig(HPD.Agent.AgentRunConfig? RunConfig = null, HPD.Agent.SubAgentRunConfig? SubAgentRunConfig = null) -> void
+HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.AgentTuiInputRunConfig(HPD.Agent.AgentRunConfig? RunConfig = null, System.Collections.Generic.IReadOnlyList<HPD.Agent.SubAgentRunConfig!>? SubAgentRunConfigs = null) -> void
 HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.RunConfig.get -> HPD.Agent.AgentRunConfig?
 HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.RunConfig.init -> void
-HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.SubAgentRunConfig.get -> HPD.Agent.SubAgentRunConfig?
-HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.SubAgentRunConfig.init -> void
+HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.SubAgentRunConfigs.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.SubAgentRunConfig!>?
+HPD.Agent.TUI.Composition.AgentTuiInputRunConfig.SubAgentRunConfigs.init -> void
 HPD.Agent.TUI.Composition.AgentTuiPageContext
 HPD.Agent.TUI.Composition.AgentTuiPageContext.AgentTuiPageContext(HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope! scope, HPD.Agent.TUI.Models.ChatShellModel! shell, HPD.Agent.TUI.Models.AgentTuiNavigationModel! navigation, HPD.Agent.TUI.HpdAgentTuiRegistry! registry, HPD.Agent.TUI.Composition.HpdAgentTuiPageDescriptor! page, int height, int width = 80, HPD.TUI.Core.Theme? theme = null, HPD.TUI.Core.ColorSystem colorSystem = HPD.TUI.Core.ColorSystem.TrueColor) -> void
 HPD.Agent.TUI.Composition.AgentTuiPageContext.ColorSystem.get -> HPD.TUI.Core.ColorSystem

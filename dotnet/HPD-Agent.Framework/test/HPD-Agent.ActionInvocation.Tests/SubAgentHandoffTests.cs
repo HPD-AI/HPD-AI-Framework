@@ -166,14 +166,15 @@ public class SubAgentHandoffTests
             Collapsing = new() { EnableErrorRecovery = true }
         } };
         var codec = new AgentInputCodec(HPD.Agent.Providers.ProviderComposition.Create([]));
-        var input = new UserMessagesInputEvent { SessionId = "s", ThreadId = "t", Messages = [new(ChatRole.User, "work")], SubAgentRunConfig = run };
+        var input = new UserMessagesInputEvent { SessionId = "s", ThreadId = "t", Messages = [new(ChatRole.User, "work")], SubAgentRunConfigs = [run] };
         var decoded = codec.Deserialize(codec.Serialize(input));
-        Assert.NotNull(decoded.SubAgentRunConfig!.DescendantDefaults);
+        var decodedRun = Assert.Single(decoded.SubAgentRunConfigs!);
+        Assert.NotNull(decodedRun.DescendantDefaults);
         var policy = SubAgentExecutionPolicy.Create(null,
             new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "test" } },
             new Dictionary<HPD.Agent.Providers.ProviderClientFamily, SubAgentClientSelectionSource>
             { [HPD.Agent.Providers.ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ChildAgentConfig },
-            new(), new NoSubAgentClientPropagation(), decoded.SubAgentRunConfig.DescendantDefaults);
+            new(), new NoSubAgentClientPropagation(), decodedRun.DescendantDefaults);
         var serialized = JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy);
         var restored = JsonSerializer.Deserialize(serialized, AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
         restored.Validate();
@@ -225,8 +226,8 @@ public class SubAgentHandoffTests
         var spec = SummarySpec with { Strategy = new SummarizingCompaction { Summarizer = config } };
         var run = new SubAgentRunConfig { HandoffCompaction = spec, DescendantDefaults = new() { HandoffCompaction = spec } };
         var codec = new AgentInputCodec(ProviderComposition.Create([]));
-        var input = new UserMessagesInputEvent { SessionId = "s", ThreadId = "t", Messages = [new(ChatRole.User, "work")], SubAgentRunConfig = run };
-        var decoded = codec.Deserialize(codec.Serialize(input)).SubAgentRunConfig!;
+        var input = new UserMessagesInputEvent { SessionId = "s", ThreadId = "t", Messages = [new(ChatRole.User, "work")], SubAgentRunConfigs = [run] };
+        var decoded = Assert.Single(codec.Deserialize(codec.Serialize(input)).SubAgentRunConfigs!);
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(decoded.HandoffCompaction!.Strategy).Summarizer!.ModelName);
         var captured = AgentRunConfigSnapshot.Capture(run, ProviderComposition.Create([]))!;
         var policy = Admit(captured);

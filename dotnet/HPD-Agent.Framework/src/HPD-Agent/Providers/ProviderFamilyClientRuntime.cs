@@ -65,8 +65,11 @@ public sealed class ProviderFamilyClientRuntime
 
         var scope = _services.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
-        var runAuthentication = runClients?.GetFamilyConfig(family)?.Provider?.Authentication;
-        if (source is not ProviderSelectionSource.BuilderLocal && runAuthentication is not null)
+        var runSelection = runClients?.GetFamilyConfig(family);
+        var runAuthentication = runSelection?.Provider?.Authentication;
+        if (source is not ProviderSelectionSource.BuilderLocal &&
+            runAuthentication is not null &&
+            runSelection?.AuthenticationIsInherited != true)
         {
             var authorizer = _services.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)

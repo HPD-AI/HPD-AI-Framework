@@ -281,7 +281,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var agentContext = new AgentContext(
             "parent-agent", "conversation", state, new HPD.Events.Core.EventCoordinator(),
             session, thread, CancellationToken.None, services: services,
-            subAgentRunConfig: new SubAgentRunConfig
+            subAgentRunConfigs: [new SubAgentRunConfig
             {
                 Clients = new AgentClientsConfig
                 {
@@ -291,7 +291,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
                         ModelName = "test-model"
                     }
                 }
-            });
+            }]);
         var before = agentContext.AsBeforeFunction(
             function, "tool-call", new Dictionary<string, object?>(), new AgentRunConfig(), null, null);
         return new FunctionExecutionContext(before, new FunctionRequest
@@ -302,7 +302,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
             State = state,
             ResultMetadata = new ToolResultMetadata(),
             EventCoordinator = agentContext.EventCoordinator,
-            SubAgentRunConfig = new SubAgentRunConfig
+            SubAgentRunConfigs = [new SubAgentRunConfig
             {
                 Clients = new AgentClientsConfig
                 {
@@ -312,7 +312,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
                         ModelName = "test-model"
                     }
                 }
-            }
+            }]
         });
     }
 

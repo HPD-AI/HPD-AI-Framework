@@ -32,6 +32,10 @@ namespace HPD.Agent;
 public sealed partial class Agent : IAsyncDisposable
 {
     internal ProviderComposition? ProviderComposition => _chatClientResolver.Composition;
+    private SubAgentDeclarationCatalog? _subAgentDeclarationCatalog;
+    internal SubAgentDeclarationCatalog? SubAgentDeclarationCatalog => _subAgentDeclarationCatalog;
+    internal void SetSubAgentDeclarationCatalog(SubAgentDeclarationCatalog? catalog) =>
+        _subAgentDeclarationCatalog = catalog;
 
     private readonly IChatClient? _baseClient;
     private readonly AgentChatClientHandle? _defaultChatClientHandle;
@@ -3261,7 +3265,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// If the session has no threads, a default <c>main</c> thread is created. Multiple threads are ambiguous.
     /// </param>
     /// <param name="runConfig">Per-invocation configuration for this agent.</param>
-    /// <param name="subAgentRunConfig">Per-invocation configuration for every direct child invoked by this input.</param>
+    /// <param name="subAgentRunConfigs">Shared and exact-target configurations for direct children invoked by this input.</param>
     /// <param name="cancellationToken">Cancels input admission or execution.</param>
     /// <returns>The completed turn result, including final text, emitted events, and completion metadata.</returns>
     public Task<AgentTurnResult> RunAsync(
@@ -3269,7 +3273,7 @@ public sealed partial class Agent : IAsyncDisposable
         string? sessionId = null,
         string? threadId = null,
         AgentRunConfig? runConfig = null,
-        SubAgentRunConfig? subAgentRunConfig = null,
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
@@ -3278,7 +3282,7 @@ public sealed partial class Agent : IAsyncDisposable
             SessionId = sessionId,
             ThreadId = threadId,
             RunConfig = runConfig,
-            SubAgentRunConfig = subAgentRunConfig
+            SubAgentRunConfigs = subAgentRunConfigs
         }, cancellationToken);
     }
 
@@ -3300,20 +3304,13 @@ public sealed partial class Agent : IAsyncDisposable
                 ?? throw new AgentRunConfigurationException("goals_not_enabled", "Goals", "Run configuration cannot enable an uninstalled Goal capability.");
             goals.ValidateRunConfig(goalRunConfig);
         }
-        if (input.SubAgentRunConfig is not null &&
+        if (input.SubAgentRunConfigs is not null &&
             input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent or Goals.CreateGoalInputEvent or Goals.GoalContinuationInputEvent))
         {
             throw new AgentRunConfigurationException(
                 "subagent_run_config_not_supported_for_input",
-                nameof(AgentInputEvent.SubAgentRunConfig),
+                nameof(AgentInputEvent.SubAgentRunConfigs),
                 $"Input '{input.GetType().Name}' cannot invoke model tools and does not accept subagent run configuration.");
-        }
-        if (input.SubAgentRunConfig is { Clients.Chat: null, ClientPropagation: not DirectSubAgentClientPropagation })
-        {
-            throw new AgentRunConfigurationException(
-                "subagent_client_propagation_requires_explicit_chat",
-                nameof(SubAgentRunConfig.ClientPropagation),
-                "Non-default propagation requires an explicit Chat selection in the subagent run configuration.");
         }
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
         ValidateCommunicationRunConfig(runConfig);
@@ -3322,24 +3319,25 @@ public sealed partial class Agent : IAsyncDisposable
             runConfig.Harnesses,
             runConfig.HarnessOverrideLayers,
             runConfig.HarnessOverridePath);
-        var subAgentRunConfig = AgentRunConfigSnapshot.Capture(
-            input.SubAgentRunConfig,
-            _chatClientResolver.Composition);
+        var subAgentRunConfigs = SubAgentRunConfigurations.Normalize(
+            input.SubAgentRunConfigs,
+            _chatClientResolver.Composition,
+            _subAgentDeclarationCatalog);
         return input switch
         {
             UserMessagesInputEvent messages => messages with
             {
                 RunConfig = runConfig,
-                SubAgentRunConfig = subAgentRunConfig,
+                SubAgentRunConfigs = subAgentRunConfigs,
                 Messages = messages.Messages.ToArray()
             },
             AgentOperationNotificationInputEvent notification => notification with
             {
                 RunConfig = runConfig,
-                SubAgentRunConfig = subAgentRunConfig,
+                SubAgentRunConfigs = subAgentRunConfigs,
                 Notifications = notification.Notifications.ToArray()
             },
-            _ => input with { RunConfig = runConfig, SubAgentRunConfig = subAgentRunConfig }
+            _ => input with { RunConfig = runConfig, SubAgentRunConfigs = subAgentRunConfigs }
         };
     }
 
@@ -3672,7 +3670,7 @@ public sealed partial class Agent : IAsyncDisposable
                 structEvents: GetActiveStructEvents(),
                 inputHandler: async (input, ct) =>
                     _ = await RunAsync(TargetActiveExecution(input), ct).ConfigureAwait(false),
-                subAgentRunConfig: sourceInput?.SubAgentRunConfig ?? activeInput?.Input.SubAgentRunConfig,
+                subAgentRunConfigs: sourceInput?.SubAgentRunConfigs ?? activeInput?.Input.SubAgentRunConfigs,
                 toolHarnessExecutionScope: toolHarnessExecutionScope,
                 agentResources: _agentResources.Resources,
                 sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() });

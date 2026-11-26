@@ -667,7 +667,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
                 Arguments = preparation.Arguments,
                 State = agentContext.State,
                 RunConfig = beforeFunctionContext.RunConfig,
-                SubAgentRunConfig = beforeFunctionContext.SubAgentRunConfig,
+                SubAgentRunConfigs = beforeFunctionContext.SubAgentRunConfigs,
                 Invocation = preparation.Invocation,
                 InvocationMode = preparation.ResolvedInvocation,
                 PermissionGrant = beforeFunctionContext.PermissionGrant,

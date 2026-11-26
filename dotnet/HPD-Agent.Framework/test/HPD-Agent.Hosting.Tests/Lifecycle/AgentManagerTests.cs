@@ -101,6 +101,32 @@ public class AgentManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateDuringBuild_CannotRepopulateStaleThreadRuntime()
+    {
+        var stored = await _manager.CreateDefinitionAsync(MakeConfig("original"));
+        var buildStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBuild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builds = 0;
+        _manager.OnBuildStarted = () =>
+        {
+            if (Interlocked.Increment(ref builds) == 1)
+                buildStarted.TrySetResult();
+        };
+        _manager.OnBuildWait = () => Volatile.Read(ref builds) == 1
+            ? releaseBuild.Task
+            : Task.CompletedTask;
+
+        var pending = _manager.GetOrBuildAgentRuntimeAsync(stored.Id, "session", "thread");
+        await buildStarted.Task;
+        await _manager.UpdateDefinitionAsync(stored.Id, MakeConfig("updated"));
+        releaseBuild.TrySetResult();
+
+        var agent = await pending;
+        agent.Config!.Name.Should().Be("updated");
+        _manager.BuildCallCount.Should().Be(2);
+    }
+
+    [Fact]
     public async Task UpdateDefinitionAsync_Throws_WhenAgentNotFound()
     {
         Func<Task> act = () => _manager.UpdateDefinitionAsync("missing", MakeConfig("X"));

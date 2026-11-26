@@ -26,7 +26,8 @@ public sealed record ThreadExecutionLeaseResult(
 /// <summary>Describes the active execution for one thread.</summary>
 public sealed record ActiveThreadExecutionLookup(
     bool IsActive,
-    string? ThreadExecutionId);
+    string? ThreadExecutionId,
+    Agent? Agent = null);
 
 /// <summary>Reports exact-execution steering.</summary>
 public sealed record ThreadExecutionSteerResult(
@@ -142,7 +143,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(_active.TryGetValue(thread, out var active)
-            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId)
+            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId, active.Agent)
             : new ActiveThreadExecutionLookup(false, null));
     }
 

@@ -5,6 +5,7 @@ using HPD.Agent;
 using HPD.Agent.Permissions;
 using HPD.Agent.Serialization;
 using System.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.Middleware;
 
@@ -96,6 +97,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
     private readonly IContentStore? _contentStore;
     private readonly AgentConfig? _parentConfig;
     private readonly AgentClientSet? _clientSet;
+    private readonly Providers.ProviderComposition? _providerComposition;
     private readonly ToolHarnessExecutionScope? _toolHarnessExecutionScope;
     private readonly IReadOnlyDictionary<Type, object> _agentResources;
     private readonly FunctionOperationCommitGate? _operationCommitGate;
@@ -128,7 +130,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         if (request.Function.AdditionalProperties?.TryGetValue(HPDCapabilityMetadata.AdditionalPropertiesKey, out var descriptor) == true &&
             descriptor is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } owner })
             HarnessConfiguration = request.RunConfig.HarnessConfiguration?.ForOwner(owner);
-        SubAgentRunConfig = request.SubAgentRunConfig;
+        SubAgentRunConfigs = request.SubAgentRunConfigs;
         InvocationMode = request.InvocationMode;
         Permission = new FunctionExecutionPermission(request.PermissionRequired, request.PermissionGrant);
         ResultMetadata = request.ResultMetadata;
@@ -145,6 +147,9 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         _parentConfig = hookContext.Config;
         _eventComposition = hookContext.EventComposition;
         _clientSet = hookContext.Base.ClientSet;
+        _providerComposition = hookContext.Base.ChatClientResolver?.Composition
+            ?? hookContext.Services?.GetService(typeof(Providers.ProviderComposition))
+                as Providers.ProviderComposition;
         _toolHarnessExecutionScope = hookContext.Base.ToolHarnessExecutionScope;
         _agentResources = hookContext.Base.AgentResources;
         _operationCommitGate = request.OperationCommitGate;
@@ -161,7 +166,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         _stateSnapshot = source._stateSnapshot;
         RunConfig = source.RunConfig;
         HarnessConfiguration = source.HarnessConfiguration;
-        SubAgentRunConfig = source.SubAgentRunConfig;
+        SubAgentRunConfigs = source.SubAgentRunConfigs;
         ResultMetadata = new ToolResultMetadata();
         EventCoordinator = source.EventCoordinator;
         ThreadEvents = source.ThreadEvents;
@@ -174,6 +179,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         _parentAgentStore = null;
         _parentConfig = source._parentConfig;
         _clientSet = source._clientSet;
+        _providerComposition = source._providerComposition;
         _effectiveChatClient = source._effectiveChatClient;
         _toolHarnessExecutionScope = null;
         _agentResources = source._agentResources;
@@ -184,8 +190,8 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         _eventComposition = source._eventComposition;
     }
 
-    /// <summary>Gets the captured configuration for direct subagents invoked during this input.</summary>
-    public SubAgentRunConfig? SubAgentRunConfig { get; }
+    /// <summary>Gets the captured targeted configuration for direct subagents invoked during this input.</summary>
+    public IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs { get; }
 
     /// <summary>Creates an operation-owned context projection and acquires its client lifetime lease.</summary>
     /// <param name="executionOwner">Receives the lease that must be owned by the operation.</param>
@@ -273,6 +279,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
 
     internal AgentClientSet? ClientSet => _clientSet;
     internal AgentConfig? ParentConfig => _parentConfig;
+    internal Providers.ProviderComposition? ProviderComposition => _providerComposition;
     internal ToolHarnessExecutionScope? ToolHarnessExecutionScope => _toolHarnessExecutionScope;
 
     /// <summary>

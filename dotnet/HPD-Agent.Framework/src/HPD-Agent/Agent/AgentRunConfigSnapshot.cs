@@ -58,7 +58,15 @@ internal static class AgentRunConfigSnapshot
     {
         if (source is null) return null;
         var core = Capture((AgentRunConfig)source, composition)!;
-        var result = Promote(core, source.ClientPropagation);
+        var result = Promote(
+            core,
+            source.ClientPropagation,
+            source.Target,
+            source.ClientInheritance);
+        result.PropagationScopes = source.PropagationScopes.Select(static scope => scope with
+        {
+            Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
+        }).ToList();
         result.DescendantDefaults = source.DescendantDefaults?.Snapshot();
         result.HandoffCompaction = source.HandoffCompaction is null ? null : CloneSpecification(source.HandoffCompaction, composition);
         return result;
@@ -66,11 +74,15 @@ internal static class AgentRunConfigSnapshot
 
     internal static SubAgentRunConfig Promote(
         AgentRunConfig core,
-        SubAgentClientPropagation? propagation = null)
+        SubAgentClientPropagation? propagation = null,
+        SubAgentTarget? target = null,
+        AgentClientInheritance? clientInheritance = null)
     {
         ArgumentNullException.ThrowIfNull(core);
         return new SubAgentRunConfig
         {
+            Target = target ?? SubAgentTarget.All,
+            ClientInheritance = clientInheritance ?? new AgentClientInheritance(),
             Harnesses = core.Harnesses.Select(static value => value.Capture()).ToList(),
             ToolOutputs = core.ToolOutputs,
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),

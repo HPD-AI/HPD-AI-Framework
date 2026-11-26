@@ -38,7 +38,8 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
                 : _declaredActions;
             pin = new SubAgentDeclarationCatalogPin(
                 actionsToPin,
-                SubAgentDeclarationCatalog.Create(actionsToPin));
+                SubAgentDeclarationCatalog.Create(
+                    _declaredActions.Count > 0 ? _declaredActions : actionsToPin));
             context.RunConfig.SubAgentCatalogPin = pin;
         }
         var catalog = pin.Catalog;

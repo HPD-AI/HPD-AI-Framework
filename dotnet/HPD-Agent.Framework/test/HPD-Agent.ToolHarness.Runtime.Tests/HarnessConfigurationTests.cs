@@ -215,12 +215,12 @@ public sealed class HarnessConfigurationTests
             SessionId = "child",
             ThreadId = "main",
             Messages = [new ChatMessage(ChatRole.User, "work")],
-            SubAgentRunConfig = merged
+            SubAgentRunConfigs = [merged]
         };
         var serialized = codec.Serialize(input);
         defaults.Harnesses.Clear();
         specific.Harnesses.Clear();
-        var transported = codec.Deserialize(serialized).SubAgentRunConfig!;
+        var transported = Assert.Single(codec.Deserialize(serialized).SubAgentRunConfigs!);
         var childRun = AgentRunConfigSnapshot.Capture(
             transported, child.ProviderComposition)!;
 

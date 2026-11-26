@@ -9,10 +9,10 @@ public delegate AgentTuiInputRunConfig? AgentTuiRunConfigComposer(AgentTuiRunCon
 
 /// <summary>Contains the two sibling run-configuration lanes emitted by the TUI.</summary>
 /// <param name="RunConfig">Configuration for the agent receiving the input.</param>
-/// <param name="SubAgentRunConfig">Configuration for every direct child invoked by the input.</param>
+/// <param name="SubAgentRunConfigs">Shared and exact-target configurations for direct children.</param>
 public sealed record AgentTuiInputRunConfig(
     AgentRunConfig? RunConfig = null,
-    SubAgentRunConfig? SubAgentRunConfig = null);
+    IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs = null);
 
 public sealed class AgentTuiRunConfigRejectedException : Exception
 {

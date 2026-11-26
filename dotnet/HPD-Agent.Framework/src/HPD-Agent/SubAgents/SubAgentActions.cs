@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using HPD.Agent.Middleware;
+using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
@@ -36,6 +37,7 @@ internal sealed record SubAgentDeclarationCatalog
         }
         var canonical = string.Join("\n", ordered.Select(static value => string.Join('|',
             value.CapabilityId.Value,
+            value.DeclarationIdentity?.CanonicalValue,
             value.ParentToolHarness,
             value.RequiresToolHarnessActivation,
             value.Action,
@@ -67,6 +69,9 @@ public sealed record SubAgentActionDescriptor
     /// <summary>Gets the generated source member used for declaration-based selection.</summary>
     public string? DeclarationMemberName { get; init; }
 
+    /// <summary>Gets the structured declaration identity established by the owning harness.</summary>
+    public SubAgentDeclarationIdentity? DeclarationIdentity { get; init; }
+
     /// <summary>Gets the declaring ToolHarness model identity used for creation visibility.</summary>
     public required string ParentToolHarness { get; init; }
     /// <summary>Gets whether creation requires the declaring ToolHarness to be expanded.</summary>
@@ -89,6 +94,215 @@ public sealed record SubAgentActionDescriptor
     public required bool RequiresPermission { get; init; }
     /// <summary>Gets the generated exact final binder for this admitted role branch.</summary>
     public Func<JsonElement, AIFunctionBindingResult>? BranchBinder { get; init; }
+}
+
+/// <summary>Normalizes and resolves the run-configuration target collection.</summary>
+internal static class SubAgentRunConfigurations
+{
+    internal static IReadOnlyList<SubAgentRunConfig>? Normalize(
+        IReadOnlyList<SubAgentRunConfig>? entries,
+        ProviderComposition? composition,
+        SubAgentDeclarationCatalog? catalog)
+    {
+        if (entries is null)
+            return null;
+
+        var result = new List<SubAgentRunConfig>(entries.Count);
+        var exactTargets = new HashSet<string>(StringComparer.Ordinal);
+        var hasAll = false;
+        foreach (var entry in entries)
+        {
+            if (entry is null)
+                throw TargetError("subagent_target_missing", "Subagent run configuration entries cannot be null.");
+            if (entry.Target is AllSubAgentTarget)
+            {
+                if (hasAll)
+                    throw TargetError("subagent_target_duplicate", "Only one SubAgentTarget.All baseline is allowed.");
+                hasAll = true;
+            }
+            else
+            {
+                var matches = ResolveMatches(entry.Target, catalog);
+                var declaration = AssertUnique(entry.Target, matches);
+                var identity = declaration.DeclarationIdentity
+                    ?? throw TargetError("subagent_declaration_identity_missing",
+                        $"Subagent declaration '{declaration.CapabilityId.Value}' has no structured identity.");
+                if (!exactTargets.Add(identity.CanonicalValue))
+                    throw TargetError("subagent_target_duplicate",
+                        $"Subagent target '{entry.Target.CanonicalKey}' resolves more than once.");
+            }
+            result.Add(AgentRunConfigSnapshot.Capture(entry, composition)
+                ?? throw TargetError("subagent_target_invalid", "Subagent run configuration could not be snapshotted."));
+        }
+        return result.AsReadOnly();
+    }
+
+    internal static SubAgentActionDescriptor? ResolveExact(
+        SubAgentTarget target,
+        SubAgentDeclarationCatalog? catalog)
+    {
+        if (target is AllSubAgentTarget)
+            return null;
+        return AssertUnique(target, ResolveMatches(target, catalog));
+    }
+
+    internal static SubAgentRunConfig Merge(
+        SubAgentRunConfig? shared,
+        SubAgentRunConfig? exact,
+        ProviderComposition? composition)
+    {
+        if (shared is null)
+            return AgentRunConfigSnapshot.Capture(exact, composition) ?? new SubAgentRunConfig();
+        var merged = AgentRunConfigSnapshot.Capture(shared, composition) ?? new SubAgentRunConfig();
+        if (exact is null)
+            return merged;
+
+        merged.Target = exact.Target;
+        merged.Harnesses.AddRange(exact.Harnesses.Select(static value => value.Capture()));
+        merged.ToolOutputs = exact.ToolOutputs ?? merged.ToolOutputs;
+        merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
+        merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
+        merged.Security = SubAgentRuntime.IntersectAuthority(merged.Security, exact.Security);
+        merged.SystemInstructions = exact.SystemInstructions ?? merged.SystemInstructions;
+        merged.Tools = exact.Tools ?? merged.Tools;
+        merged.Context = exact.Context ?? merged.Context;
+        merged.Workspace = exact.Workspace ?? merged.Workspace;
+        merged.BackgroundResponses = exact.BackgroundResponses ?? merged.BackgroundResponses;
+        merged.Streaming = exact.Streaming ?? merged.Streaming;
+        merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
+            ? exact.UploadStrategy
+            : merged.UploadStrategy;
+        merged.Audio = exact.Audio ?? merged.Audio;
+        merged.Compaction = exact.Compaction ?? merged.Compaction;
+        merged.Goals = exact.Goals ?? merged.Goals;
+        merged.Collapsing = exact.Collapsing ?? merged.Collapsing;
+        merged.StructuredOutput = exact.StructuredOutput ?? merged.StructuredOutput;
+        merged.HandoffCompaction = exact.HandoffCompaction ?? merged.HandoffCompaction;
+        merged.DescendantDefaults = MergeDescendantDefaults(
+            merged.DescendantDefaults,
+            exact.DescendantDefaults);
+        merged.ClientInheritance = MergeInheritance(merged.ClientInheritance, exact.ClientInheritance);
+        if (exact.ClientPropagation is not DirectSubAgentClientPropagation)
+            merged.ClientPropagation = exact.ClientPropagation;
+        merged.PropagationScopes.AddRange(exact.PropagationScopes.Select(static scope => scope with
+        {
+            Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
+        }));
+        merged.Clients = MergeClients(merged.Clients, exact.Clients);
+        merged.HarnessOverrideLayers = AgentRunConfigSnapshot.CloneHarnessOverrideLayers(
+            (merged.HarnessOverrideLayers ?? [])
+            .Concat(exact.HarnessOverrideLayers ?? [])
+            .ToList());
+        return merged;
+    }
+
+    private static AgentClientInheritance MergeInheritance(
+        AgentClientInheritance shared,
+        AgentClientInheritance exact) => shared with
+    {
+        Chat = Choose(shared.Chat, exact.Chat),
+        Realtime = Choose(shared.Realtime, exact.Realtime),
+        ImageGeneration = Choose(shared.ImageGeneration, exact.ImageGeneration),
+        Embeddings = Choose(shared.Embeddings, exact.Embeddings),
+        TextToSpeech = Choose(shared.TextToSpeech, exact.TextToSpeech),
+        SpeechToText = Choose(shared.SpeechToText, exact.SpeechToText),
+        HostedFiles = Choose(shared.HostedFiles, exact.HostedFiles),
+        VoiceActivityDetection = Choose(shared.VoiceActivityDetection, exact.VoiceActivityDetection),
+        EndOfTurnDetection = Choose(shared.EndOfTurnDetection, exact.EndOfTurnDetection)
+    };
+
+    private static ClientFamilyInheritanceMode Choose(
+        ClientFamilyInheritanceMode shared,
+        ClientFamilyInheritanceMode exact) =>
+        exact == ClientFamilyInheritanceMode.UseOwn ? exact : shared;
+
+    private static SubAgentRunDefaults? MergeDescendantDefaults(
+        SubAgentRunDefaults? shared,
+        SubAgentRunDefaults? exact)
+    {
+        if (shared is null)
+            return exact?.Snapshot();
+        if (exact is null)
+            return shared.Snapshot();
+        var sharedSnapshot = shared.Snapshot();
+        var exactSnapshot = exact.Snapshot();
+        return new SubAgentRunDefaults
+        {
+            AllowUserQuestions = exactSnapshot.AllowUserQuestions || sharedSnapshot.AllowUserQuestions,
+            Harnesses = sharedSnapshot.Harnesses.Select(static value => value.Capture())
+                .Concat(exactSnapshot.Harnesses.Select(static value => value.Capture()))
+                .ToList(),
+            ToolOutputs = exactSnapshot.ToolOutputs ?? sharedSnapshot.ToolOutputs,
+            Context = exactSnapshot.Context ?? sharedSnapshot.Context,
+            Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
+            Compaction = exactSnapshot.Compaction ?? sharedSnapshot.Compaction,
+            HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
+            Security = SubAgentRuntime.IntersectAuthority(
+                sharedSnapshot.Security,
+                exactSnapshot.Security)
+        };
+    }
+
+    private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
+    {
+        var result = SubAgentExecutionPolicy.CloneClients(shared);
+        result.Transport = exact.Transport != AgentModelTransportMode.Auto
+            ? exact.Transport
+            : shared.Transport;
+        foreach (var family in Enum.GetValues<ProviderClientFamily>())
+        {
+            var overlay = exact.GetFamilyConfig(family);
+            if (overlay is null)
+                continue;
+            var inherited = result.GetFamilyConfig(family);
+            result.SetFamilyConfig(family, inherited is null
+                ? ProviderClientConfigSnapshot.Clone(overlay)
+                : EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(inherited, overlay));
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<SubAgentActionDescriptor> ResolveMatches(
+        SubAgentTarget target,
+        SubAgentDeclarationCatalog? catalog)
+    {
+        if (catalog is null)
+            throw TargetError("subagent_target_catalog_required",
+                "Exact subagent targets require an admitted declaration catalog.");
+        var declarations = catalog.Declarations.Values;
+        return target switch
+        {
+            AgentIdSubAgentTarget agent => declarations
+                .Where(value => string.Equals(value.Definition.AgentId, agent.AgentId, StringComparison.Ordinal))
+                .ToArray(),
+            DeclaredSubAgentTarget declared => declarations
+                .Where(value => value.DeclarationIdentity is { } identity &&
+                    string.Equals(identity.OwnerHarnessIdentity, declared.OwnerHarnessIdentity, StringComparison.Ordinal) &&
+                    string.Equals(identity.MemberName, declared.MemberName, StringComparison.Ordinal))
+                .ToArray(),
+            _ => throw TargetError("subagent_target_invalid", $"Unsupported subagent target '{target.GetType().Name}'.")
+        };
+    }
+
+    private static SubAgentActionDescriptor AssertUnique(
+        SubAgentTarget target,
+        IReadOnlyList<SubAgentActionDescriptor> matches)
+    {
+        if (matches.Count == 0)
+            throw TargetError("subagent_target_not_found",
+                $"Subagent target '{target.CanonicalKey}' matched no direct-child declaration.");
+        if (matches.Count > 1)
+            throw TargetError("subagent_target_ambiguous",
+                $"Subagent target '{target.CanonicalKey}' matched multiple declarations. " +
+                "Use SubAgentTarget.Declared<T>(nameof(Member)). Candidates: " +
+                string.Join(", ", matches.Select(static value =>
+                    value.DeclarationIdentity?.OwnerHarnessIdentity + "." +
+                    value.DeclarationIdentity?.MemberName)));
+        return matches[0];
+    }
+
+    private static AgentRunConfigurationException TargetError(string code, string message) =>
+        new(code, "subAgentRunConfigs", message);
 }
 
 /// <summary>Builds the one reserved closed <c>SubAgents</c> action function.</summary>

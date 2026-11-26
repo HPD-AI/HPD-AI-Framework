@@ -713,8 +713,8 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 ComponentizeProperty(
                     context,
                     resolved,
-                    "subAgentRunConfig",
-                    nameof(HPD.Agent.SubAgentRunConfig));
+                    "subAgentRunConfigs",
+                    "SubAgentRunConfigCollection");
             }
             branches.Add(RegisterComponent(
                 context,

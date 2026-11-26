@@ -42,8 +42,13 @@ internal sealed class AgentDefinitionMaterializer(IAgentStore store)
             if (!string.IsNullOrWhiteSpace(existingOwner) && !string.Equals(existingOwner, owner, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Subagent AgentId '{definition.AgentId}' is already owned by '{existingOwner}', not '{owner}'.");
 
-            if (string.Equals(ReadMetadata(existing.Metadata, FingerprintMetadataKey), fingerprint, StringComparison.Ordinal))
+            if (string.Equals(ReadMetadata(existing.Metadata, FingerprintMetadataKey), fingerprint, StringComparison.Ordinal) &&
+                string.Equals(Fingerprint(existing.Config), fingerprint, StringComparison.Ordinal))
                 return;
+
+            throw new InvalidOperationException(
+                $"Subagent definition '{definition.AgentId}' already exists with different authoritative content. " +
+                "Update it through the agent definition manager rather than repopulating it during a runtime build.");
         }
 
         var metadata = existing?.Metadata is null

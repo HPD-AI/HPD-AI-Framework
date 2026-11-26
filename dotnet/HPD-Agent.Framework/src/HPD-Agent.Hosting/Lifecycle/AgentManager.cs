@@ -26,6 +26,7 @@ public abstract class AgentManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, AgentEntry> _agents = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _buildLocks = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _definitionLocks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> _definitionVersions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, EventCoordinator> _runtimeEventHubs = new();
     private readonly ConcurrentDictionary<string, IDisposable> _runtimeGlobalEventBridges = new(StringComparer.Ordinal);
     private readonly EventCoordinator _globalEventHub = new();
@@ -152,6 +153,7 @@ public abstract class AgentManager : IAsyncDisposable
             if (!await _store.SaveIfUnchangedAsync(proposal, compare, ct).ConfigureAwait(false))
                 throw new AgentStoreConcurrencyException(agentId);
 
+            _definitionVersions.AddOrUpdate(agentId, 1, static (_, current) => current + 1);
             EvictAgent(agentId);
             return proposal;
         }
@@ -168,6 +170,7 @@ public abstract class AgentManager : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         await _store.DeleteAsync(agentId, ct);
+        _definitionVersions.AddOrUpdate(agentId, 1, static (_, current) => current + 1);
         EvictAgent(agentId);
     }
 
@@ -206,51 +209,60 @@ public abstract class AgentManager : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
 
-        // Fast path
-        if (_agents.TryGetValue(cacheKey, out var entry))
+        while (true)
         {
-            entry.LastAccessed = DateTime.UtcNow;
-            return entry.Agent;
-        }
-
-        // Slow path: build with per-agent lock
-        var buildLock = _buildLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
-        await buildLock.WaitAsync(ct);
-        try
-        {
-            // Double-check after acquiring lock
-            if (_agents.TryGetValue(cacheKey, out entry))
+            // Fast path
+            if (_agents.TryGetValue(cacheKey, out var cached))
             {
-                entry.LastAccessed = DateTime.UtcNow;
-                return entry.Agent;
+                cached.LastAccessed = DateTime.UtcNow;
+                return cached.Agent;
             }
 
-            var agent = await BuildAgentAsync(agentId, ct);
-            var liveEventHub = _runtimeEventHubs.GetOrAdd(cacheKey, static _ => new EventCoordinator());
-            _runtimeGlobalEventBridges.GetOrAdd(cacheKey, _ => liveEventHub.ForwardTo(
-                _globalEventHub,
-                new EventForwardingOptions
+            // Slow path: build with per-agent lock
+            var buildLock = _buildLocks.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+            await buildLock.WaitAsync(ct);
+            try
+            {
+                // Double-check after acquiring lock
+                if (_agents.TryGetValue(cacheKey, out cached))
                 {
-                    Capacity = 4096,
-                    FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
-                    EventType = typeof(AgentEvent),
-                    IncludeDerivedTypes = true
-                }));
-            var liveEventBridge = agent.EventCoordinator.ForwardTo(
-                liveEventHub,
-                new EventForwardingOptions
+                    cached.LastAccessed = DateTime.UtcNow;
+                    return cached.Agent;
+                }
+
+                var definitionVersion = _definitionVersions.GetValueOrDefault(agentId);
+                var agent = await BuildAgentAsync(agentId, ct);
+                if (_definitionVersions.GetValueOrDefault(agentId) != definitionVersion)
                 {
-                    Capacity = 4096,
-                    FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
-                    EventType = typeof(AgentEvent),
-                    IncludeDerivedTypes = true
-                });
-            _agents[cacheKey] = new AgentEntry(agent, liveEventBridge);
-            return agent;
-        }
-        finally
-        {
-            buildLock.Release();
+                    await agent.DisposeAsync().ConfigureAwait(false);
+                    continue;
+                }
+                var liveEventHub = _runtimeEventHubs.GetOrAdd(cacheKey, static _ => new EventCoordinator());
+                _runtimeGlobalEventBridges.GetOrAdd(cacheKey, _ => liveEventHub.ForwardTo(
+                    _globalEventHub,
+                    new EventForwardingOptions
+                    {
+                        Capacity = 4096,
+                        FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
+                        EventType = typeof(AgentEvent),
+                        IncludeDerivedTypes = true
+                    }));
+                var liveEventBridge = agent.EventCoordinator.ForwardTo(
+                    liveEventHub,
+                    new EventForwardingOptions
+                    {
+                        Capacity = 4096,
+                        FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait,
+                        EventType = typeof(AgentEvent),
+                        IncludeDerivedTypes = true
+                    });
+                _agents[cacheKey] = new AgentEntry(agent, liveEventBridge);
+                return agent;
+            }
+            finally
+            {
+                buildLock.Release();
+            }
         }
     }
 
@@ -375,16 +387,13 @@ public abstract class AgentManager : IAsyncDisposable
 
     private void EvictAgent(string agentId)
     {
-        _agents.TryRemove(agentId, out _);
-        if (_buildLocks.TryRemove(agentId, out var sem))
-            sem.Dispose();
+        if (_agents.TryRemove(agentId, out var exact))
+            exact.Retire();
 
         var runtimePrefix = $"{agentId}::";
         foreach (var key in _agents.Keys.Where(k => k.StartsWith(runtimePrefix, StringComparison.Ordinal)).ToList())
-            _agents.TryRemove(key, out _);
-        foreach (var key in _buildLocks.Keys.Where(k => k.StartsWith(runtimePrefix, StringComparison.Ordinal)).ToList())
-            if (_buildLocks.TryRemove(key, out var runtimeSem))
-                runtimeSem.Dispose();
+            if (_agents.TryRemove(key, out var runtime))
+                runtime.Retire();
     }
 
     private void EvictIdleAgents(object? state)
@@ -434,6 +443,8 @@ public abstract class AgentManager : IAsyncDisposable
         public Agent Agent { get; }
         public DateTime LastAccessed { get; set; }
         public int PinCount { get; set; }
+        public bool Retired { get; private set; }
+        private bool _disposeStarted;
         private readonly IDisposable? _liveEventBridge;
 
         public AgentEntry(Agent agent, IDisposable? liveEventBridge = null)
@@ -445,8 +456,32 @@ public abstract class AgentManager : IAsyncDisposable
 
         public async ValueTask DisposeAsync()
         {
+            if (_disposeStarted) return;
+            _disposeStarted = true;
             _liveEventBridge?.Dispose();
             await Agent.DisposeAsync().ConfigureAwait(false);
+        }
+
+        public void Retire()
+        {
+            lock (SyncRoot)
+            {
+                Retired = true;
+                if (PinCount == 0)
+                    _ = DisposeAsync();
+            }
+        }
+
+        public void ReleasePin()
+        {
+            lock (SyncRoot)
+            {
+                if (PinCount <= 0)
+                    throw new InvalidOperationException("Runtime pin count became unbalanced.");
+                PinCount--;
+                if (Retired && PinCount == 0)
+                    _ = DisposeAsync();
+            }
         }
     }
 
@@ -463,9 +498,7 @@ public abstract class AgentManager : IAsyncDisposable
                 return;
             lock (entry.SyncRoot)
             {
-                if (entry.PinCount <= 0)
-                    throw new InvalidOperationException("Runtime pin count became unbalanced.");
-                entry.PinCount--;
+                entry.ReleasePin();
             }
         }
     }

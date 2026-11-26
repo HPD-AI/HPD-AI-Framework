@@ -132,7 +132,7 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
                 _store, key.Parent, cancellationToken).ConfigureAwait(false);
             if (projection.Records.TryGetValue(key, out var existing))
             {
-                if (existing.Request != request)
+                if (!SameRequest(existing.Request, request))
                     throw new InvalidOperationException("subagent_creation_key_payload_conflict");
                 return new SubAgentCreationReservationResult(existing, Created: false);
             }
@@ -183,6 +183,19 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
         }
         throw new InvalidOperationException("subagent_creation_conflict");
     }
+
+    private static bool SameRequest(SubAgentCreationRequest left, SubAgentCreationRequest right) =>
+        string.Equals(left.RoleName, right.RoleName, StringComparison.Ordinal) &&
+        string.Equals(left.ChildAgentId, right.ChildAgentId, StringComparison.Ordinal) &&
+        left.Context == right.Context &&
+        left.ContextSourceCursor == right.ContextSourceCursor &&
+        string.Equals(left.InputFingerprint, right.InputFingerprint, StringComparison.Ordinal) &&
+        left.ExecutionPolicy.ContractVersion == right.ExecutionPolicy.ContractVersion &&
+        string.Equals(left.ExecutionPolicy.PortableInitialRunConfig,
+            right.ExecutionPolicy.PortableInitialRunConfig, StringComparison.Ordinal) &&
+        string.Equals(left.ExecutionPolicy.PortableLockedClients,
+            right.ExecutionPolicy.PortableLockedClients, StringComparison.Ordinal) &&
+        string.Equals(left.ExecutionPolicy.Fingerprint, right.ExecutionPolicy.Fingerprint, StringComparison.Ordinal);
 
     /// <inheritdoc />
     public async ValueTask<SubAgentCreationRecord?> GetSubAgentCreationAsync(

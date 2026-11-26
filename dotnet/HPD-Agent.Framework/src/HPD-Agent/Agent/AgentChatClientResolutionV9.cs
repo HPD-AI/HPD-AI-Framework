@@ -357,7 +357,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
         var scope = _services?.GetService<ProviderAuthorizationScope>()
             ?? new ProviderAuthorizationScope { TrustDomainId = "local-process" };
         var runAuthentication = runClients?.Chat?.Provider?.Authentication;
-        if (runAuthentication is not null)
+        if (runAuthentication is not null && runClients?.Chat?.AuthenticationIsInherited != true)
         {
             var authorizer = _services?.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (authorizer is null)

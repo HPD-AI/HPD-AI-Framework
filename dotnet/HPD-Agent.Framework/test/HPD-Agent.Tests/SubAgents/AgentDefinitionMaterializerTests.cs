@@ -38,4 +38,37 @@ public sealed class AgentDefinitionMaterializerTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*already owned by*HarnessA.Reviewer*");
     }
+
+    [Fact]
+    public async Task MaterializeAsync_DoesNotOverwriteNewerOwnerDefinition()
+    {
+        var store = new InMemoryAgentStore();
+        var materializer = new AgentDefinitionMaterializer(store);
+        var original = SubAgent.FromConfig(
+            "coding/reviewer", "reviewer", "Reviews work.",
+            new AgentConfig { Name = "reviewer", SystemInstructions = "original" });
+        await materializer.MaterializeAsync(
+            original, new AgentConfig(), "Harness.Reviewer", CancellationToken.None);
+        var persisted = await store.LoadAsync("coding/reviewer");
+        await store.SaveAsync(new StoredAgent
+        {
+            Id = persisted!.Id,
+            Config = new AgentConfig
+            {
+                Name = "reviewer",
+                SystemInstructions = "newer authoritative update"
+            },
+            CreatedAt = persisted.CreatedAt,
+            UpdatedAt = DateTime.UtcNow.AddMinutes(1),
+            Metadata = persisted.Metadata
+        });
+
+        var act = () => materializer.MaterializeAsync(
+            original, new AgentConfig(), "Harness.Reviewer", CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*different authoritative content*");
+        (await store.LoadAsync("coding/reviewer"))!.Config.SystemInstructions
+            .Should().Be("newer authoritative update");
+    }
 }

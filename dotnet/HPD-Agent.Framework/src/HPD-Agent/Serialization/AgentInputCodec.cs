@@ -78,7 +78,7 @@ public sealed class AgentInputCodec
         var prefix = $"\"version\":{JsonSerializer.Serialize(AgentEventWireFormat.Version, AgentEventJsonContext.Default.String)}," +
             $"\"type\":{JsonSerializer.Serialize(entry.Discriminator, AgentEventJsonContext.Default.String)}";
         var envelope = payload == "{}" ? $"{{{prefix}}}" : payload.Insert(1, prefix + ",");
-        if (input.RunConfig is null && input.SubAgentRunConfig is null)
+        if (input.RunConfig is null && input.SubAgentRunConfigs is null)
             return envelope;
         var root = JsonNode.Parse(envelope) as JsonObject
             ?? throw new JsonException("Agent input did not serialize to an object.");
@@ -90,19 +90,41 @@ public sealed class AgentInputCodec
             WriteHarnessOverrideLayers(runConfig, input.RunConfig.HarnessOverrideLayers);
             root["runConfig"] = runConfig;
         }
-        if (input.SubAgentRunConfig is not null)
+        if (input.SubAgentRunConfigs is not null)
         {
-            var child = JsonNode.Parse(HpdAgentConfigSerializer.Serialize(input.SubAgentRunConfig, ProviderComposition))
-                as JsonObject ?? throw new JsonException("Subagent run configuration did not serialize to an object.");
-            child["clientPropagation"] = JsonSerializer.SerializeToNode(
-                input.SubAgentRunConfig.ClientPropagation,
-                AgentEventJsonContext.Default.SubAgentClientPropagation);
-            child["descendantDefaults"] = JsonSerializer.SerializeToNode(
-                input.SubAgentRunConfig.DescendantDefaults, AgentEventJsonContext.Default.SubAgentRunDefaults);
-            child["handoffCompaction"] = JsonSerializer.SerializeToNode(
-                input.SubAgentRunConfig.HandoffCompaction, AgentEventJsonContext.Default.CompactionSpecification);
-            WriteHarnessOverrideLayers(child, input.SubAgentRunConfig.HarnessOverrideLayers);
-            root["subAgentRunConfig"] = child;
+            var children = new JsonArray();
+            foreach (var childEntry in input.SubAgentRunConfigs)
+            {
+                var child = JsonNode.Parse(HpdAgentConfigSerializer.Serialize(childEntry, ProviderComposition))
+                    as JsonObject ?? throw new JsonException("Subagent run configuration did not serialize to an object.");
+                child["target"] = JsonSerializer.SerializeToNode(childEntry.Target, AgentEventJsonContext.Default.SubAgentTarget);
+                child["clientPropagation"] = JsonSerializer.SerializeToNode(
+                    childEntry.ClientPropagation,
+                    AgentEventJsonContext.Default.SubAgentClientPropagation);
+                child["propagationScopes"] = JsonSerializer.SerializeToNode(
+                    childEntry.PropagationScopes,
+                    AgentEventJsonContext.Default.ListSubAgentClientPropagationScope);
+                var portableScopes = new JsonArray();
+                foreach (var scope in childEntry.PropagationScopes)
+                {
+                    portableScopes.Add(JsonNode.Parse(JsonSerializer.Serialize(
+                        HpdAgentConfigSerializer.Serialize(
+                        new AgentRunConfig
+                        {
+                            Clients = new AgentClientsConfig { Chat = scope.Client }
+                        },
+                        ProviderComposition),
+                        AgentEventJsonContext.Default.String)));
+                }
+                child["portablePropagationScopes"] = portableScopes;
+                child["descendantDefaults"] = JsonSerializer.SerializeToNode(
+                    childEntry.DescendantDefaults, AgentEventJsonContext.Default.SubAgentRunDefaults);
+                child["handoffCompaction"] = JsonSerializer.SerializeToNode(
+                    childEntry.HandoffCompaction, AgentEventJsonContext.Default.CompactionSpecification);
+                WriteHarnessOverrideLayers(child, childEntry.HarnessOverrideLayers);
+                children.Add((JsonNode)child);
+            }
+            root["subAgentRunConfigs"] = children;
         }
         return root.ToJsonString(AgentEventJsonContext.Default.Options);
     }
@@ -134,32 +156,72 @@ public sealed class AgentInputCodec
             if (decodedRunConfig is not null)
                 decodedRunConfig.HarnessOverrideLayers = layers;
         }
-        SubAgentRunConfig? decodedSubAgentRunConfig = null;
-        if (document.RootElement.TryGetProperty("subAgentRunConfig", out var subAgentRunConfig) &&
-            subAgentRunConfig.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        IReadOnlyList<SubAgentRunConfig>? decodedSubAgentRunConfigs = null;
+        if (document.RootElement.TryGetProperty("subAgentRunConfigs", out var subAgentRunConfigs) &&
+            subAgentRunConfigs.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
         {
-            var childCore = JsonNode.Parse(subAgentRunConfig.GetRawText())!.AsObject();
-            childCore.Remove("clientPropagation");
-            childCore.Remove("descendantDefaults");
-            childCore.Remove("handoffCompaction");
-            var layers = ReadHarnessOverrideLayers(childCore);
-            childCore.Remove("harnessOverrideLayers");
-            var decoded = HpdAgentConfigSerializer.DeserializeRunConfig(
-                childCore.ToJsonString(), ProviderComposition) ?? new AgentRunConfig();
-            var propagation = subAgentRunConfig.TryGetProperty("clientPropagation", out var propagationElement)
-                ? propagationElement.Deserialize(AgentEventJsonContext.Default.SubAgentClientPropagation)
-                : SubAgentClientPropagation.DirectChildren;
-            decodedSubAgentRunConfig = AgentRunConfigSnapshot.Promote(decoded, propagation);
-            if (subAgentRunConfig.TryGetProperty("handoffCompaction", out var handoff))
-                decodedSubAgentRunConfig.HandoffCompaction = handoff.Deserialize(AgentEventJsonContext.Default.CompactionSpecification);
-            if (subAgentRunConfig.TryGetProperty("descendantDefaults", out var defaults))
-                decodedSubAgentRunConfig.DescendantDefaults = defaults.Deserialize(AgentEventJsonContext.Default.SubAgentRunDefaults);
-            decodedSubAgentRunConfig.HarnessOverrideLayers = layers;
+            if (subAgentRunConfigs.ValueKind != JsonValueKind.Array)
+                throw new JsonException("subAgentRunConfigs must be an array.");
+            var decodedEntries = new List<SubAgentRunConfig>();
+            foreach (var childEntry in subAgentRunConfigs.EnumerateArray())
+            {
+                var childCore = JsonNode.Parse(childEntry.GetRawText())!.AsObject();
+                var target = childCore["target"] is { } targetNode
+                    ? targetNode.Deserialize(AgentEventJsonContext.Default.SubAgentTarget)
+                    : SubAgentTarget.All;
+                var clientInheritance = childCore["clientInheritance"] is { } inheritanceNode
+                    ? inheritanceNode.Deserialize(AgentEventJsonContext.Default.AgentClientInheritance)
+                    : new AgentClientInheritance();
+                childCore.Remove("target");
+                childCore.Remove("clientInheritance");
+                childCore.Remove("clientPropagation");
+                childCore.Remove("propagationScopes");
+                childCore.Remove("portablePropagationScopes");
+                childCore.Remove("descendantDefaults");
+                childCore.Remove("handoffCompaction");
+                var layers = ReadHarnessOverrideLayers(childCore);
+                childCore.Remove("harnessOverrideLayers");
+                var decoded = HpdAgentConfigSerializer.DeserializeRunConfig(
+                    childCore.ToJsonString(), ProviderComposition) ?? new AgentRunConfig();
+                var propagation = childEntry.TryGetProperty("clientPropagation", out var propagationElement)
+                    ? propagationElement.Deserialize(AgentEventJsonContext.Default.SubAgentClientPropagation)
+                    : SubAgentClientPropagation.DirectChildren;
+                var child = AgentRunConfigSnapshot.Promote(
+                    decoded, propagation, target, clientInheritance);
+                if (childEntry.TryGetProperty("propagationScopes", out var scopes))
+                    child.PropagationScopes = scopes.Deserialize(
+                        AgentEventJsonContext.Default.ListSubAgentClientPropagationScope) ?? [];
+                if (childEntry.TryGetProperty("portablePropagationScopes", out var portableScopes))
+                {
+                    var portable = portableScopes.Deserialize(
+                        AgentEventJsonContext.Default.StringArray) ?? [];
+                    if (portable.Length != child.PropagationScopes.Count)
+                        throw new JsonException("portablePropagationScopes must match propagationScopes.");
+                    child.PropagationScopes = child.PropagationScopes.Select((scope, index) =>
+                    {
+                        var client = HpdAgentConfigSerializer.DeserializeRunConfig(
+                            portable[index], ProviderComposition)
+                            ?? throw new JsonException("Propagation scope client could not be read.");
+                        return scope with
+                        {
+                            Client = client.Clients.Chat
+                                ?? throw new JsonException("Propagation scope requires a Chat client.")
+                        };
+                    }).ToList();
+                }
+                if (childEntry.TryGetProperty("handoffCompaction", out var handoff))
+                    child.HandoffCompaction = handoff.Deserialize(AgentEventJsonContext.Default.CompactionSpecification);
+                if (childEntry.TryGetProperty("descendantDefaults", out var defaults))
+                    child.DescendantDefaults = defaults.Deserialize(AgentEventJsonContext.Default.SubAgentRunDefaults);
+                child.HarnessOverrideLayers = layers;
+                decodedEntries.Add(child);
+            }
+            decodedSubAgentRunConfigs = decodedEntries.AsReadOnly();
         }
         return input with
         {
             RunConfig = decodedRunConfig,
-            SubAgentRunConfig = decodedSubAgentRunConfig
+            SubAgentRunConfigs = decodedSubAgentRunConfigs
         };
     }
 
@@ -190,7 +252,7 @@ public sealed class AgentInputCodec
             foreach (var property in root.EnumerateObject())
             {
                 if (property.NameEquals("version") || property.NameEquals("type") ||
-                    property.NameEquals("runConfig") || property.NameEquals("subAgentRunConfig"))
+                    property.NameEquals("runConfig") || property.NameEquals("subAgentRunConfigs"))
                     continue;
                 if (known.Contains(property.Name))
                     property.WriteTo(writer);

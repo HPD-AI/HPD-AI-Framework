@@ -131,6 +131,7 @@ public partial class AgentBuilder
     private readonly ToolHarnessOwnerLifetime _harnessOwnerLifetime = new();
     private readonly object _builtAgentToken = new();
     private HarnessConfigurationCatalog? _harnessConfigurationCatalog;
+    private SubAgentDeclarationCatalog? _subAgentDeclarationCatalog;
     private readonly Dictionary<string, ToolHarnessReference> _harnessConfigurationSources = new(StringComparer.Ordinal);
     internal readonly Dictionary<string, IReadOnlyDictionary<Type, object>> _harnessDependencies = new(StringComparer.Ordinal);
 
@@ -782,6 +783,7 @@ public partial class AgentBuilder
 
         if (subAgentActions.Count > 0)
         {
+            _subAgentDeclarationCatalog = SubAgentDeclarationCatalog.Create(subAgentActions);
             if (allFunctions.Any(static function =>
                     string.Equals(function.Name, SubAgentsFunctionFactory.FunctionName, StringComparison.Ordinal)))
                 throw new InvalidOperationException("'SubAgents' is reserved while subagent roles are active.");
@@ -834,10 +836,26 @@ public partial class AgentBuilder
     {
         var actions = factory.CreateSubAgentActions!(instance, metadata,
             GetAdmittedFactoryMembers(factory, factory.SubAgentDeclarationNames));
+        var projected = actions.Select(action =>
+        {
+            if (string.IsNullOrWhiteSpace(action.DeclarationMemberName))
+                throw new InvalidOperationException(
+                    $"Subagent declaration '{action.Action}' from '{factory.ActivationIdentity}' has no declaration member.");
+            var identity = new SubAgentDeclarationIdentity
+            {
+                OwnerHarnessIdentity = factory.StableIdentity,
+                MemberName = action.DeclarationMemberName
+            };
+            return action with
+            {
+                DeclarationIdentity = identity,
+                CapabilityId = identity.CreateCapabilityId()
+            };
+        }).ToArray();
         return TryGetHarnessFilter(factory, out var selected)
-            ? actions.Where(action => selected.Contains(action.Action, StringComparer.Ordinal) ||
+            ? projected.Where(action => selected.Contains(action.Action, StringComparer.Ordinal) ||
                 selected.Contains(action.DeclarationMemberName, StringComparer.Ordinal)).ToArray()
-            : actions;
+            : projected;
     }
 
     private void CaptureNativeSkills(ToolHarnessFactory factory, object instance, IToolMetadata? metadata)
@@ -3048,6 +3066,7 @@ public partial class AgentBuilder
                 _ownedCapabilitySources);
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
+        agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);
         return agent;
     }
 

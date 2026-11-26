@@ -8,6 +8,23 @@ namespace HPD.Agent.Providers.Tests;
 public sealed class OnnxRuntimeStructuredToolCallingBehaviorTests
 {
     [Fact]
+    public void ProviderConfig_RejectsRuntimeOnlyPromptFormatterForDurableCapture()
+    {
+        var portable = new OnnxRuntimeProviderConfig();
+        var runtimeOnly = new OnnxRuntimeProviderConfig
+        {
+            PromptFormatter = static (_, _) => "prompt"
+        };
+
+        portable.ValidatePortability().IsValid.Should().BeTrue();
+        var result = runtimeOnly.ValidatePortability();
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().ContainSingle(issue =>
+            issue.Code == "provider.runtime_only_payload" &&
+            issue.Path == "providerConfig.promptFormatter");
+    }
+
+    [Fact]
     public void BuildToolJson_UsesFunctionNameDescriptionAndSchema()
     {
         var tool = CreateAddTool();

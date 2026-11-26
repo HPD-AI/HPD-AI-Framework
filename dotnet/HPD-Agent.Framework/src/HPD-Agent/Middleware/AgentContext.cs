@@ -54,7 +54,7 @@ public sealed class AgentContext
     private readonly IRuntimeCapabilityRegistry _runtimeCapabilities;
     private readonly ToolHarnessExecutionScope? _toolHarnessExecutionScope;
     private readonly IReadOnlyDictionary<Type, object> _agentResources;
-    private readonly SubAgentRunConfig? _subAgentRunConfig;
+    private readonly IReadOnlyList<SubAgentRunConfig>? _subAgentRunConfigs;
     private readonly ContentRetrievalBudget _contentRetrievalBudget = new();
 
     //
@@ -72,7 +72,7 @@ public sealed class AgentContext
     internal ToolHarnessExecutionScope? ToolHarnessExecutionScope => _toolHarnessExecutionScope;
     internal string? CanonicalWorkspaceIdentity => _toolHarnessExecutionScope?.CanonicalWorkspaceIdentity;
     internal IReadOnlyDictionary<Type, object> AgentResources => _agentResources;
-    internal SubAgentRunConfig? SubAgentRunConfig => _subAgentRunConfig;
+    internal IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs => _subAgentRunConfigs;
     internal ContentRetrievalBudget ContentRetrievalBudget => _contentRetrievalBudget;
 
     /// <summary>
@@ -597,7 +597,7 @@ public sealed class AgentContext
         IContentStore? contentStore = null,
         IStructEventHub? structEvents = null,
         Func<AgentInputEvent, CancellationToken, ValueTask>? inputHandler = null,
-        SubAgentRunConfig? subAgentRunConfig = null,
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs = null,
         ToolHarnessExecutionScope? toolHarnessExecutionScope = null,
         IReadOnlyDictionary<Type, object>? agentResources = null,
         AgentInputEvent? sourceInput = null)
@@ -618,7 +618,7 @@ public sealed class AgentContext
         _session = session;
         _thread = thread;
         _inputHandler = inputHandler;
-        _subAgentRunConfig = subAgentRunConfig;
+        _subAgentRunConfigs = subAgentRunConfigs;
         _cancellationToken = cancellationToken;
         _effectiveChatClient = effectiveChatClient;
         _chatClientResolver = chatClientResolver;

@@ -161,6 +161,7 @@ public sealed record ProviderPayloadSnapshot
 
     /// <summary>Gets the stable non-secret payload fingerprint.</summary>
     public required string Fingerprint { get; init; }
+
 }
 
 /// <summary>Records the winning configuration layer for every effective field.</summary>

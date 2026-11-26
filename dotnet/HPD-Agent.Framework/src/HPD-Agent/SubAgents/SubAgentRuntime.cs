@@ -294,37 +294,63 @@ internal static class SubAgentRuntime
     {
         try
         {
-            await foreach (var batch in store.ObserveThreadEventsAsync(parent, cursor, new ThreadObservationOptions(), cancellationToken).ConfigureAwait(false))
-            foreach (var evt in batch.Events)
-            {
-                if (evt is SubAgentQuestionRaisedEvent question && question.Child == child && question.ChildExecutionId == executionId)
+            await foreach (var batch in store.ObserveThreadEventsAsync(
+                parent, cursor, new ThreadObservationOptions(), cancellationToken).ConfigureAwait(false))
+                foreach (var evt in batch.Events)
                 {
-                    var pending = await ParentQuestions.PendingAsync(store, child, executionId, cancellationToken).ConfigureAwait(false);
-                    if (pending.Length > 0) return new SubAgentOperationResult
+                    if (evt is SubAgentQuestionRaisedEvent question &&
+                        question.Child == child &&
+                        string.Equals(question.ChildExecutionId, executionId, StringComparison.Ordinal))
                     {
-                        Status = SubAgentOperationStatus.NeedsAttention, Child = localId, InvocationId = invocationId,
-                        ThreadExecutionId = executionId, AgentOperationId = operationId,
-                        Questions = pending.Select(q => new SubAgentPendingQuestion(q.RequestId, q.Questions)).ToArray()
+                        var pending = await ParentQuestions.PendingAsync(
+                            store, child, executionId, cancellationToken).ConfigureAwait(false);
+                        if (pending.Any(value => string.Equals(
+                            value.RequestId, question.RequestId, StringComparison.Ordinal)))
+                            return NeedsAttention(pending);
+                    }
+                    if (evt is not AgentOperationTransitionedEvent transition ||
+                        transition.Operation.OperationId != operationId)
+                        continue;
+                    var operation = transition.Operation;
+                    if (operation.ProviderStatus == AgentOperationProviderStatus.InputRequired)
+                    {
+                        var pending = await ParentQuestions.PendingAsync(
+                            store, child, executionId, cancellationToken).ConfigureAwait(false);
+                        if (pending.Length > 0)
+                            return NeedsAttention(pending);
+                        continue;
+                    }
+                    if (operation.ProviderStatus is not (AgentOperationProviderStatus.Completed or
+                        AgentOperationProviderStatus.Failed or AgentOperationProviderStatus.Cancelled))
+                        continue;
+                    var report = await SubAgentResults.ReadReportAsync(
+                        store, child, executionId, cancellationToken).ConfigureAwait(false);
+                    return new SubAgentOperationResult
+                    {
+                        Status = operation.ProviderStatus switch
+                        {
+                            AgentOperationProviderStatus.Failed => SubAgentOperationStatus.Failed,
+                            AgentOperationProviderStatus.Cancelled => SubAgentOperationStatus.Cancelled,
+                            _ => report is null ? SubAgentOperationStatus.StoppedWithoutResult : SubAgentOperationStatus.Completed
+                        },
+                        Child = localId, InvocationId = invocationId, ThreadExecutionId = executionId,
+                        AgentOperationId = operationId, Output = report,
+                        Error = operation.Failure is { } failure ? new(failure.Code, failure.Message) : null
                     };
                 }
-                if (evt is not AgentOperationTransitionedEvent transition || transition.Operation.OperationId != operationId) continue;
-                var operation = transition.Operation;
-                if (operation.ProviderStatus is not (AgentOperationProviderStatus.Completed or AgentOperationProviderStatus.Failed or AgentOperationProviderStatus.Cancelled)) continue;
-                var report = await SubAgentResults.ReadReportAsync(store, child, executionId, cancellationToken).ConfigureAwait(false);
-                return new SubAgentOperationResult
-                {
-                    Status = operation.ProviderStatus switch
-                    {
-                        AgentOperationProviderStatus.Failed => SubAgentOperationStatus.Failed,
-                        AgentOperationProviderStatus.Cancelled => SubAgentOperationStatus.Cancelled,
-                        _ => report is null ? SubAgentOperationStatus.StoppedWithoutResult : SubAgentOperationStatus.Completed
-                    },
-                    Child = localId, InvocationId = invocationId, ThreadExecutionId = executionId,
-                    AgentOperationId = operationId, Output = report,
-                    Error = operation.Failure is { } failure ? new(failure.Code, failure.Message) : null
-                };
-            }
             throw new InvalidOperationException("subagent_operation_observation_ended");
+
+            SubAgentOperationResult NeedsAttention(ParentQuestionRequestEvent[] pending) => new()
+            {
+                Status = SubAgentOperationStatus.NeedsAttention,
+                Child = localId,
+                InvocationId = invocationId,
+                ThreadExecutionId = executionId,
+                AgentOperationId = operationId,
+                Questions = pending
+                    .Select(value => new SubAgentPendingQuestion(value.RequestId, value.Questions))
+                    .ToArray()
+            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -492,7 +518,7 @@ internal static class SubAgentRuntime
         var existingCreation = await creationStore.GetSubAgentCreationAsync(key, cancellationToken)
             .ConfigureAwait(false);
         var executionPolicy = existingCreation?.Request.ExecutionPolicy
-            ?? ResolveExecutionPolicy(definition, context);
+            ?? ResolveExecutionPolicy(definition, request.CapabilityId, context);
         var contextCursor = existingCreation?.Request.ContextSourceCursor;
         if (existingCreation is null && contextPolicy == SubAgentContextPolicy.Handoff)
         {
@@ -1219,6 +1245,8 @@ internal static class SubAgentRuntime
     {
         ArgumentNullException.ThrowIfNull(childAgent);
         ArgumentNullException.ThrowIfNull(policy);
+        if (childAgent.ProviderComposition is { } composition)
+            policy = policy.Hydrate(composition);
         policy.Validate();
         var runConfig = AgentRunConfigSnapshot.Capture(policy.InitialRunConfig, childAgent.ProviderComposition)
             ?? new AgentRunConfig();
@@ -1237,7 +1265,7 @@ internal static class SubAgentRuntime
             AgentId = childAgent.AgentId,
             ThreadExecutionId = threadExecutionId,
             RunConfig = runConfig,
-            SubAgentRunConfig = CreateDescendantRunConfig(policy)
+            SubAgentRunConfigs = CreateDescendantRunConfigs(policy)
         };
         var reservation = new CoordinatorWorkReservation(
             childAgent.AgentId, childThread.SessionId, childThread.ThreadId, threadExecutionId);
@@ -1258,6 +1286,8 @@ internal static class SubAgentRuntime
         ISessionStore store,
         CancellationToken cancellationToken)
     {
+        if (childAgent.ProviderComposition is { } composition)
+            policy = policy.Hydrate(composition);
         var admittedRun = AgentRunConfigSnapshot.Capture(policy.InitialRunConfig, childAgent.ProviderComposition);
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, childAgent.ProviderComposition)
             ?? new AgentRunConfig();
@@ -1288,8 +1318,10 @@ internal static class SubAgentRuntime
             AgentId = childAgent.AgentId,
             ThreadExecutionId = threadExecutionId,
             RunConfig = runConfig,
-            SubAgentRunConfig = ResolveContinuationDescendantRunConfig(
-                AgentRunConfigSnapshot.Capture(input.SubAgentRunConfig, childAgent.ProviderComposition), policy)
+            SubAgentRunConfigs = ResolveContinuationDescendantRunConfigs(
+                input.SubAgentRunConfigs,
+                childAgent.ProviderComposition,
+                policy)
         };
         var reservation = new CoordinatorWorkReservation(
             childAgent.AgentId, childThread.SessionId, childThread.ThreadId, threadExecutionId);
@@ -1907,11 +1939,16 @@ internal static class SubAgentRuntime
         return $"{Normalize(request.Definition.Name)}-{Normalize(callId)[..Math.Min(12, Normalize(callId).Length)]}";
     }
 
-    private static SubAgentExecutionPolicy ResolveExecutionPolicy(
+    internal static SubAgentExecutionPolicy ResolveExecutionPolicy(
         SubAgent definition,
+        CapabilityId capabilityId,
         FunctionExecutionContext context)
     {
-        var childRun = context.SubAgentRunConfig;
+        var composition = context.ProviderComposition;
+        if (composition is null)
+            return ResolveExecutionPolicyWithoutComposition(definition, capabilityId, context);
+        var resolver = new EffectiveProviderClientConfigResolver(composition);
+        var childRun = ResolveChildRunConfiguration(capabilityId, context);
         var childConfig = (definition.Configuration as SuppliedAgentConfiguration)?.Config;
         var lockedClients = new AgentClientsConfig
         {
@@ -1931,16 +1968,28 @@ internal static class SubAgentRuntime
             var controllerSelection = family == ProviderClientFamily.Chat
                 ? context.GetEffectiveChatClientHandle()?.ResolvedConfig
                 : context.ClientSet?.GetResolvedConfig(family);
-            var selected = explicitSelection ?? childSelection ?? controllerSelection;
-            if (selected is null)
-                continue;
-            if (SubAgentExecutionPolicy.HasRuntimeOverride(selected) ||
-                SubAgentExecutionPolicy.HasProviderPayload(selected))
+            if (explicitSelection is not null && SubAgentExecutionPolicy.HasRuntimeOverride(explicitSelection) ||
+                childSelection is not null && SubAgentExecutionPolicy.HasRuntimeOverride(childSelection) ||
+                controllerSelection is not null && SubAgentExecutionPolicy.HasRuntimeOverride(controllerSelection))
                 throw new InvalidOperationException("subagent_client_selection_not_portable");
-            lockedClients.SetFamilyConfig(family, ProviderClientConfigSnapshot.Clone(selected));
-            sources[family] = explicitSelection is not null
+
+            var effective = ResolveEffectiveClient(
+                family,
+                context,
+                childConfig,
+                explicitSelection,
+                childSelection,
+                controllerSelection,
+                childRun?.Clients,
+                childRun?.ClientInheritance,
+                resolver);
+            if (effective is null)
+                continue;
+
+            lockedClients.SetFamilyConfig(family, resolver.ToAuthoringConfig(effective));
+            sources[family] = explicitSelection?.Provider is not null
                 ? SubAgentClientSelectionSource.InputSubAgentRun
-                : childSelection is not null
+                : childSelection?.Provider is not null
                     ? SubAgentClientSelectionSource.ChildAgentConfig
                     : SubAgentClientSelectionSource.ControllerResolved;
         }
@@ -1952,20 +2001,247 @@ internal static class SubAgentRuntime
             childRun?.Security ?? new AgentSecurityRunConfig());
         if (initialRun is not null)
             initialRun.Security = authority;
+        var resolvedIdentity = ResolveDeclarationIdentity(capabilityId, context);
+        var propagationScopes = AdvancePropagationScopes(childRun?.PropagationScopes);
+        var admissionPropagation = ResolvePropagation(childRun, childRun?.Clients.Chat is not null);
+        if (childRun?.Clients.Chat is { } explicitChat &&
+            admissionPropagation is not NoSubAgentClientPropagation)
+        {
+            propagationScopes.Add(new SubAgentClientPropagationScope
+            {
+                Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(explicitChat),
+                Remaining = admissionPropagation,
+                Source = sources.GetValueOrDefault(ProviderClientFamily.Chat,
+                    SubAgentClientSelectionSource.InputSubAgentRun)
+            });
+        }
         var policy = SubAgentExecutionPolicy.Create(
             initialRun,
             lockedClients,
             sources,
             authority,
-            ResolvePropagation(childRun, childRun?.Clients.Chat is not null),
+            propagationScopes.LastOrDefault()?.Remaining ?? new NoSubAgentClientPropagation(),
             childRun?.DescendantDefaults,
             childRun?.HandoffCompaction,
-            childRun?.HarnessOverrideLayers);
+            childRun?.HarnessOverrideLayers,
+            composition,
+            childRun?.Target,
+            resolvedIdentity,
+            propagationScopes);
         policy.Validate();
         return policy;
     }
 
-    private static AgentSecurityRunConfig IntersectAuthority(
+    private static SubAgentExecutionPolicy ResolveExecutionPolicyWithoutComposition(
+        SubAgent definition,
+        CapabilityId capabilityId,
+        FunctionExecutionContext context)
+    {
+        var childRun = ResolveChildRunConfiguration(capabilityId, context);
+        var childConfig = (definition.Configuration as SuppliedAgentConfiguration)?.Config;
+        var lockedClients = new AgentClientsConfig
+        {
+            Transport = childRun?.Clients.Transport is { } explicitTransport and not AgentModelTransportMode.Auto
+                ? explicitTransport
+                : childConfig?.Clients.Transport is { } childTransport and not AgentModelTransportMode.Auto
+                    ? childTransport
+                    : context.RunConfig?.Clients.Transport is { } runTransport and not AgentModelTransportMode.Auto
+                        ? runTransport
+                        : context.ParentConfig?.Clients.Transport ?? AgentModelTransportMode.Auto
+        };
+        var sources = new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>();
+        foreach (var family in Enum.GetValues<ProviderClientFamily>())
+        {
+            var explicitSelection = childRun?.Clients.GetFamilyConfig(family);
+            var childSelection = childConfig?.Clients.GetFamilyConfig(family);
+            var controllerSelection = family == ProviderClientFamily.Chat
+                ? context.GetEffectiveChatClientHandle()?.ResolvedConfig
+                : context.ClientSet?.GetResolvedConfig(family);
+            if (explicitSelection is null &&
+                childSelection is null &&
+                InheritanceFor(family, childRun?.ClientInheritance) == ClientFamilyInheritanceMode.UseOwn)
+                continue;
+            var selected = explicitSelection ?? childSelection ?? controllerSelection;
+            if (selected is null)
+                continue;
+            if (SubAgentExecutionPolicy.HasRuntimeOverride(selected) ||
+                SubAgentExecutionPolicy.HasProviderPayload(selected))
+                throw new InvalidOperationException("subagent_provider_composition_required");
+            lockedClients.SetFamilyConfig(family, ProviderClientConfigSnapshot.Clone(selected));
+            sources[family] = explicitSelection is not null
+                ? SubAgentClientSelectionSource.InputSubAgentRun
+                : childSelection is not null
+                    ? SubAgentClientSelectionSource.ChildAgentConfig
+                    : SubAgentClientSelectionSource.ControllerResolved;
+        }
+        if (lockedClients.Chat is null)
+            throw new InvalidOperationException("subagent_client_selection_not_portable");
+        var authority = IntersectAuthority(
+            context.RunConfig?.Security ?? new AgentSecurityRunConfig(),
+            childRun?.Security ?? new AgentSecurityRunConfig());
+        if (childRun is not null)
+            childRun.Security = authority;
+        var resolvedIdentity = ResolveDeclarationIdentity(capabilityId, context);
+        var propagationScopes = AdvancePropagationScopes(childRun?.PropagationScopes);
+        var admissionPropagation = ResolvePropagation(childRun, childRun?.Clients.Chat is not null);
+        if (childRun?.Clients.Chat is { } explicitChat &&
+            admissionPropagation is not NoSubAgentClientPropagation)
+        {
+            propagationScopes.Add(new SubAgentClientPropagationScope
+            {
+                Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(explicitChat),
+                Remaining = admissionPropagation,
+                Source = sources.GetValueOrDefault(ProviderClientFamily.Chat,
+                    SubAgentClientSelectionSource.InputSubAgentRun)
+            });
+        }
+        var policy = SubAgentExecutionPolicy.Create(
+            childRun,
+            lockedClients,
+            sources,
+            authority,
+            propagationScopes.LastOrDefault()?.Remaining ?? new NoSubAgentClientPropagation(),
+            childRun?.DescendantDefaults,
+            childRun?.HandoffCompaction,
+            childRun?.HarnessOverrideLayers,
+            composition: null,
+            target: childRun?.Target,
+            resolvedDeclarationIdentity: resolvedIdentity,
+            propagationScopes: propagationScopes);
+        policy.Validate();
+        return policy;
+    }
+
+    private static EffectiveProviderClientConfig? ResolveEffectiveClient(
+        ProviderClientFamily family,
+        FunctionExecutionContext context,
+        AgentConfig? childConfig,
+        ProviderClientConfig? childRunSelection,
+        ProviderClientConfig? childDefinitionSelection,
+        ProviderClientConfig? controllerSelection,
+        AgentClientsConfig? childRunClients,
+        AgentClientInheritance? clientInheritance,
+        EffectiveProviderClientConfigResolver resolver)
+    {
+        if (childRunSelection?.Provider is not null || childDefinitionSelection?.Provider is not null)
+        {
+            var childAgent = childConfig ?? new AgentConfig();
+            return resolver.Resolve(
+                childAgent,
+                family,
+                childRunClients,
+                AgentProviderProfileIndex.Create(childAgent, resolver.Composition));
+        }
+
+        if (InheritanceFor(family, clientInheritance) == ClientFamilyInheritanceMode.UseOwn)
+            return null;
+
+        EffectiveProviderClientConfig? inherited = null;
+        var parentConfig = context.ParentConfig;
+        if (parentConfig is not null && HasConfiguredFamily(parentConfig, context.RunConfig, family))
+        {
+            inherited = resolver.Resolve(
+                parentConfig,
+                family,
+                context.RunConfig?.Clients,
+                AgentProviderProfileIndex.Create(parentConfig, resolver.Composition));
+        }
+        else if (controllerSelection is not null)
+        {
+            inherited = ResolveSingle(controllerSelection, family, resolver);
+        }
+        if (inherited is null)
+            return null;
+
+        var effective = inherited;
+        foreach (var overlay in new[] { childDefinitionSelection, childRunSelection })
+        {
+            if (overlay is null)
+                continue;
+            var overlaid = EffectiveProviderClientConfigResolver.OverlayResolvedInheritance(
+                resolver.ToAuthoringConfig(effective),
+                overlay);
+            effective = ResolveSingle(overlaid, family, resolver);
+        }
+        return effective;
+    }
+
+    private static ClientFamilyInheritanceMode InheritanceFor(
+        ProviderClientFamily family,
+        AgentClientInheritance? inheritance)
+    {
+        inheritance ??= new AgentClientInheritance();
+        return family switch
+        {
+            ProviderClientFamily.Chat => inheritance.Chat,
+            ProviderClientFamily.Realtime => inheritance.Realtime,
+            ProviderClientFamily.ImageGeneration => inheritance.ImageGeneration,
+            ProviderClientFamily.Embeddings => inheritance.Embeddings,
+            ProviderClientFamily.TextToSpeech => inheritance.TextToSpeech,
+            ProviderClientFamily.SpeechToText => inheritance.SpeechToText,
+            ProviderClientFamily.HostedFiles => inheritance.HostedFiles,
+            ProviderClientFamily.VoiceActivityDetection => inheritance.VoiceActivityDetection,
+            ProviderClientFamily.EndOfTurnDetection => inheritance.EndOfTurnDetection,
+            _ => ClientFamilyInheritanceMode.UseOwn
+        };
+    }
+
+    private static SubAgentRunConfig? ResolveChildRunConfiguration(
+        CapabilityId capabilityId,
+        FunctionExecutionContext context)
+    {
+        var entries = context.SubAgentRunConfigs;
+        if (entries is null || entries.Count == 0)
+            return null;
+        var catalog = context.RunConfig?.SubAgentCatalogPin?.Catalog;
+        var shared = entries.SingleOrDefault(static entry => entry.Target is AllSubAgentTarget);
+        SubAgentRunConfig? exact = null;
+        foreach (var entry in entries)
+        {
+            if (entry.Target is AllSubAgentTarget)
+                continue;
+            var declaration = SubAgentRunConfigurations.ResolveExact(entry.Target, catalog);
+            if (declaration is null || declaration.CapabilityId != capabilityId)
+                continue;
+            if (exact is not null)
+                throw new AgentRunConfigurationException(
+                    "subagent_target_duplicate",
+                    "subAgentRunConfigs",
+                    $"More than one run configuration matched child capability '{capabilityId.Value}'.");
+            exact = entry;
+        }
+        return SubAgentRunConfigurations.Merge(
+            shared,
+            exact,
+            context.ProviderComposition);
+    }
+
+    private static SubAgentDeclarationIdentity? ResolveDeclarationIdentity(
+        CapabilityId capabilityId,
+        FunctionExecutionContext context) =>
+        context.RunConfig?.SubAgentCatalogPin?.Catalog.Declarations.Values
+            .FirstOrDefault(value => value.CapabilityId == capabilityId)
+            ?.DeclarationIdentity;
+
+    private static EffectiveProviderClientConfig ResolveSingle(
+        ProviderClientConfig selection,
+        ProviderClientFamily family,
+        EffectiveProviderClientConfigResolver resolver)
+    {
+        var agent = new AgentConfig();
+        agent.Clients.SetFamilyConfig(family, selection);
+        return resolver.Resolve(agent, family);
+    }
+
+    private static bool HasConfiguredFamily(
+        AgentConfig config,
+        AgentRunConfig? runConfig,
+        ProviderClientFamily family) =>
+        config.Clients.GetFamilyConfig(family) is not null ||
+        runConfig?.Clients.GetFamilyConfig(family) is not null ||
+        config.ProviderDefaults.Any(value => value.Family == family);
+
+    internal static AgentSecurityRunConfig IntersectAuthority(
         AgentSecurityRunConfig controller,
         AgentSecurityRunConfig requested)
     {
@@ -2008,6 +2284,7 @@ internal static class SubAgentRuntime
         var requestedInteractive = requested.Sandbox.Capabilities.Interactive;
         return new AgentSecurityRunConfig
         {
+            CapabilityCeiling = controller.CapabilityCeiling ?? requested.CapabilityCeiling,
             Approval = controller.Approval == AgentApprovalPolicy.ReviewProtectedActions ||
                        requested.Approval == AgentApprovalPolicy.ReviewProtectedActions
                 ? AgentApprovalPolicy.ReviewProtectedActions
@@ -2069,6 +2346,32 @@ internal static class SubAgentRuntime
         };
     }
 
+    internal static List<SubAgentClientPropagationScope> AdvancePropagationScopes(
+        IReadOnlyList<SubAgentClientPropagationScope>? scopes)
+    {
+        var result = new List<SubAgentClientPropagationScope>();
+        foreach (var scope in scopes ?? [])
+        {
+            switch (scope.Remaining)
+            {
+                case UnboundedRemainingSubAgentClientPropagation:
+                    result.Add(scope);
+                    break;
+                case RemainingSubAgentClientPropagation { RemainingDepth: > 1 } bounded:
+                    result.Add(scope with
+                    {
+                        Remaining = new RemainingSubAgentClientPropagation(bounded.RemainingDepth - 1)
+                    });
+                    break;
+                case RemainingSubAgentClientPropagation:
+                    break;
+                default:
+                    throw new InvalidOperationException("subagent_execution_policy_invalid");
+            }
+        }
+        return result;
+    }
+
     internal static SubAgentRunConfig? ResolveContinuationDescendantRunConfig(
         SubAgentRunConfig? supplied, SubAgentExecutionPolicy policy)
     {
@@ -2079,6 +2382,8 @@ internal static class SubAgentRuntime
             supplied.Clients.Chat = chat;
             supplied.ClientPropagation = admitted.ClientPropagation;
         }
+        if (admitted is not null && admitted.PropagationScopes.Count > 0)
+            supplied.PropagationScopes = admitted.PropagationScopes;
         if (supplied.DescendantDefaults is null && admitted is not null)
         {
             supplied.Compaction ??= admitted.Compaction;
@@ -2107,6 +2412,21 @@ internal static class SubAgentRuntime
     internal static SubAgentRunConfig? CreateDescendantRunConfig(SubAgentExecutionPolicy policy)
     {
         var result = policy.DescendantDefaults?.CreateRun();
+        if (policy.PropagationScopes.Count > 0)
+        {
+            result ??= new SubAgentRunConfig();
+            result.PropagationScopes = policy.PropagationScopes.Select(static scope => scope with
+            {
+                Client = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(scope.Client)
+            }).ToList();
+            result.Clients = new AgentClientsConfig
+            {
+                Chat = (ChatClientConfig)ProviderClientConfigSnapshot.Clone(
+                    policy.PropagationScopes[^1].Client)
+            };
+            result.ClientPropagation = SubAgentClientPropagation.DirectChildren;
+            return result;
+        }
         if (policy.Propagation is NoSubAgentClientPropagation) return result;
         result ??= new SubAgentRunConfig();
         result.Clients = new AgentClientsConfig
@@ -2120,6 +2440,33 @@ internal static class SubAgentRuntime
             _ => throw new InvalidOperationException("subagent_execution_policy_invalid")
         };
         return result;
+    }
+
+    internal static IReadOnlyList<SubAgentRunConfig>? CreateDescendantRunConfigs(
+        SubAgentExecutionPolicy policy) =>
+        CreateDescendantRunConfig(policy) is { } config ? [config] : null;
+
+    internal static IReadOnlyList<SubAgentRunConfig>? ResolveContinuationDescendantRunConfigs(
+        IReadOnlyList<SubAgentRunConfig>? supplied,
+        ProviderComposition? composition,
+        SubAgentExecutionPolicy policy)
+    {
+        if (supplied is null or { Count: 0 })
+            return CreateDescendantRunConfigs(policy);
+        var result = supplied
+            .Select(entry => AgentRunConfigSnapshot.Capture(entry, composition)!)
+            .ToList();
+        var sharedIndex = result.FindIndex(static entry => entry.Target is AllSubAgentTarget);
+        if (sharedIndex < 0)
+        {
+            if (CreateDescendantRunConfig(policy) is { } admitted)
+            {
+                result.Add(admitted);
+            }
+            return result.AsReadOnly();
+        }
+        result[sharedIndex] = ResolveContinuationDescendantRunConfig(result[sharedIndex], policy)!;
+        return result.AsReadOnly();
     }
 
     private static string Normalize(string value)

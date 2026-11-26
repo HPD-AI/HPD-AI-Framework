@@ -134,6 +134,7 @@ public sealed class HpdProviderPayloadAttribute : Attribute
 
     /// <summary>Gets the source-generated JSON context type.</summary>
     public Type JsonContextType { get; }
+
 }
 
 /// <summary>Declares environment-variable aliases for a canonical provider secret key.</summary>
@@ -225,6 +226,14 @@ public sealed class ProviderPayloadJsonContract
 
     /// <summary>Gets the closed provider payload validation operation.</summary>
     public Func<object, ProviderValidationResult> Validate { get; }
+
+}
+
+/// <summary>Allows a provider payload to reject behavior that cannot survive serialization.</summary>
+public interface IProviderPortabilityValidator
+{
+    /// <summary>Validates the current payload for durable child execution.</summary>
+    ProviderValidationResult ValidatePortability();
 }
 
 /// <summary>Looks up generated provider payload JSON contracts.</summary>

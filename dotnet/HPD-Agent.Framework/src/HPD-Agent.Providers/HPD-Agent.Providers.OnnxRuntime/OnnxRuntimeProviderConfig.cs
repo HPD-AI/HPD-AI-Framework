@@ -12,7 +12,9 @@ namespace HPD.Agent.Providers.OnnxRuntime;
 /// and chat-client construction. Per-request generator/search options belong on
 /// <see cref="OnnxRuntimeChatRequestOptions"/> or generic chat runtime options.
 /// </remarks>
-public class OnnxRuntimeProviderConfig : global::HPD.Agent.IProviderConfig
+public class OnnxRuntimeProviderConfig :
+    global::HPD.Agent.IProviderConfig,
+    global::HPD.Agent.Providers.IProviderPortabilityValidator
 {
     /// <summary>
     /// Path to the ONNX Runtime GenAI model directory containing the model files.
@@ -74,4 +76,16 @@ public class OnnxRuntimeProviderConfig : global::HPD.Agent.IProviderConfig
     /// </summary>
     [JsonPropertyName("enableStructuredToolCalling")]
     public bool EnableStructuredToolCalling { get; set; }
+
+    /// <inheritdoc />
+    public global::HPD.Agent.Providers.ProviderValidationResult ValidatePortability() =>
+        PromptFormatter is null
+            ? global::HPD.Agent.Providers.ProviderValidationResult.Success()
+            : global::HPD.Agent.Providers.ProviderValidationResult.Failure(
+            [
+                new global::HPD.Agent.Providers.ProviderValidationIssue(
+                    "provider.runtime_only_payload",
+                    "providerConfig.promptFormatter",
+                    "ONNX PromptFormatter is runtime-only and cannot be captured for a durable child execution.")
+            ]);
 }

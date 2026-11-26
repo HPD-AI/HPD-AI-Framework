@@ -86,7 +86,7 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
     private readonly Dictionary<string, TaskCompletionSource<bool>> _pendingReservations = new(StringComparer.Ordinal);
     private TaskCompletionSource _admissionsDrained = CompletedDrain();
     private AgentRunConfig? _runConfig;
-    private SubAgentRunConfig? _subAgentRunConfig;
+    private IReadOnlyList<SubAgentRunConfig>? _subAgentRunConfigs;
     private int _inflightAdmissions;
     private bool _stopping;
     private int _disposed;
@@ -96,24 +96,26 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         IAgentEventPublisher? threadEvents,
         Func<AgentOperationNotificationInputEvent, PreparedAgentWorkAdmission> prepareInput,
         AgentRunConfig? runConfig,
-        SubAgentRunConfig? subAgentRunConfig)
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs)
     {
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _threadEvents = threadEvents;
         _prepareInput = prepareInput ?? throw new ArgumentNullException(nameof(prepareInput));
         _runConfig = runConfig;
-        _subAgentRunConfig = subAgentRunConfig;
+        _subAgentRunConfigs = subAgentRunConfigs;
         _subscription = events.Subscribe<AgentOperationTransitionedEvent>(DispatchAsync);
     }
 
-    internal void UpdateRunConfig(AgentRunConfig? runConfig, SubAgentRunConfig? subAgentRunConfig)
+    internal void UpdateRunConfig(
+        AgentRunConfig? runConfig,
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs)
     {
         lock (_lock)
         {
             if (runConfig is not null)
                 _runConfig = runConfig;
-            if (subAgentRunConfig is not null)
-                _subAgentRunConfig = subAgentRunConfig;
+            if (subAgentRunConfigs is not null)
+                _subAgentRunConfigs = subAgentRunConfigs;
         }
     }
 
@@ -190,11 +192,11 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
             return;
         }
         AgentRunConfig? runConfig;
-        SubAgentRunConfig? subAgentRunConfig;
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs;
         lock (_lock)
         {
             runConfig = _runConfig;
-            subAgentRunConfig = _subAgentRunConfig;
+            subAgentRunConfigs = _subAgentRunConfigs;
         }
         try
         {
@@ -204,7 +206,7 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
                 SessionId = evt.SessionId,
                 ThreadId = evt.ThreadId,
                 RunConfig = runConfig,
-                SubAgentRunConfig = subAgentRunConfig
+                SubAgentRunConfigs = subAgentRunConfigs
             });
             await PublishAsync(new AgentOperationNotificationQueuedEvent
             {
@@ -305,7 +307,7 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         ThreadId = input.ThreadId,
         ThreadExecutionId = input.ThreadExecutionId,
         RunConfig = input.RunConfig,
-        SubAgentRunConfig = input.SubAgentRunConfig
+        SubAgentRunConfigs = input.SubAgentRunConfigs
     };
 
     internal static string FormatNotifications(IReadOnlyList<AgentOperationNotification> notifications)

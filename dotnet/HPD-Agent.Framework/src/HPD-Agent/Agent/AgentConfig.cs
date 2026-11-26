@@ -375,6 +375,10 @@ public class ProviderClientConfig
     [JsonIgnore]
     public IProviderConfig? ProviderConfig { get; set; }
 
+    /// <summary>Identifies a trusted framework-inherited authentication reference.</summary>
+    [JsonIgnore]
+    internal bool AuthenticationIsInherited { get; set; }
+
 }
 
 /// <summary>

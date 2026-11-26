@@ -146,6 +146,39 @@ public class SubAgentRuntimeTests
     }
 
     [Fact]
+    public async Task BuiltAgent_AdmitsStableDeclaredTargetsBeforeInvocation()
+    {
+        await using var agent = await new AgentBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .WithHostAutoApproval()
+            .WithToolHarness<TestIntegrationSubAgents>()
+            .BuildAsync();
+        var catalog = agent.SubAgentDeclarationCatalog;
+        catalog.Should().NotBeNull();
+        var target = SubAgentTarget.Declared<TestIntegrationSubAgents>(
+            nameof(TestIntegrationSubAgents.WeatherExpert));
+        var normalized = SubAgentRunConfigurations.Normalize(
+            [
+                new SubAgentRunConfig { Target = SubAgentTarget.All },
+                new SubAgentRunConfig
+                {
+                    Target = target,
+                    SystemInstructions = new() { Append = "weather-only" }
+                }
+            ],
+            ProviderComposition.Create([]),
+            catalog);
+        var declaration = SubAgentRunConfigurations.ResolveExact(target, catalog);
+
+        normalized.Should().HaveCount(2);
+        declaration.Should().NotBeNull();
+        declaration!.Definition.AgentId.Should().Be("test/weather-expert");
+        declaration.DeclarationIdentity!.MemberName.Should().Be(
+            nameof(TestIntegrationSubAgents.WeatherExpert));
+        declaration.CapabilityId.Value.Should().StartWith("subagent:");
+    }
+
+    [Fact]
     public async Task ExplicitSubAgentRunOverride_IsVisibleToChildHarness()
     {
         var childClient = new FakeChatClient();
@@ -214,7 +247,7 @@ public class SubAgentRuntimeTests
             Messages = [new ChatMessage(ChatRole.User, "Review work.")],
             SessionId = "parent-session",
             ThreadId = "main",
-            SubAgentRunConfig = childRun
+            SubAgentRunConfigs = [childRun]
         }, timeout.Token);
 
         result.Should().NotBeNull();

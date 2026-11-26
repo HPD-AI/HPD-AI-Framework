@@ -460,7 +460,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 ThreadId = _scope.ThreadId,
                 ClientInputId = _queuedPromptBeingSubmitted?.ClientInputId ?? Guid.NewGuid().ToString("N"),
                 RunConfig = runConfig?.RunConfig,
-                SubAgentRunConfig = runConfig?.SubAgentRunConfig
+                SubAgentRunConfigs = runConfig?.SubAgentRunConfigs
             },
             text,
             _queuedPromptBeingSubmitted);

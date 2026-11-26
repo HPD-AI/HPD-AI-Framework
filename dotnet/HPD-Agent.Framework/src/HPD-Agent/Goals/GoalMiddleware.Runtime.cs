@@ -56,7 +56,7 @@ internal sealed partial class GoalMiddleware
     }
 
     private async ValueTask ActivateAndAdmitAsync(ISessionStore store, IAgentEventPublisher publisher,
-        Thread thread, GoalData reserved, AgentRunConfig? runConfig, SubAgentRunConfig? subAgentRunConfig,
+        Thread thread, GoalData reserved, AgentRunConfig? runConfig, IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs,
         string? agentId, Func<GoalContinuationInputEvent, ValueTask<bool>> admit)
     {
         var key = new ThreadKey(thread.SessionId, thread.Id);
@@ -91,7 +91,7 @@ internal sealed partial class GoalMiddleware
                 GoalId = activated.GoalId, ExpectedRevision = activated.Revision,
                 Generation = activated.Continuation!.Generation,
                 SessionId = key.SessionId, ThreadId = key.ThreadId, AgentId = agentId,
-                RunConfig = runConfig, SubAgentRunConfig = subAgentRunConfig
+                RunConfig = runConfig, SubAgentRunConfigs = subAgentRunConfigs
             }).ConfigureAwait(false);
             }
             catch
@@ -162,7 +162,7 @@ internal sealed partial class GoalMiddleware
             }
             catch (ThreadAppendConflictException) { continue; }
             if (result.State.Current is { Continuation: not null } goal)
-                await ActivateAndAdmitAsync(store, publisher, thread, goal, runConfig, source.SubAgentRunConfig, source.AgentId, admit).ConfigureAwait(false);
+                await ActivateAndAdmitAsync(store, publisher, thread, goal, runConfig, source.SubAgentRunConfigs, source.AgentId, admit).ConfigureAwait(false);
             return;
         }
     }

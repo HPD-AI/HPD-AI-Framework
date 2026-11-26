@@ -213,9 +213,9 @@ public abstract record AgentInputEvent
     public AgentRunConfig? RunConfig { get; init; }
 
     /// <summary>
-    /// Per-run configuration applied to every direct subagent invoked while processing this input.
+    /// Per-run shared and exact target configuration for direct subagents invoked while processing this input.
     /// </summary>
-    public SubAgentRunConfig? SubAgentRunConfig { get; init; }
+    public IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs { get; init; }
 
     /// <summary>Identifier of the accepted input execution assigned by the coordinating runtime.</summary>
     public string? ThreadExecutionId { get; init; }

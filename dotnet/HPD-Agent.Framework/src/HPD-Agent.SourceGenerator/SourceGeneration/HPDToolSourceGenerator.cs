@@ -1545,6 +1545,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         var typeName = string.IsNullOrEmpty(toolHarness.Namespace)
             ? toolHarness.ClassName
             : $"{toolHarness.Namespace}.{toolHarness.ClassName}";
+        var ownerIdentity = $"{toolHarness.AssemblyName}:{toolHarness.Namespace}:{toolHarness.ClassName}";
         sb.AppendLine("    /// <summary>Creates the immutable subagent action descriptors declared by this harness.</summary>");
         sb.AppendLine("    public static System.Collections.Generic.IReadOnlyList<global::HPD.Agent.SubAgentActionDescriptor> CreateSubAgentActions(object __instance, IToolMetadata? context, IReadOnlySet<string>? declarations)");
         sb.AppendLine("    {");
@@ -1561,8 +1562,16 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine("            var descriptor = CreateDescriptor(");
             sb.AppendLine($"                {definition},");
-            sb.AppendLine($"                global::HPD.Agent.CapabilityId.Create(@\"generated:{toolHarness.ClassName}.{capability.SubAgentName.Replace("\"", "\"\"")}\"),");
-            sb.AppendLine($"                {capability.RequiresPermission.ToString().ToLowerInvariant()}) with {{ DeclarationMemberName = @\"{capability.MethodName}\" }};");
+            sb.AppendLine($"                global::HPD.Agent.SubAgentDeclarationIdentity.CreateCapabilityId(@\"{ownerIdentity.Replace("\"", "\"\"")}\", @\"{capability.MethodName.Replace("\"", "\"\"")}\"),");
+            sb.AppendLine($"                {capability.RequiresPermission.ToString().ToLowerInvariant()}) with");
+            sb.AppendLine("            {");
+            sb.AppendLine($"                DeclarationMemberName = @\"{capability.MethodName.Replace("\"", "\"\"")}\",");
+            sb.AppendLine("                DeclarationIdentity = new global::HPD.Agent.SubAgentDeclarationIdentity");
+            sb.AppendLine("                {");
+            sb.AppendLine($"                    OwnerHarnessIdentity = @\"{ownerIdentity.Replace("\"", "\"\"")}\",");
+            sb.AppendLine($"                    MemberName = @\"{capability.MethodName.Replace("\"", "\"\"")}\"");
+            sb.AppendLine("                }");
+            sb.AppendLine("            };");
             if (capability.HasDynamicDescription && capability.HasTypedMetadata)
                 sb.AppendLine($"            descriptor = descriptor with {{ Description = Resolve{capability.Name}Description(context) }};");
             else if (!string.IsNullOrEmpty(capability.Description))

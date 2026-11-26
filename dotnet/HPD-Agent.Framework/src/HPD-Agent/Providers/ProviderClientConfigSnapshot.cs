@@ -17,6 +17,7 @@ public static class ProviderClientConfigSnapshot
             ? null
             : new Dictionary<string, string>(source.CustomHeaders, StringComparer.OrdinalIgnoreCase);
         target.ProviderConfig = source.ProviderConfig;
+        target.AuthenticationIsInherited = source.AuthenticationIsInherited;
         CopyFamily(source, target);
         return target;
     }
@@ -182,6 +183,22 @@ public static class ProviderClientConfigSnapshot
     {
         if (value is null)
             return null;
+        if (value is IProviderPortabilityValidator portability)
+        {
+            var result = portability.ValidatePortability();
+            if (!result.IsValid)
+                throw new ClientSetupException(new ClientSetupDiagnostic
+                {
+                    Code = result.Errors.Count == 1
+                        ? result.Errors[0].Code
+                        : "provider.payload_not_portable",
+                    Path = $"clients.{family}.{kind}",
+                    Family = family,
+                    ProviderKey = providerKey,
+                    Message = string.Join("; ", result.Errors.Select(static issue => issue.Message)),
+                    Issues = result.Errors
+                });
+        }
         if (!composition.Serialization.TryGet(providerKey, family, kind, out var contract) || contract is null)
             throw new ClientSetupException(new ClientSetupDiagnostic
             {
@@ -223,7 +240,7 @@ public static class ProviderClientConfigSnapshot
         _ => null
     };
 
-    private static void SetProviderOptions(ProviderClientConfig value, object? options)
+    internal static void SetProviderOptions(ProviderClientConfig value, object? options)
     {
         switch (value)
         {

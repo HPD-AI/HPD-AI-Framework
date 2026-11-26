@@ -316,16 +316,23 @@ internal static class SkillCodeGenerator
         var owner = string.IsNullOrEmpty(ToolHarness.Namespace)
             ? ToolHarness.ClassName
             : $"{ToolHarness.Namespace}.{ToolHarness.ClassName}";
-        var revealIds = ToolHarness.FunctionCapabilities.Select(function => $"generated:{ToolHarness.ClassName}.{function.FunctionName}")
-            .Concat(ToolHarness.SkillCapabilities.Select(skill => $"generated:{owner}:{skill.Name}"))
-            .Concat(ToolHarness.SubAgentCapabilities.Select(agent => $"generated:{ToolHarness.ClassName}.{agent.SubAgentName}"))
-            .Concat(ToolHarness.MultiAgentCapabilities.Select(agent => $"generated:{ToolHarness.ClassName}.{agent.Name}"))
+        var ownerIdentity = $"{ToolHarness.AssemblyName}:{ToolHarness.Namespace}:{ToolHarness.ClassName}";
+        var revealIds = ToolHarness.FunctionCapabilities
+            .Select(function => $"CapabilityId.Create(@\"generated:{ToolHarness.ClassName}.{function.FunctionName}\")")
+            .Concat(ToolHarness.SkillCapabilities
+                .Select(skill => $"CapabilityId.Create(@\"generated:{owner}:{skill.Name}\")"))
+            .Concat(ToolHarness.SubAgentCapabilities.Select(agent =>
+                $"global::HPD.Agent.SubAgentDeclarationIdentity.CreateCapabilityId(" +
+                $"@\"{ownerIdentity.Replace("\"", "\"\"")}\", " +
+                $"@\"{agent.MethodName.Replace("\"", "\"\"")}\")"))
+            .Concat(ToolHarness.MultiAgentCapabilities
+                .Select(agent => $"CapabilityId.Create(@\"generated:{ToolHarness.ClassName}.{agent.Name}\")"))
             .ToArray();
         sb.AppendLine("                        [HPDCapabilityMetadata.AdditionalPropertiesKey] = new HPDCapabilityMetadata");
         sb.AppendLine("                        {");
         sb.AppendLine($"                            Id = CapabilityId.Create(@\"generated:{owner}:harness\"),");
         sb.AppendLine("                            Kind = HPDCapabilityKind.ToolHarnessActivation,");
-        sb.AppendLine($"                            Reveals = System.Collections.Immutable.ImmutableArray.Create<CapabilityId>({string.Join(", ", revealIds.Select(id => $"CapabilityId.Create(@\"{id}\")"))})");
+        sb.AppendLine($"                            Reveals = System.Collections.Immutable.ImmutableArray.Create<CapabilityId>({string.Join(", ", revealIds)})");
         sb.AppendLine("                        },");
         sb.AppendLine("                        [\"IsContainer\"] = true,");
         sb.AppendLine("                        [\"IsToolHarnessContainer\"] = true,");

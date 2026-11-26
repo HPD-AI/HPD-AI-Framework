@@ -15,6 +15,8 @@ internal sealed class EffectiveProviderClientConfigResolver
     public EffectiveProviderClientConfigResolver(ProviderComposition composition) =>
         _composition = composition ?? throw new ArgumentNullException(nameof(composition));
 
+    internal ProviderComposition Composition => _composition;
+
     /// <summary>Resolves one family without acquiring credentials or performing network work.</summary>
     public EffectiveProviderClientConfig Resolve(
         AgentConfig agent,
@@ -173,6 +175,115 @@ internal sealed class EffectiveProviderClientConfigResolver
         var provenance = ImmutableDictionary.CreateBuilder<string, ProviderConfigurationLayer>(StringComparer.Ordinal);
         ApplyFamilyFields(childOverlay, result, provenance, ProviderConfigurationLayer.Run);
         return result;
+    }
+
+    /// <summary>Restores one fully resolved provider selection to portable authoring form.</summary>
+    internal ProviderClientConfig ToAuthoringConfig(EffectiveProviderClientConfig effective)
+    {
+        ArgumentNullException.ThrowIfNull(effective);
+        var target = CreateFamilyConfig(effective.Family);
+        target.Provider = new ProviderReference
+        {
+            Key = effective.Provider.Backend.ProviderKey,
+            Backend = effective.Provider.Backend.BackendKey,
+            Authentication = ProviderClientConfigSnapshot.CloneAuthentication(
+                effective.Provider.Authentication.Configuration)
+        };
+        target.ModelName = effective.ModelName;
+        target.Endpoint = effective.Endpoint?.AbsoluteUri;
+        target.CustomHeaders = effective.CustomHeaders.Count == 0
+            ? null
+            : new Dictionary<string, string>(effective.CustomHeaders, StringComparer.OrdinalIgnoreCase);
+        target.ProviderConfig = RestorePayload(
+            effective.Provider.Backend.ProviderKey,
+            effective.ProviderConfiguration,
+            effective.Family,
+            ProviderPayloadKind.Configuration) as IProviderConfig;
+        ProviderClientConfigSnapshot.SetProviderOptions(target, RestorePayload(
+            effective.Provider.Backend.ProviderKey,
+            effective.FamilyOperation,
+            effective.Family,
+            ProviderPayloadKind.OperationOptions));
+
+        var defaults = effective.FamilyDefaults;
+        switch (target)
+        {
+            case ChatClientConfig chat:
+                chat.Temperature = defaults.Temperature;
+                chat.TopP = defaults.TopP;
+                chat.TopK = defaults.TopK;
+                chat.MaxOutputTokens = defaults.MaxOutputTokens;
+                chat.FrequencyPenalty = defaults.FrequencyPenalty;
+                chat.PresencePenalty = defaults.PresencePenalty;
+                chat.Seed = defaults.Seed;
+                chat.StopSequences = defaults.StopSequences.IsDefault ? null : defaults.StopSequences.ToArray();
+                chat.Reasoning = defaults.ReasoningEffort is null && defaults.ReasoningOutput is null
+                    ? null
+                    : new ReasoningOptions
+                    {
+                        Effort = defaults.ReasoningEffort,
+                        Output = defaults.ReasoningOutput
+                    };
+                break;
+            case RealtimeClientConfig realtime:
+                realtime.Voice = defaults.VoiceId;
+                realtime.MaxOutputTokens = defaults.MaxOutputTokens;
+                realtime.OutputModalities = defaults.OutputModalities.IsDefault
+                    ? null
+                    : defaults.OutputModalities.ToArray();
+                realtime.OutputAudioFormat = defaults.MediaType is null && defaults.SampleRate is null
+                    ? null
+                    : new RealtimeAudioFormatRunConfig
+                    {
+                        MediaType = defaults.MediaType,
+                        SampleRate = defaults.SampleRate
+                    };
+                realtime.Transcription = defaults.TranscriptionModel is null &&
+                    defaults.TranscriptionLanguage is null &&
+                    defaults.TranscriptionPrompt is null
+                    ? null
+                    : new RealtimeTranscriptionRunConfig
+                    {
+                        ModelName = defaults.TranscriptionModel,
+                        SpeechLanguage = defaults.TranscriptionLanguage,
+                        Prompt = defaults.TranscriptionPrompt
+                    };
+                break;
+            case ImageGenerationClientConfig image:
+                image.Count = defaults.Count;
+                image.StreamingCount = defaults.StreamingCount;
+                image.MediaType = defaults.MediaType;
+                image.ImageSize = defaults.Width is null && defaults.Height is null
+                    ? null
+                    : new ImageSizeRunConfig
+                    {
+                        Width = defaults.Width ?? 0,
+                        Height = defaults.Height ?? 0
+                    };
+                break;
+            case EmbeddingsClientConfig embeddings:
+                embeddings.Dimensions = defaults.Dimensions;
+                break;
+            case TextToSpeechClientConfig tts:
+                tts.VoiceId = defaults.VoiceId;
+                tts.Language = defaults.Language;
+                tts.AudioFormat = defaults.AudioFormat;
+                tts.Speed = defaults.Speed;
+                tts.Pitch = defaults.Pitch;
+                tts.Volume = defaults.Volume;
+                break;
+            case SpeechToTextClientConfig stt:
+                stt.SpeechLanguage = defaults.SpeechLanguage;
+                stt.SpeechSampleRate = defaults.SampleRate;
+                stt.TextLanguage = defaults.TextLanguage;
+                break;
+            case HostedFilesClientConfig files:
+                files.Scope = defaults.Scope;
+                files.Purpose = defaults.Purpose;
+                files.Limit = defaults.Limit;
+                break;
+        }
+        return target;
     }
 
     private static void ApplyFamilyFields(
@@ -361,6 +472,36 @@ internal sealed class EffectiveProviderClientConfigResolver
             CanonicalPayload = ImmutableArray.Create(bytes),
             Fingerprint = Convert.ToHexString(SHA256.HashData(bytes))
         };
+    }
+
+    private object? RestorePayload(
+        string providerKey,
+        ProviderPayloadSnapshot snapshot,
+        ProviderClientFamily family,
+        ProviderPayloadKind kind)
+    {
+        if (snapshot.ContractId == "none")
+            return null;
+        if (!_composition.Serialization.TryGet(providerKey, family, kind, out var contract) ||
+            contract is null)
+            throw Error("ProviderPayloadContractMismatch", $"clients.{family}.{kind}",
+                $"Provider '{providerKey}' has no payload contract for family '{family}' and kind '{kind}'.");
+        if (!string.Equals(contract.RuntimeType.FullName, snapshot.ContractId, StringComparison.Ordinal))
+            throw Error("ProviderPayloadContractMismatch", $"clients.{family}.{kind}",
+                $"Provider payload contract '{snapshot.ContractId}' does not match the registered contract " +
+                $"'{contract.RuntimeType.FullName}' for provider '{providerKey}' and family '{family}'.");
+        var value = JsonSerializer.Deserialize(
+            snapshot.CanonicalPayload.AsSpan(),
+            contract.JsonTypeInfo)
+            ?? throw Error("ProviderPayloadInvalid", $"clients.{family}.{kind}",
+                $"Provider payload contract '{providerKey}' could not be restored.");
+        var validation = contract.Validate(value);
+        if (!validation.IsValid)
+            throw Error(
+                validation.Errors.Count == 1 ? validation.Errors[0].Code : "ProviderPayloadInvalid",
+                $"clients.{family}.{kind}",
+                string.Join("; ", validation.Errors.Select(static issue => issue.Message)));
+        return value;
     }
 
     private bool IsCompatible(ProviderReference? selection, ProviderBackendIdentity selected) =>

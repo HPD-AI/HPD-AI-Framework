@@ -66,7 +66,7 @@ internal static class ReflectionToolFactory
             FunctionResult: GetStringProperty(collapseAttribute, "FunctionResult"),
             SystemPrompt: GetStringProperty(collapseAttribute, "SystemPrompt"),
             FunctionNames: methods.Select(GetCapabilityName).ToArray(),
-            StableIdentity: $"{toolharnessType.Assembly.GetName().Name}:{toolharnessType.FullName ?? toolharnessType.Name}",
+            StableIdentity: SubAgentDeclarationIdentity.OwnerIdentity(toolharnessType),
             Activate: _ => Activator.CreateInstance(toolharnessType)
                 ?? throw new InvalidOperationException($"Could not create toolharness '{toolharnessType.Name}'."),
             Middleware: RejectReflectionMiddleware(collapseAttribute, eagerMiddlewareAttribute),
@@ -88,6 +88,7 @@ internal static class ReflectionToolFactory
             return new SubAgentActionDescriptor
             {
                 ParentToolHarness = parentToolHarness,
+                DeclarationMemberName = method.Name,
                 RequiresToolHarnessActivation = requiresToolHarnessActivation,
                 Action = definition.Name,
                 Description = definition.Description,
