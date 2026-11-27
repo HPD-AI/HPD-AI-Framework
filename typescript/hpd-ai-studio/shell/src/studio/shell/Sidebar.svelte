@@ -4,10 +4,13 @@
   let { runtime, state }: { runtime: StudioShellRuntime; state: StudioShellState } = $props();
 
   const moduleLabels: Readonly<Record<string, string>> = Object.freeze({
-    agents: 'HPD Agent Studio',
-    base: 'HPD Base Studio',
-    graph: 'HPD Graph Studio',
-    gateway: 'HPD Gateway Studio'
+    agents: 'Agent',
+    auth: 'Auth',
+    base: 'Base',
+    gateway: 'Gateway',
+    graph: 'Graph',
+    ml: 'ML',
+    rag: 'RAG'
   });
   const areaOrder: readonly StudioArea[] = ['overview', 'data', 'operations', 'automations', 'subjects', 'search', 'security', 'infrastructure', 'diagnostics'];
   let activeModuleId = $derived(state.route?.route.page.moduleId ?? '');
@@ -22,14 +25,9 @@
     return [{
       moduleId: module.moduleId,
       path: stablePath(page)!,
-      label: moduleLabels[module.moduleId] ?? `${titleCase(module.moduleId)} Studio`
+      label: moduleLabels[module.moduleId] ?? titleCase(module.moduleId)
     }];
   }));
-  let activeModule = $derived(modules.find(item => item.moduleId === activeModuleId) ?? {
-    moduleId: activeModuleId,
-    path: '/',
-    label: moduleLabels[activeModuleId] ?? (activeModuleId ? `${titleCase(activeModuleId)} Studio` : 'HPD Studio')
-  });
   let activeHome = $derived(
     modules.find(item => item.moduleId === activeModuleId)?.path ??
     modules.find(item => item.moduleId === 'agents')?.path ??
@@ -80,33 +78,48 @@
   }
 </script>
 
+{#snippet mark(size: number)}
+  <svg class="shrink-0" width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+    <rect x="1" y="6" width="8" height="10" rx="2.5" fill="var(--studio-mark-ink)" />
+    <rect x="1" y="18" width="8" height="9" rx="2.5" fill="var(--studio-mark-ink)" />
+    <rect x="19" y="1" width="8" height="12" rx="2.5" fill="var(--studio-mark-ink)" />
+    <rect x="19" y="15" width="8" height="12" rx="2.5" fill="var(--studio-mark-ink)" />
+    <rect x="10" y="12.5" width="8" height="7" rx="2.2" fill="var(--studio-module-mark)" />
+  </svg>
+{/snippet}
+
 <aside class="studio-task-navigation bg-studio-nav text-studio-nav-ink">
-  <button class="flex items-center gap-3 text-left text-inherit" type="button" onclick={() => runtime.navigate(activeHome)}>
-    <span class="grid size-9 place-items-center rounded-studio-sm bg-studio-brand text-studio-nav font-extrabold">H</span>
-    <span class="min-w-0"><strong class="studio-truncate block text-base font-extrabold">{activeModule.label}</strong>
-      <small class="studio-truncate mt-0.5 block text-xs text-studio-nav-muted">{state.bootstrap?.mode === 'inspect' ? 'Inspect' : 'Operate'}</small></span>
+  <button class="flex items-center gap-2.5 px-2 text-left text-inherit" type="button" onclick={() => runtime.navigate(activeHome)}>
+    <span class="flex" style="--studio-module-mark: var(--studio-brand)">{@render mark(20)}</span>
+    <strong class="studio-truncate text-sm font-semibold tracking-tight">HPD AI Studio</strong>
   </button>
-  <nav class="studio-nav-divider studio-task-area-list pt-4" aria-label={`${activeModule.label} navigation`}>
-    {#each activeSections as item (item.path)}
-      <button class="studio-nav-item text-left" type="button" onclick={() => runtime.navigate(item.path)}
-        aria-current={activePageId === ('pageId' in item ? item.pageId : '') ||
-          state.route?.route.page.area === ('area' in item ? item.area : '') ? 'page' : undefined}>{item.label}</button>
+  <nav class="grid gap-0.5" aria-label="Frameworks">
+    <span class="studio-label-on-nav px-2 pb-1.5">Frameworks</span>
+    {#each modules as item (item.moduleId)}
+      {@const current = item.moduleId === activeModuleId}
+      <div data-module-id={item.moduleId}>
+        <button class={['studio-nav-item w-full gap-2.5 text-left', current && 'bg-studio-nav-active font-semibold text-studio-nav-ink']}
+          type="button" aria-expanded={current} onclick={() => runtime.navigate(item.path)}>
+          {@render mark(16)}<span class="studio-truncate">{item.label}</span>
+        </button>
+        {#if current && activeSections.length > 0}
+          <div class="ml-[1.375rem] mt-0.5 mb-2 grid border-l border-studio-nav-line pl-1.5" aria-label={`${item.label} pages`} role="group">
+            {#each activeSections as section (section.path)}
+              <button class="studio-nav-item text-left" type="button" onclick={() => runtime.navigate(section.path)}
+                aria-current={activePageId === ('pageId' in section ? section.pageId : '') ||
+                  state.route?.route.page.area === ('area' in section ? section.area : '') ? 'page' : undefined}>{section.label}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
     {/each}
   </nav>
-  {#if modules.length > 0}
-    <nav class="studio-nav-divider grid gap-1 pt-4" aria-label="Studio modules">
-      <span class="studio-label-on-nav px-3">AI Studio</span>
-      {#each modules as item (item.moduleId)}
-        <button class="studio-nav-item text-left" type="button" onclick={() => runtime.navigate(item.path)}
-          aria-current={state.route?.route.page.moduleId === item.moduleId ? 'page' : undefined}>{item.label}</button>
-      {/each}
-    </nav>
-  {/if}
   {#if state.quarantinedModuleIds.length > 0}
-    <p class="studio-text-safe text-xs text-studio-nav-muted" role="status">{state.quarantinedModuleIds.length} optional module unavailable</p>
+    <p class="studio-text-safe px-2 text-xs text-studio-nav-muted" role="status">{state.quarantinedModuleIds.length} optional module unavailable</p>
   {/if}
-  <section class="studio-nav-divider mt-auto grid gap-2 pt-4" aria-label="Authentication session">
-    <span class="studio-label-on-nav">Session</span><span class="text-xs text-studio-nav-muted">Authenticated generation {state.session.principalGeneration}</span>
-    <button class="studio-nav-control text-left" type="button" onclick={() => runtime.authentication.beginSignOut()}>Sign out</button>
-  </section>
+  <div class="studio-nav-divider mt-auto flex items-center gap-2 px-2 pt-3 text-xs text-studio-nav-muted" aria-label="Session">
+    <span class="studio-truncate">{state.bootstrap?.mode === 'inspect' ? 'Inspect mode' : 'Operate mode'}</span>
+    <button class="ml-auto rounded-studio-sm px-1.5 py-1 hover:bg-studio-nav-raised hover:text-studio-nav-ink" type="button"
+      onclick={() => runtime.authentication.beginSignOut()}>Sign out</button>
+  </div>
 </aside>

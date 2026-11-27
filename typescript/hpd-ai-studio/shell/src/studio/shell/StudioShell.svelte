@@ -5,7 +5,7 @@
   let { runtime, state, main }: { runtime: StudioShellRuntime; state: StudioShellState; main?: Snippet<[StudioShellState]> } = $props();
 </script>
 
-<div class="studio-shell-layout bg-studio-bg text-studio-ink">
+<div class="studio-shell-layout bg-studio-bg text-studio-ink" data-module-id={state.route?.route.page.moduleId ?? ''}>
   <a class="studio-skip-link" href="#studio-main">Skip to workspace</a>
   {#if state.kind === 'ready'}<Sidebar {runtime} {state} />{/if}
   <section id="studio-main" tabindex="-1" class="studio-shell-main"

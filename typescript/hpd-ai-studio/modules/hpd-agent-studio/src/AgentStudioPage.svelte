@@ -1020,6 +1020,34 @@
     return Number.isNaN(parsed.valueOf()) ? raw : parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
+  function when(value: unknown): string {
+    const raw = text(value);
+    if (!raw) return "";
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.valueOf())) return raw;
+    const seconds = Math.round((Date.now() - parsed.valueOf()) / 1000);
+    if (seconds >= 0 && seconds < 45) return "Just now";
+    if (seconds >= 0 && seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+    if (seconds >= 0 && seconds < 86400) return `${Math.round(seconds / 3600)} h ago`;
+    return parsed.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function duration(value: unknown): string {
+    const ms = typeof value === "number" ? value : Number(value);
+    if (value === null || value === undefined || Number.isNaN(ms)) return "—";
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
+    return `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
+  }
+
+  function count(value: unknown): string {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === null || value === undefined || Number.isNaN(n)) return "—";
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
+    return n.toLocaleString();
+  }
+
   function messageOptionLabel(message: { role: unknown; text: unknown }): string {
     const role = transcriptRole(message.role);
     const summary = text(message.text).replace(/\s+/gu, " ").slice(0, 56);
@@ -1332,7 +1360,7 @@
 
     {#if commandKind !== "closed"}
       <StudioPanel title="Reviewed destructive command"
-        description="The command target, current authority, preview scope, and acknowledgement are checksum-bound.">
+        description="Check the change before you apply it.">
         <div class="flex flex-wrap gap-2">
           <StudioStatusBadge tone={commandKind === "review" ? "warning" : commandKind === "confirmed" || commandKind === "duplicate" ? "success" : commandKind === "failed" || commandKind === "freshAuthenticationUnsupported" ? "danger" : "info"}>
             {commandKind}
@@ -1383,16 +1411,15 @@
   {/snippet}
 
   <div class="mx-auto grid w-full max-w-[96rem] gap-5">
-    <StudioPageHeader eyebrow="HPD Agent Studio" title={title()}
-      description="Runtime authority remains in the Agent host. Studio projects only the disclosed Agent, session, thread and capability evidence.">
+    <StudioPageHeader title={title()}>
       {#snippet actions()}
         {#if pageId === "agent.catalog"}
           <StudioButton variant="primary" type="button"
             onclick={() => location.assign("/studio/operations/agent-creation")}>+ New Agent</StudioButton>
         {/if}
-        <StudioStatusBadge tone={phase === "ready" ? "success" : phase === "failed" ? "danger" : "warning"}>
-          {phase === "ready" ? "Current" : phase === "failed" ? "Unavailable" : "Loading"}
-        </StudioStatusBadge>
+        {#if phase !== "ready"}
+          <StudioStatusBadge tone={phase === "failed" ? "danger" : "neutral"}>{phase === "failed" ? "Unavailable" : "Loading"}</StudioStatusBadge>
+        {/if}
       {/snippet}
     </StudioPageHeader>
 
@@ -1429,7 +1456,7 @@
                   {/each}
                 </div>
               {:else}
-                <p class="text-body-sm text-studio-muted">No saved views for this section. Saving stores the current URL scope on this device for this principal generation.</p>
+                <p class="text-body-sm text-studio-muted">No saved views yet. Saved views are kept in this browser.</p>
               {/if}
             </div>
           </div>
@@ -1454,7 +1481,7 @@
             <tr class="border-b border-studio-line">
               <td class="p-3 font-semibold">{text(item.name)}</td>
               <td class="studio-text-safe p-3 font-mono text-xs">{text(item.id)}</td>
-              <td class="p-3 text-studio-muted">{text(item.updatedAt)}</td>
+              <td class="p-3 text-studio-muted">{when(item.updatedAt)}</td>
               <td class="p-3 text-right"><a class="studio-button studio-button-sm" href={agentLink(item.resourceToken)}>Open</a></td>
             </tr>
           {/each}</tbody>
@@ -1468,8 +1495,8 @@
           <span class="studio-badge">{text((payload as Record<string, unknown>)?.id)}</span>
         </div>
         <dl class="grid gap-2 text-sm md:grid-cols-2">
-          <div><dt class="studio-label">Created</dt><dd>{text((payload as Record<string, unknown>)?.createdAt)}</dd></div>
-          <div><dt class="studio-label">Updated</dt><dd>{text((payload as Record<string, unknown>)?.updatedAt)}</dd></div>
+          <div><dt class="studio-label">Created</dt><dd>{when((payload as Record<string, unknown>)?.createdAt)}</dd></div>
+          <div><dt class="studio-label">Updated</dt><dd>{when((payload as Record<string, unknown>)?.updatedAt)}</dd></div>
           <div><dt class="studio-label">ToolHarnesses</dt><dd>{Array.isArray((payload as Record<string, any>)?.config?.toolHarnesses) ? (payload as Record<string, any>).config.toolHarnesses.length : 0}</dd></div>
           <div><dt class="studio-label">Instructions</dt><dd class="truncate">{text((payload as Record<string, any>)?.config?.systemInstructions)}</dd></div>
         </dl>
@@ -1493,7 +1520,7 @@
       {/if}
 
       <div class="grid gap-4 md:grid-cols-[minmax(9rem,0.7fr)_minmax(11rem,0.9fr)_minmax(15rem,1.5fr)]">
-        <StudioPanel title="Sessions" description="Only sessions containing this Agent's threads are disclosed.">
+        <StudioPanel title="Sessions" description="Sessions that include this agent.">
           <label class="grid gap-1 text-body-sm font-semibold">
             Current session
             <select class="studio-input" value={selectedSessionId} onchange={chooseSession} disabled={workspaceBusy}>
@@ -1504,7 +1531,7 @@
           </label>
           {#if selectedSession}
             <dl class="grid gap-2 text-body-sm">
-              <div><dt class="studio-label">Last activity</dt><dd>{text(selectedSession.lastActivity) || "Unavailable"}</dd></div>
+              <div><dt class="studio-label">Last activity</dt><dd>{when(selectedSession.lastActivity) || "Unavailable"}</dd></div>
               <div><dt class="studio-label">Threads</dt><dd>{text(selectedSession.threadCount) || String(sessionThreads.length)}</dd></div>
             </dl>
           {:else}
@@ -1514,7 +1541,7 @@
             onclick={() => void createWorkspaceSession()}>New session</StudioButton>
         </StudioPanel>
 
-        <StudioPanel title="Threads" description="Root and durable subagent threads remain in the selected session.">
+        <StudioPanel title="Threads" description="Main and subagent threads in this session.">
           <div class="grid gap-2">
             {#each sessionThreads as thread (text(thread.id))}
               <button type="button" disabled={workspaceBusy}
@@ -1570,7 +1597,7 @@
 
         <div class="grid content-start gap-4">
           <StudioPanel title={selectedThread ? `${text(selectedThread.name)} conversation` : "Conversation"}
-            description="Durable transcript messages and the current journal cursor are refreshed from the canonical thread history.">
+           >
             <div class="flex flex-wrap gap-2">
               <StudioStatusBadge tone={activityPhase === "live" ? "success" : activityPhase === "failed" ? "danger" : "warning"}>
                 {activityPhase === "live" ? "Live" : activityPhase === "failed" ? "Live updates unavailable" : "Connecting"}
@@ -1632,7 +1659,7 @@
 
           {#if pendingRequests.length > 0}
             <StudioPanel title={`Pending requests · ${pendingRequests.length}`}
-              description="Responses are bound to the exact durable request and current thread execution.">
+              description="Answer the agent's pending request.">
               <div class="grid gap-4">
                 {#each pendingRequests as request (request.requestId)}
                   {#if request.kind === "permission"}
@@ -1798,7 +1825,7 @@
             </StudioPanel>
           {/if}
 
-          <StudioPanel title="Submit input" description="Text is submitted through the same public hosted-runtime input contract used by the Agent API.">
+          <StudioPanel title="Submit input">
             <label class="grid gap-1 text-body-sm font-semibold">
               Message
               <textarea class="studio-input min-h-40" bind:value={messageText} maxlength="32768"
@@ -1822,7 +1849,7 @@
           </StudioPanel>
 
           <StudioPanel title={selectedThread ? `${text(selectedThread.name)} executions` : "Executions"}
-            description="Execution evidence stays bound to this Agent, session, and thread.">
+           >
             <div class="grid max-h-80 gap-2 overflow-y-auto">
               {#each threadExecutions as item (text(item.id))}
                 {@const execution = readExecution(item)[0]}
@@ -1832,7 +1859,7 @@
                       <strong class="font-mono text-xs">{execution.id}</strong>
                       <StudioStatusBadge tone={execution.state.toLowerCase() === "completed" ? "success" : execution.state.toLowerCase() === "failed" ? "danger" : execution.state.toLowerCase() === "cancelled" ? "neutral" : "warning"}>{execution.state}</StudioStatusBadge>
                     </div>
-                    <p class="text-body-sm text-studio-muted">{execution.startedAt || "Start unavailable"} → {execution.finishedAt || "In progress"}</p>
+                    <p class="text-body-sm text-studio-muted">{when(execution.startedAt) || "Start unavailable"} → {when(execution.finishedAt) || "In progress"}</p>
                     <StudioButton class="justify-self-start" size="small"
                       onclick={() => location.assign(studioLink("agent-executions", execution.resourceToken))}>Inspect execution</StudioButton>
                   </article>
@@ -1853,7 +1880,7 @@
     {:else if pageId === "agent.configuration"}
       {#if configurationProjection}
         <StudioPanel title={`Configuration layers · ${configurationProjection.name || configurationProjection.agentId}`}
-          description="Stored definition, host customization, and invocation overrides remain explicitly separate.">
+          description="The stored definition, host changes and per-run overrides, kept separate.">
           <div class="flex flex-wrap gap-2">
             <StudioStatusBadge tone={configurationProjection.preflightState === "valid" ? "success" : configurationProjection.preflightState === "invalid" ? "danger" : "warning"}>
               Preflight: {configurationProjection.preflightState}
@@ -1873,7 +1900,7 @@
             {/each}
           </div>
         </StudioPanel>
-        <StudioPanel title="Effective stored values" description="Portable definition values currently resolved before host construction customization.">
+        <StudioPanel title="Effective stored values" description="Values resolved from the stored definition.">
           <dl class="grid gap-2 text-body-sm md:grid-cols-2 xl:grid-cols-4">
             <div><dt class="studio-label">Name</dt><dd>{configurationProjection.name || "Unavailable"}</dd></div>
             <div><dt class="studio-label">Max Agentic iterations</dt><dd>{configurationProjection.maxAgenticIterations}</dd></div>
@@ -1885,7 +1912,7 @@
             <p class="studio-text-safe mt-1 whitespace-pre-wrap text-body">{configurationProjection.systemInstructions || "No system instructions are stored."}</p>
           </div>
         </StudioPanel>
-        <StudioPanel title="ToolHarness references" description="Only portable references and generated configuration metadata are shown.">
+        <StudioPanel title="ToolHarness references">
           <div class="grid gap-2">
             {#each configurationProjection.toolHarnesses as reference (reference.name)}
               <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
@@ -1909,7 +1936,7 @@
             {/each}
           </div>
         </StudioPanel>
-        <StudioPanel title="Configuration preflight" description="Stored-config validation and construction-critical declarations checked before any write command is enabled.">
+        <StudioPanel title="Configuration preflight" description="Checks that must pass before you can save.">
           <div class="grid gap-2">
             {#each configurationProjection.checks as check (check.id)}
               <article class="flex flex-wrap items-start justify-between gap-3 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
@@ -1932,7 +1959,7 @@
         <StudioNotice tone="warning" title="Reviewed configuration updates">
           <p>A draft cannot be saved directly. Server preflight and a checksum-bound semantic review must both pass before the PATCH command is enabled.</p>
         </StudioNotice>
-        <StudioPanel title="Draft preflight" description="Run the server's strict binding, AgentConfig validation, ToolHarness declaration, provider-composition, and run-override checks without persisting.">
+        <StudioPanel title="Draft preflight" description="Validate the draft on the server without saving it.">
           <label class="grid gap-1 text-body-sm font-semibold">
             Draft AgentConfig JSON
             <textarea class="studio-input min-h-[30rem] font-mono text-code" spellcheck="false"
@@ -1978,7 +2005,7 @@
         </StudioPanel>
         {#if commandKind !== "closed"}
           <StudioPanel title="Reviewed PATCH"
-            description="This review is bound to the current Agent authority, current stored configuration, and the exact submitted draft.">
+            description="Review the change before saving.">
             <div class="flex flex-wrap gap-2">
               <StudioStatusBadge tone={commandKind === "review" ? "warning" : commandKind === "confirmed" || commandKind === "duplicate" ? "success" : commandKind === "failed" ? "danger" : "info"}>
                 {commandKind}
@@ -2103,7 +2130,7 @@
           </div>
 
           <div class="grid content-start gap-4">
-            <StudioPanel title="Construction contract" description="Generated settings, dependency resolution, metadata, and visibility declarations.">
+            <StudioPanel title="Construction contract">
               <div class="flex flex-wrap gap-2">
                 <StudioStatusBadge tone={harness.settings.available ? "success" : "neutral"}>{harness.settings.available ? "Typed settings" : "No settings contract"}</StudioStatusBadge>
                 <StudioStatusBadge>{harness.settings.supportsRunOverrides ? "Run overrides" : "Construction only"}</StudioStatusBadge>
@@ -2121,7 +2148,7 @@
               <p class="text-body-sm text-studio-muted">Metadata: {harness.metadata.typed ? harness.metadata.type : "No typed metadata contract"}</p>
             </StudioPanel>
 
-            <StudioPanel title="Dependencies" description="Resolution is disclosed without returning dependency instances or secrets.">
+            <StudioPanel title="Dependencies">
               {#each harness.dependencies as dependency}
                 <div class="border-b border-studio-line py-2 last:border-b-0">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2136,7 +2163,7 @@
               {/each}
             </StudioPanel>
 
-            <StudioPanel title="Middleware" description="Eager and expansion-gated execution middleware in declared order.">
+            <StudioPanel title="Middleware" description="Middleware in the order it runs.">
               {#each harness.middleware as middleware}
                 <div class="border-b border-studio-line py-2 last:border-b-0">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2151,7 +2178,7 @@
               {/each}
             </StudioPanel>
 
-            <StudioPanel title="Visibility" description="Collapsing affects model visibility, not the persisted declaration.">
+            <StudioPanel title="Visibility" description="Collapsed tools stay hidden from the model until expanded.">
               <div class="flex flex-wrap gap-2">
                 <StudioStatusBadge tone={harness.collapsed ? "warning" : "success"}>{harness.collapsed ? "Collapsed" : "Direct"}</StudioStatusBadge>
                 <StudioStatusBadge>{harness.configuredFunctions.length} selected filters</StudioStatusBadge>
@@ -2195,7 +2222,7 @@
         <table class="w-full border-collapse text-left text-sm">
           <thead><tr class="border-b border-studio-line"><th class="p-3">Session</th><th class="p-3">Created</th><th class="p-3">Last activity</th><th class="p-3"></th></tr></thead>
           <tbody>{#each rows(payload) as item}
-            <tr class="border-b border-studio-line"><td class="studio-text-safe p-3 font-mono text-xs">{text(item.id)}</td><td class="p-3">{text(item.createdAt)}</td><td class="p-3">{text(item.lastActivity)}</td><td class="p-3 text-right"><a class="studio-button studio-button-sm" href={`/studio/operations/sessions/${encodeURIComponent(text(item.resourceToken))}`}>Open</a></td></tr>
+            <tr class="border-b border-studio-line"><td class="studio-text-safe p-3 font-mono text-xs">{text(item.id)}</td><td class="p-3 whitespace-nowrap">{when(item.createdAt)}</td><td class="p-3 whitespace-nowrap">{when(item.lastActivity)}</td><td class="p-3 text-right"><a class="studio-button studio-button-sm whitespace-nowrap" href={`/studio/operations/sessions/${encodeURIComponent(text(item.resourceToken))}`}>Open</a></td></tr>
           {/each}</tbody>
         </table>
       </section>
@@ -2207,11 +2234,11 @@
             <StudioStatusBadge>{sessionProjection.threads.filter(item => item.kind === "SubAgent").length} subagent threads</StudioStatusBadge>
           </div>
           <dl class="grid gap-2 text-body-sm md:grid-cols-2">
-            <div><dt class="studio-label">Created</dt><dd>{sessionProjection.createdAt || "Unavailable"}</dd></div>
-            <div><dt class="studio-label">Last activity</dt><dd>{sessionProjection.lastActivity || "Unavailable"}</dd></div>
+            <div><dt class="studio-label">Created</dt><dd>{when(sessionProjection.createdAt) || "Unavailable"}</dd></div>
+            <div><dt class="studio-label">Last activity</dt><dd>{when(sessionProjection.lastActivity) || "Unavailable"}</dd></div>
           </dl>
         </StudioPanel>
-        <StudioPanel title="Thread hierarchy" description="Root and subagent work remain durable threads within the same session.">
+        <StudioPanel title="Thread hierarchy" description="Main and subagent threads in this session.">
           <div class="grid gap-2">
             {#each sessionProjection.threads as item (item.id)}
               <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -2239,7 +2266,7 @@
       {/if}
     {:else if pageId === "thread.detail"}
       {#if threadProjection}
-        <StudioPanel title={threadProjection.name} description="Durable thread transcript, ownership, and execution scope.">
+        <StudioPanel title={threadProjection.name}>
           <div class="flex flex-wrap gap-2">
             <StudioStatusBadge tone={threadProjection.kind === "SubAgent" ? "warning" : "info"}>{threadProjection.kind}</StudioStatusBadge>
             <StudioStatusBadge>{threadProjection.state}</StudioStatusBadge>
@@ -2249,11 +2276,11 @@
           <dl class="grid gap-2 text-body-sm md:grid-cols-2">
             <div><dt class="studio-label">Session</dt><dd class="font-mono">{threadProjection.sessionId}</dd></div>
             <div><dt class="studio-label">Parent thread</dt><dd class="font-mono">{threadProjection.parentThreadId ?? "Root thread"}</dd></div>
-            <div><dt class="studio-label">Last activity</dt><dd>{threadProjection.lastActivity || "Unavailable"}</dd></div>
+            <div><dt class="studio-label">Last activity</dt><dd>{when(threadProjection.lastActivity) || "Unavailable"}</dd></div>
           </dl>
         </StudioPanel>
         {#if threadProjection.children.length > 0}
-          <StudioPanel title="Subagent threads" description="Durable child threads grouped with the delegation invocation.">
+          <StudioPanel title="Subagent threads" description="Threads created by delegation.">
             <div class="grid gap-2 md:grid-cols-2">
               {#each threadProjection.children as child (child.id)}
                 <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
@@ -2265,13 +2292,13 @@
             </div>
           </StudioPanel>
         {/if}
-        <StudioPanel title="Executions" description="Executions remain attached to this exact Agent, session, and thread.">
+        <StudioPanel title="Executions">
           <div class="grid gap-2">
             {#each threadProjection.executions as item (item.id)}
               <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3 md:grid-cols-[minmax(0,1fr)_auto]">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2"><strong class="font-mono">{item.id}</strong><StudioStatusBadge tone={item.state === "Completed" ? "success" : item.state === "Failed" ? "danger" : "warning"}>{item.state}</StudioStatusBadge></div>
-                  <p class="mt-1 text-body-sm text-studio-muted">{item.startedAt || "Start unavailable"} → {item.finishedAt || "Finish unavailable"} · {item.durationMs} ms</p>
+                  <p class="mt-1 text-body-sm text-studio-muted">{when(item.startedAt) || "Start unavailable"} → {when(item.finishedAt) || "Finish unavailable"} · {duration(item.durationMs)}</p>
                 </div>
                 <StudioButton class="justify-self-start" size="small" onclick={() => location.assign(studioLink("agent-executions", item.resourceToken))}>Inspect execution</StudioButton>
               </article>
@@ -2286,11 +2313,11 @@
       {/if}
     {:else if pageId === "execution.detail"}
       {#if executionProjection}
-        <StudioPanel title={`Execution ${executionProjection.id}`} description="One admitted runtime execution with exact scope and selected capability evidence.">
+        <StudioPanel title={`Execution ${executionProjection.id}`}>
           <div class="flex flex-wrap gap-2">
             <StudioStatusBadge tone={executionProjection.state === "Completed" ? "success" : executionProjection.state === "Failed" ? "danger" : "warning"}>{executionProjection.state}</StudioStatusBadge>
             <StudioStatusBadge tone={permissionTone(executionProjection.permission.kind)}>Permission: {executionProjection.permission.kind}</StudioStatusBadge>
-            <StudioStatusBadge>{executionProjection.durationMs} ms</StudioStatusBadge>
+            <StudioStatusBadge>{duration(executionProjection.durationMs)}</StudioStatusBadge>
           </div>
           <dl class="grid gap-3 text-body-sm md:grid-cols-2 xl:grid-cols-3">
             <div><dt class="studio-label">Agent</dt><dd class="font-mono">{executionProjection.agentId}</dd></div>
@@ -2309,7 +2336,7 @@
         <StudioNotice tone="danger" title="Execution projection unavailable"><p>The response did not match the closed Execution read model.</p></StudioNotice>
       {/if}
     {:else if pageId === "trace.catalog"}
-      <StudioPanel title="Trace query" description="Scope retained traces by Agent ownership, durable thread, outcome, and observed start time. Query state remains in the URL.">
+      <StudioPanel title="Trace query" description="Filter by agent, thread, outcome and time.">
         <form class="grid gap-3 lg:grid-cols-4" onsubmit={(event) => { event.preventDefault(); applyTraceFilters(); }}>
           <label class="grid gap-1"><span class="studio-label">Agent</span><input class="studio-input" bind:value={traceAgentIdFilter} placeholder="agent-id" /></label>
           <label class="grid gap-1"><span class="studio-label">Session</span><input class="studio-input" bind:value={traceSessionIdFilter} placeholder="session-id" /></label>
@@ -2354,8 +2381,8 @@
               <td class="p-3"><StudioStatusBadge tone={trace.state.toLowerCase() === "completed" ? "success" : trace.state.toLowerCase() === "failed" ? "danger" : "warning"}>{trace.state}</StudioStatusBadge></td>
               <td class="studio-text-safe p-3 font-mono text-xs">{trace.agentId} / {trace.sessionId} / {trace.threadId}</td>
               <td class="p-3">{trace.spanCount} / {trace.eventCount}</td>
-              <td class="p-3">{trace.durationMs} ms</td>
-              <td class="p-3">{trace.totalTokens ?? "—"}</td>
+              <td class="p-3">{duration(trace.durationMs)}</td>
+              <td class="p-3">{count(trace.totalTokens)}</td>
               <td class="p-3 text-right"><StudioButton size="small" onclick={() => location.assign(studioLink("observability/traces", trace.resourceToken))}>Inspect trace</StudioButton></td>
             </tr>{/if}
           {:else}
@@ -2372,10 +2399,10 @@
       </div>
     {:else if pageId === "trace.detail"}
       {#if traceProjection}
-        <StudioPanel title={traceProjection.name} description="Trace scope, span hierarchy, timing, and authorized attributes.">
+        <StudioPanel title={traceProjection.name}>
           <div class="flex flex-wrap gap-2">
             <StudioStatusBadge tone={traceProjection.state.toLowerCase() === "completed" ? "success" : traceProjection.state.toLowerCase() === "failed" ? "danger" : "warning"}>{traceProjection.state}</StudioStatusBadge>
-            <StudioStatusBadge>{traceProjection.durationMs} ms</StudioStatusBadge>
+            <StudioStatusBadge>{duration(traceProjection.durationMs)}</StudioStatusBadge>
             <StudioStatusBadge>{traceProjection.spans.length} spans</StudioStatusBadge>
             <StudioStatusBadge>{traceProjection.events.length} events</StudioStatusBadge>
             <StudioStatusBadge tone={traceProjection.spanSource === "otel-activity-projection" ? "info" : "neutral"}>{traceProjection.spanSource === "otel-activity-projection" ? "OTel Activity spans" : "Journal-derived spans"}</StudioStatusBadge>
@@ -2391,13 +2418,13 @@
             <div><dt class="studio-label">Output tokens</dt><dd>{traceProjection.outputTokens ?? "Unavailable"}</dd></div>
           </dl>
         </StudioPanel>
-        <StudioPanel title="Spans" description="Spans are ordered by observed start time; parent identity provides the hierarchy.">
+        <StudioPanel title="Spans" description="Ordered by start time.">
           <div class="grid gap-2">
             {#each traceProjection.spans as span (span.id)}
               <article class="rounded-studio border border-studio-line bg-studio-panel-soft p-3" style={`margin-inline-start:${span.parentSpanId ? 1.25 : 0}rem`}>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div><p class="studio-label">{span.kind}</p><strong>{span.name}</strong><span class="ml-2 font-mono text-xs text-studio-muted">{span.id}</span></div>
-                  <div class="flex items-center gap-2"><StudioStatusBadge tone={span.status.toLowerCase() === "completed" ? "success" : span.status.toLowerCase() === "failed" ? "danger" : "neutral"}>{span.status}</StudioStatusBadge><span class="text-body-sm">{span.durationMs} ms</span></div>
+                  <div class="flex items-center gap-2"><StudioStatusBadge tone={span.status.toLowerCase() === "completed" ? "success" : span.status.toLowerCase() === "failed" ? "danger" : "neutral"}>{span.status}</StudioStatusBadge><span class="text-body-sm">{duration(span.durationMs)}</span></div>
                 </div>
                 {#if Object.keys(span.attributes).length > 0}
                   <dl class="mt-2 grid gap-1 text-body-sm md:grid-cols-2">
@@ -2431,7 +2458,7 @@
             {/each}
           </div>
         </StudioPanel>
-        <StudioPanel title="Canonical events" description="Ordered thread-journal facts correlated to this trace and span hierarchy.">
+        <StudioPanel title="Canonical events" description="Events recorded during this trace.">
           <div class="max-h-[32rem] overflow-auto">
             <table class="w-full border-collapse text-left text-sm">
               <thead><tr class="border-b border-studio-line"><th class="p-3">Sequence</th><th class="p-3">Event</th><th class="p-3">Scope</th><th class="p-3">Span</th><th class="p-3">Occurred</th></tr></thead>
@@ -2454,7 +2481,7 @@
       {/if}
     {:else if pageId === "observability.metrics"}
       {#if metricsProjection}
-        <StudioPanel title="Metric scope" description="Apply the same Agent, durable thread, outcome, and observed-time scope used by Traces and Events.">
+        <StudioPanel title="Metric scope" description="Filter by agent, thread, outcome and time.">
           <form class="grid gap-3 lg:grid-cols-4" onsubmit={(event) => { event.preventDefault(); applyMetricsFilters(); }}>
             <label class="grid gap-1"><span class="studio-label">Agent</span><input class="studio-input" bind:value={metricsAgentIdFilter} placeholder="agent-id" /></label>
             <label class="grid gap-1"><span class="studio-label">Session</span><input class="studio-input" bind:value={metricsSessionIdFilter} placeholder="session-id" /></label>
@@ -2489,19 +2516,19 @@
           {/each}
         </section>
         <div class="grid gap-4 xl:grid-cols-2">
-          <StudioPanel title="Agent breakdown" description="Trace volume, failures, latency, and tokens remain scoped to their Agent identities.">
+          <StudioPanel title="Agent breakdown">
             <div class="overflow-auto">
               <table class="w-full border-collapse text-left text-sm">
                 <thead><tr class="border-b border-studio-line"><th class="p-3">Agent</th><th class="p-3">Traces</th><th class="p-3">Failed</th><th class="p-3">Avg latency</th><th class="p-3">Tokens</th></tr></thead>
                 <tbody>{#each metricsProjection.agents as agent (agent.id)}
-                  <tr class="border-b border-studio-line"><td class="studio-text-safe p-3 font-mono text-xs">{agent.id || "Unknown"}</td><td class="p-3">{agent.traces}</td><td class="p-3">{agent.failed}</td><td class="p-3">{agent.averageDurationMs.toFixed(1)} ms</td><td class="p-3">{agent.totalTokens}</td></tr>
+                  <tr class="border-b border-studio-line"><td class="studio-text-safe p-3 font-mono text-xs">{agent.id || "Unknown"}</td><td class="p-3">{agent.traces}</td><td class="p-3">{agent.failed}</td><td class="p-3">{duration(agent.averageDurationMs)}</td><td class="p-3">{count(agent.totalTokens)}</td></tr>
                 {:else}
                   <tr><td colspan="5"><p class="p-4 text-sm text-studio-muted">No Agent metrics are available.</p></td></tr>
                 {/each}</tbody>
               </table>
             </div>
           </StudioPanel>
-          <StudioPanel title="Function calls" description="Call counts are derived from canonical tool-call-start events.">
+          <StudioPanel title="Function calls">
             <div class="overflow-auto">
               <table class="w-full border-collapse text-left text-sm">
                 <thead><tr class="border-b border-studio-line"><th class="p-3">ToolHarness</th><th class="p-3">AIFunction</th><th class="p-3">Calls</th></tr></thead>
@@ -2522,7 +2549,7 @@
       {/if}
     {:else if pageId === "observability.events"}
       {#if eventCatalog}
-        <StudioPanel title="Canonical event journal" description="A bounded replay projection over the same durable events used for traces and observability.">
+        <StudioPanel title="Canonical event journal" description="Recent events from the thread journal.">
           <div class="flex flex-wrap items-center gap-2">
             <StudioStatusBadge tone="info">{eventTotal} matching events</StudioStatusBadge>
             <StudioStatusBadge>Offset {eventOffset}</StudioStatusBadge>
@@ -2606,19 +2633,9 @@
       {/if}
     {:else if pageId === "observability.overview"}
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {#each [["Agents", (payload as Record<string, unknown>)?.agents], ["Sessions", (payload as Record<string, unknown>)?.sessions], ["Threads", (payload as Record<string, unknown>)?.threads], ["Traces", (payload as Record<string, unknown>)?.traces], ["Failed traces", (payload as Record<string, unknown>)?.failedTraces], ["Events", (payload as Record<string, unknown>)?.events], ["P95 latency", (payload as Record<string, unknown>)?.p95DurationMs === null ? "Unavailable" : `${(payload as Record<string, unknown>)?.p95DurationMs} ms`], ["Total tokens", (payload as Record<string, unknown>)?.totalTokens]] as [label, value]}
+        {#each [["Agents", (payload as Record<string, unknown>)?.agents], ["Sessions", (payload as Record<string, unknown>)?.sessions], ["Threads", (payload as Record<string, unknown>)?.threads], ["Traces", (payload as Record<string, unknown>)?.traces], ["Failed traces", (payload as Record<string, unknown>)?.failedTraces], ["Events", (payload as Record<string, unknown>)?.events], ["P95 latency", duration((payload as Record<string, unknown>)?.p95DurationMs)], ["Total tokens", count((payload as Record<string, unknown>)?.totalTokens)]] as [label, value]}
           <StudioPanel><p class="studio-label">{label}</p><p class="mt-2 text-title">{String(value ?? "—")}</p></StudioPanel>
         {/each}
-      </section>
-      <section class="studio-panel p-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 class="text-heading">Evidence boundary</h2><p class="mt-1 text-sm text-studio-muted">Execution, event, token, and latency facts remain authoritative in the canonical thread journal. Correlated OpenTelemetry spans use a replaceable Studio telemetry projection and fall back to journal-derived spans when unavailable.</p></div>
-          <div class="flex flex-wrap gap-2">
-            <StudioButton type="button" onclick={() => location.assign("/studio/operations/observability/traces")}>Open traces</StudioButton>
-            <StudioButton type="button" onclick={() => location.assign("/studio/operations/observability/metrics")}>Open metrics</StudioButton>
-            <StudioButton type="button" onclick={() => location.assign("/studio/operations/observability/events")}>Open events</StudioButton>
-          </div>
-        </div>
       </section>
     {/if}
 
