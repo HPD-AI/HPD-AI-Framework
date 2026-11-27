@@ -302,6 +302,79 @@ public sealed class WebRtcAudioMediaSessionTests
         }
     }
 
+    [Fact]
+    public async Task Rtcp_ReportsFlowBothWaysWithLossFiguresAndARoundTripTime()
+    {
+        var codec = Pcmu();
+        await using Peers peers = await Peers.ConnectAsync(codec, rtcpInterval: TimeSpan.FromMilliseconds(200));
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            const int Frames = 100;
+            Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+            Task backward = StreamTone(answerer.OutboundAudio!, codec, 600, Frames);
+            Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+            Task<short[]> atOfferer = ReceiveSamples(offerer.InboundAudio!, codec, Frames);
+            await Task.WhenAll(forward, backward).WaitAsync(TestTimeout);
+            await Task.WhenAll(atAnswerer, atOfferer).WaitAsync(TestTimeout);
+
+            // Each side's SR reached the other, came back as LSR/DLSR in a report block, and gave an RTT.
+            foreach (WebRtcAudioMediaSession session in new[] { offerer, answerer })
+            {
+                await WaitUntil(
+                    () => session.RoundTripTime is not null && session.RemoteReceptionReport is not null,
+                    () => Describe(session));
+                Assert.True(session.SentRtcpPackets > 0);
+                Assert.True(session.ReceivedRtcpPackets > 0);
+                Assert.Equal(0, session.RejectedRtcpPackets);
+                Assert.InRange(session.RoundTripTime!.Value, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+                Assert.Equal(0, session.RemoteReceptionReport!.Value.CumulativePacketsLost);
+                Assert.Equal(0, session.RemoteReceptionReport!.Value.FractionLost);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Srtcp_ThatFailsAuthenticationIsRejectedAndLaterReportsStillApply()
+    {
+        var codec = Pcmu();
+        TamperingSrtcpPath? tamper = null;
+        await using Peers peers = await Peers.ConnectAsync(
+            codec,
+            answererPath => tamper = new TamperingSrtcpPath(answererPath, corruptCount: 3),
+            rtcpInterval: TimeSpan.FromMilliseconds(100));
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            const int Frames = 75;
+            Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+            Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+            await forward.WaitAsync(TestTimeout);
+            await atAnswerer.WaitAsync(TestTimeout);
+
+            await WaitUntil(() => tamper!.Corrupted == 3 && answerer.ReceivedRtcpPackets >= 2, () => Describe(answerer) + $" corrupted={tamper!.Corrupted}");
+            Assert.Equal(3, tamper!.Corrupted);
+            Assert.Equal(3, answerer.RejectedRtcpPackets);
+            Assert.True(answerer.ReceivedRtcpPackets > 0);
+        }
+    }
+
+    private static string Describe(WebRtcAudioMediaSession session) =>
+        $"sent={session.SentRtcpPackets} received={session.ReceivedRtcpPackets} rejected={session.RejectedRtcpPackets} " +
+        $"rtt={session.RoundTripTime} report={(session.RemoteReceptionReport is { } r ? $"lost={r.CumulativePacketsLost} lsr={r.LastSenderReport}" : "none")}";
+
+    private static async Task WaitUntil(Func<bool> condition, Func<string>? describe = null)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), "The condition did not hold within 5 s. " + describe?.Invoke());
+            await Task.Delay(20);
+        }
+    }
+
     private static async Task AssertAudioFlowsBothWays(Codec codec)
     {
         await using Peers peers = await Peers.ConnectAsync(codec);
@@ -427,7 +500,8 @@ public sealed class WebRtcAudioMediaSessionTests
         public static async Task<Peers> ConnectAsync(
             Codec codec,
             Func<IDatagramPath, IDatagramPath>? wrapAnswererPath = null,
-            Func<Task<IDatagramPath[]>>? connectPaths = null)
+            Func<Task<IDatagramPath[]>>? connectPaths = null,
+            TimeSpan? rtcpInterval = null)
         {
             var peers = new Peers();
             var offererIce = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
@@ -486,10 +560,10 @@ public sealed class WebRtcAudioMediaSessionTests
 
             // The answer resolved a=setup:actpass to active, so the answerer is the DTLS client.
             peers.OffererOptions = SessionOptions(
-                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec);
+                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec, rtcpInterval);
             IDatagramPath answererPath = wrapAnswererPath?.Invoke(paths[1]) ?? paths[1];
             peers.AnswererOptions = SessionOptions(
-                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec);
+                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec, rtcpInterval);
             return peers;
         }
 
@@ -574,10 +648,12 @@ public sealed class WebRtcAudioMediaSessionTests
             DtlsRole role,
             ExpectedPeerIdentity expectedPeer,
             WebRtcAudioMediaMap map,
-            Codec codec)
+            Codec codec,
+            TimeSpan? rtcpInterval)
         {
             return new WebRtcAudioMediaSessionOptions
             {
+                RtcpInterval = rtcpInterval ?? TimeSpan.FromSeconds(5),
                 Path = path,
                 SecureHandshake = new BouncyCastleDtlsSrtpHandshake(new BouncyCastleDtlsOptions
                 {
@@ -648,6 +724,47 @@ public sealed class WebRtcAudioMediaSessionTests
     /// Holds DTLS datagrams whose first record is ChangeCipherSpec or in epoch 1 or later (the
     /// peer's final flight) until released, and counts the media datagrams it passes through.
     /// </summary>
+    /// <summary>
+    /// Corrupts the authentication tag of the 1st, 3rd, 5th... inbound SRTCP packets, up to a limit,
+    /// so corruption meets both a sender's first packet and its established protector.
+    /// </summary>
+    private sealed class TamperingSrtcpPath(IDatagramPath inner, int corruptCount) : IDatagramPath
+    {
+        private int corrupted;
+        private int seen;
+
+        public int Corrupted => Volatile.Read(ref corrupted);
+
+        public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
+
+        public IPEndPoint RemoteEndPoint => inner.RemoteEndPoint;
+
+        public PathState State => inner.State;
+
+        public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
+            inner.ReadStateChangeAsync(cancellationToken);
+
+        public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            DatagramReceiveResult result = await inner.ReceiveAsync(destination, cancellationToken);
+            Span<byte> datagram = destination.Span[..result.BytesWritten];
+            bool srtcp = result.HasDatagram && datagram.Length > 8 &&
+                datagram[0] is >= 128 and <= 191 && (datagram[1] & 0x7F) is >= 64 and <= 95;
+            if (srtcp && Interlocked.Increment(ref seen) % 2 == 1 && Volatile.Read(ref corrupted) < corruptCount)
+            {
+                datagram[^1] ^= 0x01;
+                Interlocked.Increment(ref corrupted);
+            }
+
+            return result;
+        }
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+            inner.SendAsync(payload, cancellationToken);
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
     private sealed class FinalFlightGatePath(IDatagramPath inner) : IDatagramPath
     {
         private readonly System.Threading.Channels.Channel<(byte[] Data, DatagramReceiveResult Result)> ready =

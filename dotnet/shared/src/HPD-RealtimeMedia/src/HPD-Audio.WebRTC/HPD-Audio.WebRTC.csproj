@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />

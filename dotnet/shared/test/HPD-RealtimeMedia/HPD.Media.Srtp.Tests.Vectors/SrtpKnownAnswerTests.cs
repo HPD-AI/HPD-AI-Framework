@@ -200,6 +200,31 @@ public sealed class SrtpKnownAnswerTests
         Assert.Equal(expected, srtcp[..plainLength]);
     }
 
+    [Fact]
+    public void AeadAes128Gcm_ProtectRtcp_MatchesRfc7714Section17_1()
+    {
+        // The associated data (header and SRTCP index) once shared scratch memory with the
+        // plaintext copy, so protected SRTCP with a payload carried a tag no other peer accepted.
+        byte[] packet = new byte[128];
+        byte[] plaintext = Convert.FromHexString(
+            "81C8000D4D617273" +
+            "4E545031" + "4E545032" + "52545020" + "0000042A" + "0000E930" + "4C756E61" +
+            "DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF");
+        plaintext.CopyTo(packet, 0);
+        byte[] expected = Convert.FromHexString(
+            "81C8000D4D617273" +
+            "63E94885DCDAB67CA727D7662F6B7E99" +
+            "7FF5C0F76C06F32DC676A5F1730D6FDA" +
+            "4CE09B4686303DED0BB9275B" +
+            "C84AA45896CF4D2FC5ABF87245D9EADE" +
+            "800005D4");
+        using var outbound = new AeadAes128GcmRtcpPacketProtector(
+            Rfc7714SessionKeys(), PacketDirection.Outbound, 0x4D617273, 64, [], default, false, initialOutboundIndex: 0x5D4);
+
+        Assert.Equal(PacketProtectionStatus.Success, outbound.Protect(packet, plaintext.Length, out int protectedLength));
+        Assert.Equal(expected, packet[..protectedLength]);
+    }
+
     private static AeadAes128GcmSessionKeys Rfc7714SessionKeys()
     {
         return new AeadAes128GcmSessionKeys(

@@ -1,11 +1,13 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
+using HPD.Media.Rtcp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
 
@@ -57,6 +59,12 @@ public sealed class WebRtcAudioMediaSessionOptions
 
     /// <summary>Gets how many SRTP/SRTCP datagrams that arrive before keys exist are kept and replayed.</summary>
     public int EarlyMediaCapacity { get; init; } = 64;
+
+    /// <summary>
+    /// Gets the mean interval between RTCP reports. Each interval is randomized between 0.5 and 1.5
+    /// times this value, and the first report comes after half of one (RFC 3550 section 6.3).
+    /// </summary>
+    public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -76,7 +84,13 @@ public sealed class WebRtcAudioMediaSessionOptions
 /// One remote audio SSRC is decoded at a time; the inbound pump is created from the first RTP
 /// packet's clear-text SSRC and payload type and recreated if either changes. Outbound frames must
 /// match <see cref="IAudioSink.PreferredFormat"/> and a frame size the codec accepts (20 ms for
-/// Opus). SRTCP is authenticated but otherwise ignored; RTCP reports are not sent yet.
+/// Opus).
+/// </para>
+/// <para>
+/// RTCP is multiplexed on the same path (RFC 5761). Inbound SRTCP is authenticated; Sender Reports
+/// feed the reception statistics and report blocks about the local stream give
+/// <see cref="RoundTripTime"/>. The session sends a protected SR (or RR before it has sent) with
+/// SDES CNAME every <see cref="WebRtcAudioMediaSessionOptions.RtcpInterval"/>.
 /// </para>
 /// </remarks>
 public sealed class WebRtcAudioMediaSession : IAsyncDisposable
@@ -99,6 +113,9 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     private CancellationTokenSource receiveStop;
     private Task receiveLoop = Task.CompletedTask;
     private Task sendLoop = Task.CompletedTask;
+    private Task rtcpLoop = Task.CompletedTask;
+    private WebRtcAudioRtcp? rtcp;
+    private long sentRtcpPackets;
     private WebRtcAudioSecurityContext? security;
     private InboundStream? inboundStream;
     private OutboundAudioSink? outbound;
@@ -149,8 +166,23 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     /// <summary>Gets the number of SRTP packets dropped (authentication, format, or backpressure).</summary>
     public long DroppedRtpPackets => Interlocked.Read(ref droppedRtpPackets);
 
-    /// <summary>Gets the number of SRTCP packets received.</summary>
+    /// <summary>Gets the number of SRTCP packets received and authenticated.</summary>
     public long ReceivedRtcpPackets => Interlocked.Read(ref receivedRtcpPackets);
+
+    /// <summary>Gets the number of SRTCP packets that failed authentication or parsing.</summary>
+    public long RejectedRtcpPackets => rtcp?.RejectedPackets ?? 0;
+
+    /// <summary>Gets the number of SRTCP reports sent.</summary>
+    public long SentRtcpPackets => Interlocked.Read(ref sentRtcpPackets);
+
+    /// <summary>
+    /// Gets the peer's latest RTCP reception report about the local stream (its view of loss,
+    /// jitter, and the highest sequence received), or null before one arrives.
+    /// </summary>
+    public RtcpReceptionReportBlock? RemoteReceptionReport => rtcp?.RemoteReport;
+
+    /// <summary>Gets the round-trip time from the peer's latest report about the local stream, or null before one.</summary>
+    public TimeSpan? RoundTripTime => rtcp?.RoundTripTime;
 
     /// <summary>
     /// Starts the receive loop, runs the DTLS-SRTP handshake, and returns the running session, or
@@ -165,6 +197,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options.MediaMap);
         ArgumentNullException.ThrowIfNull(options.CodecFactory);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.InboundFrameCapacity);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.RtcpInterval, TimeSpan.Zero);
 
         var session = new WebRtcAudioMediaSession(options);
         session.receiveLoop = session.ReceiveLoopAsync(session.path, session.receiveStop.Token);
@@ -212,7 +245,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         dtls.Complete();
         try
         {
-            await Task.WhenAll(receiveLoop, sendLoop).ConfigureAwait(false);
+            await Task.WhenAll(receiveLoop, sendLoop, rtcpLoop).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -359,6 +392,10 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             sendLoop = SendLoopAsync(stop.Token);
         }
 
+        uint localSsrc = outbound?.Ssrc ?? options.LocalSsrc ?? BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+        rtcp = new WebRtcAudioRtcp(context, localSsrc);
+        rtcpLoop = RtcpLoopAsync(rtcp, stop.Token);
+
         // Holding the media lock while keys appear and early media replays keeps packet order:
         // the receive loop waits here before handling anything newer.
         lock (mediaGate)
@@ -449,7 +486,11 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         int marker = datagram[1] & 0x7F;
         if (marker is >= 64 and <= 95)
         {
-            Interlocked.Increment(ref receivedRtcpPackets);
+            if (rtcp?.HandleSrtcp(datagram, length) == true)
+            {
+                Interlocked.Increment(ref receivedRtcpPackets);
+            }
+
             return;
         }
 
@@ -467,10 +508,15 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             return;
         }
 
+        // The RTP header stays in the clear under SRTP; read it before the pump unprotects in place.
+        ushort sequenceNumber = BinaryPrimitives.ReadUInt16BigEndian(datagram.AsSpan(2, 2));
+        uint rtpTimestamp = BinaryPrimitives.ReadUInt32BigEndian(datagram.AsSpan(4, 4));
         WebRtcAudioInboundStatus status = stream.Pump.ProcessPacket(datagram, length);
         if (status == WebRtcAudioInboundStatus.Success)
         {
             Interlocked.Increment(ref receivedRtpPackets);
+            EncodedAudioFormat format = stream.Binding.EncodedFormat;
+            rtcp?.OnRtpReceived(ssrc, sequenceNumber, rtpTimestamp, format.RtpClockRate ?? format.SampleRate);
         }
         else
         {
@@ -560,6 +606,38 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         }
     }
 
+    private async Task RtcpLoopAsync(WebRtcAudioRtcp reports, CancellationToken cancellationToken)
+    {
+        TimeSpan interval = options.RtcpInterval;
+        TimeSpan delay = Randomized(interval / 2);
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                RtpSenderStatistics? sender = null;
+                TimeSpan sinceLastSent = TimeSpan.Zero;
+                if (outbound is { } sink && sink.TryGetSenderStatistics(out RtpSenderStatistics statistics, out sinceLastSent))
+                {
+                    sender = statistics;
+                }
+
+                if (reports.TryBuildReport(sender, sinceLastSent) is { } report && sendQueue.Writer.TryWrite(report))
+                {
+                    Interlocked.Increment(ref sentRtcpPackets);
+                }
+
+                delay = Randomized(interval);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static TimeSpan Randomized(TimeSpan interval) =>
+        interval * (0.5 + Random.Shared.NextDouble());
+
     private static bool TryGetDecodeFormat(WebRtcAudioMediaMap map, out AudioFormat format)
     {
         format = default;
@@ -627,6 +705,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     {
         private readonly byte[] scratch = new byte[MaxDatagramBytes];
         private readonly object gate = new();
+        private long lastSentTimestamp;
         private bool disposed;
         private bool completed;
         private bool sending = true;
@@ -634,6 +713,17 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         public byte PayloadType { get; } = payloadType;
 
         public RtpAudioFormatBinding Binding { get; } = binding;
+
+        public uint Ssrc => pump.Ssrc;
+
+        public bool TryGetSenderStatistics(out RtpSenderStatistics statistics, out TimeSpan sinceLastSent)
+        {
+            lock (gate)
+            {
+                sinceLastSent = Stopwatch.GetElapsedTime(lastSentTimestamp);
+                return pump.TryGetSenderStatistics(out statistics);
+            }
+        }
 
         public void UpdateFormatMap(IRtpAudioFormatMap map, bool canSend)
         {
@@ -664,7 +754,13 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
                 }
 
                 var view = new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel);
-                return pump.ProcessFrame(view, scratch) == WebRtcAudioOutboundStatus.Success;
+                if (pump.ProcessFrame(view, scratch) != WebRtcAudioOutboundStatus.Success)
+                {
+                    return false;
+                }
+
+                lastSentTimestamp = Stopwatch.GetTimestamp();
+                return true;
             }
         }
 

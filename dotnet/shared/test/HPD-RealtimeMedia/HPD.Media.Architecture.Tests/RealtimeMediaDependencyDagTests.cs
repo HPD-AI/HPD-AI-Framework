@@ -18,7 +18,7 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Codecs"] = ["HPD.Audio.Primitives", "HPD.Buffers"],
             ["HPD.Audio.Codecs.G711"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Diagnostics"],
             ["HPD.Audio.Codecs.Opus"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives"],
-            ["HPD.Audio.WebRTC"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            ["HPD.Audio.WebRTC"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.Media.Transport"] = ["HPD.Buffers"],
             ["HPD.Media.Rtp"] = ["HPD.Buffers", "HPD.Media.Diagnostics"],
             ["HPD.Media.Rtp.Audio"] = ["HPD.Audio.Codecs", "HPD.Media.Rtp"],

@@ -174,6 +174,9 @@ public readonly struct RtcpSenderReport
 
     /// <summary>Gets the sender octet count.</summary>
     public required uint SenderOctetCount { get; init; }
+
+    /// <summary>Gets the reception report blocks the sender includes for sources it receives; empty by default.</summary>
+    public ReadOnlyMemory<RtcpReceptionReportBlock> Reports { get; init; }
 }
 
 /// <summary>
@@ -522,6 +525,51 @@ public static class RtcpPacketReader
         return RtcpPacketStatus.Success;
     }
 
+    /// <summary>
+    /// Attempts to parse an RTCP sender report and its reception report blocks into caller-provided storage.
+    /// </summary>
+    public static RtcpPacketStatus TryParseSenderReport(
+        ReadOnlySpan<byte> packet,
+        Memory<RtcpReceptionReportBlock> reportBuffer,
+        out RtcpSenderReport senderReport)
+    {
+        RtcpPacketStatus status = TryParseSenderReport(packet, out senderReport);
+        if (status != RtcpPacketStatus.Success)
+        {
+            return status;
+        }
+
+        int reportCount = packet[0] & 0x1F;
+        if (reportBuffer.Length < reportCount)
+        {
+            senderReport = default;
+            return RtcpPacketStatus.DestinationTooSmall;
+        }
+
+        ReadReportBlocks(packet[(HeaderLength + SenderReportSenderInfoLength)..], reportCount, reportBuffer.Span);
+        senderReport = senderReport with { Reports = reportBuffer[..reportCount] };
+        return RtcpPacketStatus.Success;
+    }
+
+    private static void ReadReportBlocks(ReadOnlySpan<byte> blocks, int count, Span<RtcpReceptionReportBlock> reports)
+    {
+        int cursor = 0;
+        for (int i = 0; i < count; i++)
+        {
+            reports[i] = new RtcpReceptionReportBlock
+            {
+                Ssrc = BinaryPrimitives.ReadUInt32BigEndian(blocks.Slice(cursor, 4)),
+                FractionLost = blocks[cursor + 4],
+                CumulativePacketsLost = ReadInt24BigEndian(blocks.Slice(cursor + 5, 3)),
+                ExtendedHighestSequenceNumberReceived = BinaryPrimitives.ReadUInt32BigEndian(blocks.Slice(cursor + 8, 4)),
+                InterarrivalJitter = BinaryPrimitives.ReadUInt32BigEndian(blocks.Slice(cursor + 12, 4)),
+                LastSenderReport = BinaryPrimitives.ReadUInt32BigEndian(blocks.Slice(cursor + 16, 4)),
+                DelaySinceLastSenderReport = BinaryPrimitives.ReadUInt32BigEndian(blocks.Slice(cursor + 20, 4))
+            };
+            cursor += ReceptionReportBlockLength;
+        }
+    }
+
     /// <summary>Attempts to parse an RTCP receiver report into caller-provided report-block storage.</summary>
     public static RtcpPacketStatus TryParseReceiverReport(
         ReadOnlySpan<byte> packet,
@@ -563,22 +611,7 @@ public static class RtcpPacketReader
         }
 
         uint reporterSsrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(4, 4));
-        int cursor = HeaderLength + 4;
-        Span<RtcpReceptionReportBlock> reports = reportBuffer.Span;
-        for (int i = 0; i < reportCount; i++)
-        {
-            reports[i] = new RtcpReceptionReportBlock
-            {
-                Ssrc = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(cursor, 4)),
-                FractionLost = packet[cursor + 4],
-                CumulativePacketsLost = ReadInt24BigEndian(packet.Slice(cursor + 5, 3)),
-                ExtendedHighestSequenceNumberReceived = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(cursor + 8, 4)),
-                InterarrivalJitter = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(cursor + 12, 4)),
-                LastSenderReport = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(cursor + 16, 4)),
-                DelaySinceLastSenderReport = BinaryPrimitives.ReadUInt32BigEndian(packet.Slice(cursor + 20, 4))
-            };
-            cursor += ReceptionReportBlockLength;
-        }
+        ReadReportBlocks(packet[(HeaderLength + 4)..], reportCount, reportBuffer.Span);
 
         receiverReport = new RtcpReceiverReport
         {
@@ -795,36 +828,48 @@ public static class RtcpPacketWriter
     private const int ReceptionReportBlockLength = 24;
     private const byte RtcpVersion = 2;
 
-    /// <summary>Attempts to write an RTCP sender report without reception report blocks.</summary>
+    /// <summary>Attempts to write an RTCP sender report with its reception report blocks (at most 31).</summary>
     public static RtcpPacketStatus TryWriteSenderReport(
         in RtcpSenderReport senderReport,
         Span<byte> destination,
         out int bytesWritten)
     {
         bytesWritten = 0;
-        if (destination.Length < SenderReportFixedLength)
+        int reportCount = senderReport.Reports.Length;
+        if (reportCount > 31)
+        {
+            return RtcpPacketStatus.InvalidPacket;
+        }
+
+        int requiredLength = SenderReportFixedLength + (reportCount * ReceptionReportBlockLength);
+        if (destination.Length < requiredLength)
         {
             return RtcpPacketStatus.DestinationTooSmall;
         }
 
-        destination[0] = RtcpVersion << 6;
+        destination[0] = (byte)((RtcpVersion << 6) | reportCount);
         destination[1] = (byte)RtcpPacketType.SenderReport;
-        BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(2, 2), checked((ushort)((SenderReportFixedLength / 4) - 1)));
+        BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(2, 2), checked((ushort)((requiredLength / 4) - 1)));
         BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(4, 4), senderReport.SenderSsrc);
         BinaryPrimitives.WriteUInt64BigEndian(destination.Slice(8, 8), senderReport.NtpTimestamp);
         BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(16, 4), senderReport.RtpTimestamp);
         BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(20, 4), senderReport.SenderPacketCount);
         BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(24, 4), senderReport.SenderOctetCount);
-        bytesWritten = SenderReportFixedLength;
+        if (!TryWriteReportBlocks(senderReport.Reports.Span, destination[SenderReportFixedLength..]))
+        {
+            return RtcpPacketStatus.InvalidPacket;
+        }
+
+        bytesWritten = requiredLength;
         return RtcpPacketStatus.Success;
     }
 
-    /// <summary>Writes an RTCP sender report without reception report blocks to a buffer writer.</summary>
+    /// <summary>Writes an RTCP sender report with its reception report blocks to a buffer writer.</summary>
     public static void WriteSenderReport(in RtcpSenderReport senderReport, IBufferWriter<byte> destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
 
-        Span<byte> span = destination.GetSpan(SenderReportFixedLength);
+        Span<byte> span = destination.GetSpan(SenderReportFixedLength + (senderReport.Reports.Length * ReceptionReportBlockLength));
         RtcpPacketStatus status = TryWriteSenderReport(senderReport, span, out int bytesWritten);
         if (status != RtcpPacketStatus.Success)
         {
@@ -858,13 +903,23 @@ public static class RtcpPacketWriter
         BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(2, 2), checked((ushort)((requiredLength / 4) - 1)));
         BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(4, 4), receiverReport.ReporterSsrc);
 
-        int cursor = ReceiverReportFixedLength;
-        foreach (RtcpReceptionReportBlock report in receiverReport.Reports.Span)
+        if (!TryWriteReportBlocks(receiverReport.Reports.Span, destination[ReceiverReportFixedLength..]))
+        {
+            return RtcpPacketStatus.InvalidPacket;
+        }
+
+        bytesWritten = requiredLength;
+        return RtcpPacketStatus.Success;
+    }
+
+    private static bool TryWriteReportBlocks(ReadOnlySpan<RtcpReceptionReportBlock> reports, Span<byte> destination)
+    {
+        int cursor = 0;
+        foreach (RtcpReceptionReportBlock report in reports)
         {
             if (report.CumulativePacketsLost is < -8_388_608 or > 8_388_607)
             {
-                bytesWritten = 0;
-                return RtcpPacketStatus.InvalidPacket;
+                return false;
             }
 
             BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(cursor, 4), report.Ssrc);
@@ -877,8 +932,7 @@ public static class RtcpPacketWriter
             cursor += ReceptionReportBlockLength;
         }
 
-        bytesWritten = requiredLength;
-        return RtcpPacketStatus.Success;
+        return true;
     }
 
     /// <summary>Writes an RTCP receiver report to a buffer writer.</summary>
@@ -1065,6 +1119,9 @@ public interface IRtcpReceptionReporter
     /// <summary>Observes a received RTP packet without requiring retained packet memory.</summary>
     void OnRtpPacket(in RtpPacketView packet, uint arrivalTimestampInRtpClock);
 
+    /// <summary>Observes a received, authenticated RTP packet from its clear-text header fields.</summary>
+    void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock);
+
     /// <summary>Observes a received RTCP sender report.</summary>
     void OnSenderReport(in RtcpSenderReport senderReport, DateTimeOffset receivedAt);
 
@@ -1165,7 +1222,9 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         uint expectedInterval = expected - expectedAtLastReport;
         uint receivedInterval = packetsReceived - receivedAtLastReport;
         int lostInterval = checked((int)expectedInterval - (int)receivedInterval);
-        int cumulativeLost = checked((int)expected - (int)packetsReceived);
+
+        // RFC 3550 appendix A.3: the 24-bit cumulative count clamps instead of wrapping.
+        int cumulativeLost = (int)Math.Clamp((long)expected - packetsReceived, -8_388_608, 8_388_607);
         byte fractionLost = 0;
         if (expectedInterval != 0 && lostInterval > 0)
         {
@@ -1196,7 +1255,8 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         return true;
     }
 
-    private void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock)
+    /// <inheritdoc />
+    public void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock)
     {
         if (!initialized)
         {

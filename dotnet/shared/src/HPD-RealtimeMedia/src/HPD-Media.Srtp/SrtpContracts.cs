@@ -343,6 +343,10 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
     private readonly AesGcm gcm;
     private readonly byte[] nonceScratch;
     private readonly byte[] packetScratch;
+
+    // Kept apart from packetScratch: TryEncrypt copies the plaintext into packetScratch before
+    // encrypting, which would overwrite associated data stored there.
+    private readonly byte[] associatedDataScratch = new byte[16];
     private readonly byte[] salt;
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
@@ -479,12 +483,12 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
     {
         associatedData = default;
         int length = first.Length + second.Length;
-        if (length > packetScratch.Length)
+        if (length > associatedDataScratch.Length)
         {
             return false;
         }
 
-        Span<byte> destination = packetScratch.AsSpan(0, length);
+        Span<byte> destination = associatedDataScratch.AsSpan(0, length);
         first.CopyTo(destination);
         second.CopyTo(destination[first.Length..]);
         associatedData = destination;
@@ -732,12 +736,14 @@ internal sealed class AeadAes128GcmRtcpPacketProtector : AeadAes128GcmPacketProt
         int replayWindowSize,
         byte[] mki,
         RealtimeMediaTelemetryEmitters telemetry,
-        bool hasTelemetry)
+        bool hasTelemetry,
+        uint initialOutboundIndex = 0)
         : base(keys, telemetry, hasTelemetry)
     {
         this.direction = direction;
         this.ssrc = ssrc;
         this.mki = mki;
+        outboundIndex = initialOutboundIndex;
         replayWindow = new ReplayWindow(replayWindowSize);
     }
 

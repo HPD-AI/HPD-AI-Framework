@@ -166,6 +166,12 @@ public sealed class WebRtcAudioSecurityContext
         return new WebRtcAudioInboundPump(protector, formatMap, decoder, sink);
     }
 
+    /// <summary>Creates an SRTCP protector for one RTCP sender SSRC.</summary>
+    public IPacketProtector CreateRtcpProtector(PacketDirection direction, uint ssrc)
+    {
+        return packetProtectorFactory.Create(PacketProtectionPurpose.Rtcp, direction, ssrc);
+    }
+
     /// <summary>Creates an outbound RTP audio pump for one local RTP source.</summary>
     public WebRtcAudioOutboundPump CreateOutboundAudioPump(
         uint localSsrc,

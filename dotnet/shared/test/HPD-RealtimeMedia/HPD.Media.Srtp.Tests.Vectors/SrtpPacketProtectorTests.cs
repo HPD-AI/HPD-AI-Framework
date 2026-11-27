@@ -305,6 +305,36 @@ public sealed class SrtpPacketProtectorTests
         Assert.Equal(plain, packet[..unprotectedLength].ToArray());
     }
 
+    [Theory]
+    [InlineData(SrtpProtectionProfile.AeadAes128Gcm)]
+    [InlineData(SrtpProtectionProfile.Aes128CmHmacSha1_80)]
+    [InlineData(SrtpProtectionProfile.Aes128CmHmacSha1_32)]
+    public void ProtectRtcp_WithAPayload_RoundTripsThroughAnotherProtectorInstance(SrtpProtectionProfile profile)
+    {
+        // A header-only packet hides mistakes in how the payload is encrypted and authenticated;
+        // this one carries an SR body and an SDES chunk, as real reports do.
+        byte[] masterKey = Convert.FromHexString("000102030405060708090A0B0C0D0E0F");
+        byte[] masterSalt = profile == SrtpProtectionProfile.AeadAes128Gcm
+            ? Convert.FromHexString("517569642070726F2071756F")
+            : Convert.FromHexString("517569642070726F2071756F7461");
+        uint ssrc = 0x11223344;
+        IPacketProtector outbound = CreateFactory(masterKey, masterSalt, profile).Create(PacketProtectionPurpose.Rtcp, PacketDirection.Outbound, ssrc);
+        IPacketProtector inbound = CreateFactory(masterKey, masterSalt, profile).Create(PacketProtectionPurpose.Rtcp, PacketDirection.Inbound, ssrc);
+        byte[] packet = new byte[160];
+        WriteRtcpReceiverReport(packet, ssrc);
+        packet[3] = 13;
+        for (int i = 8; i < 56; i++)
+        {
+            packet[i] = (byte)(i * 7);
+        }
+
+        byte[] plain = packet[..56].ToArray();
+        Assert.Equal(PacketProtectionStatus.Success, outbound.Protect(packet, 56, out int protectedLength));
+        Assert.NotEqual(plain.AsSpan(8).ToArray(), packet.AsSpan(8, 48).ToArray());
+        Assert.Equal(PacketProtectionStatus.Success, inbound.Unprotect(packet, protectedLength, out int clearLength));
+        Assert.Equal(plain, packet[..clearLength]);
+    }
+
     [Fact]
     public void UnprotectRtp_AeadAes128Gcm_RejectsAuthenticationFailure()
     {

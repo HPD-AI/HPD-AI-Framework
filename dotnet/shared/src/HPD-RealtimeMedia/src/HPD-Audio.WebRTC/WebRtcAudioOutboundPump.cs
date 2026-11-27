@@ -50,6 +50,27 @@ public interface IWebRtcProtectedPacketSink
 /// <summary>
 /// Moves one outbound PCM frame through realtime encode, RTP write, in-place SRTP protect, and protected packet output.
 /// </summary>
+/// <summary>
+/// What an RTCP Sender Report needs from the sending side (RFC 3550 section 6.4.1).
+/// </summary>
+public readonly struct RtpSenderStatistics
+{
+    /// <summary>Gets the local SSRC.</summary>
+    public required uint Ssrc { get; init; }
+
+    /// <summary>Gets the number of RTP packets sent, wrapping at 2^32.</summary>
+    public required uint PacketCount { get; init; }
+
+    /// <summary>Gets the number of payload octets sent (headers and SRTP tags excluded), wrapping at 2^32.</summary>
+    public required uint OctetCount { get; init; }
+
+    /// <summary>Gets the RTP timestamp of the last packet sent.</summary>
+    public required uint LastRtpTimestamp { get; init; }
+
+    /// <summary>Gets the RTP clock rate of the last packet sent.</summary>
+    public required int ClockRate { get; init; }
+}
+
 public sealed class WebRtcAudioOutboundPump
 {
     private readonly IRealtimeAudioEncoder encoder;
@@ -62,6 +83,10 @@ public sealed class WebRtcAudioOutboundPump
     private ulong formatMapVersion;
     private ushort nextSequenceNumber;
     private uint nextTimestamp;
+    private uint packetCount;
+    private uint octetCount;
+    private uint lastTimestamp;
+    private int lastClockRate;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WebRtcAudioOutboundPump"/> class.
@@ -86,6 +111,23 @@ public sealed class WebRtcAudioOutboundPump
         nextTimestamp = initialTimestamp;
         formatMapVersion = formatMap.Version;
         encodedSink = new EncodedSink(this);
+    }
+
+    /// <summary>Gets the local SSRC.</summary>
+    public uint Ssrc => ssrc;
+
+    /// <summary>Gets the sender statistics, or false before the first packet was sent.</summary>
+    public bool TryGetSenderStatistics(out RtpSenderStatistics statistics)
+    {
+        statistics = new RtpSenderStatistics
+        {
+            Ssrc = ssrc,
+            PacketCount = packetCount,
+            OctetCount = octetCount,
+            LastRtpTimestamp = lastTimestamp,
+            ClockRate = lastClockRate
+        };
+        return lastClockRate > 0;
     }
 
     /// <summary>
@@ -208,6 +250,14 @@ public sealed class WebRtcAudioOutboundPump
 
         nextSequenceNumber = (ushort)(sequenceNumber + 1);
         nextTimestamp = timestamp + timestampUnits;
+        unchecked
+        {
+            packetCount++;
+            octetCount += (uint)frame.Data.Length;
+        }
+
+        lastTimestamp = timestamp;
+        lastClockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
         return WebRtcAudioOutboundStatus.Success;
     }
 
