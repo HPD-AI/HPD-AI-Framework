@@ -99,18 +99,14 @@ public static class SseEventHandler
 
         try
         {
-            await foreach (var batch in store.ReadThreadEventsAsync(
+            await foreach (var batch in store.ReadThreadDeliveriesAsync(
                 thread,
                 new ThreadEventReadRequest(cursor, head.ThreadSequenceNumber),
                 streamCancellationToken).ConfigureAwait(false))
             {
-                foreach (var evt in batch.Events)
+                foreach (var delivery in batch.Deliveries)
                 {
-                    var route = await AgentEventRoutes.CreateFromStoreAsync(
-                        store,
-                        evt,
-                        streamCancellationToken).ConfigureAwait(false);
-                    var delivery = new AgentEventDelivery(evt, route.ToPublic());
+                    var evt = delivery.Event;
                     await ProjectAndWriteAsync(
                         context,
                         projector,

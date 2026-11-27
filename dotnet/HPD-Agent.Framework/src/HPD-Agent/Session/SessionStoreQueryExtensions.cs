@@ -188,6 +188,36 @@ public static class SessionStoreQueryExtensions
         finally { gate.Release(); }
     }
 
+    /// <summary>
+    /// Reads a thread's committed events with the route each was published on: the thread it came from
+    /// and the path from the root thread to it. Replay yields the same <see cref="AgentEventDelivery"/>
+    /// a live <see cref="Agent.Subscribe(ThreadKey, AgentEventHierarchy, HPD.Events.EventInboxOptions?)"/>
+    /// inbox does, so a reader can replay history and then switch to live events.
+    /// </summary>
+    /// <param name="store">The session store.</param>
+    /// <param name="thread">The thread to read.</param>
+    /// <param name="request">The journal range to read.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async IAsyncEnumerable<ThreadDeliveryBatch> ReadThreadDeliveriesAsync(
+        this ISessionStore store,
+        ThreadKey thread,
+        ThreadEventReadRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(request);
+        await foreach (var batch in store.ReadThreadEventsAsync(thread, request, cancellationToken).ConfigureAwait(false))
+        {
+            var deliveries = new List<AgentEventDelivery>(batch.Events.Count);
+            foreach (var evt in batch.Events)
+            {
+                var route = await AgentEventRoutes.CreateFromStoreAsync(store, evt, cancellationToken).ConfigureAwait(false);
+                deliveries.Add(new AgentEventDelivery(evt, route.ToPublic()));
+            }
+            yield return new ThreadDeliveryBatch(deliveries, batch.Generation);
+        }
+    }
+
     private static bool MatchesMetadata(Dictionary<string, object> metadata, Dictionary<string, object> filter)
     {
         foreach (var (key, expected) in filter)
@@ -202,3 +232,8 @@ public static class SessionStoreQueryExtensions
     private static bool IsNull(object? value) =>
         value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
 }
+
+/// <summary>Committed events of one journal generation, each with its route.</summary>
+/// <param name="Deliveries">The events in journal order, each paired with its route.</param>
+/// <param name="Generation">The journal generation the events belong to.</param>
+public sealed record ThreadDeliveryBatch(IReadOnlyList<AgentEventDelivery> Deliveries, long Generation);

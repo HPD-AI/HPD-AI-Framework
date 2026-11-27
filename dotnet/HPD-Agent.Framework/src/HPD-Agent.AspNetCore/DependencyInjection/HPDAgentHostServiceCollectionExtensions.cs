@@ -40,8 +40,8 @@ public static class HPDAgentHostServiceCollectionExtensions
         HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var snapshot = AgentConfigSnapshot.Create(definition);
-        return services.AddHPDAgent(name, (_, _) => Task.FromResult(snapshot), configure, transport);
+        // The registry copies the definition when it builds the runtime.
+        return services.AddHPDAgent(name, (_, _) => Task.FromResult(definition), configure, transport);
     }
 
     /// <summary>Hosts one agent runtime whose default agent is read from a JSON or YAML file at startup.</summary>
