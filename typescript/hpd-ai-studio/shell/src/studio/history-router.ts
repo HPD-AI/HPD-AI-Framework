@@ -10,11 +10,13 @@ export class StudioHistoryRouter {
   readonly #pages: readonly StudioVisiblePage[];
   readonly #listeners = new Set<(route: StudioHistoryRoute | null) => void>();
   readonly #pop = () => this.#publish(this.match(this.#currentUrl()));
+  readonly #click = (event: MouseEvent) => this.#followLink(event);
   #current: StudioHistoryRoute | null;
   #disposed = false;
   constructor(pages: readonly StudioVisiblePage[]) {
     this.#pages = Object.freeze([...pages]); this.#current = this.match(this.#currentUrl());
     globalThis.addEventListener('popstate', this.#pop);
+    globalThis.addEventListener('click', this.#click);
   }
   get current(): StudioHistoryRoute | null { return this.#current; }
   match(url: string): StudioHistoryRoute | null {
@@ -37,11 +39,27 @@ export class StudioHistoryRouter {
   }
   dispose(): void {
     if (this.#disposed) return; this.#disposed = true; this.#listeners.clear(); globalThis.removeEventListener('popstate', this.#pop);
+    globalThis.removeEventListener('click', this.#click);
   }
   #currentUrl(): string {
-    const base = new URL(document.baseURI); const path = globalThis.location.pathname;
-    if (!path.startsWith(base.pathname)) return '/';
-    const suffix = path.slice(base.pathname.length); return `/${suffix}${globalThis.location.search}`;
+    return this.#studioPath(globalThis.location.pathname, globalThis.location.search) ?? '/';
+  }
+  #studioPath(pathname: string, search: string): string | null {
+    const base = new URL(document.baseURI);
+    if (!pathname.startsWith(base.pathname)) return null;
+    return `/${pathname.slice(base.pathname.length)}${search}`;
+  }
+  /** Routes a plain click on a link to a Studio page in place, so following it does not reload the shell. */
+  #followLink(event: MouseEvent): void {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null | undefined;
+    if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+    const target = new URL(anchor.href, document.baseURI);
+    if (target.origin !== new URL(document.baseURI).origin || target.hash) return;
+    const path = this.#studioPath(target.pathname, target.search);
+    if (path === null || !this.match(path)) return;
+    event.preventDefault();
+    this.navigate(path);
   }
   #publish(route: StudioHistoryRoute | null): void {
     this.#current = route; for (const listener of this.#listeners) try { listener(route); } catch { /* route observers are isolated */ }

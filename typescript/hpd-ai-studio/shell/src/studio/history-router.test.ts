@@ -39,4 +39,27 @@ describe('Studio History router', () => {
     router.subscribe(() => { throw new Error('hostile'); }); router.subscribe(() => observed++); router.navigate('/data');
     expect(observed).toBe(2); router.dispose();
   });
+  it('routes a plain click on a Studio link in place and leaves other clicks to the browser', () => {
+    const pushed: URL[] = []; let click: ((event: unknown) => void) | undefined;
+    Object.assign(globalThis, { document: { baseURI: 'https://studio.test/studio/' }, location: { pathname: '/studio/', search: '' },
+      history: { pushState: (_: unknown, __: string, value: URL) => pushed.push(value), replaceState() {} },
+      addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'click') click = listener; }, removeEventListener() {} });
+    const router = new StudioHistoryRouter([page('base.overview', []), page('base.data', [{ kind: 'literal', value: 'data' }])]);
+    const anchor = (href: string, attributes: Record<string, string> = {}) => ({ href, target: attributes.target ?? '',
+      hasAttribute: (name: string) => name in attributes });
+    const event = (href: string, init: Record<string, unknown> = {}, attributes: Record<string, string> = {}) => {
+      const value = { defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init,
+        target: { closest: () => anchor(href, attributes) }, preventDefault() { value.defaultPrevented = true; } };
+      click?.(value); return value;
+    };
+    expect(event('https://studio.test/studio/data').defaultPrevented).toBe(true);
+    expect(pushed.map(url => url.pathname)).toEqual(['/studio/data']);
+    expect(router.current?.page.pageId).toBe('base.data');
+    expect(event('https://studio.test/studio/data', { metaKey: true }).defaultPrevented).toBe(false);
+    expect(event('https://studio.test/studio/data', {}, { target: '_blank' }).defaultPrevented).toBe(false);
+    expect(event('https://studio.test/studio/nope').defaultPrevented).toBe(false);
+    expect(event('https://elsewhere.test/studio/data').defaultPrevented).toBe(false);
+    expect(event('https://studio.test/api/hpd/agents').defaultPrevented).toBe(false);
+    expect(pushed).toHaveLength(1); router.dispose();
+  });
 });

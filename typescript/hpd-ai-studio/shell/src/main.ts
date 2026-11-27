@@ -7,8 +7,11 @@ import './styles.css';
 const target = document.getElementById('app');
 if (!target) throw new Error('base.studio.mountTargetMissing');
 
-document.documentElement.dataset.theme ??=
-  globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+// Studio follows the system appearance, including changes while it is open.
+const darkScheme = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+const applyScheme = () => { document.documentElement.dataset.theme = darkScheme?.matches ? 'dark' : 'light'; };
+applyScheme();
+darkScheme?.addEventListener('change', applyScheme);
 
 const host = await readStudioHostContract();
 const runtime = new StudioShellRuntime(host);
