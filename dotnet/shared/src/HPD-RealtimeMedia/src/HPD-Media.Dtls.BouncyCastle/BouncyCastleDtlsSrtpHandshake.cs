@@ -29,6 +29,18 @@ public sealed class BouncyCastleDtlsOptions
     /// leaves room for ICE, TURN, and IPv6 headers on common paths.
     /// </summary>
     public int MaximumDatagramSize { get; init; } = 1200;
+
+    /// <summary>
+    /// Gets how long a DTLS server keeps reading after the handshake to answer a client that
+    /// retransmits its final flight because the server's last flight was lost (RFC 6347 section
+    /// 4.2.4). Zero, the default, disables it. Set it to at least the peer's handshake timeout: a
+    /// client retransmits with a doubling timer, so a short linger can stop listening before the
+    /// retransmission arrives and leave the client to time out. It ends early when the path
+    /// completes. Enable it only on a path that carries nothing but
+    /// DTLS, such as the DTLS view of <c>WebRtcAudioMediaSession</c>; on a shared path the lingering
+    /// reader would consume media.
+    /// </summary>
+    public TimeSpan ServerRetransmitLinger { get; init; } = TimeSpan.Zero;
 }
 
 /// <summary>
@@ -46,8 +58,8 @@ public sealed class BouncyCastleDtlsOptions
 /// <para>
 /// The path is read only for the duration of the handshake. Non-DTLS datagrams that arrive while
 /// it runs, such as early SRTP from a peer that finished first, are dropped. A DTLS server that
-/// must answer a retransmitted final flight after completing needs the session receive loop to
-/// route DTLS datagrams; HPD answers with <c>a=setup:active</c>, which makes it the client.
+/// must answer a retransmitted final flight after completing can keep reading for
+/// <see cref="BouncyCastleDtlsOptions.ServerRetransmitLinger"/> on a DTLS-only path.
 /// </para>
 /// </remarks>
 public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
@@ -85,17 +97,26 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         LocalCredentials credentials = LocalCredentials.Create(localCertificate.Certificate, crypto);
         int timeoutMillis = (int)Math.Min(int.MaxValue, this.options.HandshakeTimeout.TotalMilliseconds);
 
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        await using var transport = new DatagramPathTransport(path, this.options.MaximumDatagramSize, cancellation.Token);
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var transport = new DatagramPathTransport(path, this.options.MaximumDatagramSize, cancellation.Token);
+        bool lingering = false;
         try
         {
-            return await Task.Factory.StartNew(
+            (SecureHandshakeResult result, DtlsTransport dtls) = await Task.Factory.StartNew(
                 () => role == DtlsRole.Client
                     ? RunClient(crypto, credentials, profiles, timeoutMillis, transport)
                     : RunServer(crypto, credentials, profiles, timeoutMillis, transport),
                 cancellation.Token,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default).ConfigureAwait(false);
+
+            if (role == DtlsRole.Server && this.options.ServerRetransmitLinger > TimeSpan.Zero)
+            {
+                lingering = true;
+                _ = LingerAsync(dtls, transport, cancellation, this.options.ServerRetransmitLinger);
+            }
+
+            return result;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -103,11 +124,57 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         }
         finally
         {
-            await cancellation.CancelAsync().ConfigureAwait(false);
+            if (!lingering)
+            {
+                await cancellation.CancelAsync().ConfigureAwait(false);
+                await transport.DisposeAsync().ConfigureAwait(false);
+                cancellation.Dispose();
+            }
         }
     }
 
-    private static SecureHandshakeResult RunClient(
+    /// <summary>
+    /// Keeps the server's DTLS record layer reading so a retransmitted client final flight is
+    /// answered with the server's final flight again, then releases the transport.
+    /// </summary>
+    private static async Task LingerAsync(
+        DtlsTransport dtls,
+        DatagramPathTransport transport,
+        CancellationTokenSource cancellation,
+        TimeSpan linger)
+    {
+        try
+        {
+            await Task.Factory.StartNew(
+                () =>
+                {
+                    byte[] buffer = new byte[dtls.GetReceiveLimit()];
+                    DateTime deadline = DateTime.UtcNow + linger;
+                    while (DateTime.UtcNow < deadline && !cancellation.IsCancellationRequested && !transport.IsPathCompleted)
+                    {
+                        try
+                        {
+                            _ = dtls.Receive(buffer, 0, buffer.Length, 100);
+                        }
+                        catch (Exception)
+                        {
+                            return;
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default).ConfigureAwait(false);
+        }
+        finally
+        {
+            await cancellation.CancelAsync().ConfigureAwait(false);
+            await transport.DisposeAsync().ConfigureAwait(false);
+            cancellation.Dispose();
+        }
+    }
+
+    private static (SecureHandshakeResult Result, DtlsTransport Dtls) RunClient(
         BcTlsCrypto crypto,
         LocalCredentials credentials,
         int[] profiles,
@@ -115,11 +182,11 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         DatagramPathTransport transport)
     {
         var client = new SrtpClient(crypto, credentials, profiles, timeoutMillis);
-        _ = new DtlsClientProtocol().Connect(client, transport);
-        return CreateResult(DtlsRole.Client, client.PeerCertificateDer, client.SelectedProfile, client.SrtpKeyingMaterial);
+        DtlsTransport dtls = new DtlsClientProtocol().Connect(client, transport);
+        return (CreateResult(DtlsRole.Client, client.PeerCertificateDer, client.SelectedProfile, client.SrtpKeyingMaterial), dtls);
     }
 
-    private static SecureHandshakeResult RunServer(
+    private static (SecureHandshakeResult Result, DtlsTransport Dtls) RunServer(
         BcTlsCrypto crypto,
         LocalCredentials credentials,
         int[] profiles,
@@ -127,8 +194,8 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         DatagramPathTransport transport)
     {
         var server = new SrtpServer(crypto, credentials, profiles, timeoutMillis);
-        _ = new DtlsServerProtocol().Accept(server, transport);
-        return CreateResult(DtlsRole.Server, server.PeerCertificateDer, server.SelectedProfile, server.SrtpKeyingMaterial);
+        DtlsTransport dtls = new DtlsServerProtocol().Accept(server, transport);
+        return (CreateResult(DtlsRole.Server, server.PeerCertificateDer, server.SelectedProfile, server.SrtpKeyingMaterial), dtls);
     }
 
     private static SecureHandshakeResult CreateResult(
@@ -492,6 +559,7 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         private readonly BlockingCollection<byte[]> received = new(MaxQueuedDatagrams);
         private readonly CancellationTokenSource stopPump = new();
         private readonly Task pump;
+        private volatile bool pathCompleted;
 
         public DatagramPathTransport(IDatagramPath path, int sendLimit, CancellationToken cancellationToken)
         {
@@ -500,6 +568,9 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
             this.cancellationToken = cancellationToken;
             pump = Task.Run(() => PumpAsync(stopPump.Token));
         }
+
+        /// <summary>Gets a value indicating whether the path stopped delivering datagrams.</summary>
+        public bool IsPathCompleted => pathCompleted;
 
         public int GetReceiveLimit() => ReceiveLimit;
 
@@ -572,11 +643,13 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
                 }
                 catch (Exception ex) when (ex is ObjectDisposedException or System.Net.Sockets.SocketException)
                 {
+                    pathCompleted = true;
                     return;
                 }
 
                 if (!result.HasDatagram)
                 {
+                    pathCompleted = true;
                     return;
                 }
 

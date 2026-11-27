@@ -156,6 +156,14 @@ public sealed class WebRtcAudioInboundPump
             duration = previousDuration;
         }
 
+        // The first packet of a stream has no timestamp delta. Without a negotiated ptime, use the
+        // 20 ms default (RFC 7587 section 7 for Opus; RFC 3551 section 4.5 for G.711) rather than
+        // dropping it.
+        if (duration == TimeSpan.Zero)
+        {
+            duration = TimeSpan.FromMilliseconds(20);
+        }
+
         return duration;
     }
 

@@ -1,0 +1,582 @@
+#nullable enable
+
+using System.Buffers.Binary;
+using System.Net;
+using System.Security.Cryptography;
+using System.Threading.Channels;
+using HPD.Audio.Codecs;
+using HPD.Audio.Primitives;
+using HPD.Media.Rtp.Audio;
+using HPD.Media.Transport;
+
+namespace HPD.Audio.WebRTC;
+
+/// <summary>
+/// Configures <see cref="WebRtcAudioMediaSession"/>.
+/// </summary>
+public sealed class WebRtcAudioMediaSessionOptions
+{
+    /// <summary>Gets the ICE-selected path. The session owns reading it from start to dispose.</summary>
+    public required IDatagramPath Path { get; init; }
+
+    /// <summary>Gets the DTLS-SRTP handshake provider.</summary>
+    public required ISecureHandshake SecureHandshake { get; init; }
+
+    /// <summary>Gets the local DTLS certificate (its fingerprint is in the local SDP).</summary>
+    public required LocalCertificate LocalCertificate { get; init; }
+
+    /// <summary>Gets the handshake options: the DTLS role from SDP setup and the SRTP profiles.</summary>
+    public required SecureHandshakeOptions HandshakeOptions { get; init; }
+
+    /// <summary>Gets the SRTP key schedule.</summary>
+    public required ISrtpKeySchedule KeySchedule { get; init; }
+
+    /// <summary>Gets the SRTP packet protector provider.</summary>
+    public required IWebRtcAudioPacketProtectorFactoryProvider PacketProtectorFactoryProvider { get; init; }
+
+    /// <summary>Gets the peer identity verifier for the remote SDP fingerprint.</summary>
+    public IPeerIdentityVerifier? PeerIdentityVerifier { get; init; }
+
+    /// <summary>Gets the remote SDP fingerprint the DTLS peer must match.</summary>
+    public ExpectedPeerIdentity? ExpectedPeerIdentity { get; init; }
+
+    /// <summary>Gets the negotiated audio media map of the current media generation.</summary>
+    public required WebRtcAudioMediaMap MediaMap { get; init; }
+
+    /// <summary>Gets the codec factory that creates decoders and encoders for negotiated formats.</summary>
+    public required IAudioCodecFactory CodecFactory { get; init; }
+
+    /// <summary>Gets the payload type to send, or null for the first negotiated payload type.</summary>
+    public byte? SendPayloadType { get; init; }
+
+    /// <summary>Gets the local RTP SSRC, or null for a random one.</summary>
+    public uint? LocalSsrc { get; init; }
+
+    /// <summary>Gets how many decoded frames <see cref="WebRtcAudioMediaSession.InboundAudio"/> buffers before dropping.</summary>
+    public int InboundFrameCapacity { get; init; } = 50;
+
+    /// <summary>Gets how many SRTP/SRTCP datagrams that arrive before keys exist are kept and replayed.</summary>
+    public int EarlyMediaCapacity { get; init; } = 64;
+}
+
+/// <summary>
+/// Runs one WebRTC audio media session over an ICE-selected path: demultiplexes DTLS, SRTP, and
+/// SRTCP (RFC 7983), runs the DTLS-SRTP handshake on a DTLS-only view of the path, and connects
+/// decoded inbound audio and encoded outbound audio to <see cref="IAudioSource"/> and
+/// <see cref="IAudioSink"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One receive loop owns the path from the start. SRTP that arrives before the handshake has
+/// produced keys, for example from a peer that finished first, is held and replayed. DTLS that
+/// arrives after the handshake keeps flowing to the DTLS view, so a provider that lingers to answer
+/// a retransmitted final flight can do so without reading media.
+/// </para>
+/// <para>
+/// One remote audio SSRC is decoded at a time; the inbound pump is created from the first RTP
+/// packet's clear-text SSRC and payload type and recreated if either changes. Outbound frames must
+/// match <see cref="IAudioSink.PreferredFormat"/> and a frame size the codec accepts (20 ms for
+/// Opus). SRTCP is authenticated but otherwise ignored; RTCP reports are not sent yet.
+/// </para>
+/// </remarks>
+public sealed class WebRtcAudioMediaSession : IAsyncDisposable
+{
+    private const int ReceiveBufferBytes = 2048;
+    private const int MaxDatagramBytes = 1500;
+
+    private readonly WebRtcAudioMediaSessionOptions options;
+    private readonly DtlsView dtls;
+    private readonly CancellationTokenSource stop = new();
+    private readonly Queue<byte[]> earlyMedia = new();
+    private readonly object gate = new();
+    private readonly object mediaGate = new();
+    private readonly BoundedAudioFramePipe? inbound;
+    private readonly Channel<byte[]> sendQueue = Channel.CreateBounded<byte[]>(
+        new BoundedChannelOptions(128) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private Task receiveLoop = Task.CompletedTask;
+    private Task sendLoop = Task.CompletedTask;
+    private WebRtcAudioSecurityContext? security;
+    private InboundStream? inboundStream;
+    private OutboundAudioSink? outbound;
+    private long receivedRtpPackets;
+    private long droppedRtpPackets;
+    private long receivedRtcpPackets;
+
+    private WebRtcAudioMediaSession(WebRtcAudioMediaSessionOptions options)
+    {
+        this.options = options;
+        dtls = new DtlsView(options.Path);
+        if (options.MediaMap.CanReceive && TryGetDecodeFormat(options.MediaMap, out AudioFormat pcm))
+        {
+            inbound = new BoundedAudioFramePipe(pcm, options.InboundFrameCapacity);
+        }
+    }
+
+    /// <summary>Gets decoded audio from the remote peer, or null when the session does not receive.</summary>
+    public IAudioSource? InboundAudio => inbound;
+
+    /// <summary>Gets the sink for audio to send, or null when the session does not send.</summary>
+    public IAudioSink? OutboundAudio => outbound;
+
+    /// <summary>Gets the DTLS-SRTP security context.</summary>
+    public WebRtcAudioSecurityContext Security => security ?? throw new InvalidOperationException("The session has not started.");
+
+    /// <summary>Gets the number of SRTP packets accepted by the inbound pump.</summary>
+    public long ReceivedRtpPackets => Interlocked.Read(ref receivedRtpPackets);
+
+    /// <summary>Gets the number of SRTP packets dropped (authentication, format, or backpressure).</summary>
+    public long DroppedRtpPackets => Interlocked.Read(ref droppedRtpPackets);
+
+    /// <summary>Gets the number of SRTCP packets received.</summary>
+    public long ReceivedRtcpPackets => Interlocked.Read(ref receivedRtcpPackets);
+
+    /// <summary>
+    /// Starts the receive loop, runs the DTLS-SRTP handshake, and returns the running session, or
+    /// null when the handshake or peer verification fails.
+    /// </summary>
+    public static async ValueTask<WebRtcAudioMediaSession?> StartAsync(
+        WebRtcAudioMediaSessionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Path);
+        ArgumentNullException.ThrowIfNull(options.MediaMap);
+        ArgumentNullException.ThrowIfNull(options.CodecFactory);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.InboundFrameCapacity);
+
+        var session = new WebRtcAudioMediaSession(options);
+        session.receiveLoop = session.ReceiveLoopAsync(session.stop.Token);
+        WebRtcAudioSecurityContext? security;
+        try
+        {
+            security = await WebRtcAudioSecurityContext.CreateAsync(new WebRtcAudioSecurityOptions
+            {
+                Path = session.dtls,
+                SecureHandshake = options.SecureHandshake,
+                LocalCertificate = options.LocalCertificate,
+                HandshakeOptions = options.HandshakeOptions,
+                KeySchedule = options.KeySchedule,
+                PacketProtectorFactoryProvider = options.PacketProtectorFactoryProvider,
+                PeerIdentityVerifier = options.PeerIdentityVerifier,
+                ExpectedPeerIdentity = options.ExpectedPeerIdentity
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        if (security is null)
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            return null;
+        }
+
+        session.Activate(security);
+        return session;
+    }
+
+    /// <summary>Stops the loops and completes <see cref="InboundAudio"/>. The path is not disposed.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (stop.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await stop.CancelAsync().ConfigureAwait(false);
+        sendQueue.Writer.TryComplete();
+        dtls.Complete();
+        try
+        {
+            await Task.WhenAll(receiveLoop, sendLoop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        if (inbound is not null)
+        {
+            await inbound.CompleteAsync().ConfigureAwait(false);
+        }
+
+        inboundStream?.Dispose();
+        if (outbound is not null)
+        {
+            await outbound.DisposeAsync().ConfigureAwait(false);
+        }
+
+        stop.Dispose();
+    }
+
+    private void Activate(WebRtcAudioSecurityContext context)
+    {
+        if (options.MediaMap.CanSend &&
+            TryCreateOutbound(context, out OutboundAudioSink? sink))
+        {
+            outbound = sink;
+            sendLoop = SendLoopAsync(stop.Token);
+        }
+
+        // Holding the media lock while keys appear and early media replays keeps packet order:
+        // the receive loop waits here before handling anything newer.
+        lock (mediaGate)
+        {
+            byte[][] replay;
+            lock (gate)
+            {
+                security = context;
+                replay = [.. earlyMedia];
+                earlyMedia.Clear();
+            }
+
+            foreach (byte[] datagram in replay)
+            {
+                HandleMediaLocked(datagram, datagram.Length);
+            }
+        }
+    }
+
+    private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[ReceiveBufferBytes];
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            DatagramReceiveResult result;
+            try
+            {
+                result = await options.Path.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                break;
+            }
+
+            if (!result.HasDatagram)
+            {
+                break;
+            }
+
+            switch (result.Hint)
+            {
+                case DatagramProtocolHint.Dtls:
+                    dtls.Deliver(buffer.AsSpan(0, result.BytesWritten));
+                    break;
+                case DatagramProtocolHint.SrtpOrSrtcp:
+                    bool keyed;
+                    lock (gate)
+                    {
+                        keyed = security is not null;
+                        if (!keyed && earlyMedia.Count < options.EarlyMediaCapacity)
+                        {
+                            earlyMedia.Enqueue(buffer.AsSpan(0, result.BytesWritten).ToArray());
+                        }
+                    }
+
+                    if (keyed)
+                    {
+                        HandleMedia(buffer, result.BytesWritten);
+                    }
+
+                    break;
+            }
+        }
+
+        dtls.Complete();
+    }
+
+    private void HandleMedia(byte[] datagram, int length)
+    {
+        lock (mediaGate)
+        {
+            HandleMediaLocked(datagram, length);
+        }
+    }
+
+    private void HandleMediaLocked(byte[] datagram, int length)
+    {
+        if (length < 12)
+        {
+            return;
+        }
+
+        // RFC 5761 section 4: with rtcp-mux, payload types 64-95 in the second byte are RTCP.
+        int marker = datagram[1] & 0x7F;
+        if (marker is >= 64 and <= 95)
+        {
+            Interlocked.Increment(ref receivedRtcpPackets);
+            return;
+        }
+
+        if (inbound is null)
+        {
+            return;
+        }
+
+        uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(datagram.AsSpan(8, 4));
+        byte payloadType = (byte)marker;
+        InboundStream? stream = GetInboundStream(ssrc, payloadType);
+        if (stream is null)
+        {
+            Interlocked.Increment(ref droppedRtpPackets);
+            return;
+        }
+
+        WebRtcAudioInboundStatus status = stream.Pump.ProcessPacket(datagram, length);
+        if (status == WebRtcAudioInboundStatus.Success)
+        {
+            Interlocked.Increment(ref receivedRtpPackets);
+        }
+        else
+        {
+            Interlocked.Increment(ref droppedRtpPackets);
+        }
+    }
+
+    private InboundStream? GetInboundStream(uint ssrc, byte payloadType)
+    {
+        if (inboundStream is { } current && current.Ssrc == ssrc && current.PayloadType == payloadType)
+        {
+            return current;
+        }
+
+        inboundStream?.Dispose();
+        inboundStream = null;
+        if (security is null ||
+            !options.MediaMap.FormatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
+            !options.CodecFactory.TryCreateDecoder(binding.EncodedFormat, out IAudioDecoder decoder))
+        {
+            return null;
+        }
+
+        if (decoder is not IRealtimeAudioDecoder realtime ||
+            decoder.OutputFormat.SampleRate != inbound!.Format.SampleRate ||
+            decoder.OutputFormat.ChannelCount != inbound.Format.ChannelCount)
+        {
+            _ = decoder.DisposeAsync();
+            return null;
+        }
+
+        var pump = security.CreateInboundAudioPump(ssrc, options.MediaMap.FormatMap, realtime, new CopyingFrameSink(inbound));
+        inboundStream = new InboundStream(ssrc, payloadType, pump, decoder);
+        return inboundStream;
+    }
+
+    private bool TryCreateOutbound(WebRtcAudioSecurityContext context, out OutboundAudioSink? sink)
+    {
+        sink = null;
+        RtpAudioFormatMap map = options.MediaMap.FormatMap;
+        byte payloadType = options.SendPayloadType ?? options.MediaMap.NegotiatedMedia.PayloadTypes.Span[0];
+        if (!map.TryGetFormat(payloadType, out RtpAudioFormatBinding binding))
+        {
+            return false;
+        }
+
+        var pcm = new AudioFormat
+        {
+            SampleFormat = AudioSampleFormat.Pcm16,
+            SampleRate = binding.EncodedFormat.SampleRate,
+            ChannelCount = binding.EncodedFormat.ChannelCount
+        };
+        if (!options.CodecFactory.TryCreateEncoder(pcm, binding.EncodedFormat, out IAudioEncoder encoder) ||
+            encoder is not IRealtimeAudioEncoder realtime)
+        {
+            return false;
+        }
+
+        uint ssrc = options.LocalSsrc ?? BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+        ushort sequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
+        uint timestamp = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
+        var packetSink = new QueueingPacketSink(sendQueue.Writer);
+        WebRtcAudioOutboundPump pump = context.CreateOutboundAudioPump(ssrc, payloadType, map, realtime, packetSink, sequence, timestamp);
+        sink = new OutboundAudioSink(pcm, pump, encoder);
+        return true;
+    }
+
+    private async Task SendLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (byte[] packet in sendQueue.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    await options.Path.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException)
+                {
+                    // ICE consent expired; the path refuses to send.
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static bool TryGetDecodeFormat(WebRtcAudioMediaMap map, out AudioFormat format)
+    {
+        format = default;
+        ReadOnlySpan<byte> payloadTypes = map.NegotiatedMedia.PayloadTypes.Span;
+        if (payloadTypes.IsEmpty || !map.FormatMap.TryGetFormat(payloadTypes[0], out RtpAudioFormatBinding binding))
+        {
+            return false;
+        }
+
+        format = new AudioFormat
+        {
+            SampleFormat = AudioSampleFormat.Pcm16,
+            SampleRate = binding.EncodedFormat.SampleRate,
+            ChannelCount = binding.EncodedFormat.ChannelCount
+        };
+        return true;
+    }
+
+    private sealed class InboundStream(uint ssrc, byte payloadType, WebRtcAudioInboundPump pump, IAudioDecoder decoder) : IDisposable
+    {
+        public uint Ssrc { get; } = ssrc;
+
+        public byte PayloadType { get; } = payloadType;
+
+        public WebRtcAudioInboundPump Pump { get; } = pump;
+
+        public void Dispose() => _ = decoder.DisposeAsync();
+    }
+
+    /// <summary>Copies decoded views out of the decoder's scratch buffer into the inbound pipe.</summary>
+    private sealed class CopyingFrameSink(BoundedAudioFramePipe pipe) : IAudioFrameViewSink
+    {
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            return pipe.TryWrite(new AudioFrame
+            {
+                Data = frame.Data.ToArray(),
+                Format = frame.Format,
+                SamplesPerChannel = frame.SamplesPerChannel,
+                RecoveryKind = frame.RecoveryKind,
+                ObservedAt = DateTimeOffset.UtcNow
+            });
+        }
+    }
+
+    private sealed class QueueingPacketSink(ChannelWriter<byte[]> writer) : IWebRtcProtectedPacketSink
+    {
+        public bool TryWrite(ReadOnlySpan<byte> packet) => writer.TryWrite(packet.ToArray());
+    }
+
+    /// <summary>Encodes, packetizes, and protects frames written by the application.</summary>
+    private sealed class OutboundAudioSink(AudioFormat format, WebRtcAudioOutboundPump pump, IAudioEncoder encoder) : IAudioSink
+    {
+        private readonly byte[] scratch = new byte[MaxDatagramBytes];
+        private readonly object gate = new();
+        private bool disposed;
+        private bool completed;
+
+        public AudioFormat? PreferredFormat => format;
+
+        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
+
+        public bool TryWrite(in AudioFrame frame)
+        {
+            lock (gate)
+            {
+                if (disposed || completed)
+                {
+                    return false;
+                }
+
+                var view = new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel);
+                return pump.ProcessFrame(view, scratch) == WebRtcAudioOutboundStatus.Success;
+            }
+        }
+
+        public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryWrite(frame))
+            {
+                throw new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size.");
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public ValueTask CompleteAsync(CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                completed = true;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            lock (gate)
+            {
+                disposed = true;
+            }
+
+            await encoder.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A DTLS-only view of the path for the handshake provider. Reads come from the session's
+    /// receive loop; sends go straight to the path.
+    /// </summary>
+    private sealed class DtlsView(IDatagramPath path) : IDatagramPath
+    {
+        private readonly Channel<byte[]> datagrams = Channel.CreateBounded<byte[]>(
+            new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+
+        public IPEndPoint LocalEndPoint => path.LocalEndPoint;
+
+        public IPEndPoint RemoteEndPoint => path.RemoteEndPoint;
+
+        public PathState State => path.State;
+
+        public void Deliver(ReadOnlySpan<byte> datagram) => datagrams.Writer.TryWrite(datagram.ToArray());
+
+        public void Complete() => datagrams.Writer.TryComplete();
+
+        public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
+            path.ReadStateChangeAsync(cancellationToken);
+
+        public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            if (!await datagrams.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false) ||
+                !datagrams.Reader.TryRead(out byte[]? datagram))
+            {
+                return new DatagramReceiveResult { HasDatagram = false };
+            }
+
+            int length = Math.Min(datagram.Length, destination.Length);
+            datagram.AsSpan(0, length).CopyTo(destination.Span);
+            return new DatagramReceiveResult
+            {
+                HasDatagram = true,
+                BytesWritten = length,
+                LocalEndPoint = path.LocalEndPoint,
+                RemoteEndPoint = path.RemoteEndPoint,
+                ReceivedAt = DateTimeOffset.UtcNow,
+                Hint = DatagramProtocolHint.Dtls
+            };
+        }
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+            path.SendAsync(payload, cancellationToken);
+
+        // The session owns the real path; the handshake must not dispose it.
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
