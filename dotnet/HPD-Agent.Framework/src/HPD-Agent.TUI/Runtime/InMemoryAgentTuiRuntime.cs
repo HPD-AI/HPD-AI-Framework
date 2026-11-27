@@ -7,7 +7,6 @@ namespace HPD.Agent.TUI.Runtime;
 public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessionThreadRuntime, IAgentTuiAgentRuntime, IAsyncDisposable
 {
     private readonly Agent _agent;
-    private readonly IAgentRuntimeResolver? _runtimeResolver;
     private readonly AgentTuiRuntimeScope _defaultScope;
     private readonly object _gate = new();
     private AgentTuiThreadExecution? _activeExecution;
@@ -15,11 +14,9 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
 
     public InMemoryAgentTuiRuntime(
         Agent agent,
-        AgentTuiRuntimeScope? defaultScope = null,
-        IAgentRuntimeResolver? runtimeResolver = null)
+        AgentTuiRuntimeScope? defaultScope = null)
     {
         _agent = agent ?? throw new ArgumentNullException(nameof(agent));
-        _runtimeResolver = runtimeResolver;
         _defaultScope = defaultScope ?? new AgentTuiRuntimeScope(
             _agent.AgentId,
             "local-session",
@@ -814,19 +811,28 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var scope = target.Scope;
         if (target is ControlledSubAgentTuiExecutionTarget controlled)
         {
-            var store = _agent.Runtime.SessionStore
-                ?? throw new InvalidOperationException("Controlled subagent submission requires a durable session store.");
-            var resolver = _runtimeResolver
-                ?? throw new InvalidOperationException("Controlled subagent submission requires a registered runtime resolver.");
-            var submission = await SubAgentRuntime.SubmitControlledInputAsync(
-                store,
-                resolver,
-                new ThreadKey(controlled.ControllerScope.SessionId, controlled.ControllerScope.ThreadId),
-                controlled.LocalId,
-                controlled.ChildScope.AgentId,
-                new ThreadKey(controlled.ChildScope.SessionId, controlled.ChildScope.ThreadId),
-                input,
+            var controllerThread = new ThreadKey(controlled.ControllerScope.SessionId, controlled.ControllerScope.ThreadId);
+            var childThread = new ThreadKey(controlled.ChildScope.SessionId, controlled.ChildScope.ThreadId);
+            var subAgents = await _agent.SessionStore.GetSubAgentsAsync(controllerThread, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("subagent_controller_route_mismatch");
+            // The target names the child by the controller's local id; the run names it by its thread.
+            if (subAgents.FirstOrDefault(entry => entry.LocalId == controlled.LocalId) is not SubAgentAvailableChild { Child: var child })
+                throw new InvalidOperationException("subagent_unknown");
+            if (!string.Equals(child.ChildAgentId, controlled.ChildScope.AgentId, StringComparison.Ordinal) || child.ChildThread != childThread)
+                throw new InvalidOperationException("subagent_route_mismatch");
+
+            // The runtime checks that the controller is the child's parent or holds a grant for it.
+            var result = await _agent.RunAsync(
+                input with
+                {
+                    AgentId = controlled.ChildScope.AgentId,
+                    SessionId = childThread.SessionId,
+                    ThreadId = childThread.ThreadId
+                },
+                new AgentRunOptions { Controller = controllerThread },
                 cancellationToken).ConfigureAwait(false);
+            var submission = result as AgentInputResult.Control
+                ?? throw new InvalidOperationException($"Controlled subagent input returned '{result.GetType().Name}'.");
             return new AgentTuiSubmitResult(
                 submission.Disposition,
                 submission.ThreadExecutionId,
@@ -877,7 +883,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
 
         try
         {
-            await _agent.StartAsync(input.RunConfig, CancellationToken.None).ConfigureAwait(false);
             var run = _agent.RunAsync(
                 scopedInput,
                 new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
