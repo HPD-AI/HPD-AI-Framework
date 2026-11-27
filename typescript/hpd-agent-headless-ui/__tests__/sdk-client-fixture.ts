@@ -1,10 +1,15 @@
 // Adapts the test spies to the current SDK resource shape.
 export function installResources<T extends Record<string, any>>(spies: T) {
   const thread = (sessionId: string, threadId: string) => ({
-    observe: async ({ agentId, after, signal, onEvent, onUnknownEvent }: any) => {
-      const subscription = spies.onAny?.((event: unknown) => onEvent({ event }));
+    observe: async ({ after, signal, onEvent, onUnknownEvent }: any) => {
+      // Number deliveries the way the real stream does, so rehydration can see the journal head.
+      let sequence = after.sequence;
+      const subscription = spies.onAny?.((event: any) => {
+        sequence = typeof event?.threadSequenceNumber === 'number' ? event.threadSequenceNumber : sequence + 1;
+        return onEvent({ event, cursor: { generation: after.generation, sequence } });
+      });
       const unknownSubscription = spies.onUnknown?.((delivery: unknown) => onUnknownEvent?.(delivery));
-      await spies.start?.({ agentId, sessionId, threadId,
+      await spies.start?.({ sessionId, threadId,
         after: { generation: after.generation, sequenceNumber: after.sequence }, signal });
       let close!: () => void;
       const done = new Promise<void>(resolve => { close = resolve; });
@@ -20,6 +25,9 @@ export function installResources<T extends Record<string, any>>(spies: T) {
     },
   });
   return Object.assign(spies, {
+    agents: {
+      defaultId: async () => spies.defaultAgentId ?? 'default-agent',
+    },
     sessions: {
       get: async (sessionId: string) => ({ threads: { get: async (threadId: string) => thread(sessionId, threadId) } }),
       search: async (arg: unknown) => (await spies.searchSessions(arg)).map((descriptor: unknown) => ({ descriptor })),
@@ -47,8 +55,8 @@ export function installResources<T extends Record<string, any>>(spies: T) {
         deleteSession: ({ sessionId }: any) => spies.deleteSession(sessionId),
       },
       agentRuntime: {
-        getAgentThreadRuntimeState: ({ agentId, sessionId, threadId }: any) =>
-          spies.getThreadState(agentId, sessionId, threadId),
+        getAgentThreadRuntimeState: ({ sessionId, threadId }: any) =>
+          spies.getThreadState(sessionId, threadId),
         submitAgentInput: ({ input: { version, ...input }, ...scope }: any) => spies.run({ ...input, ...scope }),
       },
       agentInteractions: {
@@ -56,8 +64,8 @@ export function installResources<T extends Record<string, any>>(spies: T) {
           spies.respond({ ...input, sessionId, threadId }),
       },
       executions: {
-        listThreadExecutions: ({ agentId, sessionId, threadId }: any) =>
-          spies.getThreadExecutions(agentId, sessionId, threadId),
+        listThreadExecutions: ({ sessionId, threadId }: any) =>
+          spies.getThreadExecutions(sessionId, threadId),
       },
     },
   });

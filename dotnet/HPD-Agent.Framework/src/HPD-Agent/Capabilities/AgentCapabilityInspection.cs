@@ -81,4 +81,28 @@ public sealed record AgentCapabilityInspectionSnapshot
     public required long Epoch { get; init; }
     /// <summary>Gets the exact published functions.</summary>
     public required IReadOnlyList<AgentCapabilityInspection> Functions { get; init; }
+    /// <summary>
+    /// Gets the ToolHarnesses attached to this agent, ordered by name. A function's
+    /// <see cref="AgentCapabilityInspection.OwnerHarnessIdentity"/> matches one of their ids.
+    /// </summary>
+    public IReadOnlyList<AgentToolHarnessInspection> Harnesses { get; init; } = [];
+}
+
+/// <summary>Describes one ToolHarness attached to an agent.</summary>
+public sealed record AgentToolHarnessInspection
+{
+    /// <summary>Gets the harness activation identity.</summary>
+    public required string Id { get; init; }
+    /// <summary>Gets the harness display name.</summary>
+    public required string Name { get; init; }
+    /// <summary>Gets the collapse description, or an empty string.</summary>
+    public string Description { get; init; } = "";
+    /// <summary>Gets whether the model sees the harness as one container until it expands it.</summary>
+    public bool Collapsed { get; init; }
+    /// <summary>Gets the subagents the harness declares.</summary>
+    public IReadOnlyList<string> SubAgents { get; init; } = [];
+    /// <summary>Gets the MCP sources the harness declares.</summary>
+    public IReadOnlyList<string> McpServers { get; init; } = [];
+    /// <summary>Gets the skills the harness declares.</summary>
+    public IReadOnlyList<string> Skills { get; init; } = [];
 }

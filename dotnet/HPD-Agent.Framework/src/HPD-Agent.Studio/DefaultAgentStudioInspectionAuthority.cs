@@ -315,9 +315,9 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         }
         AgentServiceResult<ThreadRuntimeStateDto> state =
             await services.GetRequiredService<IAgentStreamingService>()
-                .GetThreadStateAsync(agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false);
+                .GetThreadStateAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false);
         AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> executionResult =
-            await executionService.ListExecutionsAsync(agentId, sessionId, threadId, cancellationToken)
+            await executionService.ListExecutionsAsync(sessionId, threadId, cancellationToken)
                 .ConfigureAwait(false);
         ThreadExecutionDto? activeExecution = state.Status == AgentServiceStatus.Success
             ? state.Value?.ActiveExecution
@@ -628,7 +628,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                      .Select(static started => started.AgentId).Distinct(StringComparer.Ordinal))
         {
             AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> result =
-                await executions.ListExecutionsAsync(agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false);
+                await executions.ListExecutionsAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false);
             if (result.Status == AgentServiceStatus.Success && result.Value is not null) listed.AddRange(result.Value);
         }
         return Json(writer =>
@@ -654,7 +654,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         if ((await ExecutionStartsAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false))
             .FirstOrDefault(started => started.ThreadExecutionId == executionId)?.AgentId is not { } agentId) return null;
         AgentServiceResult<ThreadExecutionDto> result =
-            await executions.GetExecutionAsync(agentId, sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false);
+            await executions.GetExecutionAsync(sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false);
         if (result.Status != AgentServiceStatus.Success || result.Value is null) return null;
         return Json(writer =>
         {
@@ -1604,13 +1604,11 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 if (threadBudget-- <= 0 || eventBudget <= 0) break;
                 IReadOnlyList<AgentEvent> threadEvents =
                     await store.CollectThreadEventsAsync(descriptor.Key, cancellationToken).ConfigureAwait(false) ?? [];
-                string[] executingAgents = threadEvents.OfType<ThreadExecutionStartedEvent>()
-                    .Select(static started => started.AgentId).Distinct(StringComparer.Ordinal).ToArray();
-                foreach (string executingAgent in executionService is null ? [] : executingAgents)
+                // Executions list every agent that ran on the thread.
+                if (executionService is not null)
                 {
                     AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> executions =
                         await executionService!.ListExecutionsAsync(
-                            executingAgent,
                             descriptor.Key.SessionId,
                             descriptor.Key.ThreadId,
                             cancellationToken).ConfigureAwait(false);
@@ -2125,7 +2123,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         string? executingAgent = (await ExecutionStartsAsync(execution.SessionId, execution.ThreadId, cancellationToken).ConfigureAwait(false))
             .FirstOrDefault(started => started.ThreadExecutionId == execution.ThreadExecutionId)?.AgentId;
         if (executingAgent is null) return false;
-        AgentServiceResult<ThreadExecutionDto> value = await executions.GetExecutionAsync(executingAgent,
+        AgentServiceResult<ThreadExecutionDto> value = await executions.GetExecutionAsync(
             execution.SessionId, execution.ThreadId, execution.ThreadExecutionId, cancellationToken).ConfigureAwait(false);
         return value.Status == AgentServiceStatus.Success && value.Value is not null;
     }

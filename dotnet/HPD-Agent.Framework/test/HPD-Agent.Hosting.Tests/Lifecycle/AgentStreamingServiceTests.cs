@@ -209,16 +209,35 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 ThreadId = threadId
             });
 
-        var result = await _service.GetThreadStateAsync("agent-1", sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(sessionId, threadId);
 
         result.Status.Should().Be(AgentServiceStatus.Success);
         result.Value!.ActiveExecution.Should().BeNull();
         result.Value.ObservedCursor.Should().Be(new ThreadJournalCursor(1, 3));
 
-        var repeated = await _service.GetThreadStateAsync("agent-1", sessionId, threadId);
+        var repeated = await _service.GetThreadStateAsync(sessionId, threadId);
 
         repeated.Value!.ObservedCursor.Should().Be(new ThreadJournalCursor(1, 3),
             "recovery must not append a second terminal fact");
+    }
+
+    [Fact]
+    public async Task GetThreadStateAsync_ReportsTheActiveExecutionOfWhicheverAgentRuns()
+    {
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-other-agent");
+        await using var otherAgent = CreateExecutionAgent("agent-2");
+        var lease = await AcquireExecutionAsync(otherAgent, sessionId, threadId);
+
+        var result = await _service.GetThreadStateAsync(sessionId, threadId);
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        result.Value!.ActiveExecution.Should().NotBeNull(
+            "a thread is busy while any agent runs on it, not only the default agent");
+        result.Value.ActiveExecution!.AgentId.Should().Be("agent-2");
+
+        await ThreadExecutionControllerRegistry.For(_sessionStore).ReleaseAsync(
+            lease,
+            new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Cancelled));
     }
 
     [Fact]
@@ -245,14 +264,14 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
         var before = await _sessionStore.CollectThreadEventsAsync(route);
 
-        var result = await _service.GetThreadStateAsync("child-agent", sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(sessionId, threadId);
         result.Status.Should().Be(AgentServiceStatus.Success);
         var afterFirst = await _sessionStore.CollectThreadEventsAsync(route);
         afterFirst.Should().HaveSameCount(before,
             "a live child must not be finalized as HostExecutionLost by state reconciliation");
         afterFirst.OfType<ThreadExecutionFinishedEvent>().Should().BeEmpty();
 
-        var repeated = await _service.GetThreadStateAsync("child-agent", sessionId, threadId);
+        var repeated = await _service.GetThreadStateAsync(sessionId, threadId);
         repeated.Status.Should().Be(AgentServiceStatus.Success);
         var afterSecond = await _sessionStore.CollectThreadEventsAsync(route);
         afterSecond.Should().HaveSameCount(afterFirst,
@@ -308,7 +327,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
             new ThreadKey(sessionId, threadId),
             [request]);
 
-        var result = await _service.GetThreadStateAsync(stored.Id, sessionId, threadId);
+        var result = await _service.GetThreadStateAsync(sessionId, threadId);
 
         var pending = result.Value!.PendingRequests.Should().ContainSingle().Subject;
         pending.Request.Should().BeOfType<PermissionRequestEvent>();
@@ -322,7 +341,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     public async Task ObserveThreadEventsAsync_RejectsUnknownHierarchyBeforeInstallingInbox()
     {
         var result = await _service.ObserveThreadEventsAsync(
-            "agent-1",
             new ThreadKey("session", "thread"),
             (AgentEventHierarchy)99);
 
@@ -336,7 +354,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     public async Task ObserveThreadEventsAsync_RejectsIncompleteThreadKey(string sessionId, string threadId)
     {
         var result = await _service.ObserveThreadEventsAsync(
-            "agent-1",
             new ThreadKey(sessionId, threadId));
 
         result.Status.Should().Be(AgentServiceStatus.ValidationError);

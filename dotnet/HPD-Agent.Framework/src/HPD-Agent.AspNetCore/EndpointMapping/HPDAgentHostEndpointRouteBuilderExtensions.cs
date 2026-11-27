@@ -201,6 +201,8 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
             ThreadEndpoints.Map(routeGroup, hostingServices.Threads, endpointName);
             ThreadExecutionEndpoints.Map(routeGroup, hostingServices.ThreadExecutions, endpointName);
         }
+        if (options.MapCapabilities)
+            CapabilityEndpoints.Map(routeGroup, hostingServices.Capabilities, endpointName);
         if (options.MapContent)
             ContentEndpoints.Map(routeGroup, hostingServices.Content, endpointName);
         if (options.MapStreaming)

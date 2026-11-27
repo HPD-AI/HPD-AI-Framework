@@ -41,14 +41,15 @@ class ThreadControllerImpl implements ThreadController {
   private _error: string | null = null;
   private appliedCursor: ThreadJournalCursor = { generation: 1, sequenceNumber: 0 };
   private optimisticInputIndex = 0;
+  private readonly runAgentId: string | undefined;
 
   constructor(options: ThreadControllerOptions) {
     this.client = options.client;
     this.scope = {
-      agentId: options.agentId,
       sessionId: options.sessionId,
       threadId: options.threadId,
     };
+    this.runAgentId = options.runAgentId;
     if (options.projection && options.extensions?.length) {
       throw new Error('Configure extensions on the supplied projection instead of passing both projection and extensions.');
     }
@@ -106,10 +107,9 @@ class ThreadControllerImpl implements ThreadController {
     if (this.connected) return;
 
     try {
-      const { sessionId, threadId, agentId } = this.scope;
+      const { sessionId, threadId } = this.scope;
       const thread = await (await this.client.sessions.get(sessionId)).threads.get(threadId);
       const observation = await thread.observe({
-        agentId,
         after: { generation: this.appliedCursor.generation, sequence: this.appliedCursor.sequenceNumber },
         signal: options.signal,
         onEvent: ({ event, phase, route, cursor }) =>
@@ -184,7 +184,6 @@ class ThreadControllerImpl implements ThreadController {
 
     await this.run({
       type: 'USER_MESSAGES_INPUT',
-      agentId: this.scope.agentId,
       sessionId: this.scope.sessionId,
       threadId: this.scope.threadId,
       messages: [{
@@ -197,9 +196,15 @@ class ThreadControllerImpl implements ThreadController {
     });
   }
 
-  async run(input: AgentRunInputEvent): Promise<InputSubmissionResult> {
+  /** Submits input to `agentId`, or to this controller's run agent, or to the runtime's default agent. */
+  async run(input: AgentRunInputEvent, agentId?: string): Promise<InputSubmissionResult> {
     this.throwIfDisposed();
-    return this.client.api.agentRuntime.submitAgentInput({ ...this.scope, input: { ...input, version: '1.0' } });
+    const runAgent = agentId ?? this.runAgentId ?? await this.client.agents.defaultId();
+    return this.client.api.agentRuntime.submitAgentInput({
+      ...this.scope,
+      agentId: runAgent,
+      input: { ...input, version: '1.0' },
+    });
   }
 
   async respond(input: AgentResponseInput): Promise<RespondResult> {
@@ -213,12 +218,13 @@ class ThreadControllerImpl implements ThreadController {
     options.signal?.throwIfAborted();
     const state = await this.client.api.agentRuntime.getAgentThreadRuntimeState(this.scope);
     if (!state.activeExecution) return { disposition: 'no_active_execution', activeExecution: null };
+    // Steering goes to the agent running the active execution.
     return this.run({
       type: 'USER_MESSAGES_INPUT',
       threadExecutionId: state.activeExecution.threadExecutionId,
       delivery: 'Steer',
       messages: [{ role: 'user', contents: [{ $type: 'text', text }] }],
-    });
+    }, state.activeExecution.agentId);
   }
 
   async interrupt(options: InterruptOptions = {}): Promise<InputSubmissionResult> {

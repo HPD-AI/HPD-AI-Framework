@@ -125,6 +125,7 @@ public sealed partial class Agent : IAsyncDisposable
     // Disposed when the Agent is disposed.
     private readonly IReadOnlyList<HttpClient>? _ownedHttpClients;
     private AgentCapabilityCatalog? _capabilityCatalog;
+    private IReadOnlyList<AgentToolHarnessInspection> _toolHarnessInspections = [];
     private IReadOnlyList<IAgentCapabilitySource> _capabilitySources = [];
     private readonly AgentOperationRegistry _operationRegistry;
     private readonly ConcurrentDictionary<long, CancellationTokenSource> _activeTurnCancellations = new();
@@ -537,6 +538,9 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     public ChatOptions? DefaultOptions => _messageProcessor.DefaultOptions;
 
+    internal void SetToolHarnessInspections(IReadOnlyList<AgentToolHarnessInspection> harnesses) =>
+        _toolHarnessInspections = harnesses ?? throw new ArgumentNullException(nameof(harnesses));
+
     internal void SetCapabilityCatalog(
         AgentCapabilityCatalog catalog,
         IEnumerable<(ISkillSource Source, SkillSourceContext Context)> sources,
@@ -706,7 +710,15 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         if (string.Equals(agentId, AgentId, StringComparison.Ordinal) || RuntimeCatalog is not { } catalog)
             return await InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-        var agent = await catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        Agent agent;
+        try
+        {
+            agent = await catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or KeyNotFoundException))
+        {
+            throw new AgentBuildFailedException(agentId, exception);
+        }
         return await agent.InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -718,7 +730,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ThrowIfShutdownStarted();
         if (_capabilityCatalog is null)
-            return new AgentCapabilityInspectionSnapshot { Epoch = 0, Functions = [] };
+            return new AgentCapabilityInspectionSnapshot { Epoch = 0, Functions = [], Harnesses = _toolHarnessInspections };
 
         await _capabilityCatalog.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
         await using AgentCapabilityLease lease = _capabilityCatalog.Acquire();
@@ -731,7 +743,8 @@ public sealed partial class Agent : IAsyncDisposable
         return new AgentCapabilityInspectionSnapshot
         {
             Epoch = lease.Snapshot.Epoch,
-            Functions = functions
+            Functions = functions,
+            Harnesses = _toolHarnessInspections
         };
     }
 

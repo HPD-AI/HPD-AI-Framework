@@ -30,13 +30,12 @@ describe('loadThreadSnapshot', () => {
 
     const snapshot = await loadThreadSnapshot({
       client,
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
 
     expect(client.getThread).toHaveBeenCalledWith('s1', 'main');
-    expect(client.getThreadState).toHaveBeenCalledWith('agent', 's1', 'main');
+    expect(client.getThreadState).toHaveBeenCalledWith('s1', 'main');
     expect(client.getThreadExecutions).not.toHaveBeenCalled();
     expect(snapshot.thread).toEqual({ id: 'main', sessionId: 's1' });
     expect(snapshot.events).toEqual([]);
@@ -52,15 +51,14 @@ describe('loadThreadSnapshot', () => {
 
     await loadThreadSnapshot({
       client,
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     }, {
       includeExecutions: true,
     });
 
-    expect(client.getThreadState).toHaveBeenCalledWith('agent', 's1', 'main');
-    expect(client.getThreadExecutions).toHaveBeenCalledWith('agent', 's1', 'main');
+    expect(client.getThreadState).toHaveBeenCalledWith('s1', 'main');
+    expect(client.getThreadExecutions).toHaveBeenCalledWith('s1', 'main');
   });
 
   it('replays committed events through the journal head before connecting live', async () => {
@@ -91,13 +89,11 @@ describe('loadThreadSnapshot', () => {
 
     const snapshot = await loadThreadSnapshot({
       client,
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
 
     expect(client.start).toHaveBeenCalledWith({
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       after: { generation: 3, sequenceNumber: 0 },

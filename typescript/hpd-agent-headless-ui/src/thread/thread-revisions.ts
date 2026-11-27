@@ -79,6 +79,7 @@ function isToolOnlyRevisionMessage(message: {
 
 class ThreadRevisionControllerImpl implements ThreadRevisionController {
   readonly scope: ThreadScope;
+  private readonly runAgentId: string | undefined;
   private readonly client: AgentClient;
   private readonly messageLoader: ThreadRevisionControllerOptions['loadMessages'];
 
@@ -86,10 +87,10 @@ class ThreadRevisionControllerImpl implements ThreadRevisionController {
     this.client = options.client;
     this.messageLoader = options.loadMessages;
     this.scope = {
-      agentId: options.agentId,
       sessionId: options.sessionId,
       threadId: options.threadId,
     };
+    this.runAgentId = options.runAgentId;
   }
 
   async forkAndRetryMessage(
@@ -122,8 +123,10 @@ class ThreadRevisionControllerImpl implements ThreadRevisionController {
   ): Promise<ThreadRevisionResult> {
     const details = createRevisionForkDetails(kind, revision);
     const forkOptions = resolveForkOptions(options.fork, details);
+    const agentId = this.runAgentId ?? await this.client.agents.defaultId();
     const { target: thread } = await this.client.api.threads.forkThread({
       ...this.scope,
+      agentId,
       input: {
         newThreadId: null, name: null, description: null, tags: null,
         ...forkOptions,
@@ -139,6 +142,7 @@ class ThreadRevisionControllerImpl implements ThreadRevisionController {
     });
     await this.client.api.agentRuntime.submitAgentInput({
       ...this.scope,
+      agentId,
       threadId: thread.id,
       input: {
         type: 'USER_MESSAGES_INPUT', version: '1.0',

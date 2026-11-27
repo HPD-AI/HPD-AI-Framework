@@ -10,16 +10,12 @@ export function eventBelongsToScope(
   scope: ThreadScope,
   options: EventScopeOptions = {},
 ): boolean {
-  const eventAgentId = 'agentId' in event ? event.agentId : undefined;
   const eventSessionId = 'sessionId' in event ? event.sessionId : undefined;
   const eventThreadId = 'threadId' in event ? event.threadId : undefined;
 
-  if (!eventAgentId && !eventSessionId && !eventThreadId) {
+  // Any agent may run on the thread, so the event's agent does not decide its scope.
+  if (!eventSessionId && !eventThreadId) {
     return options.allowScopeLess === true;
-  }
-
-  if (eventAgentId && eventAgentId !== scope.agentId) {
-    return false;
   }
 
   if (eventSessionId && eventSessionId !== scope.sessionId) {
@@ -39,7 +35,6 @@ export function withThreadScope<T extends AgentEvent>(
 ): T {
   return {
     ...event,
-    agentId: 'agentId' in event ? event.agentId ?? scope.agentId : scope.agentId,
     sessionId: event.sessionId ?? scope.sessionId,
     threadId: event.threadId ?? scope.threadId,
   } as T;

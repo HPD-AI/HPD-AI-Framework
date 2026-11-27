@@ -221,7 +221,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/events?after=1:0");
+            $"/sessions/{sessionId}/threads/{threadId}/events?after=1:0");
         request.Headers.Accept.ParseAdd("text/event-stream");
         using var response = await client.SendAsync(
             request,

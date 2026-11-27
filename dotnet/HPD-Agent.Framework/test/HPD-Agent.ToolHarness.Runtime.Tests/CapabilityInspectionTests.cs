@@ -32,4 +32,52 @@ public sealed class CapabilityInspectionTests
         Assert.Equal(AgentInvocationModeHandling.Runtime, list.InvocationModeHandling);
         Assert.False(string.IsNullOrWhiteSpace(list.Permission.Authority));
     }
+
+    [Fact]
+    public async Task Snapshot_lists_the_harnesses_attached_to_this_agent()
+    {
+        await using Agent agent = await new AgentBuilder(new AgentConfig
+        {
+            Name = "capability-harnesses"
+        })
+            .WithToolHarness<CapabilityInspectionOrdersHarness>()
+            .BuildAsync();
+
+        AgentCapabilityInspectionSnapshot snapshot = await agent.InspectCapabilitiesAsync();
+
+        AgentToolHarnessInspection orders = Assert.Single(
+            snapshot.Harnesses,
+            harness => harness.Name == nameof(CapabilityInspectionOrdersHarness));
+        Assert.True(orders.Collapsed);
+        Assert.Equal("Looks up and refunds orders.", orders.Description);
+        Assert.Contains(snapshot.Functions, function =>
+            function.Name == nameof(CapabilityInspectionOrdersHarness.LookupOrder) &&
+            function.OwnerHarnessIdentity == orders.Id);
+
+        // Every function's owner is a harness the agent reports.
+        Assert.All(
+            snapshot.Functions.Where(function => function.OwnerHarnessIdentity is { Length: > 0 }),
+            function => Assert.Contains(snapshot.Harnesses, harness => harness.Id == function.OwnerHarnessIdentity));
+
+        // A harness compiled into the process but not attached to this agent is not listed.
+        Assert.DoesNotContain(snapshot.Harnesses,
+            harness => harness.Name == nameof(CapabilityInspectionUnattachedHarness));
+        Assert.Equal(
+            snapshot.Harnesses.Count,
+            snapshot.Harnesses.Select(harness => harness.Id).Distinct(StringComparer.Ordinal).Count());
+    }
+}
+
+[Collapse("Looks up and refunds orders.")]
+public sealed partial class CapabilityInspectionOrdersHarness
+{
+    [AIFunction]
+    public string LookupOrder(string orderId) => orderId;
+}
+
+[Collapse("Never attached in the capability tests.")]
+public sealed partial class CapabilityInspectionUnattachedHarness
+{
+    [AIFunction]
+    public string Unused() => "";
 }

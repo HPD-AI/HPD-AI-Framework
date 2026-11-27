@@ -23,7 +23,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
 
     /// <inheritdoc />
     public async Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(
-        string agentId,
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
@@ -268,7 +267,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
     };
 
     public async Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
-        string agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default)
@@ -281,7 +279,8 @@ public sealed class AgentStreamingService : IAgentStreamingService
         var journal = await _host.Store.CollectThreadEventsAsync(key, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{sessionId}/{threadId}' lost its journal during state reconciliation.");
         var activeState = HostedThreadExecutions.ToState(state.Active, sessionId, threadId);
-        ThreadExecutionDto? activeExecution = activeState is not null && activeState.AgentId == agentId
+        // The thread's active execution, whichever agent runs it.
+        ThreadExecutionDto? activeExecution = activeState is not null
             ? ToExecutionDto(activeState)
             : null;
 

@@ -215,7 +215,7 @@ describe('createBridge — session/new', () => {
     const [msg] = await waitFor(1) as any[];
     expect(msg.id).toBe(2);
     expect(msg.result.sessionId).toBe('hpd-sess-1');
-    expect(client.sessions.create).toHaveBeenCalledWith({ agentId: 'test-agent' });
+    expect(client.sessions.create).toHaveBeenCalledWith({}, { agentId: 'test-agent' });
   });
 
   it('acpSessionId equals hpdSessionId in registry', async () => {

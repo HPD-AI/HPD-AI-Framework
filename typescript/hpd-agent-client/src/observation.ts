@@ -88,7 +88,7 @@ export async function waitForRetry(milliseconds: number, signal?: AbortSignal): 
 
 export async function observeThread(
   service: AgentEventsService,
-  scope: Pick<AgentEventsServiceObserveLiveEventsWithSseArgs, 'agentId' | 'sessionId' | 'threadId'>,
+  scope: Pick<AgentEventsServiceObserveLiveEventsWithSseArgs, 'sessionId' | 'threadId'>,
   initialCursor: Readonly<HpdSseAppliedCursor>,
   options: ObserveOptions,
 ): Promise<ThreadObservation> {

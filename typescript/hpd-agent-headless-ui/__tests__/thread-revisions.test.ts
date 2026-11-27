@@ -60,7 +60,7 @@ function transcript(): ThreadMessage[] {
 function controller(client: AgentClient) {
   return createThreadRevisionController({
     client,
-    agentId: 'agent',
+    runAgentId: 'agent',
     sessionId: 's1',
     threadId: 'main',
     loadMessages: async () => (await (client as unknown as { getThreadMessages(): Promise<ThreadMessage[]> }).getThreadMessages()).map(message => ({

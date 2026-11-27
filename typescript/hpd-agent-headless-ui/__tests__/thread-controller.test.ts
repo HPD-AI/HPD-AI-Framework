@@ -76,7 +76,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -84,9 +84,8 @@ describe('createThreadController', () => {
     await controller.start();
 
     expect(client.getThread).toHaveBeenCalledWith('s1', 'main');
-    expect(client.getThreadState).toHaveBeenCalledWith('agent', 's1', 'main');
+    expect(client.getThreadState).toHaveBeenCalledWith('s1', 'main');
     expect(client.start).toHaveBeenCalledWith({
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       after: { generation: 1, sequenceNumber: 0 },
@@ -94,11 +93,43 @@ describe('createThreadController', () => {
     });
   });
 
+  it('runs input naming no agent on the runtime default agent', async () => {
+    const client = fakeClient();
+    const controller = createThreadController({ client, sessionId: 's1', threadId: 'main' });
+
+    await controller.sendMessage({ contents: [{ $type: 'text', text: 'hello' }] });
+
+    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: 'default-agent',
+      sessionId: 's1',
+      threadId: 'main',
+    }));
+  });
+
+  it('steers the agent running the active execution, not the run agent', async () => {
+    const client = fakeClient();
+    client.getThreadState.mockResolvedValue({
+      observedCursor: { generation: 1, sequenceNumber: 0 },
+      activeExecution: { threadExecutionId: 'exec-b', agentId: 'agent-b', sessionId: 's1', threadId: 'main', status: 'active', startedAt: 'now', operations: [] },
+      pendingRequests: [],
+    });
+    const controller = createThreadController({ client, runAgentId: 'agent-a', sessionId: 's1', threadId: 'main' });
+
+    await controller.steer('also check the refund');
+
+    expect(client.getThreadState).toHaveBeenCalledWith('s1', 'main');
+    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: 'agent-b',
+      threadExecutionId: 'exec-b',
+      delivery: 'Steer',
+    }));
+  });
+
   it('stamps sendMessage inputs with thread scope', async () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -139,7 +170,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -192,7 +223,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -212,7 +243,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -277,7 +308,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -298,7 +329,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -340,7 +371,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -377,7 +408,7 @@ describe('createThreadController', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -393,7 +424,7 @@ describe('createThreadController', () => {
     };
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -434,7 +465,7 @@ describe('createThreadController', () => {
     };
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       allowScopeLessEvents: true,
@@ -458,7 +489,7 @@ describe('createThreadController', () => {
     };
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -493,7 +524,7 @@ describe('createThreadController', () => {
     };
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       extensions: [extension],

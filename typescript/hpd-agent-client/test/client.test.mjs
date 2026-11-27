@@ -289,12 +289,100 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
     '/sessions/s/thread-graph',
     '/sessions/s/threads/main/subagents',
     '/sessions/s/threads/main/content',
+    // Reading executions names no agent, whichever handle asks.
+    '/sessions/s/threads/main/executions',
+    // Context usage runs on an agent: the handle has none, so the default agent is looked up.
     '/agents',
-    '/agents/a/sessions/s/threads/main/executions',
     '/agents/a/sessions/s/threads/main/context-usage',
-    '/agents/helper/sessions/s/threads/main/executions',
+    '/sessions/s/threads/main/executions',
     '/evals/evaluators/catalog',
   ]);
+});
+
+test('thread reads name no agent; steering runs on the execution\'s own agent', async () => {
+  const requests = [];
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url, init) => {
+      const { pathname } = new URL(url);
+      requests.push(`${init?.method ?? 'GET'} ${pathname}`);
+      if (pathname === '/sessions/s') return Response.json({ id: 's', createdAt: 'now', lastActivity: 'now' });
+      if (pathname === '/sessions/s/threads/main') {
+        return Response.json({ id: 'main', sessionId: 's', name: 'main', createdAt: 'now', lastActivity: 'now', messageCount: 0, totalForks: 0 });
+      }
+      if (pathname.endsWith('/state')) {
+        return Response.json({ observedCursor: { generation: 1, sequenceNumber: 0 }, activeExecution: null, pendingRequests: [] });
+      }
+      if (pathname.endsWith('/executions')) return Response.json([]);
+      if (pathname.endsWith('/executions/e1')) {
+        return Response.json({ threadExecutionId: 'e1', agentId: 'billing', sessionId: 's', threadId: 'main', status: 'active', startedAt: 'now', operations: [] });
+      }
+      if (pathname.endsWith('/responses')) return Response.json({ accepted: true });
+      if (pathname.endsWith('/cancel')) return Response.json({ threadExecutionId: 'e1', status: 'cancelled', cancellationApplied: true });
+      if (pathname.endsWith('/inputs')) return Response.json({ disposition: 'queued', threadExecutionId: 'e1' }, { status: 202 });
+      throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${pathname}`);
+    },
+  });
+  const thread = await (await client.sessions.get('s')).threads.get('main');
+  requests.length = 0;
+
+  await thread.state();
+  await thread.executions.list();
+  await thread.respond({ type: 'PERMISSION_RESPONSE', requestId: 'r1', sourceName: 'permission', choiceId: 'allow_once' });
+  const execution = await thread.executions.get('e1');
+  await execution.steer('also check the refund');
+  await execution.cancel();
+
+  assert.deepEqual(requests, [
+    'GET /sessions/s/threads/main/state',
+    'GET /sessions/s/threads/main/executions',
+    'POST /sessions/s/threads/main/responses',
+    // Steering learns the running agent from the execution, then submits to it.
+    'GET /sessions/s/threads/main/executions/e1',
+    'POST /agents/billing/sessions/s/threads/main/inputs',
+    'POST /sessions/s/threads/main/executions/e1/cancel',
+  ]);
+});
+
+test('agent capabilities read the harness-grouped capability route', async () => {
+  let requested;
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url) => {
+      requested = new URL(url).pathname;
+      return Response.json({
+        agentId: 'support/agent',
+        epoch: 3,
+        harnesses: [{
+          id: 'Orders',
+          name: 'Orders',
+          description: '',
+          collapsed: false,
+          functions: [{
+            id: 'refund_order',
+            name: 'refund_order',
+            description: 'Refund an order.',
+            kind: 'Function',
+            requiresPermission: true,
+            collapsed: false,
+            revealedBy: [],
+            inputSchema: { type: 'object' },
+            actions: [],
+          }],
+          subAgents: [],
+          mcpServers: [],
+          skills: [],
+        }],
+        standalone: { functions: [], subAgents: [] },
+      });
+    },
+  });
+
+  const capabilities = await client.agents.capabilities('support/agent');
+
+  assert.equal(requested, '/agents/support%2Fagent/capabilities');
+  assert.equal(capabilities.harnesses[0].functions[0].requiresPermission, true);
+  assert.deepEqual(capabilities.standalone, { functions: [], subAgents: [] });
 });
 
 test('agent updates send the typed PATCH config and clearMetadata fields', async () => {

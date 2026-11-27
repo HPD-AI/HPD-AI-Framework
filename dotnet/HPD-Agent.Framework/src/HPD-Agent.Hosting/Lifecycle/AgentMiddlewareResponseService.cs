@@ -10,7 +10,6 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
     }
 
     public async Task<AgentServiceResult<AgentRespondResult>> AnswerRequestAsync(
-        string agentId,
         string sessionId,
         string threadId,
         IAgentResponseEvent response,

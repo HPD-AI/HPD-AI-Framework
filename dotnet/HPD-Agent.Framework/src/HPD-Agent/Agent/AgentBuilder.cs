@@ -832,6 +832,25 @@ public partial class AgentBuilder
         return catalog;
     }
 
+    private IReadOnlyList<AgentToolHarnessInspection> InspectSelectedHarnesses() =>
+        CreateSelectedHarnessCatalog().Values
+            .Select(static factory => new AgentToolHarnessInspection
+            {
+                Id = factory.ActivationIdentity,
+                Name = factory.Name,
+                Description = factory.Description ?? "",
+                Collapsed = factory.HasDescription,
+                SubAgents = DistinctNames(factory.SubAgentDeclarationNames),
+                McpServers = DistinctNames(factory.McpSourceNames),
+                Skills = DistinctNames(factory.SkillDeclarationNames)
+            })
+            .OrderBy(static harness => harness.Name, StringComparer.Ordinal)
+            .ThenBy(static harness => harness.Id, StringComparer.Ordinal)
+            .ToArray();
+
+    private static IReadOnlyList<string> DistinctNames(IReadOnlyList<string>? names) =>
+        names is null ? [] : names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
     private IReadOnlySet<string>? GetAdmittedFactoryMembers(ToolHarnessFactory factory, IReadOnlyList<string>? members)
     {
         if (!TryGetHarnessFilter(factory, out var selected)) return null;
@@ -3193,6 +3212,7 @@ public partial class AgentBuilder
                     Source: source,
                     Context: new SkillSourceContext(_config.Name, pair.Key, null, _serviceProvider)))),
                 _ownedCapabilitySources);
+        agent.SetToolHarnessInspections(InspectSelectedHarnesses());
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
         agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);

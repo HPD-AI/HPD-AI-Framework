@@ -31,7 +31,10 @@ const handlers: EventHandlers = {
 
 await thread.observe({ handlers, ...requestOptions });
 
-const state = await thread.state({ ...requestOptions, agentId: 'assistant' });
+const state = await thread.state(requestOptions);
+// Reading a thread names no agent.
+// @ts-expect-error
+await thread.state({ agentId: 'assistant' });
 const pendingRequest = state.pendingRequests[0]?.request;
 if (pendingRequest) {
   const type: 'CLIENT_TOOL_INVOKE_REQUEST'
@@ -64,7 +67,9 @@ const contentRef = content.toMessageContent('hello.txt');
 await thread.content.list(requestOptions);
 await thread.content.download(content.contentId, requestOptions);
 await thread.content.delete(content.contentId, requestOptions);
-await thread.executions.list({ ...requestOptions, agentId: 'assistant' });
+await thread.executions.list(requestOptions);
+// @ts-expect-error
+await thread.executions.list({ agentId: 'assistant' });
 await thread.contextUsage({ ...requestOptions, agentId: 'assistant' });
 await thread.graph(requestOptions);
 await thread.subagents(requestOptions);

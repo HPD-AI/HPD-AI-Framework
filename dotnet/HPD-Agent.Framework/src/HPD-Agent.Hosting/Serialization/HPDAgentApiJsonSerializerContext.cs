@@ -218,6 +218,8 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(List<ClientToolContentDto>))]
 // Agent DTOs — AgentConfig is covered by HPDJsonContext in the chain
 [JsonSerializable(typeof(AgentSummaryDto))]
+[JsonSerializable(typeof(AgentCapabilitiesDto))]
+[JsonSerializable(typeof(CapabilityFunctionKind))]
 [JsonSerializable(typeof(AgentSummaryDto[]))]
 [JsonSerializable(typeof(List<AgentSummaryDto>))]
 [JsonSerializable(typeof(StoredAgentDto))]

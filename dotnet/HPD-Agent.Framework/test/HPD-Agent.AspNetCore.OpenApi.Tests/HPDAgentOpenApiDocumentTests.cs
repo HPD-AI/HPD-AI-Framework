@@ -42,7 +42,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             document.Paths["/event-catalog"].Operations.Values.Select(operation => operation.OperationId));
 
         var stream = document.Paths[
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/events"]
+            "/sessions/{sessionId}/threads/{threadId}/events"]
             .Operations[HttpMethod.Get];
         Assert.Contains("text/event-stream", stream.Responses["200"].Content.Keys);
         Assert.Contains(stream.Parameters!, parameter =>
@@ -77,7 +77,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains("AgentRunConfig", document.Components!.Schemas!.Keys);
 
         var runtimeState = document.Paths[
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/state"]
+            "/sessions/{sessionId}/threads/{threadId}/state"]
             .Operations[HttpMethod.Get];
         var runtimeStateSchema = Assert.IsType<OpenApiSchema>(
             runtimeState.Responses["200"].Content["application/json"].Schema);
@@ -140,7 +140,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.StartsWith("3.1.", json.GetProperty("openapi").GetString());
         Assert.Equal("hpd-agent-v1", json.GetProperty("x-hpd-document-name").GetString());
         Assert.True(json.GetProperty("paths").TryGetProperty(
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/events",
+            "/sessions/{sessionId}/threads/{threadId}/events",
             out _));
         var serializedSchemas = json.GetProperty("components").GetProperty("schemas");
         Assert.True(serializedSchemas.TryGetProperty("ToolHarnessReference", out _));
@@ -174,12 +174,12 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.True(connect.Extensions!.ContainsKey("x-hpd-websocket-protocol"));
 
         var cancel = document.Paths[
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel"]
+            "/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel"]
             .Operations[HttpMethod.Post];
         Assert.Contains("409", cancel.Responses.Keys);
 
         var queueStart = document.Paths[
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/queue/start"]
+            "/sessions/{sessionId}/threads/{threadId}/queue/start"]
             .Operations[HttpMethod.Post];
         Assert.Contains("409", queueStart.Responses.Keys);
 
@@ -379,7 +379,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             .WithSummary("Get the immutable agent event compatibility catalog");
 
         endpoints.MapGet(
-                "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/events",
+                "/sessions/{sessionId}/threads/{threadId}/events",
                 () => TypedResults.Empty)
             .WithName("ObserveLiveEventsWithSse")
             .WithSummary("Replay durable thread events and observe all live runtime events using SSE");
@@ -392,7 +392,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             .WithSummary("Submit an agent input event to the runtime");
 
         endpoints.MapGet(
-                "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/state",
+                "/sessions/{sessionId}/threads/{threadId}/state",
                 () => TypedResults.Ok(
                     new ThreadRuntimeStateDto(
                         new HPD.Agent.ThreadJournalCursor(1, 0),

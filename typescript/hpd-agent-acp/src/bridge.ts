@@ -125,7 +125,7 @@ export function createBridge(
   // ── session/new ─────────────────────────────────────────────────────────────
 
   async function handleSessionNew(req: SessionNewRequest): Promise<void> {
-    const { session: hpdSession, thread: hpdThread } = await client.sessions.create({ agentId: config.agentName });
+    const { session: hpdSession, thread: hpdThread } = await client.sessions.create({}, { agentId: config.agentName });
 
     const state = sessions.create(hpdSession.id, hpdThread.id, req.params.cwd);
     writer.respondSessionNew(req.id, { sessionId: state.acpSessionId });
@@ -205,7 +205,7 @@ export function createBridge(
 
     try {
       const thread = await (await client.sessions.get(session.hpdSessionId)).threads.get(session.hpdThreadId);
-      const state = await thread.state({ agentId: config.agentName });
+      const state = await thread.state();
       const { generation, sequenceNumber } = state.observedCursor;
       if (generation == null || sequenceNumber == null) throw new Error('Missing thread cursor');
       let finishExecution!: (value: { id: string; outcome: string }) => void;
@@ -213,11 +213,10 @@ export function createBridge(
       let rejectInteraction!: (error: unknown) => void;
       const interactionFailed = new Promise<never>((_, reject) => { rejectInteraction = reject; });
       void interactionFailed.catch(() => {});
-      const respond = (input: HpdAgentResponseInput) =>
-        thread.respond(input, { agentId: config.agentName });
+      // The runtime routes each answer to the agent that raised the request.
+      const respond = (input: HpdAgentResponseInput) => thread.respond(input);
 
       observation = await thread.observe({
-        agentId: config.agentName,
         after: { generation, sequence: sequenceNumber },
         signal: controller.signal,
         onEvent: ({ event }) => {

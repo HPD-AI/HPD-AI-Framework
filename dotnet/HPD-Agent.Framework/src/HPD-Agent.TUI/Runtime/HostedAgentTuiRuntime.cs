@@ -641,7 +641,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             var pendingCatchUp = new List<AgentEvent>(256);
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={cursor.Generation}:{cursor.SequenceNumber}&hierarchy=threadAndDescendants");
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={cursor.Generation}:{cursor.SequenceNumber}&hierarchy=threadAndDescendants");
             using var response = await _http.SendAsync(
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -889,7 +889,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
         using var response = await PostJsonEnvelopeAsync(
-                $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/executions/{Escape(threadExecutionId)}/cancel",
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/executions/{Escape(threadExecutionId)}/cancel",
                 "{}",
                 cancellationToken)
             .ConfigureAwait(false);
@@ -976,7 +976,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
 
         var json = _eventCodec.Serialize(response);
         using var httpResponse = await PostJsonEnvelopeAsync(
-                $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/responses",
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/responses",
                 json,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -1004,7 +1004,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         ArgumentNullException.ThrowIfNull(scope);
 
         using var response = await _http.GetAsync(
-                $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/state",
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/state",
                 cancellationToken)
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)

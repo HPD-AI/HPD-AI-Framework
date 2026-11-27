@@ -104,7 +104,7 @@ describe('createThreadState', () => {
     const client = fakeClient();
     const state = createThreadState({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -161,7 +161,7 @@ describe('createThreadState', () => {
     const client = fakeClient();
     const state = createThreadState({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -190,7 +190,7 @@ describe('createThreadState', () => {
     const client = fakeClient();
     const state = createThreadState({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       timelineOptions: {
@@ -235,7 +235,7 @@ describe('createThreadState', () => {
     };
     const state = createThreadState({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       extensions: [extension],

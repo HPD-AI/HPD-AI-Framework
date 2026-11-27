@@ -176,7 +176,7 @@ describe('thread lifecycle scenario', () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
     });
@@ -192,7 +192,6 @@ describe('thread lifecycle scenario', () => {
     await controller.start({ includeExecutions: true });
     expect(controller.projection.getSnapshot().transcriptMessages.map((message) => message.id)).toEqual(['u1']);
     expect(client.start).toHaveBeenCalledWith({
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'main',
       after: { generation: 1, sequenceNumber: 0 },

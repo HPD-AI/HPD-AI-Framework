@@ -14,7 +14,7 @@ describe('createThreadProjection', () => {
       childSessionId: 'session-1',
       childThreadId: 'child-1',
       roleName: 'Reviewer',
-      mode: 'Synchronous',
+      mode: 'synchronous',
       timestamp: '2026-01-01T00:00:00.000Z',
     });
     projection.project({
@@ -31,7 +31,7 @@ describe('createThreadProjection', () => {
       childSessionId: 'session-1',
       childThreadId: 'child-1',
       roleName: 'Reviewer',
-      mode: 'Synchronous',
+      mode: 'synchronous',
       status: 'completed',
       summary: 'Looks good',
       startedAt: '2026-01-01T00:00:00.000Z',
@@ -1119,27 +1119,27 @@ describe('eventBelongsToScope', () => {
   it('matches events scoped to the same session and thread', () => {
     expect(eventBelongsToScope(
       { type: EventTypes.TEXT_DELTA, messageId: 'm1', text: 'x', sessionId: 's1', threadId: 'main' },
-      { agentId: 'a1', sessionId: 's1', threadId: 'main' },
+      { sessionId: 's1', threadId: 'main' },
     )).toBe(true);
   });
 
   it('rejects events scoped to another thread', () => {
     expect(eventBelongsToScope(
       { type: EventTypes.TEXT_DELTA, messageId: 'm1', text: 'x', sessionId: 's1', threadId: 'other' },
-      { agentId: 'a1', sessionId: 's1', threadId: 'main' },
+      { sessionId: 's1', threadId: 'main' },
     )).toBe(false);
   });
 
-  it('rejects events scoped to another agent', () => {
+  it('keeps events another agent produced on the same thread', () => {
     expect(eventBelongsToScope(
-      { type: EventTypes.THREAD_EXECUTION_STARTED, threadExecutionId: 'r1', agentId: 'a2', startedAt: 'now' },
-      { agentId: 'a1', sessionId: 's1', threadId: 'main' },
-    )).toBe(false);
+      { type: EventTypes.THREAD_EXECUTION_STARTED, threadExecutionId: 'r2', agentId: 'a2', startedAt: 'now', sessionId: 's1', threadId: 'main' },
+      { sessionId: 's1', threadId: 'main' },
+    )).toBe(true);
   });
 
   it('requires an explicit option for scope-less events', () => {
     const event = { type: EventTypes.TEXT_DELTA, messageId: 'm1', text: 'x' };
-    const scope = { agentId: 'a1', sessionId: 's1', threadId: 'main' };
+    const scope = { sessionId: 's1', threadId: 'main' };
 
     expect(eventBelongsToScope(event, scope)).toBe(false);
     expect(eventBelongsToScope(event, scope, { allowScopeLess: true })).toBe(true);

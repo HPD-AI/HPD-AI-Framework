@@ -13,7 +13,7 @@ async function loadThreadEvents(
 ): Promise<AgentEvent[]> {
   if (observedCursor.sequenceNumber <= 0) return [];
 
-  const { client, agentId, sessionId, threadId } = options;
+  const { client, sessionId, threadId } = options;
   const session = await client.sessions.get(sessionId);
   const thread = await session.threads.get(threadId);
   const events: AgentEvent[] = [];
@@ -37,7 +37,6 @@ async function loadThreadEvents(
   };
 
   const observation = await thread.observe({
-    agentId,
     after: {
       generation: observedCursor.generation,
       sequence: 0,
@@ -66,12 +65,12 @@ export async function loadThreadSnapshot(
   options: LoadThreadSnapshotOptions,
   loadOptions: RehydrateOptions = {},
 ): Promise<ThreadSnapshot> {
-  const { client, agentId, sessionId, threadId } = options;
+  const { client, sessionId, threadId } = options;
 
   const threadPromise = client.api.threads.getThread({ sessionId, threadId });
-  const statePromise = client.api.agentRuntime.getAgentThreadRuntimeState({ agentId, sessionId, threadId });
+  const statePromise = client.api.agentRuntime.getAgentThreadRuntimeState({ sessionId, threadId });
   const executionsPromise = loadOptions.includeExecutions
-    ? client.api.executions.listThreadExecutions({ agentId, sessionId, threadId })
+    ? client.api.executions.listThreadExecutions({ sessionId, threadId })
     : Promise.resolve<ThreadExecutionDto[]>([]);
 
   const [thread, state, executions] = await Promise.all([

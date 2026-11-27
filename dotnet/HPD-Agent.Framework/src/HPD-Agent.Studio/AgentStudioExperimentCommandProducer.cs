@@ -172,7 +172,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             PermissionRequestEvent? request = state.Status == AgentServiceStatus.Success
                 ? state.Value?.PendingRequests.Select(static value => value.Request)
@@ -195,7 +195,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             UserQuestionRequestEvent? request = state.Status == AgentServiceStatus.Success
                 ? state.Value?.PendingRequests.Select(static value => value.Request)
@@ -226,7 +226,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             return state.Status == AgentServiceStatus.Success &&
                 state.Value?.PendingRequests.Select(static value => value.Request)
@@ -249,7 +249,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             return state.Status == AgentServiceStatus.Success &&
                 state.Value?.PendingRequests.Select(static value => value.Request)
@@ -264,7 +264,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                 return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             return state.Status == AgentServiceStatus.Success &&
                 StringComparer.Ordinal.Equals(state.Value?.ActiveExecution?.ThreadExecutionId, executionId);
@@ -275,7 +275,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
             if (!TryInputText(input, "text", out string? text) || text!.Length > MaximumTextLength) return false;
             if (scopedServices.GetService<IAgentStreamingService>() is not { } streaming) return false;
             AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(target.AgentId, sessionId!, threadId!, cancellationToken)
+                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
             return state.Status == AgentServiceStatus.Success && state.Value?.ActiveExecution is null;
         }
@@ -286,7 +286,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 scopedServices.GetService<IAgentThreadExecutionService>() is not { } executions)
                 return false;
             AgentServiceResult<ThreadExecutionDto> execution = await executions.GetExecutionAsync(
-                target.AgentId, sessionId!, threadId!, executionId!, cancellationToken).ConfigureAwait(false);
+                sessionId!, threadId!, executionId!, cancellationToken).ConfigureAwait(false);
             return execution.Status == AgentServiceStatus.Success &&
                 execution.Value?.Status == ThreadExecutionStatus.Active;
         }
@@ -365,7 +365,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentMiddlewareResponseService>() is not { } responses)
                     return CommandResult.Rejected;
                 AgentServiceResult<AgentRespondResult> result = await responses.AnswerRequestAsync(
-                    target.AgentId, sessionId!, threadId!,
+                    sessionId!, threadId!,
                     new PermissionResponseEvent(requestId!, sourceName!, choiceId!, feedback),
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value?.Accepted != true)
@@ -388,7 +388,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentMiddlewareResponseService>() is not { } responses)
                     return CommandResult.Rejected;
                 AgentServiceResult<AgentRespondResult> result = await responses.AnswerRequestAsync(
-                    target.AgentId, sessionId!, threadId!,
+                    sessionId!, threadId!,
                     new QuestionResponseEvent(requestId!, sourceName!, outcome, answers!),
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value?.Accepted != true)
@@ -409,7 +409,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentMiddlewareResponseService>() is not { } responses)
                     return CommandResult.Rejected;
                 AgentServiceResult<AgentRespondResult> result = await responses.AnswerRequestAsync(
-                    target.AgentId, sessionId!, threadId!,
+                    sessionId!, threadId!,
                     new ContinuationResponseEvent(requestId!, sourceName!, approved, extensionAmount),
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value?.Accepted != true)
@@ -440,7 +440,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     ErrorMessage = errorMessage,
                 };
                 AgentServiceResult<AgentRespondResult> result = await responses.AnswerRequestAsync(
-                    target.AgentId, sessionId!, threadId!, response, cancellationToken).ConfigureAwait(false);
+                    sessionId!, threadId!, response, cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value?.Accepted != true)
                     return CommandResult.Rejected;
                 AgentRespondResult answer = result.Value;
@@ -518,7 +518,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     return CommandResult.Rejected;
                 AgentServiceResult<ThreadExecutionCancellationDto> result =
                     await executions.CancelExecutionAsync(
-                        target.AgentId, sessionId!, threadId!, executionId!, cancellationToken)
+                        sessionId!, threadId!, executionId!, cancellationToken)
                         .ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value is null)
                     return CommandResult.Rejected;

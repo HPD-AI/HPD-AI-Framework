@@ -15,7 +15,8 @@ public sealed record HPDAgentHostingServices(
     IAgentContentService Content,
     IAgentDefinitionService Agents,
     IAgentMiddlewareResponseService MiddlewareResponses,
-    IAgentStreamingService Streaming);
+    IAgentStreamingService Streaming,
+    IAgentCapabilityService Capabilities);
 
 /// <summary>
 /// Resolves the hosting services used by built-in endpoint mappings for a default or named agent.

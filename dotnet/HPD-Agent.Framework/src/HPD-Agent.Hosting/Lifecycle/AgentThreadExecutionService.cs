@@ -16,12 +16,11 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     }
 
     public async Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> ListExecutionsAsync(
-        string agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var executions = await LoadProjectedExecutionsAsync(agentId, sessionId, threadId, cancellationToken)
+        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
 
         return executions == null
@@ -30,13 +29,12 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     }
 
     public async Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(
-        string agentId,
         string sessionId,
         string threadId,
         string threadExecutionId,
         CancellationToken cancellationToken = default)
     {
-        var executions = await LoadProjectedExecutionsAsync(agentId, sessionId, threadId, cancellationToken)
+        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (executions == null)
             return AgentServiceResult<ThreadExecutionDto>.NotFound;
@@ -48,14 +46,13 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     }
 
     public async Task<AgentServiceResult<ThreadExecutionCancellationDto>> CancelExecutionAsync(
-        string agentId,
         string sessionId,
         string threadId,
         string threadExecutionId,
         CancellationToken cancellationToken = default)
     {
         var projected = await GetExecutionAsync(
-                agentId, sessionId, threadId, threadExecutionId, cancellationToken)
+                sessionId, threadId, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         if (projected.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<ThreadExecutionCancellationDto>(
@@ -77,7 +74,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 _host.Agent, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (active is null ||
-            !string.Equals(active.AgentId, agentId, StringComparison.Ordinal) ||
             !string.Equals(active.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
         {
             return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
@@ -109,7 +105,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         {
             cancellationToken.ThrowIfCancellationRequested();
             var observed = await GetExecutionAsync(
-                    agentId, sessionId, threadId, threadExecutionId, cancellationToken)
+                    sessionId, threadId, threadExecutionId, cancellationToken)
                 .ConfigureAwait(false);
             if (observed.Status != AgentServiceStatus.Success)
                 return AgentServiceResult<ThreadExecutionCancellationDto>.NotFound;
@@ -128,7 +124,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     }
 
     public async Task<AgentServiceResult<ThreadExecutionDto>> StartQueuedWorkAsync(
-        string agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default)
@@ -141,7 +136,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 "The thread is not paused after cancellation.");
         }
 
-        var executions = await LoadProjectedExecutionsAsync(agentId, sessionId, threadId, cancellationToken)
+        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (executions is null)
             return AgentServiceResult<ThreadExecutionDto>.NotFound;
@@ -152,7 +147,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     }
 
     private async Task<IReadOnlyList<ThreadExecutionDto>?> LoadProjectedExecutionsAsync(
-        string agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken)
@@ -165,20 +159,22 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         var active = await HostedThreadExecutions.FindActiveAsync(
                 _host.Agent, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
-        var activeThreadExecutionId = active?.AgentId == agentId
-            ? active.ThreadExecutionId
-            : null;
 
-        var executions = ThreadExecutionProjector.Project(
-                agentId,
+        // A thread has no agent of its own: project every agent that has run on it.
+        var executions = events
+            .OfType<ThreadExecutionStartedEvent>()
+            .Select(static started => started.AgentId)
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .SelectMany(id => ThreadExecutionProjector.Project(
+                id!,
                 sessionId,
                 threadId,
                 events,
-                activeThreadExecutionId)
+                active?.AgentId == id ? active.ThreadExecutionId : null))
             .ToList();
 
         if (active is not null &&
-            active.AgentId == agentId &&
             executions.All(execution => execution.ThreadExecutionId != active.ThreadExecutionId))
         {
             executions.Add(new ThreadExecutionProjection(
@@ -193,7 +189,10 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 []));
         }
 
-        return executions.Select(ToDto).ToList();
+        return executions
+            .OrderBy(static execution => execution.StartedAt)
+            .Select(ToDto)
+            .ToList();
     }
 
     private static ThreadExecutionDto ToDto(ThreadExecutionProjection execution) =>

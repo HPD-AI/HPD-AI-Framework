@@ -49,7 +49,7 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
         if (!owned) yield break;
 
         AgentServiceResult<ThreadEventObservationLease> observed = await streaming.ObserveThreadEventsAsync(
-            agentId, new ThreadKey(sessionId, threadId), AgentEventHierarchy.ExactThread,
+            new ThreadKey(sessionId, threadId), AgentEventHierarchy.ExactThread,
             cancellationToken).ConfigureAwait(false);
         if (observed.Status != AgentServiceStatus.Success || observed.Value is null)
             yield break;

@@ -1,7 +1,7 @@
 import type {
   AgentClient, AgentRunConfig, EventRoute, ForkThreadRequest, HpdAgentEvent, HpdAgentInputEvent, HpdAgentResponseInput,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent, HPDAgentClientToolsClientToolInvokeRequestEvent,
-  HPDAgentPermissionRequestEvent, HPDAgentToolCallResultEvent,
+  HPDAgentPermissionRequestEvent, HPDAgentSubAgentInvocationStartedEvent, HPDAgentToolCallResultEvent,
   ThreadDto, ThreadForkGroupDto, ThreadForkGroupMemberDto, ThreadGraphDto, ThreadRuntimeChildDto,
   ThreadExecutionDto, UsageDetails,
 } from '@hpd-research/hpd-agent-client';
@@ -52,8 +52,8 @@ export type ThreadMessageReadModel = Pick<Message, 'id' | 'role' | 'contents' | 
   placement?: MessagePlacement;
 };
 
+/** A thread on the runtime. A thread has no agent of its own; each execution records the agent that ran it. */
 export interface ThreadScope {
-  agentId: string;
   sessionId: string;
   threadId: string;
 }
@@ -367,7 +367,7 @@ export interface SubAgentInvocation {
   childThreadId?: string;
   roleName?: string;
   taskName?: string;
-  mode?: 'Synchronous' | 'Background';
+  mode?: HPDAgentSubAgentInvocationStartedEvent['mode'];
   status: SubAgentInvocationStatus;
   summary?: string | null;
   errorType?: string | null;
@@ -471,6 +471,8 @@ export interface InterruptOptions {
 
 export interface ThreadControllerOptions extends ThreadScope {
   client: AgentClient;
+  /** The agent that runs new input. Omitted, the runtime's default agent runs it. */
+  runAgentId?: string;
   projection?: ThreadProjection;
   extensions?: readonly ThreadEventExtension[];
   autoConnectOnSend?: boolean;
@@ -619,6 +621,8 @@ export interface ThreadRevisionResult {
 
 export interface ThreadRevisionControllerOptions extends ThreadScope {
   client: AgentClient;
+  /** The agent that runs the resent message. Omitted, the runtime's default agent runs it. */
+  runAgentId?: string;
   loadMessages: () => readonly ThreadMessageReadModel[] | Promise<readonly ThreadMessageReadModel[]>;
 }
 

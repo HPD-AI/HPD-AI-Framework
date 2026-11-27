@@ -15,33 +15,32 @@ internal static class ThreadExecutionEndpoints
         IAgentThreadExecutionService threadExecutions,
         string endpointName)
     {
-        endpoints.MapGet("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions",
-                (string agentId, string sessionId, string threadId, CancellationToken ct) =>
-                    ListExecutions(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
+        endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/executions",
+                (string sessionId, string threadId, CancellationToken ct) =>
+                    ListExecutions(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
             .WithHostName(endpointName, "ListThreadExecutions")
             .WithSummary("List runtime-owned executions projected from a thread event log");
 
-        endpoints.MapGet("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}",
-                (string agentId, string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
-                    GetExecution(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
+        endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}",
+                (string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
+                    GetExecution(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
             .WithHostName(endpointName, "GetThreadExecution")
             .WithSummary("Get a runtime-owned thread execution by ID");
 
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel",
-                (string agentId, string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
-                    CancelExecution(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/executions/{threadExecutionId}/cancel",
+                (string sessionId, string threadId, string threadExecutionId, CancellationToken ct) =>
+                    CancelExecution(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), RouteValue.Decode(threadExecutionId), threadExecutions, ct))
             .WithHostName(endpointName, "CancelThreadExecution")
             .WithSummary("Cancel one exact runtime-owned thread execution and await its terminal fact");
 
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/queue/start",
-                (string agentId, string sessionId, string threadId, CancellationToken ct) =>
-                    StartQueuedWork(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/queue/start",
+                (string sessionId, string threadId, CancellationToken ct) =>
+                    StartQueuedWork(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
             .WithHostName(endpointName, "StartQueuedThreadWork")
             .WithSummary("Resume promotion after an accepted hosted cancellation");
     }
 
     private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ValidationProblem>> ListExecutions(
-        string agentId,
         string sessionId,
         string threadId,
         IAgentThreadExecutionService threadExecutions,
@@ -49,7 +48,7 @@ internal static class ThreadExecutionEndpoints
     {
         try
         {
-            var result = await threadExecutions.ListExecutionsAsync(agentId, sessionId, threadId, ct).ConfigureAwait(false);
+            var result = await threadExecutions.ListExecutionsAsync(sessionId, threadId, ct).ConfigureAwait(false);
             return result.Status == AgentServiceStatus.NotFound
                 ? TypedResults.NotFound()
                 : TypedResults.Ok(result.Value!.ToList());
@@ -61,7 +60,6 @@ internal static class ThreadExecutionEndpoints
     }
 
     private static async Task<Results<Ok<ThreadExecutionDto>, NotFound, ValidationProblem>> GetExecution(
-        string agentId,
         string sessionId,
         string threadId,
         string threadExecutionId,
@@ -70,7 +68,7 @@ internal static class ThreadExecutionEndpoints
     {
         try
         {
-            var result = await threadExecutions.GetExecutionAsync(agentId, sessionId, threadId, threadExecutionId, ct).ConfigureAwait(false);
+            var result = await threadExecutions.GetExecutionAsync(sessionId, threadId, threadExecutionId, ct).ConfigureAwait(false);
             return result.Status == AgentServiceStatus.NotFound
                 ? TypedResults.NotFound()
                 : TypedResults.Ok(result.Value!);
@@ -82,7 +80,6 @@ internal static class ThreadExecutionEndpoints
     }
 
     private static async Task<IResult> CancelExecution(
-        string agentId,
         string sessionId,
         string threadId,
         string threadExecutionId,
@@ -90,7 +87,7 @@ internal static class ThreadExecutionEndpoints
         CancellationToken ct)
     {
         var result = await threadExecutions.CancelExecutionAsync(
-                agentId, sessionId, threadId, threadExecutionId, ct)
+                sessionId, threadId, threadExecutionId, ct)
             .ConfigureAwait(false);
         return result.Status switch
         {
@@ -106,13 +103,12 @@ internal static class ThreadExecutionEndpoints
     }
 
     private static async Task<IResult> StartQueuedWork(
-        string agentId,
         string sessionId,
         string threadId,
         IAgentThreadExecutionService threadExecutions,
         CancellationToken ct)
     {
-        var result = await threadExecutions.StartQueuedWorkAsync(agentId, sessionId, threadId, ct).ConfigureAwait(false);
+        var result = await threadExecutions.StartQueuedWorkAsync(sessionId, threadId, ct).ConfigureAwait(false);
         return result.Status switch
         {
             AgentServiceStatus.Success => TypedResults.Ok(result.Value),

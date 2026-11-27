@@ -4,7 +4,7 @@ import type {
   HpdAgentResponseInput,
 } from './generated/events.js';
 import type {
-  AIContentDataContent, AIContentTextContent, AIContentUriContent, AgentRunConfig, ContentDto,
+  AIContentDataContent, AIContentTextContent, AIContentUriContent, AgentCapabilitiesDto, AgentRunConfig, ContentDto,
   AgentSummaryDto, CreateAgentRequest, CreateSessionRequest, CreateThreadRequest, ForkThreadRequest,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent, SearchSessionsRequest, SessionDto,
   StoredAgentDto, SubAgentDto, ThreadDto, ThreadExecutionDto, ThreadGraphDto,
@@ -38,26 +38,26 @@ export class AgentClient {
     this.api = new EndpointClient(baseUrl, options);
     this.agents = new Agents(this.api);
     this.evaluations = new Evaluations(this.api);
-    this.sessions = new Sessions(this.api, defaultAgentResolver(this.agents));
+    this.sessions = new Sessions(this.api, options => this.agents.defaultId(options));
   }
 }
 
-function defaultAgentResolver(agents: Agents): DefaultAgentResolver {
-  let pending: Promise<string> | undefined;
-  return options => {
-    pending ??= agents.list(options).then(list => {
+export class Agents {
+  private pendingDefault: Promise<string> | undefined;
+
+  constructor(private readonly api: EndpointClient) {}
+
+  /** The id of the agent that runs work naming no agent. Looked up once and cached. */
+  defaultId(options: RequestOptions = {}): Promise<string> {
+    const pending = this.pendingDefault ??= this.list(options).then(list => {
       const agent = list.find(definition => definition.isDefault);
       if (!agent) throw new HpdApiError(404, 'no_default_agent', 'The runtime reports no default agent.');
       return agent.id;
     });
     // A failed lookup is not cached.
-    pending.catch(() => { pending = undefined; });
+    pending.catch(() => { if (this.pendingDefault === pending) this.pendingDefault = undefined; });
     return pending;
-  };
-}
-
-export class Agents {
-  constructor(private readonly api: EndpointClient) {}
+  }
 
   list(options: RequestOptions = {}): Promise<AgentSummaryDto[]> {
     return this.api.agents.listAgents({}, options);
@@ -65,6 +65,15 @@ export class Agents {
 
   get(agentId: string, options: RequestOptions = {}): Promise<StoredAgentDto> {
     return this.api.agents.getAgent({ agentId }, options);
+  }
+
+  /**
+   * Reads the capabilities the agent exposes to its model. Functions are grouped under the
+   * ToolHarness that owns them; functions and subagents registered directly on the agent are
+   * under `standalone`.
+   */
+  capabilities(agentId: string, options: RequestOptions = {}): Promise<AgentCapabilitiesDto> {
+    return this.api.agents.getAgentCapabilities({ agentId }, options);
   }
 
   create(input: CreateAgentRequest, options: RequestOptions = {}): Promise<StoredAgentDto> {
@@ -217,7 +226,6 @@ export function storedAttachment(content: ContentDto, sessionId: string, name?: 
 }
 
 export interface ThreadObserveOptions extends ObserveOptions {
-  agentId?: string;
   clientTools?: {
     registry: ClientToolRegistry;
     responderId?: string;
@@ -248,15 +256,20 @@ export type StartQueuedWorkResult = Awaited<
 export type ScopeOptions = RequestOptions & { agentId?: string };
 export type SendOptions = ScopeOptions & { runConfig?: AgentRunConfig };
 export type ThreadDeleteOptions = RequestOptions & { recursive?: boolean };
-export type ThreadHistoryOptions = ScopeOptions;
+export type ThreadHistoryOptions = RequestOptions;
 export type ForkOptions =
   Partial<Omit<ForkThreadRequest, 'fromMessageId'>>
   & ScopeOptions;
 
-interface RuntimeScope {
-  agentId: string;
+/** A thread on the runtime. Reading a thread names no agent; running work on it does. */
+interface ThreadScope {
   sessionId: string;
   threadId: string;
+}
+
+/** The scope of work run by one agent on a thread. */
+interface RuntimeScope extends ThreadScope {
+  agentId: string;
 }
 
 type UserMessageContent = NonNullable<
@@ -295,12 +308,10 @@ export class Thread {
     readonly agentId?: string,
   ) {
     this.content = new ThreadContent(api, sessionId, id);
-    this.executions = new ThreadExecutions(
-      api,
-      options => this.scope(options.agentId, options));
+    this.executions = new ThreadExecutions(api, this.threadScope(), agentId);
   }
 
-  /** A handle to this thread that runs `agentId` when a call names no agent. */
+  /** A handle to this thread that runs `agentId` when a call that runs work names no agent. */
   withAgent(agentId: string): Thread {
     return new Thread(this.api, this.sessionId, this.id, this.defaultAgent, agentId);
   }
@@ -311,15 +322,14 @@ export class Thread {
       options);
   }
 
-  async state(options: ScopeOptions = {}): Promise<ThreadRuntimeState> {
-    return this.api.agentRuntime.getAgentThreadRuntimeState(
-      await this.scope(options.agentId, options),
-      options);
+  /** The thread's journal head, its active execution whichever agent runs it, and its pending requests. */
+  state(options: RequestOptions = {}): Promise<ThreadRuntimeState> {
+    return this.api.agentRuntime.getAgentThreadRuntimeState(this.threadScope(), options);
   }
 
   async observe(options: ThreadObserveOptions = {}) {
     options.signal?.throwIfAborted();
-    const scope = await this.scope(options.agentId, options);
+    const scope = this.threadScope();
     let cursor = options.after;
     if (cursor === undefined) {
       const state = await this.api.agentRuntime.getAgentThreadRuntimeState(scope, options);
@@ -343,22 +353,19 @@ export class Thread {
           || (target?.responderGroup && target.responderGroup !== tools.responderGroup)
           || target?.requiredCapabilities?.some(capability => !capabilities.includes(capability))) return;
 
-        const agentId = event.metadata?.agentId
-          ?? (route.origin.sessionId === scope.sessionId && route.origin.threadId === scope.threadId
-            ? scope.agentId : undefined);
-        if (!agentId) throw new HpdStreamError('Client tool request is missing its agent identity');
         if (phase === 'replay') {
           const state = await this.api.agentRuntime.getAgentThreadRuntimeState(
-            { ...route.origin, agentId },
+            { sessionId: route.origin.sessionId, threadId: route.origin.threadId },
             options);
           if (!state.pendingRequests.some(({ request }) =>
             isRecord(request) && request.requestId === event.requestId)) return;
         }
         const result = await tools.registry.invoke({ ...event, arguments: { ...event.arguments } });
+        // The runtime routes the answer to the agent that raised the request.
         const response = await this.api.agentInteractions.respondToAgentRequest(
           {
-            ...route.origin,
-            agentId,
+            sessionId: route.origin.sessionId,
+            threadId: route.origin.threadId,
             input: {
               ...result,
               type: 'CLIENT_TOOL_INVOKE_OUTCOME',
@@ -387,7 +394,10 @@ export class Thread {
       if (result.disposition !== 'queued' || !result.threadExecutionId) {
         throw new HpdStreamError('Unexpected message admission result');
       }
-      return { status: 'queued', execution: new Execution(this.api, scope, result.threadExecutionId) };
+      return {
+        status: 'queued',
+        execution: new Execution(this.api, this.threadScope(), result.threadExecutionId, scope.agentId),
+      };
     } catch (error) {
       if (error instanceof HpdApiError && error.status === 409
         && typeof error.problem === 'object' && error.problem !== null
@@ -396,12 +406,10 @@ export class Thread {
     }
   }
 
-  async respond(input: HpdAgentResponseInput, options: ScopeOptions = {}): Promise<RespondResult> {
+  /** Answers a pending request. The runtime routes it to the agent that raised the request. */
+  respond(input: HpdAgentResponseInput, options: RequestOptions = {}): Promise<RespondResult> {
     return this.api.agentInteractions.respondToAgentRequest(
-      {
-        ...await this.scope(options.agentId, options),
-        input: { ...input, version: '1.0' },
-      },
+      { ...this.threadScope(), input: { ...input, version: '1.0' } },
       options);
   }
 
@@ -439,8 +447,7 @@ export class Thread {
   }
 
   async history(options: ThreadHistoryOptions = {}): Promise<ThreadHistory> {
-    const scope = await this.scope(options.agentId, options);
-    const state = await this.api.agentRuntime.getAgentThreadRuntimeState(scope, options);
+    const state = await this.api.agentRuntime.getAgentThreadRuntimeState(this.threadScope(), options);
     const generation = state.observedCursor.generation;
     const sequence = state.observedCursor.sequenceNumber;
     if (generation == null || !Number.isSafeInteger(generation) || generation < 1
@@ -464,7 +471,6 @@ export class Thread {
     });
     const observation = await this.observe({
       ...options,
-      agentId: scope.agentId,
       after: { generation: head.generation, sequence: 0 },
       onEvent: delivery => {
         projection.project(delivery.event);
@@ -507,6 +513,11 @@ export class Thread {
     return new Thread(this.api, target.sessionId, target.id, this.defaultAgent, this.agentId);
   }
 
+  private threadScope(): ThreadScope {
+    return { sessionId: this.sessionId, threadId: this.id };
+  }
+
+  /** The scope for running work: the named agent, this handle's agent, or the runtime's default agent. */
   private async scope(agentId?: string, options: RequestOptions = {}): Promise<RuntimeScope> {
     const selectedAgent = agentId ?? this.agentId ?? await this.defaultAgent(options);
     return { agentId: selectedAgent, sessionId: this.sessionId, threadId: this.id };
@@ -562,35 +573,36 @@ export class ThreadContent {
 export class ThreadExecutions {
   constructor(
     private readonly api: EndpointClient,
-    private readonly resolveScope: (options: ScopeOptions) => Promise<RuntimeScope>,
+    private readonly thread: ThreadScope,
+    private readonly agentId?: string,
   ) {}
 
-  async list(options: ScopeOptions = {}): Promise<ThreadExecutionDto[]> {
-    return this.api.executions.listThreadExecutions(
-      await this.resolveScope(options),
-      options);
+  /** Every execution on the thread, whichever agent ran it, in start order. */
+  list(options: RequestOptions = {}): Promise<ThreadExecutionDto[]> {
+    return this.api.executions.listThreadExecutions(this.thread, options);
   }
 
-  async startQueuedWork(options: ScopeOptions = {}): Promise<StartQueuedWorkResult> {
-    return this.api.executions.startQueuedThreadWork(
-      await this.resolveScope(options),
-      options);
+  startQueuedWork(options: RequestOptions = {}): Promise<StartQueuedWorkResult> {
+    return this.api.executions.startQueuedThreadWork(this.thread, options);
   }
 
-  async get(threadExecutionId: string, options: ScopeOptions = {}): Promise<Execution> {
-    return new Execution(
-      this.api,
-      await this.resolveScope(options),
-      threadExecutionId);
+  get(threadExecutionId: string, _options: RequestOptions = {}): Promise<Execution> {
+    return Promise.resolve(new Execution(this.api, this.thread, threadExecutionId, this.agentId));
   }
 }
 
 export class Execution {
-  constructor(private readonly api: EndpointClient, private readonly scope: RuntimeScope, readonly id: string) {}
+  constructor(
+    private readonly api: EndpointClient,
+    private readonly thread: ThreadScope,
+    readonly id: string,
+    /** The agent that runs this execution, when the caller already knows it. */
+    private agentId?: string,
+  ) {}
 
   get(options: RequestOptions = {}): Promise<ThreadExecutionDto> {
     return this.api.executions.getThreadExecution(
-      { ...this.scope, threadExecutionId: this.id },
+      { ...this.thread, threadExecutionId: this.id },
       options);
   }
 
@@ -609,10 +621,13 @@ export class Execution {
     }
   }
 
-  steer(input: string | readonly MessageContent[], options: RequestOptions = {}): Promise<AdmissionResult> {
+  /** Adds messages to this execution. Steering goes to the agent running it. */
+  async steer(input: string | readonly MessageContent[], options: RequestOptions = {}): Promise<AdmissionResult> {
+    this.agentId ??= (await this.get(options)).agentId;
     return this.api.agentRuntime.submitAgentInput(
       {
-        ...this.scope,
+        ...this.thread,
+        agentId: this.agentId,
         input: { ...messageInput(input), delivery: 'Steer', threadExecutionId: this.id },
       },
       options);
@@ -620,7 +635,7 @@ export class Execution {
 
   cancel(options: RequestOptions = {}): Promise<ExecutionCancellationResult> {
     return this.api.executions.cancelThreadExecution(
-      { ...this.scope, threadExecutionId: this.id },
+      { ...this.thread, threadExecutionId: this.id },
       options);
   }
 }

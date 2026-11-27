@@ -332,7 +332,7 @@ class ThreadProjectionImpl implements ThreadProjection {
           childSessionId: known.childSessionId,
           childThreadId: known.childThreadId,
           roleName: known.roleName,
-          mode: known.mode === 'Synchronous' || known.mode === 'Background' ? known.mode : undefined,
+          mode: known.mode,
           status: 'active',
           startedAt: known.timestamp ?? undefined,
         });

@@ -24,14 +24,13 @@ internal static class MiddlewareResponseEndpoints
         AgentEventCodec codec,
         string endpointName)
     {
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/responses", (string agentId, string sessionId, string threadId, HttpRequest request, CancellationToken ct) =>
-                Respond(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, responses, codec, ct))
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/responses", (string sessionId, string threadId, HttpRequest request, CancellationToken ct) =>
+                Respond(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, responses, codec, ct))
             .WithHostName(endpointName, "RespondToAgentRequest")
             .WithSummary("Respond to a request from the agent");
     }
 
     private static async Task<IResult> Respond(
-        string agentId,
         string sessionId,
         string threadId,
         HttpRequest request,
@@ -72,7 +71,7 @@ internal static class MiddlewareResponseEndpoints
                 });
             }
 
-            return ToHttpResult(await responses.AnswerRequestAsync(agentId, sessionId, threadId, response, ct));
+            return ToHttpResult(await responses.AnswerRequestAsync(sessionId, threadId, response, ct));
         }
         catch (Exception ex)
         {

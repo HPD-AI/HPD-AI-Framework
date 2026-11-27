@@ -31,6 +31,7 @@ import type {
   AIContentWebSearchToolResultContent,
   AIFunctionPermissionDeclaration,
   ActionRetryExclusion,
+  AgentCapabilitiesDto,
   AgentClientInput,
   AgentClientsConfig,
   AgentConfig,
@@ -63,6 +64,8 @@ import type {
   AutomaticCompactionPolicy,
   BackgroundResponsesConfig,
   BackgroundResponsesRunConfig,
+  CapabilityActionDto,
+  CapabilityFunctionDto,
   ChatClientConfig,
   ChatDetails,
   ChatMessage,
@@ -431,19 +434,6 @@ import type {
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse404ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse409ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStream,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0Route,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0RouteOrigin,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0RoutePathItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf1,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse400ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdEventsGetResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse409ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse500ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError,
@@ -485,25 +475,6 @@ import type {
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse404ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse409ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonError,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonOperationsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse409ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse409ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecution,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionError,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonObservedCursor,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse409ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse500ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecution,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionError,
@@ -3170,6 +3141,38 @@ import type {
   InlineRuntimeExtensionCatalogGetResponse200ApplicationJson,
   InlineRuntimeExtensionCatalogGetResponse200ApplicationJsonSchemasItem,
   InlineSessionsSessionIdThreadsThreadIdContentPostRequestMultipartFormData,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStream,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0Route,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0RouteOrigin,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf0RoutePathItem,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataOneOf1,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse400ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse404ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdEventsGetResponse500ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson,
+  InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse404ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse409ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse500ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonError,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonOperationsItem,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse404ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse409ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse500ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson,
+  InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse404ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse409ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse500ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecution,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionError,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonObservedCursor,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItem,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse404ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse409ApplicationProblemJson,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse500ApplicationProblemJson,
   InlineSpeechToTextClientConfigProvider,
   InlineSpeechToTextClientConfigProviderAuthenticationAnyOf0,
   InlineSpeechToTextClientConfigProviderAuthenticationAnyOf1,
@@ -3482,6 +3485,7 @@ import type {
   SessionDto,
   SkillRuntimeOptions,
   SpeechToTextClientConfig,
+  StandaloneCapabilitiesDto,
   StoredAgentDto,
   StreamingRunConfig,
   StringDatasetCaseChangeDto,
@@ -3524,6 +3528,7 @@ import type {
   ToolCallContentImageGenerationToolCallContent,
   ToolCallContentMcpServerToolCallContent,
   ToolCallContentWebSearchToolCallContent,
+  ToolHarnessCapabilitiesDto,
   ToolHarnessReference,
   ToolOutputConfig,
   ToolOutputRunPolicy,
@@ -3547,7 +3552,6 @@ export type AgentEventsServiceGetAgentEventCatalogArgs = {
 };
 
 export type AgentEventsServiceObserveLiveEventsWithSseArgs = {
-  agentId: string;
   sessionId: string;
   threadId: string;
   after?: string | null;
@@ -3566,7 +3570,7 @@ export class AgentEventsService {
   }
 
   public async *observeLiveEventsWithSse(args: AgentEventsServiceObserveLiveEventsWithSseArgs, options: RequestOptions = {}): AsyncGenerator<HpdSseMessage> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/events`;
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/events`;
     const query = new URLSearchParams();
     if (args.after !== undefined) {
       query.set("after", String(args.after));
@@ -3594,7 +3598,6 @@ export class AgentInputsService {
 }
 
 export type AgentInteractionsServiceRespondToAgentRequestArgs = {
-  agentId: string;
   sessionId: string;
   threadId: string;
   input: HpdAgentResponseInput & { version: '1.0' };
@@ -3603,10 +3606,10 @@ export type AgentInteractionsServiceRespondToAgentRequestArgs = {
 export class AgentInteractionsService {
   public constructor(private readonly transport: HpdTransport) {}
 
-  public async respondToAgentRequest(args: AgentInteractionsServiceRespondToAgentRequestArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/responses`;
+  public async respondToAgentRequest(args: AgentInteractionsServiceRespondToAgentRequestArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson> {
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/responses`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson>('POST', path, query, args.input, false, options);
+    return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson>('POST', path, query, args.input, false, options);
   }
 
 }
@@ -3622,7 +3625,6 @@ export type AgentRuntimeServiceGetAgentStorageInfoArgs = {
 };
 
 export type AgentRuntimeServiceGetAgentThreadRuntimeStateArgs = {
-  agentId: string;
   sessionId: string;
   threadId: string;
 };
@@ -3660,10 +3662,10 @@ export class AgentRuntimeService {
     return this.transport.requestJson<InlineStorageGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
   }
 
-  public async getAgentThreadRuntimeState(args: AgentRuntimeServiceGetAgentThreadRuntimeStateArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/state`;
+  public async getAgentThreadRuntimeState(args: AgentRuntimeServiceGetAgentThreadRuntimeStateArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson> {
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/state`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
   }
 
   public async submitAgentInput(args: AgentRuntimeServiceSubmitAgentInputArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson> {
@@ -3701,6 +3703,10 @@ export type AgentsServiceGetAgentArgs = {
   agentId: string;
 };
 
+export type AgentsServiceGetAgentCapabilitiesArgs = {
+  agentId: string;
+};
+
 export type AgentsServiceListAgentsArgs = {
 };
 
@@ -3728,6 +3734,12 @@ export class AgentsService {
     const path = `/agents/${encodeURIComponent(String(args.agentId))}`;
     const query = new URLSearchParams();
     return this.transport.requestJson<StoredAgentDto>('GET', path, query, undefined, false, options);
+  }
+
+  public async getAgentCapabilities(args: AgentsServiceGetAgentCapabilitiesArgs, options: RequestOptions = {}): Promise<AgentCapabilitiesDto> {
+    const path = `/agents/${encodeURIComponent(String(args.agentId))}/capabilities`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<AgentCapabilitiesDto>('GET', path, query, undefined, false, options);
   }
 
   public async listAgents(args: AgentsServiceListAgentsArgs, options: RequestOptions = {}): Promise<Array<AgentSummaryDto>> {
@@ -4373,27 +4385,23 @@ export class EvaluationsService {
 }
 
 export type ExecutionsServiceCancelThreadExecutionArgs = {
-  agentId: string;
   sessionId: string;
   threadExecutionId: string;
   threadId: string;
 };
 
 export type ExecutionsServiceGetThreadExecutionArgs = {
-  agentId: string;
   sessionId: string;
   threadExecutionId: string;
   threadId: string;
 };
 
 export type ExecutionsServiceListThreadExecutionsArgs = {
-  agentId: string;
   sessionId: string;
   threadId: string;
 };
 
 export type ExecutionsServiceStartQueuedThreadWorkArgs = {
-  agentId: string;
   sessionId: string;
   threadId: string;
 };
@@ -4401,28 +4409,28 @@ export type ExecutionsServiceStartQueuedThreadWorkArgs = {
 export class ExecutionsService {
   public constructor(private readonly transport: HpdTransport) {}
 
-  public async cancelThreadExecution(args: ExecutionsServiceCancelThreadExecutionArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions/${encodeURIComponent(String(args.threadExecutionId))}/cancel`;
+  public async cancelThreadExecution(args: ExecutionsServiceCancelThreadExecutionArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson> {
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions/${encodeURIComponent(String(args.threadExecutionId))}/cancel`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson>('POST', path, query, undefined, false, options);
+    return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse200ApplicationJson>('POST', path, query, undefined, false, options);
   }
 
   public async getThreadExecution(args: ExecutionsServiceGetThreadExecutionArgs, options: RequestOptions = {}): Promise<ThreadExecutionDto> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions/${encodeURIComponent(String(args.threadExecutionId))}`;
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions/${encodeURIComponent(String(args.threadExecutionId))}`;
     const query = new URLSearchParams();
     return this.transport.requestJson<ThreadExecutionDto>('GET', path, query, undefined, false, options);
   }
 
   public async listThreadExecutions(args: ExecutionsServiceListThreadExecutionsArgs, options: RequestOptions = {}): Promise<Array<ThreadExecutionDto>> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions`;
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions`;
     const query = new URLSearchParams();
     return this.transport.requestJson<Array<ThreadExecutionDto>>('GET', path, query, undefined, false, options);
   }
 
-  public async startQueuedThreadWork(args: ExecutionsServiceStartQueuedThreadWorkArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/queue/start`;
+  public async startQueuedThreadWork(args: ExecutionsServiceStartQueuedThreadWorkArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson> {
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/queue/start`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson>('POST', path, query, undefined, false, options);
+    return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson>('POST', path, query, undefined, false, options);
   }
 
 }

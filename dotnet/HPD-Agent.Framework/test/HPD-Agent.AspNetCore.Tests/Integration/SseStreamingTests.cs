@@ -146,13 +146,13 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         await WaitUntilAsync(async () =>
         {
             var stateResponse = await _client.GetAsync(
-                $"/agents/test-agent/sessions/{sessionId}/threads/main/state");
+                $"/sessions/{sessionId}/threads/main/state");
             var state = await stateResponse.Content.ReadFromJsonAsync<ThreadRuntimeStateDto>();
             return state is { ObservedCursor.SequenceNumber: > 0 };
         });
 
         var finalResponse = await _client.GetAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/state");
+            $"/sessions/{sessionId}/threads/main/state");
         var json = await finalResponse.Content.ReadAsStringAsync();
         var finalState = JsonSerializer.Deserialize<ThreadRuntimeStateDto>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         finalState.Should().NotBeNull();
@@ -225,7 +225,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/events?after=1:0");
+            $"/sessions/{sessionId}/threads/main/events?after=1:0");
         request.Headers.Accept.ParseAdd("text/event-stream");
         using var response = await _client.SendAsync(
             request,

@@ -54,17 +54,17 @@ internal static class StreamingEndpoints
             .WithHostName(endpointName, "EstimateAgentThreadContextUsage")
             .WithSummary("Estimate model context usage for the current thread");
 
-        endpoints.MapGet("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/state",
-                async (string agentId, string sessionId, string threadId, CancellationToken ct) =>
+        endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/state",
+                async (string sessionId, string threadId, CancellationToken ct) =>
                     ToThreadStateHttpResult(await streaming.GetThreadStateAsync(
-                        RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), ct), eventCodec))
+                        RouteValue.Decode(sessionId), RouteValue.Decode(threadId), ct), eventCodec))
             .WithHostName(endpointName, "GetAgentThreadRuntimeState")
             .WithSummary("Get one authoritative thread history and active-run snapshot");
 
         // One stream performs finite catch-up and remains attached for future commits.
-        endpoints.MapGet("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/events",
-                async (string agentId, string sessionId, string threadId, HttpContext context, CancellationToken ct) =>
-                    await ObserveEventsWithSse(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), context, streaming, ct))
+        endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/events",
+                async (string sessionId, string threadId, HttpContext context, CancellationToken ct) =>
+                    await ObserveEventsWithSse(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), context, streaming, ct))
             .WithHostName(endpointName, "ObserveLiveEventsWithSse")
             .WithSummary("Replay durable thread events and observe all live runtime events using SSE");
 
@@ -130,7 +130,6 @@ internal static class StreamingEndpoints
     }
 
     private static async Task<IResult> ObserveEventsWithSse(
-        string agentId,
         string sessionId,
         string threadId,
         HttpContext context,
@@ -140,7 +139,7 @@ internal static class StreamingEndpoints
         if (!TryParseHierarchy(context.Request.Query["hierarchy"].ToString(), out var hierarchy))
             return TypedResults.BadRequest();
 
-        var leaseResult = await streaming.ObserveThreadEventsAsync(agentId, new ThreadKey(sessionId, threadId), hierarchy, ct);
+        var leaseResult = await streaming.ObserveThreadEventsAsync(new ThreadKey(sessionId, threadId), hierarchy, ct);
         if (leaseResult.Status == AgentServiceStatus.NotFound)
             return TypedResults.NotFound();
 

@@ -101,7 +101,7 @@ function createState(client: AgentClient, callbacks: {
 } = {}) {
   return createThreadRevisionState({
     client,
-    agentId: 'agent',
+    runAgentId: 'agent',
     sessionId: 's1',
     threadId: 'main',
     loadMessages: async () => (await (client as unknown as { getThreadMessages(): Promise<ThreadMessage[]> }).getThreadMessages()).map(message => ({
@@ -284,7 +284,7 @@ describe('createThreadRevisionState', () => {
 
     const threadState = await createThreadStateFromRevision({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       revision: 'fork-1',
       hydrateOptions: { includeExecutions: true },
@@ -292,9 +292,8 @@ describe('createThreadRevisionState', () => {
 
     expect(threadState.controller.scope.threadId).toBe('fork-1');
     expect(client.getThread).toHaveBeenCalledWith('s1', 'fork-1');
-    expect(client.getThreadExecutions).toHaveBeenCalledWith('agent', 's1', 'fork-1');
+    expect(client.getThreadExecutions).toHaveBeenCalledWith('s1', 'fork-1');
     expect(client.start).toHaveBeenCalledWith({
-      agentId: 'agent',
       sessionId: 's1',
       threadId: 'fork-1',
       after: { generation: 1, sequenceNumber: 0 },
@@ -308,7 +307,7 @@ describe('createThreadRevisionState', () => {
 
     const threadState = await createThreadStateFromRevision({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       revision: {
         kind: 'retry',
@@ -332,7 +331,7 @@ describe('createThreadRevisionState', () => {
 
     const threadState = await createThreadStateFromRevision({
       client,
-      agentId: 'agent',
+      runAgentId: 'agent',
       sessionId: 's1',
       revision: 'fork-1',
       hydrate: 'none',

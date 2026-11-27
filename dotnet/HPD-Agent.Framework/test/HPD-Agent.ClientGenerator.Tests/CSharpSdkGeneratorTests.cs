@@ -208,10 +208,9 @@ public sealed class CSharpSdkGeneratorTests
             throw new InvalidOperationException($"Extensible enum was not serialized: {handler.LastBody}");
 
         var interaction = await client.AgentInteractions.RespondToAgentRequestAsync(
-            "agent-one",
-            "thread-one",
-            "session-one",
-            new PermissionResponseEvent
+            sessionId: "session-one",
+            threadId: "thread-one",
+            input: new PermissionResponseEvent
             {
                 PermissionId = "permission-one",
                 SourceName = "host",
@@ -313,7 +312,6 @@ public sealed class CSharpSdkGeneratorTests
                 return ValueTask.FromResult(HpdAgentClientToolResult.Text("echo:" + value));
             });
         await client.Live.ObserveAsync(
-            "agent-one",
             "thread-one",
             "session-one",
             after: new HpdAgentSseAppliedCursor(1, 0),
@@ -351,7 +349,6 @@ public sealed class CSharpSdkGeneratorTests
         try
         {
             await client.Live.ObserveAsync(
-                "agent-one",
                 "thread-one",
                 "session-one",
                 after: new HpdAgentSseAppliedCursor(1, 5),
@@ -585,16 +582,15 @@ public sealed class CSharpSdkGeneratorTests
                 }
               }
             },
-            "/agents/{agentId}/sessions/{sid}/threads/{bid}/events": {
+            "/sessions/{sessionId}/threads/{threadId}/events": {
               "get": {
                 "operationId": "ObserveLiveEventsWithSse",
                 "tags": ["Agent Events"],
                 "x-hpd-event-count": 7,
                 "x-hpd-event-digest": "sha256:test-events",
                 "parameters": [
-                  { "name": "agentId", "in": "path", "required": true, "schema": { "type": "string" } },
-                  { "name": "sid", "in": "path", "required": true, "schema": { "type": "string" } },
-                  { "name": "bid", "in": "path", "required": true, "schema": { "type": "string" } },
+                  { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } },
+                  { "name": "threadId", "in": "path", "required": true, "schema": { "type": "string" } },
                   { "name": "after", "in": "query", "required": false, "schema": { "type": "string" } },
                   { "name": "Last-Event-ID", "in": "header", "required": false, "schema": { "type": "string" } }
                 ],
@@ -650,14 +646,13 @@ public sealed class CSharpSdkGeneratorTests
                 }
               }
             },
-            "/agents/{agentId}/sessions/{sid}/threads/{bid}/responses": {
+            "/sessions/{sessionId}/threads/{threadId}/responses": {
               "post": {
                 "operationId": "RespondToAgentRequest",
                 "tags": ["Agent Interactions"],
                 "parameters": [
-                  { "name": "agentId", "in": "path", "required": true, "schema": { "type": "string" } },
-                  { "name": "sid", "in": "path", "required": true, "schema": { "type": "string" } },
-                  { "name": "bid", "in": "path", "required": true, "schema": { "type": "string" } }
+                  { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string" } },
+                  { "name": "threadId", "in": "path", "required": true, "schema": { "type": "string" } }
                 ],
                 "requestBody": {
                   "required": true,

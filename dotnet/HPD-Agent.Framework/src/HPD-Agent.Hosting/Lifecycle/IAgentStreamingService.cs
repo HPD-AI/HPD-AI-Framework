@@ -17,7 +17,6 @@ public interface IAgentStreamingService
     /// Disposing the lease completes observation without stopping execution or event bubbling.
     /// </remarks>
     Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(
-        string agentId,
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default);
@@ -42,7 +41,6 @@ public interface IAgentStreamingService
         CancellationToken cancellationToken = default);
 
     Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
-        string agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default);

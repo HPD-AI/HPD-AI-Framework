@@ -89,7 +89,7 @@ public class AgentThreadExecutionServiceTests : IDisposable
             ThreadId = "main"
         });
 
-        var result = await _service.ListExecutionsAsync("agent-1", "session-1", "main");
+        var result = await _service.ListExecutionsAsync("session-1", "main");
 
         result.Status.Should().Be(AgentServiceStatus.Success);
         var execution = result.Value.Should().ContainSingle().Subject;
@@ -100,6 +100,40 @@ public class AgentThreadExecutionServiceTests : IDisposable
             projected.ProviderOperationId == "provider-op-1" &&
             projected.ProviderStatus == "completed" &&
             projected.CompletionSummary == "compiled");
+    }
+
+    [Fact]
+    public async Task ListExecutionsAsync_ListsEveryAgentThatRanOnTheThread()
+    {
+        await CreateThreadAsync("session-1", "main");
+        await AppendRunAsync("execution-a", "agent-a", "2026-05-28T10:00:00Z", "2026-05-28T10:00:01Z");
+        await AppendRunAsync("execution-b", "agent-b", "2026-05-28T10:00:02Z", "2026-05-28T10:00:03Z");
+
+        var result = await _service.ListExecutionsAsync("session-1", "main");
+
+        result.Status.Should().Be(AgentServiceStatus.Success);
+        result.Value!.Select(execution => (execution.ThreadExecutionId, execution.AgentId))
+            .Should().Equal(("execution-a", "agent-a"), ("execution-b", "agent-b"));
+        (await _service.GetExecutionAsync("session-1", "main", "execution-b"))
+            .Value!.AgentId.Should().Be("agent-b");
+    }
+
+    private async Task AppendRunAsync(string executionId, string agentId, string startedAt, string finishedAt)
+    {
+        await _store.AppendThreadEventAsync("session-1", "main", new ThreadExecutionStartedEvent(
+            executionId, agentId, DateTimeOffset.Parse(startedAt))
+        {
+            EventId = $"evt-{executionId}-started",
+            SessionId = "session-1",
+            ThreadId = "main"
+        });
+        await _store.AppendThreadEventAsync("session-1", "main", new ThreadExecutionFinishedEvent(
+            executionId, agentId, ThreadExecutionOutcome.Succeeded, DateTimeOffset.Parse(finishedAt))
+        {
+            EventId = $"evt-{executionId}-finished",
+            SessionId = "session-1",
+            ThreadId = "main"
+        });
     }
 
     private async Task CreateThreadAsync(string sessionId, string threadId)

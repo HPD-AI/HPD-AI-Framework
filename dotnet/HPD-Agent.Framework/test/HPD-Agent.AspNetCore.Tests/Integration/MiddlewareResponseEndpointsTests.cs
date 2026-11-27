@@ -13,7 +13,7 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 
 /// <summary>
 /// Integration tests for middleware response endpoints using event-based responses.
-/// Tests: POST /agents/{agentId}/sessions/{sid}/threads/{bid}/responses
+/// Tests: POST /sessions/{sid}/threads/{bid}/responses
 /// </summary>
 public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplicationFactory>
 {
@@ -31,7 +31,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
         return session!.Id;
     }
 
-    #region POST /agents/{agentId}/sessions/{sid}/threads/{bid}/responses
+    #region POST /sessions/{sid}/threads/{bid}/responses
 
     [Fact]
     public async Task Respond_AcceptsPermissionResponseEvent_ReturnsTypedNotFoundWhenRequestIsAbsent()
@@ -46,7 +46,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/main/responses",
             evt);
 
         // Assert - the thread exists, but no live thread runtime is waiting for this response.
@@ -67,7 +67,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-             $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+             $"/sessions/{sessionId}/threads/main/responses",
             evt);
 
         // Assert
@@ -87,7 +87,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-             $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+             $"/sessions/{sessionId}/threads/main/responses",
             evt);
 
         // Assert
@@ -110,7 +110,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await _client.PostAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/main/responses",
             new StringContent(json, Encoding.UTF8, "application/json"));
 
         // Assert
@@ -130,7 +130,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-            "/agents/test-agent/sessions/missing-session/threads/main/responses",
+            "/sessions/missing-session/threads/main/responses",
             evt);
 
         // Assert
@@ -149,7 +149,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/missing-thread/responses",
+            $"/sessions/{sessionId}/threads/missing-thread/responses",
             evt);
 
         // Assert
@@ -165,7 +165,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await PostEventAsync(
-             $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+             $"/sessions/{sessionId}/threads/main/responses",
             evt);
 
         // Assert
@@ -180,7 +180,7 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
 
         // Act
         var response = await _client.PostAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/responses",
+            $"/sessions/{sessionId}/threads/main/responses",
             new StringContent("{\"hello\":\"world\"}", Encoding.UTF8, "application/json"));
 
         // Assert

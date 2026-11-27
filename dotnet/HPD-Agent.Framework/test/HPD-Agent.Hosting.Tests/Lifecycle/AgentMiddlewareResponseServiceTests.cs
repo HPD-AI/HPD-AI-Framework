@@ -32,7 +32,6 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
         await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
-            stored.Id,
             sessionId,
             threadId,
             new PermissionResponseEvent("permission-1", "test", "allow_once"));
@@ -49,7 +48,6 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
         await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
-            stored.Id,
             sessionId,
             threadId,
             new PermissionResponseEvent("permission-1", "test", "allow_once"));
@@ -89,7 +87,6 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
         var handle = runtime.EventCoordinator.RegisterRequest<PermissionRequestEvent, PermissionResponseEvent>(request);
 
         var result = await _service.AnswerRequestAsync(
-            stored.Id,
             sessionId,
             threadId,
             new PermissionResponseEvent("permission-1", "test", "allow_once"));

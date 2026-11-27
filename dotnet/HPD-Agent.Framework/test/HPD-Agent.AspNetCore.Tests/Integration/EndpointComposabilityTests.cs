@@ -258,9 +258,15 @@ public class EndpointComposabilityTests
             new UnsupportedContentService(),
             new UnsupportedAgentDefinitionService(),
             new UnsupportedMiddlewareResponseService(),
-            new UnsupportedStreamingService());
+            new UnsupportedStreamingService(),
+            new UnsupportedCapabilityService());
 
         public HPDAgentHostingServices Get(string name) => _services;
+    }
+
+    private sealed class UnsupportedCapabilityService : IAgentCapabilityService
+    {
+        public Task<AgentServiceResult<AgentCapabilitiesDto>> GetCapabilitiesAsync(string agentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class UnsupportedThreadService : IAgentThreadService
@@ -277,10 +283,10 @@ public class EndpointComposabilityTests
 
     private sealed class UnsupportedThreadExecutionService : IAgentThreadExecutionService
     {
-        public Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> ListExecutionsAsync(string agentId, string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(string agentId, string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<ThreadExecutionCancellationDto>> CancelExecutionAsync(string agentId, string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<ThreadExecutionDto>> StartQueuedWorkAsync(string agentId, string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> ListExecutionsAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadExecutionCancellationDto>> CancelExecutionAsync(string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadExecutionDto>> StartQueuedWorkAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class UnsupportedContentService : IAgentContentService
@@ -302,15 +308,15 @@ public class EndpointComposabilityTests
 
     private sealed class UnsupportedMiddlewareResponseService : IAgentMiddlewareResponseService
     {
-        public Task<AgentServiceResult<AgentRespondResult>> AnswerRequestAsync(string agentId, string sessionId, string threadId, IAgentResponseEvent response, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<AgentRespondResult>> AnswerRequestAsync(string sessionId, string threadId, IAgentResponseEvent response, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class UnsupportedStreamingService : IAgentStreamingService
     {
-        public Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(string agentId, ThreadKey anchor, AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(ThreadKey anchor, AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(string agentId, string sessionId, string threadId, AgentInputEvent input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<InputSubmissionDto>> SubmitSubAgentInputAsync(string controllerAgentId, string controllerSessionId, string controllerThreadId, SubAgentLocalId localId, string childAgentId, string childSessionId, string childThreadId, AgentInputEvent input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(string agentId, string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(string agentId, string sessionId, string threadId, AgentRunConfig? runConfig, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public AgentInputEvent ApplyRouteScope(AgentInputEvent input, string agentId, string sessionId, string threadId, string? threadExecutionId = null) => throw new NotSupportedException();
     }

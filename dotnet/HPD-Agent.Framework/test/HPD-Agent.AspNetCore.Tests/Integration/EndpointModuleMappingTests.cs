@@ -98,7 +98,7 @@ public sealed class EndpointModuleMappingTests
         var created = await session.Content.ReadFromJsonAsync<SessionDto>();
 
         using var response = await client.PostAsync(
-            $"/hpd/api/agents/test-agent/sessions/{created!.Id}/threads/main/queue/start",
+            $"/hpd/api/sessions/{created!.Id}/threads/main/queue/start",
             null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
