@@ -28,11 +28,8 @@ public sealed class EnvironmentSandboxMiddleware(
     public Task InitializeAsync(AgentRunConfig? runConfig, CancellationToken cancellationToken = default) =>
         BindAsync(runConfig, null, cancellationToken);
 
-    public Task BeforeStartAsync(BeforeStartContext context, CancellationToken cancellationToken) =>
-        request is null && context.RunConfig?.Workspace is null
-            ? Task.CompletedTask
-            : BindAsync(context.RunConfig, context.RuntimeCapabilities, cancellationToken);
-
+    // The session is created by the first turn that runs, not when the agent starts: building an
+    // agent does not provision its sandbox.
     public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken) =>
         BindAsync(context.RunConfig, context.RuntimeCapabilities, cancellationToken);
 
