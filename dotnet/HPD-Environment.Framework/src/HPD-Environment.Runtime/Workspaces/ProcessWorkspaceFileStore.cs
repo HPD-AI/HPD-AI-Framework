@@ -131,7 +131,8 @@ internal sealed class ProcessWorkspaceFileStore
         string target = Resolve(path);
         byte[] output = await CaptureAsync(
                 RejectSymlinkScript(target) +
-                $"base64 {Quote(target)}",
+                // Reading stdin works for GNU, busybox, and BSD base64; only GNU and busybox take a file operand.
+                $"base64 < {Quote(target)}",
                 standardInput: null,
                 cancellationToken)
             .ConfigureAwait(false);
