@@ -1,0 +1,163 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+
+namespace HPD.Agent;
+
+/// <summary>Filters and pages a session search.</summary>
+public sealed record SessionSearch
+{
+    /// <summary>Metadata entries a session must contain; values compare by their string form.</summary>
+    public Dictionary<string, object> Metadata { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>Sessions to skip after ordering by most recent activity.</summary>
+    public int Skip { get; init; }
+
+    /// <summary>Maximum sessions to return.</summary>
+    public int Take { get; init; } = 50;
+}
+
+/// <summary>Reads and updates session and thread data in a session store.</summary>
+public static class SessionStoreQueryExtensions
+{
+    private static readonly ConditionalWeakTable<ISessionStore, ConcurrentDictionary<string, SemaphoreSlim>> Locks = new();
+
+    /// <summary>Returns sessions matching <paramref name="search"/>, most recently active first.</summary>
+    public static async Task<IReadOnlyList<Session>> SearchSessionsAsync(
+        this ISessionStore store,
+        SessionSearch? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        search ??= new SessionSearch();
+        ArgumentOutOfRangeException.ThrowIfNegative(search.Skip);
+        ArgumentOutOfRangeException.ThrowIfNegative(search.Take);
+
+        var sessions = new List<Session>();
+        foreach (var sessionId in await store.ListSessionIdsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            if (session is not null && MatchesMetadata(session.Metadata, search.Metadata))
+                sessions.Add(session);
+        }
+
+        return sessions
+            .OrderByDescending(session => session.LastActivity)
+            .Skip(search.Skip)
+            .Take(search.Take)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Merges <paramref name="metadata"/> into the session's metadata. A null value removes the key.
+    /// Returns the updated session, or null when the session does not exist.
+    /// </summary>
+    public static Task<Session?> UpdateSessionAsync(
+        this ISessionStore store,
+        string sessionId,
+        IReadOnlyDictionary<string, object?> metadata,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        return WithSessionLockAsync(store, sessionId, async () =>
+        {
+            var session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            if (session is null)
+                return null;
+
+            foreach (var (key, value) in metadata)
+            {
+                if (IsNull(value))
+                    session.Metadata.Remove(key);
+                else
+                    session.Metadata[key] = value!;
+            }
+
+            session.LastActivity = DateTime.UtcNow;
+            await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            return session;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Updates a thread's name, description, tags, or metadata. Omitted values are unchanged; a null
+    /// metadata value removes the key. Returns the updated thread, or null when it does not exist.
+    /// </summary>
+    public static Task<Thread?> UpdateThreadAsync(
+        this ISessionStore store,
+        string sessionId,
+        string threadId,
+        string? name = null,
+        string? description = null,
+        IEnumerable<string>? tags = null,
+        IReadOnlyDictionary<string, object?>? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
+
+        return WithSessionLockAsync(store, sessionId, async () =>
+        {
+            var thread = await store.ProjectThreadAsync(
+                sessionId,
+                threadId,
+                ThreadProjectionPurpose.ThreadHistory,
+                cancellationToken).ConfigureAwait(false);
+            if (thread is null)
+                return null;
+
+            if (name is not null) thread.Name = name;
+            if (description is not null) thread.Description = description;
+            if (tags is not null) thread.Tags = tags.ToList();
+            if (metadata is not null)
+            {
+                var set = metadata
+                    .Where(entry => !IsNull(entry.Value))
+                    .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal);
+                thread.ApplyRuntimeMetadata(set);
+                foreach (var (key, value) in metadata)
+                {
+                    if (IsNull(value))
+                        thread.Metadata.Remove(key);
+                }
+                foreach (var (key, value) in set)
+                    thread.Metadata[key] = value;
+            }
+
+            thread.LastActivity = DateTime.UtcNow;
+            await store.AppendThreadUpdatedAsync(thread, cancellationToken).ConfigureAwait(false);
+            return thread;
+        }, cancellationToken);
+    }
+
+    private static async Task<T> WithSessionLockAsync<T>(
+        ISessionStore store,
+        string sessionId,
+        Func<Task<T>> action,
+        CancellationToken cancellationToken)
+    {
+        var gate = Locks.GetValue(store, static _ => new(StringComparer.Ordinal))
+            .GetOrAdd(sessionId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await action().ConfigureAwait(false); }
+        finally { gate.Release(); }
+    }
+
+    private static bool MatchesMetadata(Dictionary<string, object> metadata, Dictionary<string, object> filter)
+    {
+        foreach (var (key, expected) in filter)
+        {
+            if (!metadata.TryGetValue(key, out var actual) ||
+                !string.Equals(actual?.ToString() ?? string.Empty, expected?.ToString() ?? string.Empty, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsNull(object? value) =>
+        value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
+}

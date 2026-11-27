@@ -219,6 +219,14 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     internal AgentRuntimeOptions Runtime { get; }
 
+    /// <summary>
+    /// The session store this agent runs against: the configured store, or the in-memory store the
+    /// agent owns when none was configured. Read, search, and update session and thread data through
+    /// its extensions (<see cref="SessionStoreQueryExtensions"/>).
+    /// </summary>
+    public ISessionStore SessionStore => Runtime.SessionStore
+        ?? throw new InvalidOperationException("The agent has no session store.");
+
     private AgentConfig RequireConfig() =>
         Config ?? throw new InvalidOperationException("Agent configuration is not available.");
 
@@ -9499,20 +9507,6 @@ public sealed partial class Agent : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// List all session IDs.
-    /// </summary>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>List of session IDs</returns>
-    public async Task<List<string>> ListSessionsAsync(
-        CancellationToken cancellationToken = default)
-    {
-        var store = Runtime.SessionStore;
-        if (store == null)
-            return [];
-
-        return await store.ListSessionIdsAsync(cancellationToken);
-    }
 
     //
     // ITERATION Middleware SUPPORT

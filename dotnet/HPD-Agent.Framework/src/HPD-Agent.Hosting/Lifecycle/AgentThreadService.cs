@@ -156,24 +156,17 @@ public sealed class AgentThreadService : IAgentThreadService
         UpdateThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        var thread = await _sessionManager.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken);
-        if (thread == null)
-            return AgentServiceResult<ThreadDto>.NotFound;
-
-        return await _sessionManager.WithSessionLockAsync(
+        var thread = await _sessionManager.Store.UpdateThreadAsync(
             sessionId,
-            async () =>
-            {
-                if (request.Name != null) thread.Name = request.Name;
-                if (request.Description != null) thread.Description = request.Description;
-                if (request.Tags != null) thread.Tags = request.Tags;
-                MergeThreadMetadata(thread, request.Metadata);
-                thread.LastActivity = DateTime.UtcNow;
-
-                await _sessionManager.Store.AppendThreadUpdatedAsync(thread, cancellationToken);
-                return AgentServiceResult<ThreadDto>.Success(thread.ToDto(sessionId));
-            },
-            cancellationToken);
+            threadId,
+            request.Name,
+            request.Description,
+            request.Tags,
+            request.Metadata,
+            cancellationToken).ConfigureAwait(false);
+        return thread is null
+            ? AgentServiceResult<ThreadDto>.NotFound
+            : AgentServiceResult<ThreadDto>.Success(thread.ToDto(sessionId));
     }
 
     public async Task<AgentServiceResult> DeleteThreadAsync(

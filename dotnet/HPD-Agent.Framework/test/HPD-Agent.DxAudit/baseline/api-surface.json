@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1614,
-  "MethodCount": 6257,
-  "ConstructorCount": 1052,
-  "PropertyCount": 5632,
+  "TypeCount": 1616,
+  "MethodCount": 6264,
+  "ConstructorCount": 1053,
+  "PropertyCount": 5636,
   "FieldCount": 1185,
   "EventCount": 1,
-  "Fingerprint": "a0ebf72a79ad33c583b8a134a1410b30ac01c409b9ecd6db21afd7c7814a1ef4",
+  "Fingerprint": "7c11f1bd73d1e371016743d696626bd41b3c4930bdd4844ef4b329f042172a1e",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -789,7 +789,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListSessionsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateSessionAsync(System.String[]System.String? sessionId = null,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -803,6 +802,7 @@
       "Properties": [
         "System.String[]HPD.Agent.AgentConfig? Config { get; private set; }",
         "System.String[]HPD.Agent.AgentMetadata? AgentMetadata { get; set; }",
+        "System.String[]HPD.Agent.ISessionStore SessionStore { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatClientMetadata Metadata { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatOptions? DefaultOptions { get; }",
         "System.String[]Microsoft.Extensions.AI.IChatClient BaseClient { get; }",
@@ -32453,6 +32453,31 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.SessionSearch",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.SessionSearch\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.SessionSearch \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SessionSearch? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E Metadata { get; init; }",
+        "System.String[]System.Int32 Skip { get; init; }",
+        "System.String[]System.Int32 Take { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.SessionStoreLifecycleExtensions",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -32478,6 +32503,21 @@
       "Properties": [
         "System.String[]System.Boolean PersistAfterTurn { get; set; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.SessionStoreQueryExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Session\u003E UpdateSessionAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E metadata,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Thread\u003E UpdateThreadAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Session\u003E\u003E SearchSessionsAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.SessionSearch? search = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },

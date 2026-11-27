@@ -480,10 +480,10 @@ internal static class AuditSuite
                 builder => builder.WithInMemorySessionStore());
 
             await agent.CreateSessionAsync("thread-lifecycle", cancellationToken: cancellationToken);
-            var sessions = await agent.ListSessionsAsync(cancellationToken);
+            var sessions = await agent.SessionStore.SearchSessionsAsync(cancellationToken: cancellationToken);
             Require(
-                sessions.Contains("thread-lifecycle", StringComparer.Ordinal),
-                "Created session was absent from ListSessionsAsync.");
+                sessions.Any(session => session.Id == "thread-lifecycle"),
+                "Created session was absent from SearchSessionsAsync.");
 
             var branch = await agent.CreateThreadAsync(
                 "thread-lifecycle",

@@ -46,26 +46,15 @@ public sealed class AgentSessionService : IAgentSessionService
         SearchSessionsRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var sessionIds = await _sessionManager.Store.ListSessionIdsAsync(cancellationToken);
-        var sessions = new List<SessionDto>();
-
-        foreach (var sessionId in sessionIds)
+        var sessions = await _sessionManager.Store.SearchSessionsAsync(new SessionSearch
         {
-            var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
-            if (session == null || !MatchesMetadata(session.Metadata, request?.Metadata))
-                continue;
-
-            sessions.Add(ToDto(session));
-        }
-
-        var offset = request?.Offset ?? 0;
-        var limit = request?.Limit ?? 50;
-
-        return sessions
-            .OrderByDescending(s => s.LastActivity)
-            .Skip(offset)
-            .Take(limit)
-            .ToList();
+            Metadata = request?.Metadata is null
+                ? new(StringComparer.Ordinal)
+                : new(request.Metadata, StringComparer.Ordinal),
+            Skip = request?.Offset ?? 0,
+            Take = request?.Limit ?? 50
+        }, cancellationToken).ConfigureAwait(false);
+        return sessions.Select(ToDto).ToList();
     }
 
     public async Task<SessionDto?> GetSessionAsync(
@@ -78,7 +67,7 @@ public sealed class AgentSessionService : IAgentSessionService
         return session == null ? null : ToDto(session);
     }
 
-    public Task<SessionDto?> UpdateSessionAsync(
+    public async Task<SessionDto?> UpdateSessionAsync(
         string sessionId,
         UpdateSessionRequest request,
         CancellationToken cancellationToken = default)
@@ -86,10 +75,12 @@ public sealed class AgentSessionService : IAgentSessionService
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(request);
 
-        return _sessionManager.WithSessionLockAsync(
+        var session = await _sessionManager.Store.UpdateSessionAsync(
             sessionId,
-            () => UpdateSessionCoreAsync(sessionId, request, cancellationToken),
-            cancellationToken);
+            // JSON "metadata": null binds to null despite the non-nullable contract; treat it as no change.
+            request.Metadata ?? new Dictionary<string, object?>(),
+            cancellationToken).ConfigureAwait(false);
+        return session is null ? null : ToDto(session);
     }
 
     public async Task<bool> DeleteSessionAsync(
@@ -107,34 +98,6 @@ public sealed class AgentSessionService : IAgentSessionService
         return true;
     }
 
-    private async Task<SessionDto?> UpdateSessionCoreAsync(
-        string sessionId,
-        UpdateSessionRequest request,
-        CancellationToken cancellationToken)
-    {
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
-        if (session == null)
-            return null;
-
-        session.Store = _sessionManager.Store;
-
-        if (request.Metadata != null)
-        {
-            foreach (var kvp in request.Metadata)
-            {
-                if (IsNullValue(kvp.Value))
-                    session.Metadata.Remove(kvp.Key);
-                else
-                    session.Metadata[kvp.Key] = kvp.Value!;
-            }
-        }
-
-        session.LastActivity = DateTime.UtcNow;
-        await _sessionManager.Store.SaveSessionAsync(session, cancellationToken);
-
-        return ToDto(session);
-    }
-
     private static SessionDto ToDto(Session session)
     {
         var cleanedMetadata = session.Metadata
@@ -147,27 +110,4 @@ public sealed class AgentSessionService : IAgentSessionService
             session.LastActivity,
             cleanedMetadata);
     }
-
-    private static bool MatchesMetadata(
-        Dictionary<string, object> metadata,
-        Dictionary<string, object>? filter)
-    {
-        if (filter == null || filter.Count == 0)
-            return true;
-
-        foreach (var kvp in filter)
-        {
-            if (!metadata.TryGetValue(kvp.Key, out var value))
-                return false;
-
-            if ((value?.ToString() ?? "") != (kvp.Value?.ToString() ?? ""))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsNullValue(object? value) =>
-        value == null ||
-        value is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
 }
