@@ -142,9 +142,9 @@ public sealed class AgentConfigUpdate
         };
     }
 
-    internal AgentConfig ApplyTo(AgentConfig existing, List<string> errors)
+    /// <summary>Applies the patch to <paramref name="config"/>, a detached definition snapshot it mutates and returns.</summary>
+    internal AgentConfig ApplyTo(AgentConfig config, List<string> errors)
     {
-        var config = AgentConfigSnapshot.Create(existing);
 
         foreach (var field in Clear ?? [])
         {

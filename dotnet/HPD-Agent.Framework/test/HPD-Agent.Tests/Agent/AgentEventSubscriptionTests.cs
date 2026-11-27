@@ -95,7 +95,7 @@ public sealed class AgentEventSubscriptionTests
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, right, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, leftLeaf, left);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, rightLeaf, right);
-        await using var inbox = agent.CreateEventDeliveryInbox(
+        await using var inbox = agent.Subscribe(
             root,
             AgentEventHierarchy.Descendants,
             EventInboxOptions.Deterministic(capacity: 32));
@@ -131,7 +131,7 @@ public sealed class AgentEventSubscriptionTests
         var root = new ThreadKey("parent-session-" + Guid.NewGuid().ToString("N"), "root");
         var child = new ThreadKey("isolated-child-session-" + Guid.NewGuid().ToString("N"), "child");
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, child, root);
-        await using var inbox = agent.CreateEventDeliveryInbox(root, AgentEventHierarchy.Descendants);
+        await using var inbox = agent.Subscribe(root, AgentEventHierarchy.Descendants);
 
         Emit(agent, child, "cross-session");
 
@@ -152,7 +152,7 @@ public sealed class AgentEventSubscriptionTests
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, left, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, right, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, leaf, left);
-        await using var inbox = agent.CreateEventDeliveryInbox(left, AgentEventHierarchy.ThreadAndDescendants);
+        await using var inbox = agent.Subscribe(left, AgentEventHierarchy.ThreadAndDescendants);
         var leftEvent = EventFor(left, "left");
         var leafEvent = EventFor(leaf, "leaf");
 

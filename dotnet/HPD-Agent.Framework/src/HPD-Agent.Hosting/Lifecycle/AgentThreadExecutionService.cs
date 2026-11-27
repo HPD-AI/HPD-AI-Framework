@@ -74,7 +74,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         }
 
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _host.Store, sessionId, threadId, cancellationToken)
+                _host.Agent, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (active is null ||
             !string.Equals(active.AgentId, agentId, StringComparison.Ordinal) ||
@@ -86,14 +86,23 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         }
 
         _pausedAfterCancellation[new ThreadKey(sessionId, threadId)] = threadExecutionId;
-        var control = await ThreadExecutionControllerRegistry.For(_host.Store)
-            .CancelAsync(new ThreadKey(sessionId, threadId), threadExecutionId, reason: null, cancellationToken)
+        var cancelled = await _host.Agent.RunAsync(
+                new CancelInputEvent
+                {
+                    SessionId = sessionId,
+                    ThreadId = threadId,
+                    ThreadExecutionId = threadExecutionId
+                },
+                cancellationToken)
             .ConfigureAwait(false);
-        if (control.Disposition != AgentInputDisposition.Accepted)
+        var disposition = cancelled is AgentInputResult.Control control
+            ? control.Disposition
+            : throw new InvalidOperationException($"Cancellation returned '{cancelled.GetType().Name}'.");
+        if (disposition != AgentInputDisposition.Accepted)
         {
             return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
                 "ThreadExecutionCancellationRace",
-                $"Cancellation lost an ownership race: {control.Disposition}.");
+                $"Cancellation lost an ownership race: {disposition}.");
         }
 
         while (true)
@@ -154,7 +163,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             return null;
 
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _host.Store, sessionId, threadId, cancellationToken)
+                _host.Agent, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         var activeThreadExecutionId = active?.AgentId == agentId
             ? active.ThreadExecutionId

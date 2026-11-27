@@ -62,10 +62,11 @@ public sealed class AgentThreadService : IAgentThreadService
         var parent = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
-        var registry = await new SubAgentChildRegistry(_host.Store)
-            .ProjectAsync(parent, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var entries = await _host.Store.GetSubAgentsAsync(parent, cancellationToken).ConfigureAwait(false);
+        if (entries is null)
+            return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
         var results = new List<SubAgentDto>();
-        foreach (var entry in registry.Entries.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
+        foreach (var entry in entries)
         {
             var child = (entry as SubAgentAvailableChild)?.Child;
             var descriptor = child?.ChildThread is { } route
@@ -74,7 +75,7 @@ public sealed class AgentThreadService : IAgentThreadService
             results.Add(new SubAgentDto(
                 entry.LocalId.Value, entry.RoleName, entry.Availability, child?.ChildAgentId,
                 child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
-                child is null ? null : (await SubAgentActivityReader.ReadAsync(_host.Store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
+                child is null ? null : (await _host.Agent.Executions.GetActivityAsync(child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
                 (entry as SubAgentChildTombstone)?.Reason,
                 child?.ExecutionPolicy.LockedClients.Chat?.Provider?.Key,
                 child?.ExecutionPolicy.LockedClients.Chat?.ModelName));
@@ -119,16 +120,15 @@ public sealed class AgentThreadService : IAgentThreadService
                 new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) != null)
             return AgentServiceResult<ThreadDto>.Conflict;
 
-        var session = await _host.Store.LoadSessionAsync(sessionId, cancellationToken)
-            ?? throw new InvalidOperationException($"Session '{sessionId}' not found after existence check.");
-        session.Store = _host.Store;
-
-        var thread = session.CreateThread(threadId);
-        thread.Name = request.Name ?? threadId;
-        thread.Description = request.Description;
-        thread.Tags = request.Tags;
-        MergeThreadMetadata(thread, request.Metadata);
-        await _host.Store.SaveInitialThreadAsync(sessionId, thread, cancellationToken);
+        await _host.Store.CreateThreadAsync(
+                sessionId,
+                threadId,
+                request.Name ?? threadId,
+                request.Description,
+                request.Tags,
+                request.Metadata,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         var descriptor = await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken)
@@ -138,18 +138,69 @@ public sealed class AgentThreadService : IAgentThreadService
         return AgentServiceResult<ThreadDto>.Success(descriptor.ToDto());
     }
 
-    public Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadAsync(
+    public async Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadAsync(
         string agentId,
         string sessionId,
         string threadId,
         ForkThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        return SessionStoreQueryExtensions.WithSessionLockAsync(
-            _host.Store,
-            sessionId,
-            () => ForkThreadCoreAsync(agentId, sessionId, threadId, request, cancellationToken),
-            cancellationToken);
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+
+        if (await _host.Store.GetThreadAsync(
+                new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) == null)
+            return AgentServiceResult<ThreadForkResultDto>.NotFound;
+
+        var newThreadId = string.IsNullOrWhiteSpace(request.NewThreadId)
+            ? Guid.NewGuid().ToString()
+            : request.NewThreadId;
+
+        ThreadForkResult forkResult;
+        try
+        {
+            forkResult = await _host.Agent.ForkThreadAsync(
+                sessionId,
+                threadId,
+                newThreadId,
+                request.FromMessageId,
+                new ThreadForkOptions
+                {
+                    Metadata = request.Metadata,
+                    Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
+                    SubAgents = request.SubAgents,
+                    OperationId = request.OperationId,
+                    AgentId = agentId
+                },
+                cancellationToken);
+        }
+        catch (MessageNotPresentOnThreadException ex)
+        {
+            return AgentServiceResult<ThreadForkResultDto>.Validation(
+                "ForkMessageNotPresent",
+                ex.Message);
+        }
+
+        var newThread = await _host.Store.UpdateThreadAsync(
+                sessionId,
+                newThreadId,
+                string.IsNullOrEmpty(request.Name) ? null : request.Name,
+                string.IsNullOrEmpty(request.Description) ? null : request.Description,
+                request.Tags is { Count: > 0 } ? request.Tags : null,
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Thread '{newThreadId}' not found after fork.");
+
+        return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
+            forkResult.OperationId,
+            newThread.ToDto(sessionId),
+            forkResult.SourceBoundary.Generation,
+            forkResult.SourceBoundary.SequenceNumber,
+            forkResult.SubAgentPolicy,
+            forkResult.Status,
+            forkResult.Children));
     }
 
     public async Task<AgentServiceResult<ThreadDto>> UpdateThreadAsync(
@@ -214,116 +265,6 @@ public sealed class AgentThreadService : IAgentThreadService
         catch (InvalidOperationException exception) when (exception.Message.StartsWith("thread_execution_active", StringComparison.Ordinal))
         {
             return AgentServiceResult.Conflict;
-        }
-    }
-
-    private async Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadCoreAsync(
-        string agentId,
-        string sessionId,
-        string threadId,
-        ForkThreadRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
-        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
-
-        if (await _host.Store.GetThreadAsync(
-                new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<ThreadForkResultDto>.NotFound;
-
-        var newThreadId = string.IsNullOrWhiteSpace(request.NewThreadId)
-            ? Guid.NewGuid().ToString()
-            : request.NewThreadId;
-
-        var agent = await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
-        ThreadForkResult forkResult;
-        try
-        {
-            forkResult = await agent.ForkThreadAsync(
-                sessionId,
-                threadId,
-                newThreadId,
-                request.FromMessageId,
-                new ThreadForkOptions
-                {
-                    Metadata = request.Metadata,
-                    Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
-                    SubAgents = request.SubAgents,
-                    OperationId = request.OperationId
-                },
-                cancellationToken);
-        }
-        catch (MessageNotPresentOnThreadException ex)
-        {
-            return AgentServiceResult<ThreadForkResultDto>.Validation(
-                "ForkMessageNotPresent",
-                ex.Message);
-        }
-
-        var newThread = await _host.Store.ProjectThreadAsync(sessionId, newThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
-            ?? throw new InvalidOperationException($"Thread '{newThreadId}' not found after fork.");
-
-        ApplyThreadMetadata(newThread, request.Name, request.Description, request.Tags, metadata: null);
-        await _host.Store.AppendThreadUpdatedAsync(newThread, cancellationToken);
-
-        return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
-            forkResult.OperationId,
-            newThread.ToDto(sessionId),
-            forkResult.SourceBoundary.Generation,
-            forkResult.SourceBoundary.SequenceNumber,
-            forkResult.SubAgentPolicy,
-            forkResult.Status,
-            forkResult.Children));
-    }
-
-    private static void ApplyThreadMetadata(
-        Thread thread,
-        string? name,
-        string? description,
-        List<string>? tags,
-        Dictionary<string, object>? metadata)
-    {
-        if (!string.IsNullOrEmpty(name))
-            thread.Name = name;
-        if (!string.IsNullOrEmpty(description))
-            thread.Description = description;
-        if (tags != null && tags.Count > 0)
-            thread.Tags = tags;
-        if (metadata != null)
-        {
-            var runtimeMetadata = metadata
-                .Where(kvp => kvp.Value != null)
-                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!, StringComparer.Ordinal);
-            thread.ApplyRuntimeMetadata(runtimeMetadata);
-            thread.Metadata.Clear();
-            foreach (var (key, value) in runtimeMetadata)
-                thread.Metadata[key] = value;
-        }
-    }
-
-    private static void MergeThreadMetadata(
-        Thread thread,
-        Dictionary<string, object?>? patch)
-    {
-        if (patch == null)
-            return;
-
-        var extensionPatch = patch
-            .Where(kvp => kvp.Value != null)
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!, StringComparer.Ordinal);
-        thread.ApplyRuntimeMetadata(extensionPatch);
-
-        foreach (var (key, value) in patch)
-        {
-            if (value == null)
-                thread.Metadata.Remove(key);
-        }
-
-        foreach (var (key, value) in extensionPatch)
-        {
-            thread.Metadata[key] = value;
         }
     }
 

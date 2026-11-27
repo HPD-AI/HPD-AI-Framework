@@ -55,6 +55,13 @@ public sealed record ThreadForkOptions
     /// <summary>Gets the idempotent operation identifier, when supplied by a trusted caller.</summary>
     public string? OperationId { get; init; }
 
+    /// <summary>
+    /// Gets the agent whose definition supplies fork defaults, such as its subagent fork policy.
+    /// Null uses the agent the fork is called on. Not recorded with the fork operation.
+    /// </summary>
+    [JsonIgnore]
+    public string? AgentId { get; init; }
+
     /// <summary>Gets the immutable default fork options.</summary>
     public static ThreadForkOptions Default { get; } = new();
 

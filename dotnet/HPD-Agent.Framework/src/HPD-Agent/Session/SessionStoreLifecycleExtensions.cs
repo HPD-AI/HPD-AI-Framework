@@ -46,6 +46,9 @@ public static class SessionStoreLifecycleExtensions
     /// <param name="sessionId">The existing session identifier.</param>
     /// <param name="threadId">Optional thread identifier. When omitted, a GUID is generated.</param>
     /// <param name="name">Optional display name.</param>
+    /// <param name="description">Optional description.</param>
+    /// <param name="tags">Optional tags.</param>
+    /// <param name="metadata">Optional metadata; entries with a null value are ignored.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
     /// <exception cref="InvalidOperationException">A thread with the same ID already exists.</exception>
@@ -54,6 +57,9 @@ public static class SessionStoreLifecycleExtensions
         string sessionId,
         string? threadId = null,
         string? name = null,
+        string? description = null,
+        IEnumerable<string>? tags = null,
+        IReadOnlyDictionary<string, object?>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -65,6 +71,19 @@ public static class SessionStoreLifecycleExtensions
         var thread = session.CreateThread(threadId);
         if (!string.IsNullOrWhiteSpace(name))
             thread.Name = name;
+        if (description is not null)
+            thread.Description = description;
+        if (tags is not null)
+            thread.Tags = tags.ToList();
+        if (metadata is not null)
+        {
+            var set = metadata
+                .Where(static entry => entry.Value is not null)
+                .ToDictionary(static entry => entry.Key, static entry => entry.Value!, StringComparer.Ordinal);
+            thread.ApplyRuntimeMetadata(set);
+            foreach (var (key, value) in set)
+                thread.Metadata[key] = value;
+        }
 
         try
         {

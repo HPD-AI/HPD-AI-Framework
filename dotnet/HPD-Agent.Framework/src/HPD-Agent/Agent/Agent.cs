@@ -249,6 +249,19 @@ public sealed partial class Agent : IAsyncDisposable
     private AgentDefinitions? _definitions;
 
     /// <summary>
+    /// The executions of the runtime's threads: the live execution, its activity, and recovery of
+    /// executions that lost their owner. Start, steer, answer, and cancel through <c>RunAsync</c>.
+    /// </summary>
+    public AgentExecutions Executions => _executions ??= new AgentExecutions(this);
+
+    private AgentExecutions? _executions;
+
+    /// <summary>The files users upload to the runtime's threads, kept in its content store.</summary>
+    public AgentContent Content => _content ??= new AgentContent(this);
+
+    private AgentContent? _content;
+
+    /// <summary>
     /// The session store this agent runs against: the configured store, or the in-memory store the
     /// agent owns when none was configured. Read, search, and update session and thread data through
     /// its extensions (<see cref="SessionStoreQueryExtensions"/>).
@@ -1068,7 +1081,12 @@ public sealed partial class Agent : IAsyncDisposable
             options);
     }
 
-    internal HPD.Events.DeliveryInbox<AgentEventDelivery> CreateEventDeliveryInbox(
+    /// <summary>Returns a bounded inbox of events in the selected hierarchy rooted at <paramref name="anchor"/>, each paired with its thread route.</summary>
+    /// <remarks>Use this pull form when the reader needs each event's origin thread and root-to-origin path, for example to forward descendant events with their own journal identity. The inbox is subscribed when this method returns. Dispose it to stop observation; disposal never affects execution.</remarks>
+    /// <param name="anchor">The exact thread or hierarchy root to observe.</param>
+    /// <param name="hierarchy">The relative hierarchy included in the inbox.</param>
+    /// <param name="options">The inbox capacity and delivery policy; null uses the default.</param>
+    public HPD.Events.DeliveryInbox<AgentEventDelivery> Subscribe(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy,
         HPD.Events.EventInboxOptions? options = null)
@@ -2891,9 +2909,11 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         var signal = new AgentRunStartSignal();
-        var completion = RunCoreAsync(
-            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
-            cancellationToken);
+        var completion = options?.Controller is { } controller
+            ? RunControlledAsync(input, controller, signal, cancellationToken)
+            : RunCoreAsync(
+                input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+                cancellationToken);
         _ = completion.ContinueWith(
             static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
             signal,
@@ -2901,6 +2921,48 @@ public sealed partial class Agent : IAsyncDisposable
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
         return new AgentRun(signal.Task, completion);
+    }
+
+    /// <summary>
+    /// Admits input to a subagent's child thread on behalf of <paramref name="controller"/>. The
+    /// controller's registry names the child; the parent link or a controller grant authorizes it.
+    /// </summary>
+    private async Task<AgentInputResult> RunControlledAsync(
+        AgentInputEvent input,
+        ThreadKey controller,
+        AgentRunStartSignal signal,
+        CancellationToken cancellationToken)
+    {
+        ValidateThreadKey(controller);
+        if (string.IsNullOrWhiteSpace(input.AgentId) ||
+            string.IsNullOrWhiteSpace(input.SessionId) ||
+            string.IsNullOrWhiteSpace(input.ThreadId))
+            throw new ArgumentException(
+                "Controlled input requires the subagent's agent id and its child thread's session and thread ids.",
+                nameof(input));
+        var catalog = RuntimeCatalog
+            ?? throw new InvalidOperationException("Controlled subagent input requires the agent's runtime catalog.");
+        var store = SessionStore;
+        var child = new ThreadKey(input.SessionId!, input.ThreadId!);
+        var registry = await new SubAgentChildRegistry(store)
+            .ProjectAsync(controller, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var localId = registry.AvailableChildren
+            .Where(entry => entry.Value.ChildThread == child)
+            .Select(static entry => (SubAgentLocalId?)entry.Key)
+            .FirstOrDefault()
+            ?? throw new InvalidOperationException("subagent_unknown");
+        var submission = await SubAgentRuntime.SubmitControlledInputAsync(
+            store,
+            catalog.Resolver,
+            controller,
+            localId,
+            input.AgentId!,
+            child,
+            input with { AgentId = null },
+            cancellationToken).ConfigureAwait(false);
+        if (submission.Disposition == AgentInputDisposition.Queued && submission.ThreadExecutionId is { } executionId)
+            signal.Started(executionId, DateTimeOffset.UtcNow);
+        return new AgentInputResult.Control(submission.Disposition, submission.ThreadExecutionId);
     }
 
     private async Task<AgentInputResult> RunCoreAsync(
@@ -7859,7 +7921,7 @@ public sealed partial class Agent : IAsyncDisposable
                 sessionId,
                 threadId,
                 name,
-                cancellationToken)
+                cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
         return thread.Id;
@@ -8592,6 +8654,19 @@ public sealed partial class Agent : IAsyncDisposable
             ThreadForkOptions.FromMetadata(metadata),
             cancellationToken).ConfigureAwait(false);
 
+    /// <summary>
+    /// Fork a thread at a specific message id (string-based API).
+    /// Creates a new thread with messages up to the fork point, plus thread-scoped middleware state.
+    /// Forks and deletes in one session run one at a time. <see cref="ThreadForkOptions.AgentId"/>
+    /// selects the agent whose definition supplies fork defaults.
+    /// </summary>
+    /// <param name="sessionId">Session identifier</param>
+    /// <param name="sourceThreadId">Source thread to fork from</param>
+    /// <param name="newThreadId">New thread identifier</param>
+    /// <param name="fromMessageId">Message id to fork at (inclusive); null forks the whole thread.</param>
+    /// <param name="forkOptions">Options for the fork operation.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The durable operation identity, boundary, target, status, and child outcomes.</returns>
     public async Task<ThreadForkResult> ForkThreadAsync(
         string sessionId,
         string sourceThreadId,
@@ -8599,6 +8674,33 @@ public sealed partial class Agent : IAsyncDisposable
         string? fromMessageId,
         ThreadForkOptions forkOptions,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(forkOptions);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        if (forkOptions.AgentId is { Length: > 0 } agentId &&
+            !string.Equals(agentId, AgentId, StringComparison.Ordinal) &&
+            RuntimeCatalog is { } catalog)
+        {
+            var target = await catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+            if (!ReferenceEquals(target, this))
+                return await target.ForkThreadAsync(
+                    sessionId, sourceThreadId, newThreadId, fromMessageId,
+                    forkOptions with { AgentId = null }, cancellationToken).ConfigureAwait(false);
+        }
+        return await SessionStoreQueryExtensions.WithSessionLockAsync(
+            SessionStore,
+            sessionId,
+            () => ForkThreadCoreAsync(sessionId, sourceThreadId, newThreadId, fromMessageId, forkOptions, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ThreadForkResult> ForkThreadCoreAsync(
+        string sessionId,
+        string sourceThreadId,
+        string newThreadId,
+        string? fromMessageId,
+        ThreadForkOptions forkOptions,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(forkOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);

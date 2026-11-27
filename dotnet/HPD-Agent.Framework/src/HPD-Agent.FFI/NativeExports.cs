@@ -1119,7 +1119,7 @@ public static partial class NativeExports
         try
         {
             var nativeSubscription = new FfiEventSubscription(callback, userData);
-            var inbox = agent.CreateEventDeliveryInbox(
+            var inbox = agent.Subscribe(
                 new ThreadKey(session, thread),
                 (AgentEventHierarchy)hierarchyValue,
                 HPD.Events.EventInboxOptions.Deterministic());
@@ -1183,7 +1183,7 @@ public static partial class NativeExports
             var task = Task.Run(async () =>
             {
                 var threadKey = new ThreadKey(thread.Session.Id, thread.Thread.Id);
-                await using var inbox = agent.CreateEventDeliveryInbox(
+                await using var inbox = agent.Subscribe(
                     threadKey,
                     AgentEventHierarchy.ExactThread,
                     HPD.Events.EventInboxOptions.Deterministic());

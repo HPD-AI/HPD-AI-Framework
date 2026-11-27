@@ -19,19 +19,11 @@ public sealed class AgentSessionService : IAgentSessionService
         CreateSessionRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var agent = _host.Agent;
-        var sessionId = string.IsNullOrWhiteSpace(request?.SessionId) ? Guid.NewGuid().ToString() : request!.SessionId!;
-        var created = new Session(sessionId) { Store = Store };
-        var main = created.CreateThread("main");
-        main.Name = "main";
-        if (request?.Metadata is { } metadata)
-        {
-            foreach (var (key, value) in metadata)
-                created.AddMetadata(key, value);
-        }
-        await Store.SaveSessionAsync(created, cancellationToken).ConfigureAwait(false);
-        await Store.SaveInitialThreadAsync(sessionId, main, cancellationToken).ConfigureAwait(false);
-        return ToDto(created);
+        var created = await Store.CreateSessionAsync(request?.SessionId, request?.Metadata, cancellationToken)
+            .ConfigureAwait(false);
+        await Store.CreateThreadAsync(created.Id, "main", "main", cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return ToDto(await Store.LoadSessionAsync(created.Id, cancellationToken).ConfigureAwait(false) ?? created);
     }
 
     public async Task<IReadOnlyList<SessionDto>> SearchSessionsAsync(

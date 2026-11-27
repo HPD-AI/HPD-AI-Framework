@@ -55,10 +55,16 @@ internal sealed class AgentInputHandlerAdapter<TInput> : IAgentInputHandler
     }
 }
 
-internal enum AgentInputRoutingClass
+/// <summary>How the runtime routes an input type.</summary>
+public enum AgentInputRoutingClass
 {
+    /// <summary>The input is work: it starts an execution on its thread, or queues behind the active one.</summary>
     Work,
+
+    /// <summary>The input controls the session, such as an audio session; it starts no execution.</summary>
     SessionControl,
+
+    /// <summary>The input controls the thread's active execution, such as a cancel or a client tool outcome; it starts no execution.</summary>
     ActiveControl
 }
 

@@ -150,6 +150,31 @@ public static class SessionStoreQueryExtensions
         return events?.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.AgentId;
     }
 
+    /// <summary>
+    /// Returns the subagents a thread created, ordered by their parent-local id: available children
+    /// with their child thread and agent, and tombstones for children that were detached, deleted, or
+    /// are unavailable. Returns null when the thread does not exist.
+    /// </summary>
+    /// <param name="store">The session store that owns the thread.</param>
+    /// <param name="parent">The parent thread.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlyList<SubAgentRegistryEntry>?> GetSubAgentsAsync(
+        this ISessionStore store,
+        ThreadKey parent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(parent.SessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(parent.ThreadId);
+        if (await store.GetThreadEventHeadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
+            return null;
+        var registry = await new SubAgentChildRegistry(store)
+            .ProjectAsync(parent, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return registry.Entries.Values
+            .OrderBy(static entry => entry.LocalId.Value, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     internal static async Task<T> WithSessionLockAsync<T>(
         ISessionStore store,
         string sessionId,

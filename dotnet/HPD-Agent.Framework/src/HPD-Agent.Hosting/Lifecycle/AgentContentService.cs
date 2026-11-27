@@ -11,9 +11,6 @@ public sealed class AgentContentService : IAgentContentService
         _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
-    private IContentStore _contentStore => _host.Agent.ContentStore
-        ?? throw new InvalidOperationException("The hosted agent has no content store.");
-
     public async Task<AgentServiceResult<ContentDto>> UploadContentAsync(
         string sessionId,
         string threadId,
@@ -26,34 +23,13 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentNullException.ThrowIfNull(content);
 
-        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        var thread = new ThreadKey(sessionId, threadId);
+        if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<ContentDto>.NotFound;
 
-        var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));
-        var stored = await _contentStore.WriteAsync(
-            scope: scope,
-            data: content,
-            metadata: new ContentMetadata
-            {
-                ContentType = contentType ?? "application/octet-stream",
-                Name = fileName,
-                Origin = ContentSource.User,
-                Tags = new Dictionary<string, string>
-                {
-                    ["kind"] = "upload"
-                }
-            },
-            options: new ContentWriteOptions { Mode = ContentWriteMode.Create },
-            cancellationToken: cancellationToken);
-
-        var dto = new ContentDto(
-            stored.Address.ContentId,
-            stored.Address.Version!,
-            stored.ContentType,
-            stored.SizeBytes,
-            stored.CreatedAt.ToString("O"));
-
-        return AgentServiceResult<ContentDto>.Success(dto);
+        var stored = await _host.Agent.Content.UploadAsync(thread, content, fileName, contentType, cancellationToken)
+            .ConfigureAwait(false);
+        return AgentServiceResult<ContentDto>.Success(ToDto(stored));
     }
 
     public async Task<AgentServiceResult<IReadOnlyList<ContentDto>>> ListContentAsync(
@@ -64,22 +40,12 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
-        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        var thread = new ThreadKey(sessionId, threadId);
+        if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<IReadOnlyList<ContentDto>>.NotFound;
 
-        var content = await _contentStore.QueryAsync(
-            scope: ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId)),
-            query: new ContentQuery { Tags = new Dictionary<string, string> { ["kind"] = "upload" } },
-            cancellationToken: cancellationToken);
-
-        var dtos = content.Select(a => new ContentDto(
-            a.Address.ContentId,
-            a.Address.Version!,
-            a.ContentType,
-            a.SizeBytes,
-            a.CreatedAt.ToString("O"))).ToList();
-
-        return AgentServiceResult<IReadOnlyList<ContentDto>>.Success(dtos);
+        var content = await _host.Agent.Content.ListAsync(thread, cancellationToken).ConfigureAwait(false);
+        return AgentServiceResult<IReadOnlyList<ContentDto>>.Success(content.Select(ToDto).ToList());
     }
 
     public async Task<AgentServiceResult<AgentContentDownload>> DownloadContentAsync(
@@ -92,21 +58,15 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentId);
 
-        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        var thread = new ThreadKey(sessionId, threadId);
+        if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<AgentContentDownload>.NotFound;
 
-        var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));
-        var info = await _contentStore.StatAsync(new ContentAddress(scope, contentId), cancellationToken);
-
-        if (info == null)
-            return AgentServiceResult<AgentContentDownload>.NotFound;
-
-        var data = await _contentStore.ReadBytesAsync(info.Address, cancellationToken);
-        if (data == null)
-            return AgentServiceResult<AgentContentDownload>.NotFound;
-
-        return AgentServiceResult<AgentContentDownload>.Success(
-            new AgentContentDownload(data, info.ContentType, info.Name));
+        var file = await _host.Agent.Content.DownloadAsync(thread, contentId, cancellationToken).ConfigureAwait(false);
+        return file is null
+            ? AgentServiceResult<AgentContentDownload>.NotFound
+            : AgentServiceResult<AgentContentDownload>.Success(
+                new AgentContentDownload(file.Data, file.Info.ContentType, file.Info.Name));
     }
 
     public async Task<AgentServiceResult> DeleteContentAsync(
@@ -119,16 +79,19 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentId);
 
-        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        var thread = new ThreadKey(sessionId, threadId);
+        if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult.NotFound;
 
-        var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));
-        var content = await _contentStore.StatAsync(new ContentAddress(scope, contentId), cancellationToken);
-
-        if (content == null)
-            return AgentServiceResult.NotFound;
-
-        await _contentStore.DeleteAsync(content.Address, cancellationToken);
-        return AgentServiceResult.Success;
+        return await _host.Agent.Content.DeleteAsync(thread, contentId, cancellationToken).ConfigureAwait(false)
+            ? AgentServiceResult.Success
+            : AgentServiceResult.NotFound;
     }
+
+    private static ContentDto ToDto(ContentInfo content) => new(
+        content.Address.ContentId,
+        content.Address.Version!,
+        content.ContentType,
+        content.SizeBytes,
+        content.CreatedAt.ToString("O"));
 }

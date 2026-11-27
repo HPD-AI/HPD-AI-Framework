@@ -92,10 +92,17 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         if (!existing.IsEditable)
             return ReadOnly<StoredAgentDto>(agentId);
 
+        // Definitions return a fresh snapshot per read; the patch edits a second one so the first
+        // stays the unchanged expected value for the conditional update.
         var patchErrors = new List<string>();
-        var config = request.Config is null
-            ? AgentConfigSnapshot.Create(existing.Config)
-            : request.Config.ApplyTo(existing.Config, patchErrors);
+        var config = existing.Config;
+        if (request.Config is not null)
+        {
+            var working = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
+            if (working is null)
+                return AgentServiceResult<StoredAgentDto>.NotFound;
+            config = request.Config.ApplyTo(working.Config, patchErrors);
+        }
         var errors = patchErrors
             .Concat(AgentConfigValidator.Validate(config, _host.Options.ValidationLimits))
             .ToList();

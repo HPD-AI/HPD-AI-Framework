@@ -18,7 +18,7 @@ public sealed class HostedThreadJournalRebaseSeedProvider : IThreadJournalRebase
     {
         cancellationToken.ThrowIfCancellationRequested();
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _host.Store, thread.SessionId, thread.ThreadId, cancellationToken)
+                _host.Agent, thread.SessionId, thread.ThreadId, cancellationToken)
             .ConfigureAwait(false);
         if (active is null)
             return [];

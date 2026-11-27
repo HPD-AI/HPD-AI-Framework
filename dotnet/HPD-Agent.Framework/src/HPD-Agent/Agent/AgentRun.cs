@@ -17,6 +17,18 @@ public sealed record AgentRunOptions
 {
     /// <summary>What the run does when its thread is busy. Defaults to <see cref="AgentBusyBehavior.Wait"/>.</summary>
     public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Wait;
+
+    /// <summary>
+    /// The thread controlling the run when the input targets a subagent's child thread, with
+    /// <see cref="AgentInputEvent.AgentId"/> set to the subagent's agent id. The runtime admits the run
+    /// only when the controller is the child's parent or holds a controller grant for it; otherwise the
+    /// run fails with <c>subagent_unknown</c>, <c>subagent_route_mismatch</c>, or
+    /// <c>subagent_controller_grant_required</c>. A queued continuation reports
+    /// <see cref="AgentRunStart.Started"/> and completes with <see cref="AgentInputResult.Control"/>
+    /// once admitted; the child runs in the background as an operation of the controller.
+    /// Null runs the input directly.
+    /// </summary>
+    public ThreadKey? Controller { get; init; }
 }
 
 /// <summary>How a run started.</summary>
