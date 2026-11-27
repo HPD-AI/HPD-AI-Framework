@@ -28,7 +28,11 @@
     <Project Path="src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj" />
     <Project Path="src/HPD-Media.Rtcp.Twcc/HPD-Media.Rtcp.Twcc.csproj" />
     <Project Path="src/HPD-Media.Srtp/HPD-Media.Srtp.csproj" />
+    <Project Path="src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj" />
     <Project Path="src/HPD-Media.WebRTC/HPD-Media.WebRTC.csproj" />
+  </Folder>
+  <Folder Name="/Tests/Dtls/">
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Dtls.BouncyCastle.Tests/HPD.Media.Dtls.BouncyCastle.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Buffers/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Buffers.Tests.Ownership/HPD.Buffers.Tests.Ownership.csproj" />

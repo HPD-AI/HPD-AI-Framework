@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Dtls.BouncyCastle</RootNamespace>
+    <AssemblyName>HPD.Media.Dtls.BouncyCastle</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.Dtls.BouncyCastle</PackageId>
+    <Description>DTLS 1.2 handshake with the use_srtp extension (RFC 5764) for HPD realtime media, backed by BouncyCastle.</Description>
+    <PackageTags>hpd;media;dtls;srtp;webrtc;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+  </ItemGroup>
+
+</Project>

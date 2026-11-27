@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
+using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.Rtcp;
 using HPD.Media.Rtcp.Feedback;
 using HPD.Media.Rtp;
@@ -55,6 +56,7 @@ SmokeRtpAndRtcp();
 SmokeRtcpFeedback();
 SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
+SmokeDtlsSrtpHandshake();
 SmokeWebRtcAudioInboundPump();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
@@ -653,6 +655,62 @@ static void SmokeRtcpFeedback()
         "RTCP generic feedback did not round-trip.");
 }
 
+static void SmokeDtlsSrtpHandshake()
+{
+    using X509Certificate2 clientCertificate = CreateSmokeEcdsaCertificate("CN=HPD DTLS Smoke Client");
+    using X509Certificate2 serverCertificate = CreateSmokeEcdsaCertificate("CN=HPD DTLS Smoke Server");
+    (IDatagramPath clientPath, IDatagramPath serverPath) = SmokeInMemoryDatagramPath.CreatePair();
+    var handshake = new BouncyCastleDtlsSrtpHandshake();
+    SrtpProtectionProfile[] profiles = [SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80];
+
+    Task<SecureHandshakeResult> client = handshake.HandshakeAsync(
+        clientPath,
+        new LocalCertificate { Certificate = clientCertificate },
+        new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Client, SrtpProfiles = profiles }).AsTask();
+    Task<SecureHandshakeResult> server = handshake.HandshakeAsync(
+        serverPath,
+        new LocalCertificate { Certificate = serverCertificate },
+        new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Server, SrtpProfiles = profiles }).AsTask();
+    SecureHandshakeResult[] results = Task.WhenAll(client, server).WaitAsync(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
+
+    Require(results[0].NegotiatedSrtpProfile == SrtpProtectionProfile.AeadAes128Gcm, "DTLS-SRTP did not negotiate AEAD_AES_128_GCM.");
+    Require(results[0].PeerProof.CertificateDer.Span.SequenceEqual(serverCertificate.RawData), "DTLS client did not receive the server certificate.");
+    Require(results[1].PeerProof.CertificateDer.Span.SequenceEqual(clientCertificate.RawData), "DTLS server did not receive the client certificate.");
+
+    var schedule = new WebRtcSrtpKeySchedule();
+    SrtpProtectionMaterial clientMaterial = schedule.Derive(results[0]);
+    SrtpProtectionMaterial serverMaterial = schedule.Derive(results[1]);
+    Require(
+        clientMaterial.OutboundMasterKey.Span.SequenceEqual(serverMaterial.InboundMasterKey.Span) &&
+        clientMaterial.InboundMasterSalt.Span.SequenceEqual(serverMaterial.OutboundMasterSalt.Span),
+        "DTLS-SRTP keying material did not agree between client and server.");
+
+    var builder = new AesCmSha1SrtpPacketProtectorFactoryBuilder();
+    IPacketProtector outbound = builder.Create(clientMaterial, new SrtpPacketProtectionOptions())
+        .Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, 0x01020304);
+    IPacketProtector inbound = builder.Create(serverMaterial, new SrtpPacketProtectionOptions())
+        .Create(PacketProtectionPurpose.Rtp, PacketDirection.Inbound, 0x01020304);
+    byte[] packet = new byte[64];
+    packet[0] = 0x80;
+    packet[1] = 0x6F;
+    packet[8] = 0x01;
+    packet[9] = 0x02;
+    packet[10] = 0x03;
+    packet[11] = 0x04;
+    Require(
+        outbound.Protect(packet, 20, out int protectedLength) == PacketProtectionStatus.Success &&
+        inbound.Unprotect(packet, protectedLength, out int plainLength) == PacketProtectionStatus.Success &&
+        plainLength == 20,
+        "SRTP keyed by the DTLS handshake did not round-trip between client and server.");
+}
+
+static X509Certificate2 CreateSmokeEcdsaCertificate(string subject)
+{
+    using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256);
+    return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+}
+
 static void SmokeSrtpMatchesLibsrtp()
 {
     // libsrtp test/srtp_driver.c srtp_validate: AES_CM_128_HMAC_SHA1_80, SSRC 0xcafebabe.
@@ -1162,4 +1220,50 @@ internal sealed class InMemoryDatagramPath : IDatagramPath, IDisposable
     public void Dispose()
     {
     }
+}
+
+internal sealed class SmokeInMemoryDatagramPath : IDatagramPath
+{
+    private readonly System.Threading.Channels.Channel<byte[]> inbound = System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
+    private SmokeInMemoryDatagramPath? peer;
+
+    public static (IDatagramPath Left, IDatagramPath Right) CreatePair()
+    {
+        var left = new SmokeInMemoryDatagramPath { LocalEndPoint = new IPEndPoint(IPAddress.Loopback, 1), RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 2) };
+        var right = new SmokeInMemoryDatagramPath { LocalEndPoint = new IPEndPoint(IPAddress.Loopback, 2), RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 1) };
+        left.peer = right;
+        right.peer = left;
+        return (left, right);
+    }
+
+    public IPEndPoint LocalEndPoint { get; private init; } = null!;
+
+    public IPEndPoint RemoteEndPoint { get; private init; } = null!;
+
+    public PathState State => PathState.Ready;
+
+    public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) => new((PathStateChange?)null);
+
+    public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+    {
+        byte[] datagram = await inbound.Reader.ReadAsync(cancellationToken);
+        datagram.CopyTo(destination);
+        return new DatagramReceiveResult
+        {
+            HasDatagram = true,
+            BytesWritten = datagram.Length,
+            LocalEndPoint = LocalEndPoint,
+            RemoteEndPoint = RemoteEndPoint,
+            ReceivedAt = DateTimeOffset.UtcNow,
+            Hint = DatagramProtocolClassifier.Classify(datagram)
+        };
+    }
+
+    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    {
+        peer!.inbound.Writer.TryWrite(payload.ToArray());
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
