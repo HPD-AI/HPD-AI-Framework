@@ -47,7 +47,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task ControlRequests_AcceptSuccessResponsesThatCarryAttributesAndAValidIntegrity()
     {
         // coturn adds SOFTWARE, MESSAGE-INTEGRITY, and FINGERPRINT to these responses.
-        await using var server = new FakeTurnServer { Signing = ResponseSigning.Valid };
+        await using var server = new FakeTurnServer();
         await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
 
         Assert.True(await allocation.CreatePermissionAsync(PeerA));
@@ -55,13 +55,51 @@ public sealed class TurnAllocationRefreshTests
         Assert.True(await allocation.RefreshAsync(TimeSpan.FromSeconds(600)));
     }
 
-    [Fact]
-    public async Task ControlRequest_RejectsASuccessResponseWhoseIntegrityDoesNotVerify()
+    [Theory]
+    [InlineData(ResponseSigning.ForgedControl)]
+    [InlineData(ResponseSigning.UnsignedControl)]
+    public async Task ControlRequest_RejectsASuccessResponseWithoutAValidIntegrity(ResponseSigning signing)
     {
-        await using var server = new FakeTurnServer { Signing = ResponseSigning.Forged };
+        // RFC 8489 section 9.2.4: the success of an authenticated request must verify with its key.
+        await using var server = new FakeTurnServer { Signing = signing };
         await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
 
         Assert.False(await allocation.CreatePermissionAsync(PeerA));
+        Assert.False(await allocation.BindChannelAsync(0x4001, PeerB));
+        Assert.False(await allocation.RefreshAsync(TimeSpan.FromSeconds(600)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Allocate_RejectsAnUnsignedSuccessResponse(bool presetCredentials)
+    {
+        // Without preset credentials the server challenges first and the retry is checked; with
+        // them the first Allocate is already authenticated and its success is checked.
+        await using var server = new FakeTurnServer { Signing = ResponseSigning.UnsignedAll };
+        UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateAsync(
+            new IceServerOptions
+            {
+                Uri = new Uri($"turn:127.0.0.1:{server.EndPoint.Port}"),
+                Username = FakeTurnServer.Username,
+                Credential = FakeTurnServer.Password,
+                Realm = presetCredentials ? "example.org" : null,
+                Nonce = presetCredentials ? "nonce-1" : null
+            },
+            new IPEndPoint(IPAddress.Loopback, 0),
+            TimeSpan.FromSeconds(2),
+            new TurnRefreshPolicy { Enabled = false });
+        Assert.Null(allocation);
+    }
+
+    [Fact]
+    public async Task Refresh_UsesTheLifetimeTheServerGrantsInsteadOfTheRequestedOne()
+    {
+        await using var server = new FakeTurnServer { GrantedRefreshSeconds = 120 };
+        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+
+        Assert.True(await allocation.RefreshAsync(TimeSpan.FromSeconds(600)));
+        Assert.Equal(TimeSpan.FromSeconds(120), allocation.Lifetime);
     }
 
     [Fact]
@@ -227,9 +265,17 @@ public sealed class TurnAllocationRefreshTests
 
     public enum ResponseSigning
     {
-        None,
+        /// <summary>Every success carries SOFTWARE and a valid MESSAGE-INTEGRITY, as coturn's do.</summary>
         Valid,
-        Forged
+
+        /// <summary>Control successes carry a MESSAGE-INTEGRITY made with the wrong key.</summary>
+        ForgedControl,
+
+        /// <summary>Control successes carry no MESSAGE-INTEGRITY.</summary>
+        UnsignedControl,
+
+        /// <summary>No success, Allocate included, carries MESSAGE-INTEGRITY.</summary>
+        UnsignedAll
     }
 
     private sealed class FakeTurnServer : IAsyncDisposable
@@ -258,8 +304,11 @@ public sealed class TurnAllocationRefreshTests
 
         public uint LifetimeSeconds { get; init; } = 600;
 
-        /// <summary>Gets how control success responses are signed; real servers add SOFTWARE and MESSAGE-INTEGRITY.</summary>
+        /// <summary>Gets how success responses are signed; real servers add SOFTWARE and MESSAGE-INTEGRITY.</summary>
         public ResponseSigning Signing { get; init; }
+
+        /// <summary>Gets the lifetime Refresh responses grant; the allocation lifetime when null.</summary>
+        public uint? GrantedRefreshSeconds { get; init; }
 
         public volatile bool Responding = true;
 
@@ -405,7 +454,11 @@ public sealed class TurnAllocationRefreshTests
                     new IPEndPoint(IPAddress.Parse("203.0.113.90"), 62000),
                     TimeSpan.FromSeconds(LifetimeSeconds),
                     out written),
-                TurnRequestKind.Refresh => TurnAllocationMessage.TryWriteRefreshSuccessResponse(response, transactionId, out written),
+                TurnRequestKind.Refresh => TurnAllocationMessage.TryWriteRefreshSuccessResponse(
+                    response,
+                    transactionId,
+                    TimeSpan.FromSeconds(GrantedRefreshSeconds ?? LifetimeSeconds),
+                    out written),
                 TurnRequestKind.CreatePermission => TurnAllocationMessage.TryWriteCreatePermissionSuccessResponse(response, transactionId, out written),
                 _ => TurnAllocationMessage.TryWriteChannelBindSuccessResponse(response, transactionId, out written)
             };
@@ -414,9 +467,16 @@ public sealed class TurnAllocationRefreshTests
                 return 0;
             }
 
-            if (kind != TurnRequestKind.Allocate && Signing != ResponseSigning.None)
+            bool control = kind != TurnRequestKind.Allocate;
+            bool sign = Signing switch
             {
-                byte[] signingKey = Signing == ResponseSigning.Forged
+                ResponseSigning.UnsignedAll => false,
+                ResponseSigning.UnsignedControl => !control,
+                _ => true
+            };
+            if (sign)
+            {
+                byte[] signingKey = Signing == ResponseSigning.ForgedControl && control
                     ? TurnAllocationMessage.CreateLongTermCredentialKey(Username, realm, Password + "-forged")
                     : key;
                 written = AppendSoftwareAndIntegrity(response, written, signingKey);

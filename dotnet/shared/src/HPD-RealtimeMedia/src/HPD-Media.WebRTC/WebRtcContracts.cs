@@ -2657,13 +2657,46 @@ public static class TurnAllocationMessage
     }
 
     /// <summary>Creates the STUN long-term credential key for MESSAGE-INTEGRITY.</summary>
+    /// <remarks>
+    /// The key is MD5(username ":" realm ":" SASLprep(password)) (RFC 5389 section 15.4, which coturn
+    /// and RFC 5769 follow). A password that SASLprep refuses throws <see cref="ArgumentException"/>.
+    /// </remarks>
     public static byte[] CreateLongTermCredentialKey(string username, string realm, string password)
     {
         ArgumentNullException.ThrowIfNull(username);
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(password);
-        byte[] input = Encoding.UTF8.GetBytes(string.Concat(username, ":", realm, ":", password));
+        if (!StunSaslPrep.TryPrepare(password, out string prepared))
+        {
+            throw new ArgumentException("The TURN password contains characters that SASLprep (RFC 4013) prohibits.", nameof(password));
+        }
+
+        byte[] input = Encoding.UTF8.GetBytes(string.Concat(username, ":", realm, ":", prepared));
         return MD5.HashData(input);
+    }
+
+    /// <summary>
+    /// Appends MESSAGE-INTEGRITY, keyed with a long-term credential, to a STUN or TURN message already
+    /// written to <paramref name="destination"/>. For servers and tests that sign their responses.
+    /// </summary>
+    public static TurnAllocationStatus TryAppendMessageIntegrity(
+        Span<byte> destination,
+        ref int length,
+        ReadOnlySpan<byte> longTermCredentialKey)
+    {
+        if (length < StunBindingMessage.HeaderLength || longTermCredentialKey.Length == 0)
+        {
+            return TurnAllocationStatus.InvalidPacket;
+        }
+
+        int offset = length;
+        if (!TryWriteMessageIntegrityAttribute(destination, ref offset, longTermCredentialKey))
+        {
+            return TurnAllocationStatus.DestinationTooSmall;
+        }
+
+        length = offset;
+        return TurnAllocationStatus.Success;
     }
 
     /// <summary>Attempts to write an authenticated TURN Allocate request for a UDP relay transport.</summary>
@@ -3307,18 +3340,71 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> transactionId) =>
         TryParseSuccessHeader(packet, transactionId, CreatePermissionSuccessResponse);
 
-    /// <summary>Attempts to write an empty TURN Refresh success response.</summary>
+    /// <summary>Attempts to write a TURN Refresh success response granting a lifetime (RFC 8656 section 7.3).</summary>
     public static TurnAllocationStatus TryWriteRefreshSuccessResponse(
         Span<byte> destination,
         ReadOnlySpan<byte> transactionId,
-        out int bytesWritten) =>
-        TryWriteEmptySuccessResponse(destination, transactionId, RefreshSuccessResponse, out bytesWritten);
+        TimeSpan grantedLifetime,
+        out int bytesWritten)
+    {
+        bytesWritten = 0;
+        if (grantedLifetime < TimeSpan.Zero || grantedLifetime.TotalSeconds > uint.MaxValue)
+        {
+            return TurnAllocationStatus.InvalidPacket;
+        }
 
-    /// <summary>Attempts to parse an empty TURN Refresh success response.</summary>
+        TurnAllocationStatus status = TryWriteEmptySuccessResponse(destination, transactionId, RefreshSuccessResponse, out int offset);
+        if (status != TurnAllocationStatus.Success)
+        {
+            return status;
+        }
+
+        if (!TryWriteLifetimeAttribute(destination, ref offset, grantedLifetime))
+        {
+            return TurnAllocationStatus.DestinationTooSmall;
+        }
+
+        bytesWritten = offset;
+        return TurnAllocationStatus.Success;
+    }
+
+    /// <summary>
+    /// Attempts to parse a TURN Refresh success response. <paramref name="grantedLifetime"/> is the
+    /// LIFETIME the server granted, or null when the response omits it.
+    /// </summary>
     public static TurnAllocationStatus TryParseRefreshSuccessResponse(
         ReadOnlySpan<byte> packet,
-        ReadOnlySpan<byte> transactionId) =>
-        TryParseSuccessHeader(packet, transactionId, RefreshSuccessResponse);
+        ReadOnlySpan<byte> transactionId,
+        out TimeSpan? grantedLifetime)
+    {
+        grantedLifetime = null;
+        TurnAllocationStatus status = TryParseSuccessHeader(packet, transactionId, RefreshSuccessResponse);
+        if (status != TurnAllocationStatus.Success)
+        {
+            return status;
+        }
+
+        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
+        while (attributes.Length > 0)
+        {
+            if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
+            {
+                return TurnAllocationStatus.InvalidPacket;
+            }
+
+            if (type == Lifetime)
+            {
+                if (value.Length != 4)
+                {
+                    return TurnAllocationStatus.InvalidPacket;
+                }
+
+                grantedLifetime = TimeSpan.FromSeconds(BinaryPrimitives.ReadUInt32BigEndian(value));
+            }
+        }
+
+        return TurnAllocationStatus.Success;
+    }
 
     /// <summary>Attempts to write an empty TURN ChannelBind success response.</summary>
     public static TurnAllocationStatus TryWriteChannelBindSuccessResponse(
@@ -3750,34 +3836,6 @@ public static class TurnAllocationMessage
 
         return TurnAllocationStatus.Success;
     }
-
-    /// <summary>
-    /// Checks a response's MESSAGE-INTEGRITY when it carries one (RFC 8489 section 9.2.4). A response
-    /// without the attribute is accepted, because some servers and test doubles omit it.
-    /// </summary>
-    internal static bool HasValidOrNoMessageIntegrity(ReadOnlySpan<byte> packet, ReadOnlySpan<byte> longTermCredentialKey)
-    {
-        if (packet.Length < StunBindingMessage.HeaderLength)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
-        while (attributes.Length > 0)
-        {
-            if (!TryReadAttribute(ref attributes, out ushort type, out _))
-            {
-                return false;
-            }
-
-            if (type == MessageIntegrity)
-            {
-                return TryVerifyMessageIntegrity(packet, longTermCredentialKey);
-            }
-        }
-
-        return true;
-    }
 }
 
 /// <summary>
@@ -3942,7 +4000,8 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
     {
         ArgumentNullException.ThrowIfNull(server);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port))
+        if (!TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port) ||
+            (!string.IsNullOrEmpty(server.Credential) && !StunSaslPrep.TryPrepare(server.Credential, out _)))
         {
             return null;
         }
@@ -3991,6 +4050,15 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
             transactionId,
             out IPEndPoint relayedEndPoint,
             out TimeSpan lifetime);
+        if (responseStatus == TurnAllocationStatus.Success &&
+            HasPresetCredentials(server) &&
+            !TurnAllocationMessage.TryVerifyMessageIntegrity(
+                response.AsSpan(0, result.ReceivedBytes),
+                TurnAllocationMessage.CreateLongTermCredentialKey(server.Username!, server.Realm!, server.Credential!)))
+        {
+            return null;
+        }
+
         if (responseStatus != TurnAllocationStatus.Success)
         {
             TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
@@ -4037,7 +4105,8 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
                     response.AsSpan(0, result.ReceivedBytes),
                     transactionId,
                     out relayedEndPoint,
-                    out lifetime) != TurnAllocationStatus.Success)
+                    out lifetime) != TurnAllocationStatus.Success ||
+                !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, result.ReceivedBytes), key))
             {
                 return null;
             }
@@ -4090,6 +4159,12 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
     private static bool IsExpectedTurnServer(IPEndPoint responseEndPoint, IPAddress address, int port) =>
         responseEndPoint.Address.Equals(address) && responseEndPoint.Port == port;
 
+    private static bool HasPresetCredentials(IceServerOptions server) =>
+        !string.IsNullOrEmpty(server.Username) &&
+        !string.IsNullOrEmpty(server.Credential) &&
+        !string.IsNullOrEmpty(server.Realm) &&
+        !string.IsNullOrEmpty(server.Nonce);
+
     private static TurnAllocationStatus TryWriteAllocateRequest(
         IceServerOptions server,
         Span<byte> destination,
@@ -4097,10 +4172,7 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
         out int requestLength)
     {
         requestLength = 0;
-        if (!string.IsNullOrEmpty(server.Username) &&
-            !string.IsNullOrEmpty(server.Credential) &&
-            !string.IsNullOrEmpty(server.Realm) &&
-            !string.IsNullOrEmpty(server.Nonce))
+        if (HasPresetCredentials(server))
         {
             byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(server.Username, server.Realm, server.Credential);
             return TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
@@ -4238,6 +4310,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(3);
         if (string.IsNullOrEmpty(server.Username) ||
             string.IsNullOrEmpty(server.Credential) ||
+            !StunSaslPrep.TryPrepare(server.Credential, out _) ||
             !TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port))
         {
             return null;
@@ -4297,6 +4370,14 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 transactionId,
                 out IPEndPoint relayedEndPoint,
                 out TimeSpan lifetime);
+            if (successStatus == TurnAllocationStatus.Success &&
+                key is not null &&
+                !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, receivedBytes), key))
+            {
+                // RFC 8489 section 9.2.4: an authenticated request's success must verify with the same key.
+                return null;
+            }
+
             if (successStatus != TurnAllocationStatus.Success)
             {
                 TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
@@ -4337,7 +4418,8 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                         response.AsSpan(0, receivedBytes),
                         transactionId,
                         out relayedEndPoint,
-                        out lifetime) != TurnAllocationStatus.Success)
+                        out lifetime) != TurnAllocationStatus.Success ||
+                    !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, receivedBytes), key))
                 {
                     return null;
                 }
@@ -4476,6 +4558,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
     /// <inheritdoc />
     public async ValueTask<bool> RefreshAsync(TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
+        TimeSpan? granted = null;
         bool refreshed = await SendControlRequestAsync(
             (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
                 TurnAllocationMessage.TryWriteAuthenticatedRefreshRequest(
@@ -4487,14 +4570,17 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                     credentials.Nonce,
                     credentials.Key,
                     out bytesWritten),
-            TurnAllocationMessage.TryParseRefreshSuccessResponse,
+            (ReadOnlySpan<byte> packet, ReadOnlySpan<byte> transactionId) =>
+                TurnAllocationMessage.TryParseRefreshSuccessResponse(packet, transactionId, out granted),
             cancellationToken).ConfigureAwait(false);
         if (refreshed)
         {
-            Lifetime = lifetime;
+            // RFC 8656 section 7.3: the server decides the lifetime; the requested one is only a hint.
+            TimeSpan effective = granted ?? lifetime;
+            Lifetime = effective;
             lock (gate)
             {
-                expiresAt = clock.Elapsed + lifetime;
+                expiresAt = clock.Elapsed + effective;
             }
         }
 
@@ -4731,7 +4817,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 ReadOnlySpan<byte> packet = response.AsSpan(0, receivedBytes);
                 if (parseSuccess(packet, transactionId) == TurnAllocationStatus.Success)
                 {
-                    return TurnAllocationMessage.HasValidOrNoMessageIntegrity(packet, credentials.Key);
+                    // RFC 8489 section 9.2.4: a success response to an authenticated request must carry a
+                    // MESSAGE-INTEGRITY made with the same key, or it is discarded.
+                    return TurnAllocationMessage.TryVerifyMessageIntegrity(packet, credentials.Key);
                 }
 
                 if (TurnAllocationMessage.TryParseChallengeResponse(packet, transactionId, out TurnAllocationChallenge challenge) is

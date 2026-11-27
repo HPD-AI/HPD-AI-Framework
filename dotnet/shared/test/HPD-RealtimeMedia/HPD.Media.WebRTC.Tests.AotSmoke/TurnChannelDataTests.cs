@@ -355,7 +355,7 @@ public sealed class TurnChannelDataTests
         byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
         Span<byte> request = stackalloc byte[256];
         Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
-        Span<byte> response = stackalloc byte[StunBindingMessage.HeaderLength];
+        Span<byte> response = stackalloc byte[StunBindingMessage.HeaderLength + 8];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteAuthenticatedRefreshRequest(
             request,
@@ -373,10 +373,13 @@ public sealed class TurnChannelDataTests
         TurnAllocationStatus responseWriteStatus = TurnAllocationMessage.TryWriteRefreshSuccessResponse(
             response,
             parsedTransactionId,
+            TimeSpan.FromSeconds(120),
             out int responseLength);
         TurnAllocationStatus responseParseStatus = TurnAllocationMessage.TryParseRefreshSuccessResponse(
             response[..responseLength],
-            parsedTransactionId);
+            parsedTransactionId,
+            out TimeSpan? grantedLifetime);
+        Assert.Equal(TimeSpan.FromSeconds(120), grantedLifetime);
 
         Assert.Equal(TurnAllocationStatus.Success, writeStatus);
         Assert.Equal(TurnAllocationStatus.Success, parseStatus);
@@ -673,13 +676,14 @@ public sealed class TurnChannelDataTests
             request.AsSpan(0, result.ReceivedBytes),
             longTermCredentialKey));
 
-        byte[] response = new byte[64];
+        byte[] response = new byte[128];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteAllocateSuccessResponse(
             response,
             transactionId,
             relayedEndPoint,
             TimeSpan.FromSeconds(600),
             out int responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, result.RemoteEndPoint);
     }
 
@@ -718,13 +722,14 @@ public sealed class TurnChannelDataTests
             secondRequest.AsSpan(0, secondResult.ReceivedBytes),
             longTermCredentialKey));
 
-        byte[] response = new byte[64];
+        byte[] response = new byte[128];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteAllocateSuccessResponse(
             response,
             secondTransactionId,
             relayedEndPoint,
             TimeSpan.FromSeconds(600),
             out int responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, secondResult.RemoteEndPoint);
     }
 
@@ -768,6 +773,7 @@ public sealed class TurnChannelDataTests
             relayedEndPoint,
             TimeSpan.FromSeconds(600),
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, allocateResult.RemoteEndPoint);
 
         SocketReceiveFromResult permissionResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
@@ -783,6 +789,7 @@ public sealed class TurnChannelDataTests
             response,
             transactionId,
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, permissionResult.RemoteEndPoint);
 
         SocketReceiveFromResult channelBindResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
@@ -800,6 +807,7 @@ public sealed class TurnChannelDataTests
             response,
             transactionId,
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, channelBindResult.RemoteEndPoint);
 
         SocketReceiveFromResult refreshResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
@@ -814,7 +822,9 @@ public sealed class TurnChannelDataTests
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteRefreshSuccessResponse(
             response,
             transactionId,
+            refreshedLifetime,
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, refreshResult.RemoteEndPoint);
 
         SocketReceiveFromResult deleteResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
@@ -829,7 +839,9 @@ public sealed class TurnChannelDataTests
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteRefreshSuccessResponse(
             response,
             transactionId,
+            deletedLifetime,
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, deleteResult.RemoteEndPoint);
     }
 
@@ -912,6 +924,7 @@ public sealed class TurnChannelDataTests
             relayedEndPoint,
             TimeSpan.FromSeconds(600),
             out responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, allocateResult.RemoteEndPoint);
         return clientEndPoint;
     }
@@ -934,11 +947,12 @@ public sealed class TurnChannelDataTests
             request.AsSpan(0, result.ReceivedBytes),
             longTermCredentialKey));
 
-        byte[] response = new byte[64];
+        byte[] response = new byte[128];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteCreatePermissionSuccessResponse(
             response,
             transactionId,
             out int responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, result.RemoteEndPoint);
     }
 
@@ -963,11 +977,12 @@ public sealed class TurnChannelDataTests
             request.AsSpan(0, result.ReceivedBytes),
             longTermCredentialKey));
 
-        byte[] response = new byte[64];
+        byte[] response = new byte[128];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteChannelBindSuccessResponse(
             response,
             transactionId,
             out int responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, result.RemoteEndPoint);
     }
 
@@ -989,11 +1004,13 @@ public sealed class TurnChannelDataTests
             request.AsSpan(0, result.ReceivedBytes),
             longTermCredentialKey));
 
-        byte[] response = new byte[64];
+        byte[] response = new byte[128];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteRefreshSuccessResponse(
             response,
             transactionId,
+            parsedLifetime,
             out int responseLength));
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryAppendMessageIntegrity(response, ref responseLength, longTermCredentialKey));
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, result.RemoteEndPoint);
     }
 

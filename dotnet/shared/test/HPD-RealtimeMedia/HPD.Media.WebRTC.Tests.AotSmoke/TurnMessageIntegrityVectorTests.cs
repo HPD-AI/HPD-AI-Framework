@@ -32,6 +32,17 @@ public sealed class TurnMessageIntegrityVectorTests
     }
 
     [Fact]
+    public void Verify_AcceptsTheRfc5769RequestWithThePasswordBeforeSaslPrep()
+    {
+        // The RFC gives the password before SASLprep; the key derivation must prepare it.
+        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(
+            "\u30DE\u30C8\u30EA\u30C3\u30AF\u30B9",
+            "example.org",
+            "The\u00ADM\u00AAtr\u2168");
+        Assert.True(TurnAllocationMessage.TryVerifyMessageIntegrity(Rfc5769LongTermRequest, key));
+    }
+
+    [Fact]
     public void Verify_RejectsTheRfc5769RequestWithAnyChangedByte()
     {
         byte[] tampered = (byte[])Rfc5769LongTermRequest.Clone();
