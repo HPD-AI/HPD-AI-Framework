@@ -27063,6 +27063,30 @@ export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse500Applic
   instance?: string | null;
 }
 
+export interface InlineStorageGetResponse200ApplicationJson {
+  sessions: InlineStorageGetResponse200ApplicationJsonSessions;
+  agentDefinitions: InlineStorageGetResponse200ApplicationJsonAgentDefinitions;
+  content: InlineStorageGetResponse200ApplicationJsonContent;
+}
+
+export interface InlineStorageGetResponse200ApplicationJsonAgentDefinitions {
+  persistence: "Ephemeral" | "RestartDurable";
+  configured: boolean;
+  usingDefaultFallback: boolean;
+}
+
+export interface InlineStorageGetResponse200ApplicationJsonContent {
+  persistence: "Ephemeral" | "RestartDurable";
+  configured: boolean;
+  usingDefaultFallback: boolean;
+}
+
+export interface InlineStorageGetResponse200ApplicationJsonSessions {
+  persistence: "Ephemeral" | "RestartDurable";
+  configured: boolean;
+  usingDefaultFallback: boolean;
+}
+
 export interface InputMediaPolicy {
   handlingMode?: number | null;
   allowBatchTranscription?: boolean | null;

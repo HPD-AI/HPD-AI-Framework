@@ -218,14 +218,14 @@ public sealed class WebRtcAudioMediaSessionTests
         Assert.Equal(expected, read());
     }
 
-    private static Codec Pcmu() => new(
+    internal static Codec Pcmu() => new(
         new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 },
         Fmtp: null,
         new G711CodecFactory(),
         SampleRate: 8000,
         Channels: 1);
 
-    private static async Task<(WebRtcAudioMediaSession Offerer, WebRtcAudioMediaSession Answerer)> StartBothAsync(Peers peers)
+    internal static async Task<(WebRtcAudioMediaSession Offerer, WebRtcAudioMediaSession Answerer)> StartBothAsync(Peers peers)
     {
         Task<WebRtcAudioMediaSession?> offerer = WebRtcAudioMediaSession.StartAsync(peers.OffererOptions).AsTask();
         Task<WebRtcAudioMediaSession?> answerer = WebRtcAudioMediaSession.StartAsync(peers.AnswererOptions).AsTask();
@@ -361,6 +361,51 @@ public sealed class WebRtcAudioMediaSessionTests
         }
     }
 
+    [Fact]
+    public async Task DirectInboundSink_ReceivesTheDecodedAudioInsteadOfInboundAudio()
+    {
+        var codec = Pcmu();
+        const int Frames = 50;
+        var collected = new CollectingViewSink(codec.SampleRate / 50 * Frames);
+        await using Peers peers = await Peers.ConnectAsync(codec, answererInboundSink: collected);
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            Assert.Null(answerer.InboundAudio);
+            Assert.NotNull(offerer.InboundAudio);
+            await StreamTone(offerer.OutboundAudio!, codec, 440, Frames).WaitAsync(TestTimeout);
+            await WaitUntil(() => collected.Frames == Frames, () => $"frames={collected.Frames}");
+            AssertTone(collected.Samples, codec.SampleRate, 440, 1300);
+            Assert.Equal(0, answerer.DroppedRtpPackets);
+        }
+    }
+
+    /// <summary>Copies frame views into one preallocated buffer, as a real direct sink would.</summary>
+    private sealed class CollectingViewSink(int capacitySamples) : IAudioFrameViewSink
+    {
+        private readonly short[] samples = new short[capacitySamples];
+        private int written;
+        private int frames;
+
+        public int Frames => Volatile.Read(ref frames);
+
+        public short[] Samples => samples[..written];
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            int count = Math.Min(frame.Data.Length / 2, samples.Length - written);
+            for (int i = 0; i < count; i++)
+            {
+                samples[written + i] = BinaryPrimitives.ReadInt16LittleEndian(frame.Data.Slice(i * 2, 2));
+            }
+
+            written += count;
+            Interlocked.Increment(ref frames);
+            return true;
+        }
+    }
+
     private static string Describe(WebRtcAudioMediaSession session) =>
         $"sent={session.SentRtcpPackets} received={session.ReceivedRtcpPackets} rejected={session.RejectedRtcpPackets} " +
         $"rtt={session.RoundTripTime} report={(session.RemoteReceptionReport is { } r ? $"lost={r.CumulativePacketsLost} lsr={r.LastSenderReport}" : "none")}";
@@ -470,10 +515,10 @@ public sealed class WebRtcAudioMediaSessionTests
         return (previous * previous) + (beforePrevious * beforePrevious) - (coefficient * previous * beforePrevious);
     }
 
-    private sealed record Codec(SdpRtpMap RtpMap, SdpFmtp? Fmtp, IAudioCodecFactory Factory, int SampleRate, int Channels);
+    internal sealed record Codec(SdpRtpMap RtpMap, SdpFmtp? Fmtp, IAudioCodecFactory Factory, int SampleRate, int Channels);
 
     /// <summary>Two ICE-connected peers with negotiated media maps and session options.</summary>
-    private sealed class Peers : IAsyncDisposable
+    internal sealed class Peers : IAsyncDisposable
     {
         private readonly List<IAsyncDisposable> owned = [];
         private readonly List<IDisposable> certificates = [];
@@ -501,7 +546,10 @@ public sealed class WebRtcAudioMediaSessionTests
             Codec codec,
             Func<IDatagramPath, IDatagramPath>? wrapAnswererPath = null,
             Func<Task<IDatagramPath[]>>? connectPaths = null,
-            TimeSpan? rtcpInterval = null)
+            TimeSpan? rtcpInterval = null,
+            IAudioFrameViewSink? offererInboundSink = null,
+            IAudioFrameViewSink? answererInboundSink = null,
+            TimeSpan? serverLinger = null)
         {
             var peers = new Peers();
             var offererIce = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
@@ -560,10 +608,10 @@ public sealed class WebRtcAudioMediaSessionTests
 
             // The answer resolved a=setup:actpass to active, so the answerer is the DTLS client.
             peers.OffererOptions = SessionOptions(
-                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec, rtcpInterval);
+                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec, rtcpInterval, offererInboundSink, serverLinger);
             IDatagramPath answererPath = wrapAnswererPath?.Invoke(paths[1]) ?? paths[1];
             peers.AnswererOptions = SessionOptions(
-                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec, rtcpInterval);
+                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec, rtcpInterval, answererInboundSink, serverLinger);
             return peers;
         }
 
@@ -649,15 +697,18 @@ public sealed class WebRtcAudioMediaSessionTests
             ExpectedPeerIdentity expectedPeer,
             WebRtcAudioMediaMap map,
             Codec codec,
-            TimeSpan? rtcpInterval)
+            TimeSpan? rtcpInterval,
+            IAudioFrameViewSink? inboundSink,
+            TimeSpan? serverLinger)
         {
             return new WebRtcAudioMediaSessionOptions
             {
                 RtcpInterval = rtcpInterval ?? TimeSpan.FromSeconds(5),
+                InboundAudioSink = inboundSink,
                 Path = path,
                 SecureHandshake = new BouncyCastleDtlsSrtpHandshake(new BouncyCastleDtlsOptions
                 {
-                    ServerRetransmitLinger = role == DtlsRole.Server ? TimeSpan.FromSeconds(10) : TimeSpan.Zero
+                    ServerRetransmitLinger = role == DtlsRole.Server ? serverLinger ?? TimeSpan.FromSeconds(10) : TimeSpan.Zero
                 }),
                 LocalCertificate = new LocalCertificate { Certificate = certificate },
                 HandshakeOptions = new SecureHandshakeOptions

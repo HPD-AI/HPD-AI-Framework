@@ -31,7 +31,7 @@ internal sealed class WebRtcAudioRtcp
     private readonly DateTimeOffset anchor = DateTimeOffset.UtcNow;
     private readonly Dictionary<uint, IPacketProtector> inboundProtectors = new();
     private readonly IPacketProtector outboundProtector;
-    private readonly byte[] cname;
+    private readonly RtcpSourceDescription sourceDescription;
     private readonly RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[MaxReportBlocks];
     private RtcpReceptionReporter? reporter;
     private uint remoteSsrc;
@@ -47,7 +47,18 @@ internal sealed class WebRtcAudioRtcp
         outboundProtector = security.CreateRtcpProtector(PacketDirection.Outbound, localSsrc);
 
         // RFC 7022: a random, per-session CNAME that reveals nothing about the host.
-        cname = Encoding.ASCII.GetBytes(Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)));
+        byte[] cname = Encoding.ASCII.GetBytes(Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)));
+        sourceDescription = new RtcpSourceDescription
+        {
+            Chunks = new[]
+            {
+                new RtcpSdesChunk
+                {
+                    Ssrc = localSsrc,
+                    Items = new[] { new RtcpSdesItem { Type = 1, Utf8Value = cname } }
+                }
+            }
+        };
     }
 
     public uint LocalSsrc { get; }
@@ -146,10 +157,11 @@ internal sealed class WebRtcAudioRtcp
     /// </summary>
     /// <param name="sender">The sender statistics, or null before anything was sent.</param>
     /// <param name="sinceLastSent">The time since the last RTP packet was sent.</param>
-    public byte[]? TryBuildReport(RtpSenderStatistics? sender, TimeSpan sinceLastSent)
+    /// <param name="buffer">Where the protected report is written; it needs room for SRTCP expansion.</param>
+    /// <param name="length">The protected report length.</param>
+    public bool TryBuildReport(RtpSenderStatistics? sender, TimeSpan sinceLastSent, Span<byte> buffer, out int length)
     {
-        Span<byte> buffer = stackalloc byte[1024];
-        int length;
+        length = 0;
         lock (gate)
         {
             DateTimeOffset now = Now;
@@ -187,36 +199,25 @@ internal sealed class WebRtcAudioRtcp
 
             if (status != RtcpPacketStatus.Success)
             {
-                return null;
+                return false;
             }
 
-            length = written;
-            status = RtcpPacketWriter.TryWriteSourceDescription(new RtcpSourceDescription
-            {
-                Chunks = new[]
-                {
-                    new RtcpSdesChunk
-                    {
-                        Ssrc = LocalSsrc,
-                        Items = new[] { new RtcpSdesItem { Type = 1, Utf8Value = cname } }
-                    }
-                }
-            }, buffer[length..], out written);
+            int compoundLength = written;
+            status = RtcpPacketWriter.TryWriteSourceDescription(sourceDescription, buffer[compoundLength..], out written);
             if (status != RtcpPacketStatus.Success)
             {
-                return null;
+                return false;
             }
 
-            length += written;
-            if (outboundProtector.Protect(buffer, length, out int protectedLength) != PacketProtectionStatus.Success)
+            compoundLength += written;
+            if (outboundProtector.Protect(buffer, compoundLength, out length) != PacketProtectionStatus.Success)
             {
-                return null;
+                length = 0;
+                return false;
             }
-
-            length = protectedLength;
         }
 
-        return buffer[..length].ToArray();
+        return true;
     }
 
     private DateTimeOffset Now => anchor + clock.Elapsed;

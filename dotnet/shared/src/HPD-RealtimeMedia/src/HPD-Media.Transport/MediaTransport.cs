@@ -3,6 +3,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Buffers;
 
@@ -236,12 +237,58 @@ public interface IAsyncDatagramPath : IDatagramPath
 }
 
 /// <summary>
+/// Reuses one linked cancellation source while the tokens it links stay the same, so a receive
+/// loop that passes the same token on every call does not allocate per call. Not thread-safe:
+/// for one reader at a time, which is how datagram paths are read.
+/// </summary>
+public sealed class LinkedCancellationCache : IDisposable
+{
+    private CancellationTokenSource? linked;
+    private CancellationToken first;
+    private CancellationToken second;
+
+    /// <summary>Gets a token canceled when either token is, creating a new source only when they change.</summary>
+    public CancellationToken Link(CancellationToken caller, CancellationToken own)
+    {
+        if (!caller.CanBeCanceled)
+        {
+            return own;
+        }
+
+        if (!own.CanBeCanceled)
+        {
+            return caller;
+        }
+
+        if (linked is null || linked.IsCancellationRequested || caller != first || own != second)
+        {
+            linked?.Dispose();
+            linked = CancellationTokenSource.CreateLinkedTokenSource(caller, own);
+            first = caller;
+            second = own;
+        }
+
+        return linked.Token;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        linked?.Dispose();
+        linked = null;
+    }
+}
+
+/// <summary>
 /// UDP-backed datagram path for already-selected local and remote endpoints.
 /// </summary>
 public sealed class UdpDatagramPath : IDatagramPath
 {
     private readonly Socket socket;
     private readonly CancellationTokenSource disposal = new();
+    private readonly LinkedCancellationCache linkedCancellation = new();
+    private readonly SocketAddress remoteAddress;
+    private readonly SocketAddress receivedAddress;
     private readonly TransportAsyncEventQueue<PathStateChange> stateChanges = new();
     private readonly object gate = new();
     private readonly bool ownsSocket;
@@ -279,6 +326,8 @@ public sealed class UdpDatagramPath : IDatagramPath
         this.socket = socket;
         this.ownsSocket = ownsSocket;
         RemoteEndPoint = remoteEndPoint;
+        remoteAddress = remoteEndPoint.Serialize();
+        receivedAddress = new SocketAddress(remoteEndPoint.AddressFamily, remoteAddress.Size);
         LocalEndPoint = socket.LocalEndPoint as IPEndPoint
             ?? throw new ArgumentException("The socket must be bound to an IPEndPoint.", nameof(socket));
         if (LocalEndPoint.AddressFamily != remoteEndPoint.AddressFamily)
@@ -315,6 +364,11 @@ public sealed class UdpDatagramPath : IDatagramPath
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// One reader at a time: the sender address buffer and the linked cancellation are reused
+    /// across calls, so a steady receive loop allocates nothing per datagram.
+    /// </remarks>
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<DatagramReceiveResult> ReceiveAsync(
         Memory<byte> destination,
         CancellationToken cancellationToken = default)
@@ -325,21 +379,16 @@ public sealed class UdpDatagramPath : IDatagramPath
             throw new ArgumentException("The datagram receive destination must not be empty.", nameof(destination));
         }
 
-        using CancellationTokenSource? linkedCancellation = cancellationToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disposal.Token)
-            : null;
-        CancellationToken receiveCancellationToken = linkedCancellation?.Token ?? disposal.Token;
-
+        CancellationToken receiveCancellationToken = linkedCancellation.Link(cancellationToken, disposal.Token);
         while (true)
         {
-            EndPoint remote = new IPEndPoint(RemoteEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
-            SocketReceiveFromResult result;
+            int received;
             try
             {
-                result = await socket.ReceiveFromAsync(
+                received = await socket.ReceiveFromAsync(
                     destination,
                     SocketFlags.None,
-                    remote,
+                    receivedAddress,
                     receiveCancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && IsDisposed)
@@ -355,8 +404,7 @@ public sealed class UdpDatagramPath : IDatagramPath
                 return CompletedReceiveResult();
             }
 
-            var remoteEndPoint = (IPEndPoint)result.RemoteEndPoint;
-            if (!EndPointsEqual(remoteEndPoint, RemoteEndPoint))
+            if (!receivedAddress.Equals(remoteAddress))
             {
                 continue;
             }
@@ -364,20 +412,21 @@ public sealed class UdpDatagramPath : IDatagramPath
             return new DatagramReceiveResult
             {
                 HasDatagram = true,
-                BytesWritten = result.ReceivedBytes,
+                BytesWritten = received,
                 LocalEndPoint = LocalEndPoint,
-                RemoteEndPoint = remoteEndPoint,
+                RemoteEndPoint = RemoteEndPoint,
                 ReceivedAt = DateTimeOffset.UtcNow,
-                Hint = ClassifyProtocol(destination.Span[..result.ReceivedBytes])
+                Hint = ClassifyProtocol(destination.Span[..received])
             };
         }
     }
 
     /// <inheritdoc />
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        int bytesSent = await socket.SendToAsync(payload, SocketFlags.None, RemoteEndPoint, cancellationToken).ConfigureAwait(false);
+        int bytesSent = await socket.SendToAsync(payload, SocketFlags.None, remoteAddress, cancellationToken).ConfigureAwait(false);
         if (bytesSent != payload.Length)
         {
             throw new IOException($"UDP datagram send completed with {bytesSent} bytes sent from {payload.Length} requested bytes.");
@@ -424,11 +473,6 @@ public sealed class UdpDatagramPath : IDatagramPath
     private static DatagramProtocolHint ClassifyProtocol(ReadOnlySpan<byte> payload)
     {
         return DatagramProtocolClassifier.Classify(payload);
-    }
-
-    private static bool EndPointsEqual(IPEndPoint left, IPEndPoint right)
-    {
-        return left.Port == right.Port && left.Address.Equals(right.Address);
     }
 
     private void EnqueueStateChange(PathState newState, string reason)

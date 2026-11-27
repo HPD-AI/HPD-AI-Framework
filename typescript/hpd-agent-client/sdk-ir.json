@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:35d985ef2f7e63cc56f21b1d4a45460474767498f694169dd72d158e2b613bc1",
+  "sourceOpenApiSha256": "sha256:1169698b41ca63632ccdb88f80de09351e2e284dfe6205f14005136e002f5bab",
   "eventDigest": "0fc1f6d82f2fc179c21151fa1ead0afdc87900c2d40403172dd03d7c9d13ac94",
   "inputDigest": "sha256:41292e02a0614679d4b691af31788fa0cd61b4cbe44cd4aaeaaefa9d9a113d16",
   "api": {
@@ -227054,6 +227054,183 @@
       }
     },
     {
+      "componentId": "Inline_storage_get_Response_200_application_json",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sessions",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_storage_get_Response_200_application_json_sessions"
+            }
+          },
+          {
+            "name": "agentDefinitions",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_storage_get_Response_200_application_json_agentDefinitions"
+            }
+          },
+          {
+            "name": "content",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/Inline_storage_get_Response_200_application_json_content"
+            }
+          }
+        ],
+        "requiredProperties": [
+          "agentDefinitions",
+          "content",
+          "sessions"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_storage_get_Response_200_application_json_agentDefinitions",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "persistence",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "Ephemeral",
+                "RestartDurable"
+              ]
+            }
+          },
+          {
+            "name": "configured",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "usingDefaultFallback",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "configured",
+          "persistence",
+          "usingDefaultFallback"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_storage_get_Response_200_application_json_content",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "persistence",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "Ephemeral",
+                "RestartDurable"
+              ]
+            }
+          },
+          {
+            "name": "configured",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "usingDefaultFallback",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "configured",
+          "persistence",
+          "usingDefaultFallback"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_storage_get_Response_200_application_json_sessions",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "persistence",
+            "required": true,
+            "type": {
+              "kind": "enum",
+              "nullable": false,
+              "enumValues": [
+                "Ephemeral",
+                "RestartDurable"
+              ]
+            }
+          },
+          {
+            "name": "configured",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "usingDefaultFallback",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "configured",
+          "persistence",
+          "usingDefaultFallback"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "InputMediaHandlingMode",
       "schema": {
         "kind": "primitive",
@@ -236058,6 +236235,24 @@
       "replaySafe": false
     },
     {
+      "operationId": "GetAgentStorageInfo",
+      "method": "GET",
+      "path": "/storage",
+      "tag": "Agent Runtime",
+      "summary": "Get hosting storage configuration and restart durability capabilities",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/Inline_storage_get_Response_200_application_json"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
       "operationId": "GetAgentThreadRuntimeState",
       "method": "GET",
       "path": "/sessions/{sessionId}/threads/{threadId}/state",
@@ -239962,6 +240157,7 @@
         "GetAgentComparison",
         "GetAgentEventCatalog",
         "GetAgentInputCatalog",
+        "GetAgentStorageInfo",
         "GetAgentThreadRuntimeState",
         "GetClientToolProvider",
         "GetCost",

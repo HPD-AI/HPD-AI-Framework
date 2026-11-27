@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Media.Transport;
 
@@ -890,6 +891,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
     private readonly StunTransactionId[] outstanding = new StunTransactionId[OutstandingConsentChecks];
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly LinkedCancellationCache linkedCancellation = new();
     private readonly Task consentLoop;
     private int outstandingNext;
     private long lastConsentTicks;
@@ -936,6 +938,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         return stateChanges.ReadAsync(cancellationToken);
     }
 
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<DatagramReceiveResult> ReceiveAsync(
         Memory<byte> destination,
         CancellationToken cancellationToken = default)
@@ -966,13 +969,13 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
             };
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, consentLost.Token);
+        CancellationToken linkedToken = linkedCancellation.Link(cancellationToken, consentLost.Token);
         while (true)
         {
             DatagramReceiveResult result;
             try
             {
-                result = await inner.ReceiveAsync(destination, linked.Token).ConfigureAwait(false);
+                result = await inner.ReceiveAsync(destination, linkedToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && consentLost.IsCancellationRequested)
             {
@@ -1004,7 +1007,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                     continue;
                 }
 
-                await SendSerializedAsync(stunResponseScratch.AsMemory(0, responseLength), linked.Token).ConfigureAwait(false);
+                await SendSerializedAsync(stunResponseScratch.AsMemory(0, responseLength), linkedToken).ConfigureAwait(false);
                 if (!consent.SendChecks && request.Outcome == IceInboundRequestOutcome.Answered)
                 {
                     RefreshConsent();
@@ -1020,6 +1023,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         }
     }
 
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
         if (consentLost.IsCancellationRequested)
@@ -1136,6 +1140,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         }
     }
 
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
     private async ValueTask SendSerializedAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
         // Wrapped paths such as TURN ChannelData reuse one send buffer, so sends must not overlap.
@@ -1219,6 +1224,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
 internal sealed class IceSocketPath : IDatagramPath
 {
     private readonly UdpDatagramPath inner;
+    private readonly LinkedCancellationCache linkedCancellation = new();
     private readonly object gate = new();
     private IceSocketPath? previous;
     private Channel<byte[]>? handedOver;
@@ -1286,6 +1292,7 @@ internal sealed class IceSocketPath : IDatagramPath
         _ = handedOver!.Writer.TryComplete();
     }
 
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<DatagramReceiveResult> ReceiveAsync(
         Memory<byte> destination,
         CancellationToken cancellationToken = default)
@@ -1320,12 +1327,12 @@ internal sealed class IceSocketPath : IDatagramPath
                 changed = modeChanged.Token;
             }
 
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, changed);
+            CancellationToken linkedToken = linkedCancellation.Link(cancellationToken, changed);
             try
             {
                 if (readQueue)
                 {
-                    if (!await queue!.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false))
+                    if (!await queue!.Reader.WaitToReadAsync(linkedToken).ConfigureAwait(false))
                     {
                         // Retired and drained.
                         return new DatagramReceiveResult
@@ -1340,7 +1347,7 @@ internal sealed class IceSocketPath : IDatagramPath
                     continue;
                 }
 
-                return await inner.ReceiveAsync(destination, linked.Token).ConfigureAwait(false);
+                return await inner.ReceiveAsync(destination, linkedToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {

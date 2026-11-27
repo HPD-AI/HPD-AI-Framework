@@ -57,6 +57,18 @@ public sealed class WebRtcAudioMediaSessionOptions
     /// <summary>Gets how many decoded frames <see cref="WebRtcAudioMediaSession.InboundAudio"/> buffers before dropping.</summary>
     public int InboundFrameCapacity { get; init; } = 50;
 
+    /// <summary>
+    /// Gets a sink that receives decoded inbound frames directly, without a copy or a queue. Frames
+    /// are written on the session's receive loop and are valid only during the call, so the sink
+    /// must be quick and copy anything it keeps. When set, <see cref="WebRtcAudioMediaSession.InboundAudio"/>
+    /// is null.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="WebRtcAudioMediaSession.InboundAudio"/> copies each frame into memory the reader
+    /// owns, which allocates per frame; this sink is the allocation-free path.
+    /// </remarks>
+    public IAudioFrameViewSink? InboundAudioSink { get; init; }
+
     /// <summary>Gets how many SRTP/SRTCP datagrams that arrive before keys exist are kept and replayed.</summary>
     public int EarlyMediaCapacity { get; init; } = 64;
 
@@ -104,9 +116,14 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     private readonly Queue<byte[]> earlyMedia = new();
     private readonly object gate = new();
     private readonly object mediaGate = new();
+    private const int SendQueueCapacity = 128;
+
     private readonly BoundedAudioFramePipe? inbound;
-    private readonly Channel<byte[]> sendQueue = Channel.CreateBounded<byte[]>(
-        new BoundedChannelOptions(128) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly IAudioFrameViewSink? inboundSink;
+    private readonly AudioFormat inboundFormat;
+    private readonly PacketSlotPool packetSlots = new(SendQueueCapacity + 8);
+    private readonly Channel<PacketSlot> sendQueue;
+    private readonly QueueingPacketSink queueingSink;
     private readonly SemaphoreSlim pathChange = new(1, 1);
     private IDatagramPath path;
     private WebRtcAudioMediaMap mediaMap;
@@ -130,9 +147,24 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         mediaMap = options.MediaMap;
         receiveStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         dtls = new DtlsView(() => Volatile.Read(ref path));
+
+        // Packets dropped from a full queue go back to the pool, so the pool never runs dry.
+        sendQueue = Channel.CreateBounded<PacketSlot>(
+            new BoundedChannelOptions(SendQueueCapacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
+            packetSlots.Return);
+        queueingSink = new QueueingPacketSink(sendQueue.Writer, packetSlots);
         if (options.MediaMap.CanReceive && TryGetDecodeFormat(options.MediaMap, out AudioFormat pcm))
         {
-            inbound = new BoundedAudioFramePipe(pcm, options.InboundFrameCapacity);
+            inboundFormat = pcm;
+            if (options.InboundAudioSink is { } direct)
+            {
+                inboundSink = direct;
+            }
+            else
+            {
+                inbound = new BoundedAudioFramePipe(pcm, options.InboundFrameCapacity);
+                inboundSink = new CopyingFrameSink(inbound);
+            }
         }
     }
 
@@ -494,7 +526,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             return;
         }
 
-        if (inbound is null || !mediaMap.CanReceive)
+        if (inboundSink is null || !mediaMap.CanReceive)
         {
             return;
         }
@@ -541,14 +573,14 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         }
 
         if (decoder is not IRealtimeAudioDecoder realtime ||
-            decoder.OutputFormat.SampleRate != inbound!.Format.SampleRate ||
-            decoder.OutputFormat.ChannelCount != inbound.Format.ChannelCount)
+            decoder.OutputFormat.SampleRate != inboundFormat.SampleRate ||
+            decoder.OutputFormat.ChannelCount != inboundFormat.ChannelCount)
         {
             _ = decoder.DisposeAsync();
             return null;
         }
 
-        var pump = security.CreateInboundAudioPump(ssrc, mediaMap.FormatMap, realtime, new CopyingFrameSink(inbound));
+        var pump = security.CreateInboundAudioPump(ssrc, mediaMap.FormatMap, realtime, inboundSink!);
         inboundStream = new InboundStream(ssrc, payloadType, binding, pump, decoder);
         return inboundStream;
     }
@@ -578,8 +610,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         uint ssrc = options.LocalSsrc ?? BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
         ushort sequence = BinaryPrimitives.ReadUInt16BigEndian(RandomNumberGenerator.GetBytes(2));
         uint timestamp = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
-        var packetSink = new QueueingPacketSink(sendQueue.Writer);
-        WebRtcAudioOutboundPump pump = context.CreateOutboundAudioPump(ssrc, payloadType, map, realtime, packetSink, sequence, timestamp);
+        WebRtcAudioOutboundPump pump = context.CreateOutboundAudioPump(ssrc, payloadType, map, realtime, queueingSink, sequence, timestamp);
         sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding);
         return true;
     }
@@ -588,16 +619,26 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     {
         try
         {
-            await foreach (byte[] packet in sendQueue.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            // No token here: the channel reuses one waiter only for an uncancelable wait, and
+            // disposal completes the channel, which ends the wait.
+            ChannelReader<PacketSlot> reader = sendQueue.Reader;
+            while (await reader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                try
+                while (reader.TryRead(out PacketSlot? slot))
                 {
-                    await Volatile.Read(ref path).SendAsync(packet, cancellationToken).ConfigureAwait(false);
-                }
-                catch (InvalidOperationException)
-                {
-                    // ICE consent expired; the path refuses to send.
-                    return;
+                    try
+                    {
+                        await Volatile.Read(ref path).SendAsync(slot.Buffer.AsMemory(0, slot.Length), cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // ICE consent expired; the path refuses to send.
+                        return;
+                    }
+                    finally
+                    {
+                        packetSlots.Return(slot);
+                    }
                 }
             }
         }
@@ -609,12 +650,13 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     private async Task RtcpLoopAsync(WebRtcAudioRtcp reports, CancellationToken cancellationToken)
     {
         TimeSpan interval = options.RtcpInterval;
-        TimeSpan delay = Randomized(interval / 2);
+
+        // One timer whose period changes each round, rather than a new delay per report.
+        using var timer = new PeriodicTimer(Randomized(interval / 2));
         try
         {
-            while (true)
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 RtpSenderStatistics? sender = null;
                 TimeSpan sinceLastSent = TimeSpan.Zero;
                 if (outbound is { } sink && sink.TryGetSenderStatistics(out RtpSenderStatistics statistics, out sinceLastSent))
@@ -622,12 +664,12 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
                     sender = statistics;
                 }
 
-                if (reports.TryBuildReport(sender, sinceLastSent) is { } report && sendQueue.Writer.TryWrite(report))
+                if (queueingSink.TryWriteReport(reports, sender, sinceLastSent))
                 {
                     Interlocked.Increment(ref sentRtcpPackets);
                 }
 
-                delay = Randomized(interval);
+                timer.Period = Randomized(interval);
             }
         }
         catch (OperationCanceledException)
@@ -690,9 +732,72 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         }
     }
 
-    private sealed class QueueingPacketSink(ChannelWriter<byte[]> writer) : IWebRtcProtectedPacketSink
+    /// <summary>Copies protected packets into pooled slots for the send loop.</summary>
+    private sealed class QueueingPacketSink(ChannelWriter<PacketSlot> writer, PacketSlotPool pool) : IWebRtcProtectedPacketSink
     {
-        public bool TryWrite(ReadOnlySpan<byte> packet) => writer.TryWrite(packet.ToArray());
+        public bool TryWrite(ReadOnlySpan<byte> packet)
+        {
+            if (packet.Length > MaxDatagramBytes)
+            {
+                return false;
+            }
+
+            PacketSlot slot = pool.Rent();
+            packet.CopyTo(slot.Buffer);
+            slot.Length = packet.Length;
+            if (writer.TryWrite(slot))
+            {
+                return true;
+            }
+
+            pool.Return(slot);
+            return false;
+        }
+
+        /// <summary>Builds a protected RTCP report straight into a pooled slot and queues it.</summary>
+        public bool TryWriteReport(WebRtcAudioRtcp reports, RtpSenderStatistics? sender, TimeSpan sinceLastSent)
+        {
+            PacketSlot slot = pool.Rent();
+            if (reports.TryBuildReport(sender, sinceLastSent, slot.Buffer, out int length))
+            {
+                slot.Length = length;
+                if (writer.TryWrite(slot))
+                {
+                    return true;
+                }
+            }
+
+            pool.Return(slot);
+            return false;
+        }
+    }
+
+    private sealed class PacketSlot
+    {
+        public byte[] Buffer { get; } = new byte[MaxDatagramBytes];
+
+        public int Length { get; set; }
+    }
+
+    /// <summary>
+    /// Preallocated packet buffers. The queue holds at most its capacity and the send loop one
+    /// more, so a pool a little larger than the queue is never empty; if it ever is, it grows.
+    /// </summary>
+    private sealed class PacketSlotPool
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<PacketSlot> free = new();
+
+        public PacketSlotPool(int size)
+        {
+            for (int i = 0; i < size; i++)
+            {
+                free.Enqueue(new PacketSlot());
+            }
+        }
+
+        public PacketSlot Rent() => free.TryDequeue(out PacketSlot? slot) ? slot : new PacketSlot();
+
+        public void Return(PacketSlot slot) => free.Enqueue(slot);
     }
 
     /// <summary>Encodes, packetizes, and protects frames written by the application.</summary>

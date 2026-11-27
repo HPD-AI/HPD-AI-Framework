@@ -152,9 +152,13 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
                     DateTime deadline = DateTime.UtcNow + linger;
                     while (DateTime.UtcNow < deadline && !cancellation.IsCancellationRequested && !transport.IsPathCompleted)
                     {
+                        // A retransmitted flight wakes the receive at once; the wait only bounds how
+                        // soon the deadline or a completed path is noticed. Each BouncyCastle receive
+                        // allocates record buffers, so polling rarely keeps the linger cheap.
+                        int wait = (int)Math.Clamp((deadline - DateTime.UtcNow).TotalMilliseconds, 1, 1000);
                         try
                         {
-                            _ = dtls.Receive(buffer, 0, buffer.Length, 100);
+                            _ = dtls.Receive(buffer, 0, buffer.Length, wait);
                         }
                         catch (Exception)
                         {

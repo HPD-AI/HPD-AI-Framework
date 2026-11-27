@@ -3178,6 +3178,10 @@ import type {
   InlineSpeechToTextClientConfigProviderAuthenticationAnyOf1,
   InlineSpeechToTextClientConfigProviderAuthenticationAnyOf2,
   InlineSpeechToTextClientConfigProviderAuthenticationAnyOf3,
+  InlineStorageGetResponse200ApplicationJson,
+  InlineStorageGetResponse200ApplicationJsonAgentDefinitions,
+  InlineStorageGetResponse200ApplicationJsonContent,
+  InlineStorageGetResponse200ApplicationJsonSessions,
   InlineSubAgentRunConfigCollectionItem,
   InlineSubAgentRunConfigCollectionItemAudio,
   InlineSubAgentRunConfigCollectionItemAudioPacing,
@@ -3617,6 +3621,9 @@ export type AgentRuntimeServiceEstimateAgentThreadContextUsageArgs = {
   input?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostRequestApplicationJson | null;
 };
 
+export type AgentRuntimeServiceGetAgentStorageInfoArgs = {
+};
+
 export type AgentRuntimeServiceGetAgentThreadRuntimeStateArgs = {
   sessionId: string;
   threadId: string;
@@ -3647,6 +3654,12 @@ export class AgentRuntimeService {
     const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/context-usage`;
     const query = new URLSearchParams();
     return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse200ApplicationJson>('POST', path, query, args.input, false, options);
+  }
+
+  public async getAgentStorageInfo(args: AgentRuntimeServiceGetAgentStorageInfoArgs, options: RequestOptions = {}): Promise<InlineStorageGetResponse200ApplicationJson> {
+    const path = `/storage`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<InlineStorageGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
   }
 
   public async getAgentThreadRuntimeState(args: AgentRuntimeServiceGetAgentThreadRuntimeStateArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson> {
