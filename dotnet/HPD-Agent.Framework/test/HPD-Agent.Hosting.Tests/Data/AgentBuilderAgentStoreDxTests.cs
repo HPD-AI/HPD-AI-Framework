@@ -8,20 +8,20 @@ namespace HPD.Agent.Hosting.Tests.Data;
 public class AgentBuilderAgentStoreDxTests
 {
     [Fact]
-    public async Task BuildAsync_WithAgentId_UsesSharedDefaultInMemoryStore()
+    public async Task BuildAsync_WithAgentId_UsesAnAgentOwnedInMemoryStore()
     {
         var agentId = $"default-store-{Guid.NewGuid():N}";
 
         await CreateBuilder()
             .WithAgentId(agentId)
-            .WithName("Shared Default Agent")
+            .WithName("First Agent")
             .BuildAsync();
 
-        var loaded = await CreateBuilder()
+        var second = await CreateBuilder()
             .WithAgentId(agentId)
             .BuildAsync();
 
-        loaded.Config!.Name.Should().Be("Shared Default Agent");
+        second.Config!.Name.Should().Be(agentId);
     }
 
     [Fact]

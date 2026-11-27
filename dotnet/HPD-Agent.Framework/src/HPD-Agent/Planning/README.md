@@ -1,6 +1,6 @@
 # Planning
 
-Enable persistent plan tracking with `.WithPlanMode()` on `AgentBuilder`. The model sees one synchronous `plan` tool. Its `operation` argument is a discriminated action object:
+Plan mode is part of the agent definition: `AgentConfig.PlanMode` (`planMode: { enabled: true, customInstructions: ... }` in YAML or JSON). `.WithPlanMode()` on `AgentBuilder` sets the same value. When enabled, the builder adds the plan tool and plan middleware. The model sees one synchronous `plan` tool. Its `operation` argument is a discriminated action object:
 
 ```json
 {"operation":{"action":"create","goal":"Verify the migration","steps":["Inspect","Test"]}}

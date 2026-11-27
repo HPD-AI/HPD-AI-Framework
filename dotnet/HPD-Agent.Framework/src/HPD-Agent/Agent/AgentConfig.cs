@@ -134,6 +134,9 @@ public class AgentConfig
     /// <summary>Optional persistent Goal capability and default policies.</summary>
     public Goals.GoalConfig? Goals { get; set; }
 
+    /// <summary>Optional plan mode: plan-tracking tools and plan instructions for this agent.</summary>
+    public Planning.PlanModeConfig? PlanMode { get; set; }
+
     /// <summary>
     /// Gets or sets whether this agent can use the <c>Parent</c> communication tool when it
     /// runs as a controlled subagent. <see langword="null"/> uses the framework default:

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1612,
-  "MethodCount": 6244,
-  "ConstructorCount": 1050,
+  "TypeCount": 1611,
+  "MethodCount": 6242,
+  "ConstructorCount": 1049,
   "PropertyCount": 5625,
   "FieldCount": 1185,
   "EventCount": 1,
-  "Fingerprint": "d26a412b53e037848a993b722cd882aa9ca63ee12ee0633c28501586b24448b7",
+  "Fingerprint": "a0532d30a5e2d93edf1154edb6b6a44e17f95906059c31553893cab385061922",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1483,6 +1483,7 @@
         "System.String[]HPD.Agent.Goals.GoalConfig? Goals { get; set; }",
         "System.String[]HPD.Agent.MCP.AgentMcpConfig? Mcp { get; set; }",
         "System.String[]HPD.Agent.ObservabilityConfig? Observability { get; set; }",
+        "System.String[]HPD.Agent.Planning.PlanModeConfig? PlanMode { get; set; }",
         "System.String[]HPD.Agent.PrivacyConfig? Privacy { get; set; }",
         "System.String[]HPD.Agent.ResilienceConfig? Resilience { get; set; }",
         "System.String[]HPD.Agent.SubAgentForkOptions DefaultSubAgentForkOptions { get; set; }",
@@ -23276,7 +23277,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithPlanMode(System.String[]HPD.Agent.AgentBuilder builder,System.String[]System.Action\u003CHPD.Agent.Planning.PlanModeOptions\u003E? configure = null)"
+        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithPlanMode(System.String[]HPD.Agent.AgentBuilder builder,System.String[]System.Action\u003CHPD.Agent.Planning.PlanModeConfig\u003E? configure = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -23291,25 +23292,6 @@
         "System.String[].ctor()"
       ],
       "Methods": [],
-      "Properties": [
-        "System.String[]System.Boolean Enabled { get; set; }",
-        "System.String[]System.String? CustomInstructions { get; set; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Planning.PlanModeOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Planning.PlanModeOptions WithCustomInstructions(System.String[]System.String instructions)",
-        "System.String[]System.String[]HPD.Agent.Planning.PlanModeOptions WithEnabled(System.String[]System.Boolean enabled)"
-      ],
       "Properties": [
         "System.String[]System.Boolean Enabled { get; set; }",
         "System.String[]System.String? CustomInstructions { get; set; }"
@@ -39248,6 +39230,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Permissions.PermissionOverrideSelector\u003E PermissionOverrideSelector { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Permissions.PermissionPersistenceKind\u003E PermissionPersistenceKind { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Planning.AgentPlanData\u003E AgentPlanData { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Planning.PlanModeConfig\u003E PlanModeConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Planning.PlanStepData\u003E PlanStepData { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Planning.PlanStepStatus\u003E PlanStepStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.PreserveNoPreviousHistory\u003E PreserveNoPreviousHistory { get; }",

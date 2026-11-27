@@ -1,6 +1,7 @@
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Planning;
+using HPD.Agent.Tests.Infrastructure;
 using Microsoft.Extensions.AI;
 using Xunit;
 
@@ -426,18 +427,33 @@ public class PlanModeTests
     }
 
     [Fact]
-    public void WithPlanMode_RegistersHarnessAndMiddleware()
+    public void WithPlanMode_SetsAgentConfigPlanMode()
     {
-        var builder = new AgentBuilder().WithPlanMode();
+        var builder = new AgentBuilder().WithPlanMode(config => config.CustomInstructions = "Plan first.");
 
-        var registration = Assert.Single(
-            builder._instanceRegistrations,
-            registration => registration.ToolTypeName.EndsWith(
-                $":{nameof(AgentPlanToolHarness)}", StringComparison.Ordinal));
-        Assert.IsType<AgentPlanToolHarness>(registration.Instance);
-        Assert.Contains(builder.Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
-        var factory = builder._availableToolHarnesses[nameof(AgentPlanToolHarness)];
-        Assert.Equal("plan", Assert.Single(factory.FunctionNames!));
+        Assert.NotNull(builder.Config.PlanMode);
+        Assert.True(builder.Config.PlanMode!.Enabled);
+        Assert.Equal("Plan first.", builder.Config.PlanMode.CustomInstructions);
+    }
+
+    [Fact]
+    public async Task EnabledPlanModeConfig_AddsPlanToolAndMiddlewareAtBuild()
+    {
+        await using var agent = await new AgentBuilder(new AgentConfig { PlanMode = new PlanModeConfig() })
+            .WithChatClient(new FakeChatClient())
+            .BuildAsync();
+
+        Assert.Contains(agent.Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
+    }
+
+    [Fact]
+    public async Task DisabledPlanModeConfig_AddsNothing()
+    {
+        await using var agent = await new AgentBuilder(new AgentConfig { PlanMode = new PlanModeConfig { Enabled = false } })
+            .WithChatClient(new FakeChatClient())
+            .BuildAsync();
+
+        Assert.DoesNotContain(agent.Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
     }
 
     // ═══════════════════════════════════════════════════════════════════

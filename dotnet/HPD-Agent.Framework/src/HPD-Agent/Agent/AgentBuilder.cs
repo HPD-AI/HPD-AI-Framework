@@ -2221,6 +2221,14 @@ public partial class AgentBuilder
             if (!_builderAddedToolHarnesses.Contains(nameof(Goals.AgentGoalToolHarness)))
                 this.WithToolHarness<Goals.AgentGoalToolHarness>();
         }
+        if (_config.PlanMode is { Enabled: true } planMode)
+        {
+            if (!_builderAddedToolHarnesses.Contains(nameof(Planning.AgentPlanToolHarness)))
+                this.WithToolHarness<Planning.AgentPlanToolHarness>();
+            this.WithMiddleware(new Planning.AgentPlanAgentMiddleware(
+                planMode,
+                Logger?.CreateLogger<Planning.AgentPlanAgentMiddleware>()));
+        }
         var externalRegistry = ResolveExternalIdentityRegistry(hostServices);
         var strategyRegistry = ResolveAuthenticationStrategyRegistry(hostServices);
         var storeRegistry = ResolveAuthorizationStoreRegistry(hostServices);
@@ -2647,7 +2655,7 @@ public partial class AgentBuilder
         if (declarations.Count == 0)
             return;
 
-        var store = _runtimeOptions.AgentStore ??= AgentBuilderDefaults.AgentStore;
+        var store = _runtimeOptions.AgentStore ??= new InMemoryAgentStore();
         var materializer = new AgentDefinitionMaterializer(store);
         foreach (var declaration in declarations)
         {
@@ -2703,7 +2711,7 @@ public partial class AgentBuilder
 
         var agentId = _runtimeOptions.AgentId;
         var storeWasProvided = _runtimeOptions.AgentStore != null;
-        var store = _runtimeOptions.AgentStore ??= AgentBuilderDefaults.AgentStore;
+        var store = _runtimeOptions.AgentStore ??= new InMemoryAgentStore();
 
         var stored = await store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (stored?.Config != null)
@@ -2718,7 +2726,7 @@ public partial class AgentBuilder
 
         var shouldPersist =
             _runtimeOptions.AgentStoreOptions?.PersistOnBuild == true ||
-            (!storeWasProvided && ReferenceEquals(store, AgentBuilderDefaults.AgentStore));
+            !storeWasProvided;
 
         if (!shouldPersist)
             return;
@@ -5856,8 +5864,3 @@ public static class AgentBuilderProviderExtensions
 
 #endregion
 
-
-internal static class AgentBuilderDefaults
-{
-    internal static IAgentStore AgentStore { get; } = new InMemoryAgentStore();
-}
