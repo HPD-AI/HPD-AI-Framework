@@ -45,17 +45,16 @@ public class MiddlewareInfo
     /// </summary>
     public bool IsPubliclyAccessible { get; set; }
 
-    /// <summary>
-    /// Fully qualified type name of the config constructor parameter, if detected.
-    /// Example: "MyApp.Config.RateLimitConfig" for RateLimitMiddleware(RateLimitConfig config).
-    /// Null if middleware has no config constructor.
-    /// </summary>
-    public string? ConfigConstructorTypeName { get; set; }
+    /// <summary>The configuration type <c>T</c> of the middleware's <c>IConfig&lt;T&gt;</c> parameter, if any.</summary>
+    public INamedTypeSymbol? ConfigSymbol { get; set; }
+
+    /// <summary>Whether a public constructor takes only the <c>IConfig&lt;T&gt;</c> handle.</summary>
+    public bool HasConfigConstructor { get; set; }
 
     /// <summary>
-    /// Whether this middleware requires DI (no parameterless or config constructor).
+    /// Whether this middleware requires DI (no parameterless or configuration constructor).
     /// </summary>
-    public bool RequiresDI => !HasParameterlessConstructor && string.IsNullOrEmpty(ConfigConstructorTypeName);
+    public bool RequiresDI => !HasParameterlessConstructor && !HasConfigConstructor;
 
     /// <summary>
     /// Diagnostics collected during analysis.

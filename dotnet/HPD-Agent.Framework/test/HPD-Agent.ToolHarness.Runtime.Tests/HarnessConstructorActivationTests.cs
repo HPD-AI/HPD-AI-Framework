@@ -227,11 +227,11 @@ public sealed class DefaultActivationHarness(IDefaultActivationService dependenc
 
 public sealed record ConfigurableExplicitSettings
 {
-    [HarnessRunSetting]
+    [RunOverridable]
     public int Value { get; init; } = 1;
 }
 
-public sealed class ConfigurableExplicitHarness(IHarnessConfig<ConfigurableExplicitSettings> configuration)
+public sealed class ConfigurableExplicitHarness(IConfig<ConfigurableExplicitSettings> configuration)
 {
     [AIFunction]
     public string ConfiguredProbe() =>
@@ -247,13 +247,15 @@ public sealed class ScopedConstructorHarness(ScopedActivationService dependency)
     public string Probe() => dependency.ToString()!;
 }
 
-internal sealed class FixedHarnessConfig<T>(T value) : IHarnessConfig<T> where T : class
+internal sealed class FixedHarnessConfig<T>(T value) : IConfig<T> where T : class
 {
     public T AgentDefaults => value;
-    public T For(IHarnessConfigurationContext context) => value;
+    public T For(IConfigContext context) => value;
+    public TSettings Middleware<TSettings>(IConfigContext context, string identity) where TSettings : class =>
+        throw new InvalidOperationException($"No test settings for middleware '{identity}'.");
 }
 
-internal sealed class NoopHarnessConfigurationContext : IHarnessConfigurationContext
+internal sealed class NoopHarnessConfigurationContext : IConfigContext
 {
-    public HarnessConfigurationBinding? HarnessConfiguration => null;
+    public ConfigBinding? ComponentConfig => null;
 }

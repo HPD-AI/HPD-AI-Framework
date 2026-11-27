@@ -13,7 +13,10 @@ public static class HpdAgentConfigSerializer
     private static AgentRunConfig? Attach(AgentRunConfig? config, JsonObject root)
     {
         if (config is not null && Sources.TryGetValue(root, out var source))
+        {
             foreach (var entry in config.Harnesses) entry.SourceLocations = source.Locations;
+            foreach (var entry in config.Middlewares) entry.SourceLocations = source.Locations;
+        }
         return config;
     }
     private static AgentConfig? Attach(AgentConfig? config, JsonObject root)
@@ -466,6 +469,8 @@ public static class HpdAgentConfigSerializer
         if (config is null || !Sources.TryGetValue(root, out var source))
             return config;
         foreach (var entry in config.Harnesses)
+            entry.SourceLocations = source.Locations;
+        foreach (var entry in config.Middlewares)
             entry.SourceLocations = source.Locations;
         if (config.DescendantDefaults is not null)
             foreach (var entry in config.DescendantDefaults.Harnesses)

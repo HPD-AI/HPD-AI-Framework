@@ -56,6 +56,8 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(CompactionPreservationDescriptor))]
 [JsonSerializable(typeof(CompactionStrategyDescriptor))]
 [JsonSerializable(typeof(HarnessRunOverride))]
+[JsonSerializable(typeof(MiddlewareRunOverride))]
+[JsonSerializable(typeof(List<MiddlewareRunOverride>))]
 [JsonSerializable(typeof(ToolOutputRunPolicy))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]

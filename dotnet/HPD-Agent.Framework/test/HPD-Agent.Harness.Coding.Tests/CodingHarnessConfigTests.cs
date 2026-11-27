@@ -13,7 +13,7 @@ public sealed class CodingHarnessConfigTests
     {
         var config = new CodingHarnessConfig();
 
-        config.ValidateSettings();
+        config.Validate();
         config.EditFile.MaxEdits.Should().Be(20);
         config.EditFile.MaxNormalizationNotes.Should().Be(50);
         config.EditFile.MinRecoveryOldStringChars.Should().Be(10);
@@ -45,9 +45,9 @@ public sealed class CodingHarnessConfigTests
             }
         };
 
-        var editError = FluentActions.Invoking(invalidEdit.ValidateSettings)
+        var editError = FluentActions.Invoking(invalidEdit.Validate)
             .Should().Throw<AgentRunConfigurationException>().Subject.Single();
-        var fileError = FluentActions.Invoking(invalidFile.ValidateSettings)
+        var fileError = FluentActions.Invoking(invalidFile.Validate)
             .Should().Throw<AgentRunConfigurationException>().Subject.Single();
 
         editError.Code.Should().Be("CodingEditSettingsInvalid");
@@ -86,7 +86,7 @@ public sealed class CodingHarnessConfigTests
             }
         };
 
-        config.ValidateSettings();
+        config.Validate();
     }
 
     [Fact]
@@ -112,13 +112,13 @@ public sealed class CodingHarnessConfigTests
         typeof(CodingHarnessConfig)
             .GetProperty(nameof(CodingHarnessConfig.EditFile))!
             .GetCustomAttributes(
-                typeof(HarnessRunSettingAttribute),
+                typeof(RunOverridableAttribute),
                 inherit: false)
             .Should().ContainSingle();
         typeof(CodingHarnessConfig)
             .GetProperty(nameof(CodingHarnessConfig.Files))!
             .GetCustomAttributes(
-                typeof(HarnessRunSettingAttribute),
+                typeof(RunOverridableAttribute),
                 inherit: false)
             .Should().ContainSingle();
     }

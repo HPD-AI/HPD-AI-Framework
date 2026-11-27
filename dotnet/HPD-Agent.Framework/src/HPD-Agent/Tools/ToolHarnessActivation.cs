@@ -57,10 +57,10 @@ public sealed class ToolHarnessConstructionContext
     }
 
     public string OwnerIdentity { get; }
-    public IHarnessConfig<T> GetHarnessConfig<T>() where T : class
+    public IConfig<T> GetHarnessConfig<T>() where T : class
     {
         _configurationRead = true;
-        return _configurationHandle as IHarnessConfig<T>
+        return _configurationHandle as IConfig<T>
             ?? throw new InvalidOperationException($"Harness '{OwnerIdentity}' has no compatible settings contract for '{typeof(T)}'.");
     }
 

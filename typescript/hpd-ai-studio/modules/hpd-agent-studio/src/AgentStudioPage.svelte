@@ -2148,7 +2148,7 @@
                     <StudioStatusBadge tone="info">{middleware.activation}</StudioStatusBadge>
                   </div>
                   <p class="font-mono text-xs text-studio-muted studio-text-safe">{middleware.type}</p>
-                  <p class="text-meta text-studio-muted">{middleware.ownership} ownership{middleware.usesHarnessConfiguration ? " · harness settings" : ""}</p>
+                  <p class="text-meta text-studio-muted">{middleware.ownership} ownership{middleware.configIdentity ? ` · config: ${middleware.configIdentity}` : ""}</p>
                 </div>
               {:else}
                 <p class="text-body-sm text-studio-muted">No ToolHarness middleware is declared.</p>

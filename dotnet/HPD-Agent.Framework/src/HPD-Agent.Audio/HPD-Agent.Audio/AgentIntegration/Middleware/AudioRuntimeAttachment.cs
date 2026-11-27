@@ -181,7 +181,7 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
 
                 results.Add(result);
 
-                var speechToText = context.Config?.ResolveClientConfig(
+                var speechToText = context.AgentConfig?.ResolveClientConfig(
                     HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
                     context.RunConfig.Clients);
                 foreach (var attempt in result.ProviderAttempts)

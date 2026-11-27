@@ -24,9 +24,13 @@ public sealed class ExecuteCommandPermissionPolicy :
     public const string RuleTypeId = "hpd.coding.execute-command.rule-set.v2";
 
     private static readonly CodingHarnessConfig DefaultConfig = new();
+    private static readonly EnvironmentContextConfig DefaultEnvironment = new();
 
     private static CodingHarnessConfig GetConfig(PermissionEvaluationContext context) =>
-        context.GetHarnessSettings<CodingHarnessConfig>() ?? DefaultConfig;
+        context.GetHarnessConfig<CodingHarnessConfig>() ?? DefaultConfig;
+
+    private static EnvironmentContextConfig GetEnvironment(PermissionEvaluationContext context) =>
+        context.GetMiddlewareConfig<EnvironmentContextConfig>(EnvironmentContextMiddleware.Identity) ?? DefaultEnvironment;
 
     /// <inheritdoc />
     public ValueTask<PermissionPolicyResult> EvaluateAsync(
@@ -74,7 +78,7 @@ public sealed class ExecuteCommandPermissionPolicy :
         if (plan is UntrustedCommandPermissionPlan { InvalidRequest: true } || rules is null || rules.Length == 0) return false;
         var (workspace, process) = GetRuntime(context);
         if (rules.Any(candidate => !ExecuteCommandPermissionRuleValidator
-            .ValidatePersistedRule(candidate, plan, workspace, process, GetConfig(context)).Valid))
+            .ValidatePersistedRule(candidate, plan, workspace, process, GetConfig(context), GetEnvironment(context)).Valid))
             return false;
         return ExecuteCommandPermissionRuleMatcher.Match(plan, rules).Decision is
             { Behavior: ExecuteCommandPermissionBehavior.Allow };
@@ -88,7 +92,7 @@ public sealed class ExecuteCommandPermissionPolicy :
         var config = GetConfig(context);
         return ExecuteCommandPermissionAnalyzer.Analyze(
             new Dictionary<string, object?> { ["request"] = input.GetRequiredValue("request") },
-            workspace, process, config.Commands, config.Environment);
+            workspace, process, config.Commands, GetEnvironment(context));
     }
 
     private static (RuntimeWorkspaceBinding?, RuntimeProcessExecutionBinding?)

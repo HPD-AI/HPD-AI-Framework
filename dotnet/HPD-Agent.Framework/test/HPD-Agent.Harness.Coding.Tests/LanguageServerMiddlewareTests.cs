@@ -516,7 +516,7 @@ public sealed class LanguageServerMiddlewareTests
         };
         var context = CreateMutationAfterFunctionContext(agentContext, mutation);
 
-        await new EnvironmentContextMiddleware(new EnvironmentContextConfig()).AfterFunctionAsync(context, CancellationToken.None);
+        await new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig())).AfterFunctionAsync(context, CancellationToken.None);
 
         var state = context.GetMiddlewareState<ReadFileState>();
         state.Should().NotBeNull();
@@ -541,7 +541,7 @@ public sealed class LanguageServerMiddlewareTests
         };
         var context = CreateMutationAfterFunctionContext(agentContext, mutation);
 
-        await new EnvironmentContextMiddleware(new EnvironmentContextConfig()).AfterFunctionAsync(context, CancellationToken.None);
+        await new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig())).AfterFunctionAsync(context, CancellationToken.None);
 
         var state = context.GetMiddlewareState<ReadFileState>();
         state.Should().NotBeNull();
@@ -553,7 +553,7 @@ public sealed class LanguageServerMiddlewareTests
     {
         var agentContext = CreateAgentContext();
         var path = Path.Combine(Path.GetTempPath(), $"hpd-mutation-{Guid.NewGuid():N}.cs");
-        var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+        var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
 
         await middleware.AfterFunctionAsync(
             CreateAfterFunctionContext(agentContext, CreateReadFileSnapshot(path)),

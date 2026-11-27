@@ -36,7 +36,7 @@ public partial class CodingToolHarness
         "target"
     };
 
-    private readonly IHarnessConfig<CodingHarnessConfig> _config;
+    private readonly IConfig<CodingHarnessConfig> _config;
     static CodingToolHarness()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -45,7 +45,7 @@ public partial class CodingToolHarness
 
     /// <summary>Creates a coding harness with its bound settings.</summary>
     public CodingToolHarness(
-        IHarnessConfig<CodingHarnessConfig> config)
+        IConfig<CodingHarnessConfig> config)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
     }

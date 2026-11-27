@@ -1,0 +1,192 @@
+using System.Text.Json;
+using HPD.Agent.Middleware;
+using HPD.Agent.Serialization;
+using HPD.Agent.Tests.Infrastructure;
+using HPD.Agent.Tests.Middleware.V2;
+using Microsoft.Extensions.AI;
+
+namespace HPD.Agent.Tests;
+
+/// <summary>End-to-end coverage for middleware settings composed into a harness configuration.</summary>
+public sealed class ComposedMiddlewareConfigTests
+{
+    private const string Serialized = """
+        {"toolHarnesses":[{"name":"ComposedSettingsHarness","config":{
+          "maxItems":15,
+          "middlewares":[{"name":"composedLimit","config":{"limit":7}}]}}]}
+        """;
+
+    [Fact]
+    public async Task SerializedMiddlewareSettings_ApplyWithoutRedeclaringThemOnTheHarness()
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize(Serialized))
+            .WithToolHarness<ComposedSettingsHarness>().BuildAsync();
+        Assert.Equal("15:7", await Invoke(agent, agent.CaptureRunConfig(null)));
+    }
+
+    [Fact]
+    public async Task TypedBuilderSettings_ReplaceOwnerFieldsButKeepSerializedMiddlewareSettings()
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize(Serialized))
+            .WithToolHarness<ComposedSettingsHarness>(options => options.Configure(new ComposedOwnerSettings { MaxItems = 20 }))
+            .BuildAsync();
+        Assert.Equal("20:7", await Invoke(agent, agent.CaptureRunConfig(null)));
+    }
+
+    [Fact]
+    public async Task TypedMiddlewareRunOverride_AndIdentityReset_UseTheGeneratedDefinition()
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize(Serialized))
+            .WithToolHarness<ComposedSettingsHarness>().BuildAsync();
+
+        var typed = new AgentRunConfig();
+        typed.Harnesses.For<ComposedSettingsHarness>().Middleware<ComposedLimitMiddleware>()
+            .Override(new ComposedLimitSettingsOverrides { Limit = 3 });
+        Assert.Equal("15:3", await Invoke(agent, agent.CaptureRunConfig(typed)));
+
+        var reset = new AgentRunConfig();
+        reset.Harnesses.For<ComposedSettingsHarness>().Middleware<ComposedLimitMiddleware>()
+            .Override(new ComposedLimitSettingsOverrides(), "/limit");
+        Assert.Equal("15:5", await Invoke(agent, agent.CaptureRunConfig(reset)));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"ComposedSettingsHarness","config":{"middlewares":[{"name":"ComposedLimit","config":{"limit":1}}]}}""", "MiddlewareNotDeclared")]
+    [InlineData("""{"name":"ComposedSettingsHarness","config":{"middlewares":[{"name":"composedLimit","config":{"fixedMode":"x"}}]}}""", "HarnessRunOverrideNotSupported")]
+    public async Task InvalidMiddlewareRunPatches_FailBeforeExecution(string entry, string code)
+    {
+        await using var agent = await Builder().WithToolHarness<ComposedSettingsHarness>().BuildAsync();
+        var run = HpdAgentConfigSerializer.DeserializeRunConfig($$"""{"harnesses":[{{entry}}]}""")!;
+        var error = Assert.Throws<AgentRunConfigurationException>(() => agent.CaptureRunConfig(run));
+        Assert.Equal(code, error.Code);
+    }
+
+    private const string GlobalConfig = """
+        {"middlewares":[{"name":"globalLimit","config":{"limit":7,"label":"agent"}}]}
+        """;
+
+    [Fact]
+    public async Task GlobalMiddleware_ReadsAgentDefaultsAndPerRunOverrides()
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize(GlobalConfig))
+            .WithToolHarness<ComposedSettingsHarness>().BuildAsync();
+        var middleware = agent.Middlewares.OfType<GlobalLimitMiddleware>().Single();
+        Assert.Equal(7, middleware.Config.AgentDefaults.Limit);
+
+        var serialized = HpdAgentConfigSerializer.DeserializeRunConfig("""
+            {"middlewares":[{"name":"globalLimit","config":{"limit":2}}]}
+            """)!;
+        var current = middleware.Config.For(Context(agent, agent.CaptureRunConfig(serialized)));
+        Assert.Equal((2, "agent"), (current.Limit, current.Label));
+
+        var typed = new AgentRunConfig();
+        typed.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides { Limit = 3 });
+        Assert.Equal(3, middleware.Config.For(Context(agent, agent.CaptureRunConfig(typed))).Limit);
+
+        var reset = new AgentRunConfig();
+        reset.Middlewares.For<GlobalLimitMiddleware>().Override(new GlobalLimitConfigOverrides(), "/limit");
+        Assert.Equal(5, middleware.Config.For(Context(agent, agent.CaptureRunConfig(reset))).Limit);
+
+        // The instance spans runs; only its configuration varies per run.
+        Assert.Same(middleware, agent.Middlewares.OfType<GlobalLimitMiddleware>().Single());
+        Assert.Equal(7, middleware.Config.For(Context(agent, agent.CaptureRunConfig(null))).Limit);
+    }
+
+    [Theory]
+    [InlineData("""{"middlewares":[{"name":"GlobalLimit","config":{"limit":1}}]}""", "MiddlewareNotRegistered")]
+    [InlineData("""{"middlewares":[{"name":"globalLimit","config":{"label":"x"}}]}""", "HarnessRunOverrideNotSupported")]
+    [InlineData("""{"middlewares":[{"name":"globalLimit"},{"name":"globalLimit"}]}""", "DuplicateMiddleware")]
+    public async Task GlobalMiddleware_InvalidRunEntriesFailBeforeExecution(string run, string code)
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize(GlobalConfig))
+            .WithToolHarness<ComposedSettingsHarness>().BuildAsync();
+        var error = Assert.Throws<AgentRunConfigurationException>(() =>
+            agent.CaptureRunConfig(HpdAgentConfigSerializer.DeserializeRunConfig(run)!));
+        Assert.Equal(code, error.Code);
+    }
+
+    [Fact]
+    public async Task BuilderConfiguration_ConstructsConfigurableMiddlewareAndRejectsInstances()
+    {
+        await using var agent = await Builder()
+            .WithMiddleware<GlobalLimitMiddleware>(new GlobalLimitConfig { Limit = 9 })
+            .WithToolHarness<ComposedSettingsHarness>(options => options
+                .ConfigureMiddleware<ComposedLimitMiddleware>(new ComposedLimitSettings { Limit = 11 }))
+            .BuildAsync();
+        Assert.Equal(9, agent.Middlewares.OfType<GlobalLimitMiddleware>().Single().Config.AgentDefaults.Limit);
+        Assert.Equal("10:11", await Invoke(agent, agent.CaptureRunConfig(null)));
+
+        var instance = new GlobalLimitMiddleware(new GlobalLimitMiddleware.Unbound());
+        Assert.Throws<InvalidOperationException>(() => Builder().WithMiddleware(instance));
+    }
+
+    private static FunctionExecutionContext Context(Agent agent, AgentRunConfig config)
+    {
+        var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadComposedSettings");
+        var request = MiddlewareTestHelpers.CreateFunctionRequest(tool) with { RunConfig = config };
+        return new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+    }
+
+    private static AgentBuilder Builder(AgentConfig? config = null) => new AgentBuilder(config ?? new())
+        .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        .WithEventComposition(TestEventComposition.Current);
+
+    private static async Task<object?> Invoke(Agent agent, AgentRunConfig config)
+    {
+        var tool = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(Assert.Single(
+            agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadComposedSettings"));
+        var request = MiddlewareTestHelpers.CreateFunctionRequest(tool) with { RunConfig = config };
+        var context = new FunctionExecutionContext(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
+        var arguments = new AIFunctionArguments();
+        using var json = JsonDocument.Parse("{}");
+        arguments.SetJson(json.RootElement.Clone());
+        return await tool.InvokeAsync(arguments, context);
+    }
+}
+
+public sealed record ComposedOwnerSettings
+{
+    [RunOverridable] public int MaxItems { get; init; } = 10;
+}
+
+public sealed record ComposedLimitSettings
+{
+    [RunOverridable] public int Limit { get; init; } = 5;
+    public string FixedMode { get; init; } = "construction";
+}
+
+[Middleware(Identity)]
+public sealed class ComposedLimitMiddleware(IConfig<ComposedLimitSettings> config) : IToolHarnessMiddleware
+{
+    public const string Identity = "composedLimit";
+    public IConfig<ComposedLimitSettings> Config { get; } = config;
+}
+
+[ToolHarnessMiddleware(typeof(ComposedLimitMiddleware))]
+public sealed class ComposedSettingsHarness(IConfig<ComposedOwnerSettings> settings)
+{
+    [AIFunction]
+    public string ReadComposedSettings(FunctionExecutionContext context) =>
+        $"{settings.For(context).MaxItems}:{settings.Middleware<ComposedLimitSettings>(context, ComposedLimitMiddleware.Identity).Limit}";
+}
+
+public sealed record GlobalLimitConfig
+{
+    [RunOverridable] public int Limit { get; init; } = 5;
+    public string Label { get; init; } = "library";
+}
+
+[Middleware(Identity)]
+public sealed class GlobalLimitMiddleware(IConfig<GlobalLimitConfig> config) : IAgentMiddleware
+{
+    public const string Identity = "globalLimit";
+    public IConfig<GlobalLimitConfig> Config { get; } = config;
+
+    /// <summary>A handle the framework did not create, for exercising the instance guard.</summary>
+    public sealed class Unbound : IConfig<GlobalLimitConfig>
+    {
+        public GlobalLimitConfig AgentDefaults => new();
+        public GlobalLimitConfig For(IConfigContext context) => new();
+        public TConfig Middleware<TConfig>(IConfigContext context, string identity) where TConfig : class => throw new NotSupportedException();
+    }
+}

@@ -18,8 +18,8 @@ internal static class ContentRuntime
         AgentContext context,
         CancellationToken cancellationToken)
     {
-        var policy = runConfig.ToolOutputs?.Resolve(context.Config?.ToolOutputs ?? new())
-            ?? context.Config?.ToolOutputs
+        var policy = runConfig.ToolOutputs?.Resolve(context.AgentConfig?.ToolOutputs ?? new())
+            ?? context.AgentConfig?.ToolOutputs
             ?? new ToolOutputConfig();
         var plan = function?.HPDOptions.ContentProjectionPlan;
         if (!policy.Enabled || plan is not { HasOffloads: true })

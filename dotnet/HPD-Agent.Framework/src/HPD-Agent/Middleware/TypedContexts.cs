@@ -46,6 +46,7 @@ public sealed class BeforeMessageTurnContext : HookContext
 
     /// <summary>Gets the agent run options for this turn.</summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     /// <summary>Replaces runtime-context content while preserving authoritative notification policy.</summary>
     /// <param name="index">Zero-based runtime-context message index.</param>
@@ -136,6 +137,7 @@ public sealed class AfterMessageTurnContext : HookContext
     /// Use for logging, metrics, and turn-level decisions based on user context.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     /// <summary>
     /// Token usage accumulated across all LLM iterations in this turn.
@@ -210,6 +212,7 @@ public sealed class BeforeIterationContext : HookContext
     /// Examples: Adapt temperature, filter tools, or access context properties for tenant/user info.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     //
     // CONTROL SIGNALS
@@ -289,6 +292,7 @@ public sealed class BeforeToolExecutionContext : HookContext
     /// Use for permission checks, disabled tool mode, and tool-level validation.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     //
     // CONTROL SIGNALS
@@ -343,6 +347,7 @@ public sealed class AfterIterationContext : HookContext
     /// Use for error tracking, metrics collection, and iteration-level logging with user context.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     //
     // HELPERS
@@ -401,6 +406,7 @@ public sealed class BeforeParallelBatchContext : HookContext
     /// Use for rate limiting, batch-level validation, and parallel execution control based on user tier/context.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     internal BeforeParallelBatchContext(
         AgentContext baseContext,
@@ -475,6 +481,7 @@ public sealed class BeforeFunctionContext : HookContext
     /// Use for permission validation, disabled tool mode, and function-level authorization.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     /// <summary>
     /// Runtime-owned background task registry available to function interception middleware.
@@ -620,6 +627,7 @@ public sealed class AfterFunctionContext : HookContext
     /// Use for audit logging, metrics, and result transformation based on user context.
     /// </summary>
     public AgentRunConfig RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     //
     // HELPERS

@@ -162,11 +162,9 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                     FunctionName = function.Name, Action = invocation?.Action, FunctionCallId = callId,
                     Authority = binding.Authority, Input = input, RunConfig = runConfig, Services = services,
                     RuntimeCapabilities = context.RuntimeCapabilities,
-                    HarnessConfiguration = function.AdditionalProperties?.TryGetValue(
-                        HPDCapabilityMetadata.AdditionalPropertiesKey, out var metadata) == true &&
-                        metadata is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } owner }
-                            ? runConfig.HarnessConfiguration?.ForOwner(owner)
-                            : null
+                    ComponentConfig = runConfig.HarnessConfiguration?.ForOwner(
+                        function.AdditionalProperties?.TryGetValue(HPDCapabilityMetadata.AdditionalPropertiesKey, out var metadata) == true &&
+                        metadata is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } owner } ? owner : null)
                 };
                 evaluation = await policy.EvaluateAsync(input, evaluationContext, cancellationToken).ConfigureAwait(false);
             }

@@ -56,6 +56,219 @@ public class HPDToolSourceGeneratorTests
     }
 
     [Fact]
+    public void HarnessMiddlewareIdentity_AllowsGlobalRegistration()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            [Middleware("harnessOnly")]
+            public sealed class Candidate : IToolHarnessMiddleware { }
+            [ToolHarnessMiddleware(typeof(Candidate))]
+            public partial class Harness { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains("typeof(global::Ns.Candidate)", generated);
+        Assert.Contains("Name: \"harnessOnly\"", generated);
+    }
+
+    [Fact]
+    public void GlobalMiddleware_RequiresExplicitIdentity()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            [Middleware(" ")]
+            public sealed class Candidate : IAgentMiddleware { }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDMW005");
+    }
+
+    [Fact]
+    public void GlobalMiddleware_DuplicateIdentityIsDiagnosed()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            [Middleware("duplicate")]
+            public sealed class First : IAgentMiddleware { }
+            [Middleware("duplicate")]
+            public sealed class Second : IAgentMiddleware { }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDMW004");
+    }
+
+    [Fact]
+    public void MiddlewareSettings_AreSharedByGlobalAndHarnessFactories()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            using System.Text.Json.Serialization;
+            namespace Ns;
+            public sealed record Settings { public int Limit { get; init; } = 10; }
+            [Middleware(Candidate.Identity)]
+            public sealed class Candidate(IConfig<Settings> config) : IAgentMiddleware, IToolHarnessMiddleware
+            {
+                public const string Identity = "candidate";
+            }
+            public sealed record HarnessSettings { public int Retries { get; init; } = 1; }
+            [Collapse("Example", Middlewares = [typeof(Candidate)])]
+            public partial class Harness(IConfig<HarnessSettings> config) { [AIFunction] public string Ping() => "pong"; }
+            [ToolHarnessMiddleware(typeof(Candidate))]
+            public partial class OtherHarness { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, diagnostics) = RunGenerator(source);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        // Both harnesses read the same identity-addressed settings; neither redeclares them.
+        Assert.Equal(2, CountOccurrences(generated, "CreateMiddlewareConfig<global::Ns.Settings>(global::HPD.Agent.Generated.MiddlewareConfig_"));
+        Assert.DoesNotContain("GetHarnessConfiguration<", generated);
+        // Global registry entry plus one descriptor per harness reference one definition.
+        Assert.Equal(3, CountOccurrences(generated, "Config: global::HPD.Agent.Generated.MiddlewareConfig_") +
+            CountOccurrences(generated, "Config = global::HPD.Agent.Generated.MiddlewareConfig_"));
+        // Global construction passes the framework-owned handle.
+        Assert.Contains("CreateWithConfig: handle => new Ns.Candidate((global::HPD.Agent.IConfig<global::Ns.Settings>)handle)", generated);
+        Assert.Contains("new(\"candidate\", typeof(", generated);
+    }
+
+    [Theory]
+    [InlineData("[Collapse(\"Example\", Middlewares = [typeof(Candidate)])]")]
+    [InlineData("[ToolHarnessMiddleware(typeof(Candidate))]")]
+    public void MiddlewareSettings_RequireDeclaredIdentity(string declaration)
+    {
+        var source = $$"""
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns;
+            public sealed record Settings { public int Limit { get; init; } }
+            public sealed class Candidate(IConfig<Settings> config) : IToolHarnessMiddleware { }
+            {{declaration}}
+            public partial class Harness { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, d => d.Id == "HPDCFG002");
+    }
+
+    [Fact]
+    public void MiddlewareSettings_DuplicateIdentityAcrossEagerAndGatedDeclarationsIsDiagnosed()
+    {
+        var source = """
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            using System.Text.Json.Serialization;
+            namespace Ns;
+            public sealed record Settings { public int Limit { get; init; } }
+            [Middleware("shared")]
+            public sealed class First(IConfig<Settings> config) : IToolHarnessMiddleware { }
+            [Middleware("shared")]
+            public sealed class Second(IConfig<Settings> config) : IToolHarnessMiddleware { }
+            [ToolHarnessMiddleware(typeof(First))]
+            [Collapse("Example", Middlewares = [typeof(Second)])]
+            public partial class Harness { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (_, diagnostics) = RunGenerator(source);
+        var error = diagnostics.SingleOrDefault(d => d.Id == "HPDCFG006");
+        Assert.True(error is not null, string.Join(" | ", diagnostics.Select(d => d.Id + ": " + d.GetMessage())));
+        Assert.Contains("shared", error!.GetMessage());
+    }
+
+    [Fact]
+    public void RunOverrides_ExposeOnlyRunSettableSettings()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Ns;
+            public sealed record Paging { public int Size { get; init; } = 10; public int Max { get; init; } = 100; }
+            public sealed record Limits { [RunOverridable] public int Soft { get; init; } = 1; public int Hard { get; init; } = 2; }
+            public sealed record Locked { public int Value { get; init; } = 3; }
+            public sealed record Settings
+            {
+                [RunOverridable] public int MaxRows { get; init; } = 100;
+                public string ConnectionName { get; init; } = "default";
+                [RunOverridable] public Paging Paging { get; init; } = new();
+                public Limits Limits { get; init; } = new();
+                public Locked Locked { get; init; } = new();
+            }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, diagnostics) = RunGenerator(source);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var settings = OverridesBody(generated, "Settings");
+        Assert.Contains("@MaxRows", settings);
+        Assert.Contains("@Paging", settings);
+        Assert.Contains("@Limits", settings);
+        Assert.DoesNotContain("@ConnectionName", settings);
+        Assert.DoesNotContain("@Locked", settings);
+        // A record under a run-settable property is run-settable in full.
+        Assert.Contains("@Size", OverridesBody(generated, "Paging"));
+        Assert.Contains("@Max", OverridesBody(generated, "Paging"));
+        // Otherwise only its marked properties are.
+        Assert.Contains("@Soft", OverridesBody(generated, "Limits"));
+        Assert.DoesNotContain("@Hard", OverridesBody(generated, "Limits"));
+        Assert.DoesNotContain("class LockedOverrides", generated);
+    }
+
+    [Fact]
+    public void RunOverrides_AreNotGeneratedWithoutRunSettableSettings()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Ns;
+            public sealed record Settings { public int MaxRows { get; init; } = 100; }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            """;
+        var (generated, diagnostics) = RunGenerator(source);
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.DoesNotContain("class SettingsOverrides", generated);
+    }
+
+    [Fact]
+    public void RunOverrides_SettingALockedSettingDoesNotCompile()
+    {
+        var source = """
+            using HPD.Agent;
+            namespace Ns;
+            public sealed record Settings
+            {
+                [RunOverridable] public int MaxRows { get; init; } = 100;
+                public string ConnectionName { get; init; } = "default";
+            }
+            public partial class Harness(IConfig<Settings> config) { [AIFunction] public string Ping() => "pong"; }
+            public static class Caller
+            {
+                public static object Allowed() => new SettingsOverrides { MaxRows = 5 };
+                public static object Locked() => new SettingsOverrides { ConnectionName = "other" };
+            }
+            """;
+        var (_, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
+        var error = Assert.Single(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Equal("CS0117", error.Id);
+        Assert.Contains("ConnectionName", error.GetMessage());
+    }
+
+    private static string OverridesBody(string generated, string typeName)
+    {
+        var start = generated.IndexOf($"class {typeName}Overrides ", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{typeName}Overrides was not generated.");
+        var end = generated.IndexOf("ToJson()", start, StringComparison.Ordinal);
+        return generated[start..end];
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0;
+             index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+            count++;
+        return count;
+    }
+
+    [Fact]
     public void GeneratedSubAgentDescriptor_CarriesToolHarnessActivationProvenance()
     {
         var source = """
@@ -385,51 +598,6 @@ namespace TestToolHarnesses
     // ── T047 ─────────────────────────────────────────────────────────────────
     // Config constructors become generated execution-owned descriptors.
     [Fact]
-    public void SourceGen_EmitsExecutionOwnedDescriptor_ForConfigCtorMiddleware()
-    {
-        var source = @"
-using HPD.Agent;
-using HPD.Agent.Middleware;
-using System;
-using System.Text.Json.Serialization;
-
-namespace Ns
-{
-    [ToolHarnessJsonContext(typeof(ConfigCtorJsonContext))]
-    public class MyConfig { }
-
-    [JsonSerializable(typeof(MyConfig))]
-    public partial class ConfigCtorJsonContext : JsonSerializerContext { }
-
-    public class ConfigCtorMiddleware : IToolHarnessMiddleware
-    {
-        public ConfigCtorMiddleware(MyConfig config) { }
-    }
-
-    [Collapse(""ConfigCtor toolharness"", FunctionResult = ""ok"",
-        Middlewares = [typeof(ConfigCtorMiddleware)])]
-    public partial class ConfigCtorToolHarness
-    {
-        [AIFunction]
-        public string Ping() => ""pong"";
-    }
-}
-";
-        var (generatedCode, diagnostics) = RunGenerator(source);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(generatedCode);
-        Assert.Contains("Middleware: new global::HPD.Agent.ToolHarnessMiddlewareDescriptor[]", generatedCode);
-        Assert.Contains("MiddlewareType = typeof(global::Ns.ConfigCtorMiddleware)", generatedCode);
-        Assert.Contains("ToolHarnessMiddlewareActivation.ExecutionOwned", generatedCode);
-        Assert.Contains("ConfigCtorMiddleware(", generatedCode);
-        AssertDoesNotContainGenericRawTextDeserialize(generatedCode, "Ns.MyConfig", "MyConfig");
-        Assert.Contains(
-            "context.GetConfiguration(GetJsonTypeInfo<Ns.MyConfig>(Ns.ConfigCtorJsonContext.Default))",
-            StripGlobalQualifiers(generatedCode));
-    }
-
-    [Fact]
     public void SourceGen_ToolHarnessPlainConfigConstructor_IsRejected()
     {
         var source = @"
@@ -456,7 +624,7 @@ namespace Ns
 
         var diagnostic = Assert.Single(diagnostics, diagnostic => diagnostic.Id == "HPDHIN011");
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.Contains("IHarnessConfig<T>", diagnostic.GetMessage());
+        Assert.Contains("IConfig<T>", diagnostic.GetMessage());
         Assert.NotNull(generatedCode);
         Assert.DoesNotContain("CreateFromConfig", generatedCode);
     }
@@ -614,40 +782,6 @@ namespace Ns
     }
 
     [Fact]
-    public void SourceGen_MiddlewareConfigFactory_UsesJsonTypeInfoLookup()
-    {
-        var source = @"
-using HPD.Agent;
-using HPD.Agent.Middleware;
-using System;
-
-namespace Ns
-{
-    public class StandaloneConfig
-    {
-        public int Limit { get; set; }
-    }
-
-    [Middleware]
-    public class ConfiguredStandaloneMiddleware : IAgentMiddleware
-    {
-        public ConfiguredStandaloneMiddleware(StandaloneConfig config) { }
-    }
-}
-";
-        var (generatedCode, diagnostics) = RunGenerator(source);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-        Assert.NotNull(generatedCode);
-        AssertDoesNotContainGenericRawTextDeserialize(generatedCode, "Ns.StandaloneConfig", "StandaloneConfig");
-        Assert.Contains("JsonSerializer.Deserialize(json, GetJsonTypeInfo<Ns.StandaloneConfig>())", StripGlobalQualifiers(generatedCode));
-        Assert.Contains("No JSON metadata is registered for middleware config type", generatedCode);
-        Assert.Contains("typeof(T).FullName", generatedCode);
-    }
-
-    // ── T048 ─────────────────────────────────────────────────────────────────
-    // Parameterless constructors become generated execution-owned descriptors.
-    [Fact]
     public void SourceGen_EmitsExecutionOwnedDescriptor_ForParameterlessCtorMiddleware()
     {
         var source = @"
@@ -713,107 +847,6 @@ namespace Ns
     }
 
     [Fact]
-    public void SourceGen_Emits_HPDAG0209_WhenMiddlewareConfigHasNoGeneratedJsonContext()
-    {
-        var source = @"
-using HPD.Agent;
-using HPD.Agent.Middleware;
-
-namespace Ns
-{
-    public sealed class SampleOptions { }
-    public sealed class ConfiguredMiddleware : IToolHarnessMiddleware
-    {
-        public ConfiguredMiddleware(SampleOptions config) { }
-    }
-
-    [Collapse(""Configured toolharness"", FunctionResult = ""ok"",
-        Middlewares = [typeof(ConfiguredMiddleware)])]
-    public partial class ConfiguredToolHarness
-    {
-        [AIFunction]
-        public string Ping() => ""pong"";
-    }
-}
-";
-        var (_, diagnostics) = RunGenerator(source);
-
-        Assert.Contains(diagnostics, diagnostic =>
-            diagnostic.Id == "HPDAG0209" && diagnostic.Severity == DiagnosticSeverity.Error);
-    }
-
-    [Fact]
-    public void SourceGen_EmitsBalancedAotConfigFactory_WhenContextContainsMetadata()
-    {
-        var source = @"
-using HPD.Agent;
-using HPD.Agent.Middleware;
-using System.Text.Json.Serialization;
-
-namespace Ns
-{
-    [ToolHarnessJsonContext(typeof(SampleJsonContext))]
-    public sealed class SampleOptions { }
-    [JsonSerializable(typeof(SampleOptions))]
-    public partial class SampleJsonContext : JsonSerializerContext { }
-    public sealed class ConfiguredMiddleware : IToolHarnessMiddleware
-    {
-        public ConfiguredMiddleware(SampleOptions config) { }
-    }
-
-    [Collapse(""Configured toolharness"", FunctionResult = ""ok"",
-        Middlewares = [typeof(ConfiguredMiddleware)])]
-    public partial class ConfiguredToolHarness
-    {
-        [AIFunction]
-        public string Ping() => ""pong"";
-    }
-}
-";
-        var (generatedCode, diagnostics) = RunGenerator(source);
-
-        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        Assert.Contains(
-            "ToolHarnessMiddlewareActivation.ExecutionOwned(new global::Ns.ConfiguredMiddleware(context.GetConfiguration(GetJsonTypeInfo<global::Ns.SampleOptions>(global::Ns.SampleJsonContext.Default))))",
-            generatedCode);
-    }
-
-    [Fact]
-    public void SourceGen_OptionalConfigConstructor_EmitsAotSafeGeneratedDefault()
-    {
-        var source = @"
-using HPD.Agent;
-using HPD.Agent.Middleware;
-using System.Text.Json.Serialization;
-
-namespace Ns
-{
-    [ToolHarnessJsonContext(typeof(OptionalJsonContext))]
-    public sealed class OptionalConfig { }
-    [JsonSerializable(typeof(OptionalConfig))]
-    public partial class OptionalJsonContext : JsonSerializerContext { }
-    public sealed class OptionalMiddleware : IToolHarnessMiddleware
-    {
-        public OptionalMiddleware(OptionalConfig? config = null) { }
-    }
-    [Collapse(""Optional"", Middlewares = [typeof(OptionalMiddleware)])]
-    public partial class OptionalHarness
-    {
-        [AIFunction]
-        public string Ping() => ""pong"";
-    }
-}
-";
-
-        var (generatedCode, diagnostics) = RunGenerator(source);
-
-        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        Assert.Contains(
-            "context.GetConfigurationOrDefault(GetJsonTypeInfo<Ns.OptionalConfig>(Ns.OptionalJsonContext.Default), static () => new Ns.OptionalConfig())",
-            StripGlobalQualifiers(generatedCode));
-    }
-
-    [Fact]
     public void SourceGen_Emits_HPDAG0211_ForAmbiguousExecutionActivationShapes()
     {
         var source = @"
@@ -821,11 +854,12 @@ using HPD.Agent;
 using HPD.Agent.Middleware;
 namespace Ns
 {
-    public sealed class SampleOptions { }
+    public sealed record SampleOptions { }
+    [Middleware(""ambiguous"")]
     public sealed class AmbiguousMiddleware : IToolHarnessMiddleware
     {
         public AmbiguousMiddleware() { }
-        public AmbiguousMiddleware(SampleOptions options) { }
+        public AmbiguousMiddleware(IConfig<SampleOptions> config) { }
     }
     [Collapse(""Ambiguous"", Middlewares = [typeof(AmbiguousMiddleware)])]
     public partial class Harness { [AIFunction] public string Ping() => ""pong""; }
@@ -1201,13 +1235,11 @@ namespace Ns
                 public abstract class ResourceImplementation { }
                 [ToolHarnessAgentResource(typeof(ResourceImplementation))]
                 public interface IResource { }
-                [ToolHarnessJsonContext(typeof(OptionsJsonContext))]
-                public sealed class CandidateOptions { }
-                [JsonSerializable(typeof(CandidateOptions))]
-                public partial class OptionsJsonContext : JsonSerializerContext { }
+                public sealed record CandidateOptions { }
+                [Middleware("candidate")]
                 public sealed class Candidate : IToolHarnessMiddleware
                 {
-                    public Candidate(IResource resource, string workspace, CandidateOptions options) { }
+                    public Candidate(IResource resource, string workspace, IConfig<CandidateOptions> config) { }
                 }
                 [Collapse("Resource", Middlewares = [typeof(Candidate)])]
                 public partial class Harness { [AIFunction] public string Ping() => "pong"; }

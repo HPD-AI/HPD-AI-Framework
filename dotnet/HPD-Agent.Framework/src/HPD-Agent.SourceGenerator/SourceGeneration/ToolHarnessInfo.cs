@@ -200,11 +200,11 @@ internal sealed record ToolHarnessMiddlewareEntry(
     string SimpleName,
     string FullyQualifiedTypeName,
     string? ConfigTypeFqn,
-    string? JsonContextTypeFqn,
     bool ServicesOwned,
     string? AgentResourceTypeFqn = null,
     string? AgentResourceImplementationTypeFqn = null,
     bool RequiresCanonicalWorkspaceIdentity = false,
-    bool ConfigHasGeneratedDefault = false,
-    string? HarnessConfigurationExpression = null);
+    string? HarnessConfigurationExpression = null,
+    string? SettingsDefinitionFqn = null,
+    string? SettingsIdentity = null);
 

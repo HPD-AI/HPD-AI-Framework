@@ -114,6 +114,7 @@ public sealed class ErrorContext : HookContext
     /// Gets the run configuration associated with the failed operation, when available.
     /// </summary>
     public AgentRunConfig? RunConfig { get; }
+    private protected override AgentRunConfig? CapturedRunConfig => RunConfig;
 
     //
     // HELPERS

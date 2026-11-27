@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -47,8 +48,8 @@ public class MiddlewareReference
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The source generator detects constructors with a single config parameter
-    /// and stores the config type. At resolution time, this JsonElement is
+    /// The source generator detects the explicitly marked settings parameter
+    /// and stores the settings type. At resolution time, this JsonElement is
     /// deserialized to that type and passed to the constructor.
     /// </para>
     /// <para>
@@ -100,6 +101,7 @@ public class MiddlewareReferenceConverter : JsonConverter<MiddlewareReference>
         {
             // Rich syntax: { "name": "...", "config": {...} }
             var reference = new MiddlewareReference();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
 
             while (reader.Read())
             {
@@ -109,7 +111,9 @@ public class MiddlewareReferenceConverter : JsonConverter<MiddlewareReference>
                 if (reader.TokenType != JsonTokenType.PropertyName)
                     continue;
 
-                var propertyName = reader.GetString()?.ToLowerInvariant();
+                var propertyName = reader.GetString()!;
+                if (!seen.Add(propertyName))
+                    throw new JsonException($"Duplicate middleware reference property '{propertyName}'.");
                 reader.Read();
 
                 switch (propertyName)
@@ -121,9 +125,7 @@ public class MiddlewareReferenceConverter : JsonConverter<MiddlewareReference>
                         reference.Config = JsonElement.ParseValue(ref reader);
                         break;
                     default:
-                        // Skip unknown properties
-                        reader.Skip();
-                        break;
+                        throw new JsonException($"Unknown middleware reference property '{propertyName}'.");
                 }
             }
 

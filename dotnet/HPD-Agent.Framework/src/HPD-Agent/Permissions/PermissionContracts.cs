@@ -229,7 +229,7 @@ public sealed class PreparedPermissionInput
 }
 
 /// <summary>Provides immutable invocation facts and scoped services to a permission policy.</summary>
-public sealed class PermissionEvaluationContext : IHarnessConfigurationContext
+public sealed class PermissionEvaluationContext : IConfigContext
 {
     /// <summary>Gets the model-facing function name.</summary>
     public required string FunctionName { get; init; }
@@ -246,14 +246,14 @@ public sealed class PermissionEvaluationContext : IHarnessConfigurationContext
     /// <summary>Gets the capabilities resolved for the current turn.</summary>
     public Middleware.IRuntimeCapabilityRegistry? RuntimeCapabilities { get; init; }
     /// <summary>Gets settings for the harness owning the function.</summary>
-    public HarnessConfigurationBinding? HarnessConfiguration { get; init; }
+    public ConfigBinding? ComponentConfig { get; init; }
 
     /// <summary>Gets the effective settings for the harness owning the function, when available.</summary>
-    public T? GetHarnessSettings<T>() where T : class =>
-        HarnessConfiguration is { } binding &&
-        binding.Execution.Values.TryGetValue(binding.Owner, out var value)
-            ? value as T
-            : null;
+    public T? GetHarnessConfig<T>() where T : class => ComponentConfig?.GetOwnerConfig<T>();
+
+    /// <summary>Gets the effective settings of a middleware declared by the owning harness, when available.</summary>
+    public T? GetMiddlewareConfig<T>(string identity) where T : class =>
+        ComponentConfig is { Owner: not null } binding ? binding.GetMiddlewareConfig<T>(identity) : null;
     /// <summary>Gets invocation-scoped services.</summary>
     public required IServiceProvider Services { get; init; }
 }

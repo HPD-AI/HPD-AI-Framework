@@ -165,7 +165,8 @@ public partial class AgentBuilder
                 : (_harnessConfigurationCatalog ??= new(_builtAgentToken)).Bind(
                     factory, config, null, configurationSource);
             var construction = new ToolHarnessConstructionContext(factory.ActivationIdentity,
-                _serviceProvider, dependencies ?? new Dictionary<Type, object>(), _secretResolver, config,
+                _serviceProvider, dependencies ?? new Dictionary<Type, object>(), _secretResolver,
+                factory.Configuration is ComposedHarnessConfigurationContract ? null : config,
                 factory.DependencyDefaults ?? [], _harnessOwnerLifetime, entry?.Handle);
             instance = factory.Activate(construction);
             _harnessOwnerLifetime.Own(instance);
@@ -231,6 +232,9 @@ public partial class AgentBuilder
     /// </summary>
     internal readonly Dictionary<Type, IAgentMiddleware> _middlewareOverrides = new();
 
+    /// <summary>Configurable middleware registered in code with <c>WithMiddleware&lt;T&gt;(config)</c>.</summary>
+    internal readonly List<(Type Type, object Config)> _configuredMiddlewares = [];
+
     /// <summary>
     /// Tracks middleware types that were resolved from config.
     /// Used to detect override vs extend scenarios.
@@ -254,7 +258,7 @@ public partial class AgentBuilder
     /// Middleware catalog loaded from generated MiddlewareRegistry.All.
     /// Starts with the calling assembly's registry and lazily loads additional assemblies.
     /// </summary>
-    internal readonly Dictionary<string, Middleware.MiddlewareFactory> _availableMiddlewares = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string, Middleware.MiddlewareFactory> _availableMiddlewares = new(StringComparer.Ordinal);
 
     //
     // AOT-COMPATIBLE MIDDLEWARE STATE REGISTRY (Phase: Cross-Assembly State Discovery)
@@ -280,14 +284,6 @@ public partial class AgentBuilder
     /// Maps exact owner identity to the portable construction configuration.
     /// </summary>
     internal readonly Dictionary<string, System.Text.Json.JsonElement> _toolharnessConfigs = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Per-toolharness middleware config overrides from <c>ToolHarnessReference.MiddlewareConfigs</c> .
-    /// Maps toolharness name -> (middleware simple type name -> JsonElement config).
-    /// Passed to <see cref="ContainerMiddleware"/> at build time for config-constructor middleware instantiation.
-    /// </summary>
-    internal readonly Dictionary<string, Dictionary<string, System.Text.Json.JsonElement>> _toolharnessMiddlewareConfigs
-        = new(StringComparer.OrdinalIgnoreCase);
 
     // ==========  OpenAPI Support  ==========
 
@@ -439,7 +435,7 @@ public partial class AgentBuilder
             _availableToolHarnesses.Register(factory);
 
         foreach (var factory in middlewares)
-            _availableMiddlewares.TryAdd(factory.Name, factory);
+            RegisterMiddlewareFactory(factory);
 
         foreach (var factory in states)
             _stateFactories.TryAdd(factory.FullyQualifiedName, factory);
@@ -580,7 +576,7 @@ public partial class AgentBuilder
     /// Loads Middlewares from the generated MiddlewareRegistry.All in the specified assembly.
     /// </summary>
     [RequiresUnreferencedCode("Middleware registry lookup via Assembly.GetType requires MiddlewareRegistry type to be preserved during AOT compilation.")]
-    private void LoadMiddlewareRegistryFromAssembly(Assembly assembly)
+    internal void LoadMiddlewareRegistryFromAssembly(Assembly assembly)
     {
         try
         {
@@ -610,9 +606,12 @@ public partial class AgentBuilder
             // Add to dictionary (new middlewares from this assembly)
             foreach (var factory in factories)
             {
-                // Use TryAdd to avoid overwriting if middleware with same name already exists
-                _availableMiddlewares.TryAdd(factory.Name, factory);
+                RegisterMiddlewareFactory(factory);
             }
+        }
+        catch (AgentRunConfigurationException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -620,6 +619,18 @@ public partial class AgentBuilder
             _logger?.CreateLogger<AgentBuilder>()
                 .LogWarning(ex, "Failed to load MiddlewareRegistry.All from assembly {Assembly}", assembly.FullName);
         }
+    }
+
+    private void RegisterMiddlewareFactory(Middleware.MiddlewareFactory factory)
+    {
+        if (_availableMiddlewares.TryGetValue(factory.Name, out var existing))
+        {
+            if (existing.MiddlewareType != factory.MiddlewareType)
+                throw new AgentRunConfigurationException("middleware_identity_conflict", "middlewares",
+                    $"Middleware identity '{factory.Name}' is declared by both '{existing.MiddlewareType.FullName}' and '{factory.MiddlewareType.FullName}'.");
+            return;
+        }
+        _availableMiddlewares.Add(factory.Name, factory);
     }
 
     /// <summary>
@@ -928,14 +939,7 @@ public partial class AgentBuilder
                     ?? throw new AgentRunConfigurationException("HarnessMetadataInvalid", $"toolHarnesses[{index}].metadata",
                         $"Harness '{identity}' metadata cannot be null.");
             }
-            if (reference.MiddlewareConfigs is { Count: > 0 })
-            {
-                if (factory.Middleware?.Any(descriptor => descriptor.ConfigurationType is not null) != true)
-                    throw new AgentRunConfigurationException("HarnessMiddlewareConfigurationNotSupported",
-                        $"toolHarnesses[{index}].middlewareConfigs", $"Harness '{identity}' has no configurable middleware.");
-                _toolharnessMiddlewareConfigs[identity] = reference.MiddlewareConfigs.ToDictionary(
-                    pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
-            }
+
         }
     }
 
@@ -1115,6 +1119,40 @@ public partial class AgentBuilder
         return this;
     }
 
+    /// <summary>Constructs middleware registered with <c>WithMiddleware&lt;T&gt;(config)</c>, after AgentConfig middleware.</summary>
+    private void ResolveConfiguredMiddlewares()
+    {
+        foreach (var (type, config) in _configuredMiddlewares)
+        {
+            LoadMiddlewareRegistryFromAssembly(type.Assembly);
+            var factory = _availableMiddlewares.Values.FirstOrDefault(candidate => candidate.MiddlewareType == type);
+            var path = $"builder.middlewares[{type.Name}]";
+            if (factory?.Config is not { } definition)
+                throw new AgentRunConfigurationException("middleware_config_not_supported", path,
+                    $"Middleware '{type}' does not take IConfig<T>, or has no generated registration.");
+            if (_middlewares.Any(existing => existing.GetType() == type))
+                throw new AgentRunConfigurationException("DuplicateMiddleware", path,
+                    $"Middleware '{definition.Identity}' is registered more than once.");
+            _middlewares.Add(CreateConfiguredMiddleware(factory, definition, null, config, path));
+        }
+    }
+
+    /// <summary>Binds a configurable middleware's agent-level configuration and constructs it with its handle.</summary>
+    private IAgentMiddleware CreateConfiguredMiddleware(Middleware.MiddlewareFactory factory, ConfigDefinition definition,
+        System.Text.Json.JsonElement? document, object? configured, string path)
+    {
+        // A DI registration would be bypassed, because only the framework can supply the configuration handle.
+        if (_serviceProvider?.GetService(typeof(Microsoft.Extensions.DependencyInjection.IServiceProviderIsService))
+                is Microsoft.Extensions.DependencyInjection.IServiceProviderIsService registrations &&
+            registrations.IsService(factory.MiddlewareType))
+            throw new AgentRunConfigurationException("middleware_config_conflict", path,
+                $"Middleware '{definition.Identity}' takes IConfig<T> and is constructed by the framework; remove its DI registration.");
+        var handle = (_harnessConfigurationCatalog ??= new(_builtAgentToken)).BindMiddleware(definition, document, configured, path);
+        return factory.CreateWithConfig?.Invoke(handle)
+            ?? throw new AgentRunConfigurationException("middleware_unresolved", path,
+                $"Middleware '{definition.Identity}' has no generated configuration constructor.");
+    }
+
     /// <summary>
     /// Resolves middlewares from config Middlewares list and adds them to _middlewares.
     /// Implements Config = Base, Builder = Override/Extend pattern:
@@ -1143,7 +1181,7 @@ public partial class AgentBuilder
                     "middleware_not_found",
                     path,
                     $"Middleware '{middlewareRef.Name}' is not registered. " +
-                    "Ensure the package containing it is loaded and the class has [Middleware] and implements IAgentMiddleware.");
+                    "Ensure the package is loaded and the middleware declares its identity.");
                 logger?.LogError(error, "Configured middleware {Name} was not found in the generated registry.", middlewareRef.Name);
                 failures.Add(error);
                 continue;
@@ -1152,8 +1190,16 @@ public partial class AgentBuilder
             var middlewareType = factory.MiddlewareType;
 
             // Check if builder has an override for this type
-            if (_middlewareOverrides.TryGetValue(middlewareType, out var overrideInstance))
+            var overrideInstance = _middlewareOverrides.GetValueOrDefault(middlewareType)
+                ?? _middlewares.FirstOrDefault(middleware => middleware.GetType() == middlewareType);
+            if (overrideInstance is not null)
             {
+                if (middlewareRef.Config.HasValue)
+                {
+                    failures.Add(new AgentRunConfigurationException("middleware_config_conflict", path + ".config",
+                        $"Middleware '{middlewareRef.Name}' has both configuration and a builder override."));
+                    continue;
+                }
                 // Builder override takes precedence
                 if (!_middlewares.Any(m => m.GetType() == middlewareType))
                 {
@@ -1169,28 +1215,20 @@ public partial class AgentBuilder
             {
                 IAgentMiddleware? instance = null;
 
-                // 1. Try DI first (supports constructor injection for complex middlewares)
-                if (_serviceProvider != null)
+                if (factory.Config is { } definition)
                 {
-                    instance = _serviceProvider.GetService(middlewareType) as IAgentMiddleware;
-                    if (instance != null)
-                    {
-                        logger?.LogDebug("Middleware '{Name}' resolved from DI", middlewareRef.Name);
-                    }
+                    // Configurable middleware is always framework-constructed with its configuration handle.
+                    instance = CreateConfiguredMiddleware(factory, definition, middlewareRef.Config, null, path);
+                    logger?.LogDebug("Middleware '{Name}' constructed with its configuration", middlewareRef.Name);
                 }
-
-                // 2. Try config-based instantiation (if config provided and factory supports it)
-                if (instance == null && middlewareRef.Config.HasValue && factory.CreateFromConfig != null)
+                else
                 {
-                    instance = factory.CreateFromConfig(middlewareRef.Config.Value);
-                    logger?.LogDebug("Middleware '{Name}' instantiated from config", middlewareRef.Name);
-                }
-
-                // 3. Fall back to parameterless constructor (AOT-safe, no Activator.CreateInstance!)
-                if (instance == null && factory.CreateInstance != null)
-                {
-                    instance = factory.CreateInstance();
-                    logger?.LogDebug("Middleware '{Name}' instantiated with parameterless constructor", middlewareRef.Name);
+                    if (middlewareRef.Config.HasValue)
+                        throw new AgentRunConfigurationException("middleware_config_not_supported", path + ".config",
+                            $"Middleware '{middlewareRef.Name}' does not take configuration.");
+                    if (_serviceProvider != null)
+                        instance = _serviceProvider.GetService(middlewareType) as IAgentMiddleware;
+                    instance ??= factory.CreateInstance?.Invoke();
                 }
 
                 if (instance != null)
@@ -1221,6 +1259,10 @@ public partial class AgentBuilder
                     failures.Add(error);
                 }
             }
+            catch (AgentRunConfigurationException ex)
+            {
+                failures.Add(ex);
+            }
             catch (Exception ex)
             {
                 var error = new AgentRunConfigurationException(
@@ -1243,23 +1285,6 @@ public partial class AgentBuilder
                 string.Join(" ", failures.Select(static failure => $"{failure.Path}={failure.Code}: {failure.Message}")),
                 innerException: new AggregateException(failures));
         }
-    }
-
-    /// <summary>
-    /// Resolves a middleware factory by name from the source-generated registry.
-    /// Returns the MiddlewareFactory if found, or null if not in registry.
-    /// </summary>
-    private Middleware.MiddlewareFactory? ResolveMiddlewareFactory(string name)
-    {
-        // Try exact match first
-        if (_availableMiddlewares.TryGetValue(name, out var factory))
-            return factory;
-
-        // Try with "Middleware" suffix
-        if (_availableMiddlewares.TryGetValue($"{name}Middleware", out factory))
-            return factory;
-
-        return null;
     }
 
     /// <summary>
@@ -2258,6 +2283,7 @@ public partial class AgentBuilder
         // Resolve config middlewares before auto-middleware registration
         // This enables Config = Base, Builder = Override/Extend pattern
         ResolveConfigMiddlewares();
+        ResolveConfiguredMiddlewares();
 
         ActivateRegisteredFeatures();
         RegisterAutoMiddleware(buildData);
@@ -2939,7 +2965,6 @@ public partial class AgentBuilder
                     buildData.MergedOptions.Tools,
                     selectedHarnessCatalog,
                     _toolHarnessMiddlewareOverrides,
-                    _toolharnessMiddlewareConfigs,
                     _logger?.CreateLogger<ToolHarnessExecutionMiddleware>());
             }
         }
@@ -4117,7 +4142,24 @@ public static class AgentBuilderMiddlewareExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(middleware);
+        var type = middleware.GetType();
+        builder.LoadMiddlewareRegistryFromAssembly(type.Assembly);
+        if (builder._availableMiddlewares.Values.Any(factory => factory.MiddlewareType == type && factory.Config is not null))
+            throw new InvalidOperationException(
+                $"Middleware '{type}' takes IConfig<T>, so the framework must construct it. " +
+                $"Register it with WithMiddleware<{type.Name}>(config) or AgentConfig.Middlewares.");
         builder._middlewares.Add(middleware);
+        return builder;
+    }
+
+    /// <summary>Adds a configurable middleware, constructed by the framework with <paramref name="config"/>.</summary>
+    public static AgentBuilder WithMiddleware<T>(this AgentBuilder builder, object config) where T : Middleware.IAgentMiddleware
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(config);
+        if (builder._configuredMiddlewares.Any(entry => entry.Type == typeof(T)))
+            throw new InvalidOperationException($"Middleware '{typeof(T)}' configuration has already been supplied.");
+        builder._configuredMiddlewares.Add((typeof(T), config));
         return builder;
     }
 
@@ -5270,6 +5312,40 @@ public static class AgentBuilderToolHarnessExtensions
         AutoRegisterDependenciesFromFactory(builder, factory);
     }
 
+    /// <summary>Merges builder-supplied middleware configuration into the harness's composed configuration.</summary>
+    private static void ApplyBuilderMiddlewareConfigs(AgentBuilder builder, ToolHarnessFactory factory, IToolMetadata? context,
+        IReadOnlyDictionary<Type, object> configs)
+    {
+        if (factory.Configuration is not ComposedHarnessConfigurationContract composed)
+            throw new InvalidOperationException($"Harness '{factory.ActivationIdentity}' declares no configurable middleware.");
+        var entries = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (middlewareType, config) in configs)
+        {
+            var definitions = (factory.Middleware ?? []).Concat(factory.EagerMiddleware ?? [])
+                .Where(descriptor => descriptor.MiddlewareType == middlewareType && descriptor.Config is not null)
+                .Select(descriptor => descriptor.Config!).ToArray();
+            if (definitions.Length != 1)
+                throw new InvalidOperationException(
+                    $"Harness '{factory.ActivationIdentity}' does not declare configurable middleware '{middlewareType}'.");
+            var definition = definitions[0];
+            definition.Contract.Validate(config);
+            entries.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+            {
+                ["name"] = definition.Identity,
+                ["config"] = System.Text.Json.Nodes.JsonNode.Parse(definition.Contract.Encode(config).GetRawText())
+            });
+        }
+        var reference = RegisterBuilderToolHarness(builder, factory, context);
+        var baseline = composed.Encode(composed.CreateDefaults());
+        if (reference.Config is { } existing)
+            baseline = composed.Merge(baseline, existing, false, "config");
+        var patch = System.Text.Json.JsonSerializer.SerializeToElement(
+            new System.Text.Json.Nodes.JsonObject { ["middlewares"] = entries }, HPDJsonContext.Default.JsonObject);
+        var merged = composed.Merge(baseline, patch, false, "config");
+        composed.Validate(composed.Decode(merged));
+        reference.Config = merged.Clone();
+    }
+
     private static ToolHarnessReference RegisterBuilderToolHarness(
         AgentBuilder builder,
         ToolHarnessFactory factory,
@@ -5370,11 +5446,25 @@ public static class AgentBuilderToolHarnessExtensions
         {
             var contract = registeredFactory.Configuration ?? throw new InvalidOperationException(
                 $"Harness '{registeredFactory.ActivationIdentity}' has no generated settings contract.");
-            var captured = contract.Decode(contract.Encode(options.Configuration));
-            contract.Validate(captured);
             var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            reference.Config = contract.Encode(captured).Clone();
+            if (contract is ComposedHarnessConfigurationContract composed)
+            {
+                var baseline = composed.Encode(composed.CreateDefaults());
+                if (reference.Config is { } existing)
+                    baseline = composed.Merge(baseline, existing, false, "config");
+                var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), false, "config");
+                composed.Validate(composed.Decode(merged));
+                reference.Config = merged.Clone();
+            }
+            else
+            {
+                var captured = contract.Decode(contract.Encode(options.Configuration));
+                contract.Validate(captured);
+                reference.Config = contract.Encode(captured).Clone();
+            }
         }
+        if (options.MiddlewareConfigs.Count > 0)
+            ApplyBuilderMiddlewareConfigs(builder, registeredFactory, context, options.MiddlewareConfigs);
         if (options.Dependencies.Count > 0)
             builder._harnessDependencies.Add(registeredFactory.ActivationIdentity,
                 new Dictionary<Type, object>(options.Dependencies));

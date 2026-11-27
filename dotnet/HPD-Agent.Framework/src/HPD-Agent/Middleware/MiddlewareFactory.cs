@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace HPD.Agent.Middleware;
 
 /// <summary>
@@ -42,25 +40,15 @@ public record MiddlewareFactory(
     /// </summary>
     Func<IAgentMiddleware>? CreateInstance,
 
-    // ========== CONFIG-BASED INSTANTIATION ==========
-
     /// <summary>
-    /// Type of the config constructor parameter, if detected.
-    /// Example: typeof(RateLimitConfig) for RateLimitMiddleware(RateLimitConfig config).
-    /// Null if middleware has no config constructor.
+    /// Whether this middleware requires DI (no parameterless or configuration constructor).
+    /// When true, the creation delegates are null and the instance comes from the service provider.
     /// </summary>
-    Type? ConfigType = null,
+    bool RequiresDI = false,
 
-    /// <summary>
-    /// Delegate to create a middleware instance from JSON config.
-    /// Example: json => new RateLimitMiddleware(json.Deserialize&lt;RateLimitConfig&gt;()!)
-    /// Null if middleware has no config constructor.
-    /// </summary>
-    Func<JsonElement, IAgentMiddleware>? CreateFromConfig = null,
+    /// <summary>The generated configuration definition, when the middleware takes <see cref="IConfig{T}"/>.</summary>
+    ConfigDefinition? Config = null,
 
-    /// <summary>
-    /// Whether this middleware requires DI (no parameterless or config constructor).
-    /// When true, CreateInstance and CreateFromConfig are null - must use ServiceProvider.
-    /// </summary>
-    bool RequiresDI = false
+    /// <summary>Creates the middleware with its framework-owned configuration handle.</summary>
+    Func<object, IAgentMiddleware>? CreateWithConfig = null
 );

@@ -23,8 +23,14 @@ namespace HPD.Agent.Middleware;
 /// <item>  Easier testing - mock only the properties that matter for each hook</item>
 /// </list>
 /// </remarks>
-public abstract class HookContext
+public abstract class HookContext : IConfigContext
 {
+    /// <summary>Gets the configuration captured for this hook's run; components read it through <see cref="IConfig{T}"/>.</summary>
+    public ConfigBinding? ComponentConfig => CapturedRunConfig?.HarnessConfiguration?.ForOwner(null);
+
+    /// <summary>The run configuration this hook belongs to, when the hook is run-scoped.</summary>
+    private protected virtual AgentRunConfig? CapturedRunConfig => null;
+
     /// <summary>
     /// The underlying agent context (shared across all hooks).
     /// </summary>
@@ -59,7 +65,7 @@ public abstract class HookContext
     /// <summary>
     /// Agent configuration for middleware that needs agent-level client-family defaults.
     /// </summary>
-    public AgentConfig? Config => Base.Config;
+    public AgentConfig? AgentConfig => Base.AgentConfig;
 
     internal AgentRuntimeOptions? RuntimeOptions => Base.RuntimeOptions;
 

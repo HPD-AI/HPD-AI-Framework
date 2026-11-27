@@ -14,7 +14,6 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
     private readonly IReadOnlyDictionary<string, ToolHarnessFactory> _factories;
     private readonly IReadOnlyDictionary<string, int> _registrationOrder;
     private readonly IReadOnlyDictionary<string, Dictionary<Type, ToolHarnessMiddlewareFactory>>? _middlewareOverrides;
-    private readonly IReadOnlyDictionary<string, Dictionary<string, JsonElement>>? _middlewareConfigs;
     private readonly ILogger<ToolHarnessExecutionMiddleware>? _logger;
     private Dictionary<string, string> _itemToToolHarnessMap;
     private Dictionary<string, IReadOnlyList<string>> _revealedFunctions;
@@ -23,14 +22,12 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
         IList<AITool> initialTools,
         IReadOnlyDictionary<string, ToolHarnessFactory> factories,
         IReadOnlyDictionary<string, Dictionary<Type, ToolHarnessMiddlewareFactory>>? middlewareOverrides = null,
-        IReadOnlyDictionary<string, Dictionary<string, JsonElement>>? middlewareConfigs = null,
         ILogger<ToolHarnessExecutionMiddleware>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(initialTools);
         ArgumentNullException.ThrowIfNull(factories);
         _factories = factories;
         _middlewareOverrides = middlewareOverrides;
-        _middlewareConfigs = middlewareConfigs;
         _logger = logger;
         _registrationOrder = factories.Values
             .SelectMany(static (factory, ordinal) => new[]
@@ -296,7 +293,7 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
                 cancellationToken).ConfigureAwait(false);
         }
 
-        if (context.Base.Config?.Collapsing is { Enabled: false }) return;
+        if (context.Base.AgentConfig?.Collapsing is { Enabled: false }) return;
         var state = context.GetMiddlewareState<ContainerMiddlewareState>();
         if (state is null) return;
 
@@ -469,34 +466,12 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
         ToolHarnessFactory harness,
         AgentRunConfig runConfig)
     {
-        var configs = new Dictionary<Type, JsonElement>();
-        if (_middlewareConfigs is not null &&
-            (_middlewareConfigs.TryGetValue(harness.ActivationIdentity, out var configured) ||
-             _middlewareConfigs.TryGetValue(harness.Name, out configured)))
-        {
-            foreach (var descriptor in harness.Middleware ?? [])
-            {
-                if (descriptor.ConfigurationType is null) continue;
-                var match = configured.FirstOrDefault(pair =>
-                    descriptor.MiddlewareType.Name.Equals(pair.Key, StringComparison.OrdinalIgnoreCase) ||
-                    descriptor.MiddlewareType.FullName?.EndsWith(pair.Key, StringComparison.OrdinalIgnoreCase) == true);
-                if (string.IsNullOrEmpty(match.Key)) continue;
-                if (descriptor.UsesHarnessConfiguration)
-                    throw new AgentRunConfigurationException(
-                        "HarnessConfigurationConflict",
-                        "middlewareConfigs." + match.Key,
-                        "Configure this middleware through its owning harness settings section.");
-                configs[descriptor.ConfigurationType] = match.Value;
-            }
-        }
-
         return new ToolHarnessActivationContext(
             harness.ActivationIdentity,
             context.ThreadExecutionId ?? context.State.RunId,
             context.Services,
             runConfig,
             agentResources: context.AgentResources,
-            configuration: configs,
             sessionId: context.Session?.Id,
             threadId: context.Thread?.Id,
             canonicalWorkspaceIdentity: context.CanonicalWorkspaceIdentity);

@@ -249,7 +249,7 @@ public sealed class ReadFileTests : IDisposable
             toolharnessName: "CodingToolHarness",
             resultMetadata: request.ResultMetadata);
         await new EnvironmentContextMiddleware(
-            new EnvironmentContextConfig())
+            FixedConfig.Of(new EnvironmentContextConfig()))
             .AfterFunctionAsync(after, CancellationToken.None);
         return after.Result?.ToString() ?? string.Empty;
     }

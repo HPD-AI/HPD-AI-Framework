@@ -10,6 +10,7 @@ using Microsoft.Extensions.AI;
 namespace HPDOS.ToolHarnesses.Middleware;
 
 /// <summary>Coordinates Coding ToolHarness file operations with an Agent-owned workspace language-server service.</summary>
+[Middleware("coding.languageServer")]
 public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAsyncDisposable
 {
     private const int MaxOpenDocumentBytes = 1024 * 1024;
@@ -22,7 +23,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         "WriteFile"
     };
 
-    private readonly LanguageServerOptions _options;
+    private readonly IConfig<LanguageServerSettings>? _config;
+    private LanguageServerOptions? _options;
     private readonly ILanguageServerWorkspaceRegistry? _workspaceRegistry;
     private readonly object _leaseGate = new();
     private readonly LanguageServerDiagnosticFormatter _formatter;
@@ -31,12 +33,12 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     /// <summary>Creates execution-owned middleware for the resolved runtime workspace.</summary>
     /// <param name="workspaceRegistry">The registry owned by the built Agent.</param>
-    /// <param name="options">The generated middleware configuration.</param>
+    /// <param name="config">The middleware configuration.</param>
     public CodingLanguageServerMiddleware(
         ILanguageServerWorkspaceRegistry workspaceRegistry,
-        [HarnessConfigurationSection(nameof(CodingHarnessConfig.LanguageServer), nameof(LanguageServerSettings.ToRuntime))] LanguageServerOptions options)
+        IConfig<LanguageServerSettings> config)
     {
-        _options = options;
+        _config = config;
         _workspaceRegistry = workspaceRegistry;
         _formatter = new LanguageServerDiagnosticFormatter();
     }
@@ -52,6 +54,12 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         _formatter = new LanguageServerDiagnosticFormatter();
     }
 
+    // An execution-owned instance sees one run, so its runtime options are resolved once from the first hook.
+    private LanguageServerOptions Options => _options
+        ?? throw new InvalidOperationException("Language-server options are resolved by the first hook of the execution.");
+
+    private void EnsureOptions(IConfigContext context) => _options ??= _config!.For(context).ToRuntime();
+
     private sealed class BorrowedWorkspaceLease(ILanguageServerService service) : ILanguageServerWorkspaceLease
     {
         public ILanguageServerService Service { get; } = service;
@@ -60,7 +68,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled || !_options.Feedback.Enabled)
+        EnsureOptions(context);
+        if (!Options.Enabled || !Options.Feedback.Enabled)
             return Task.CompletedTask;
 
         var state = context.GetMiddlewareState<LanguageServerState>();
@@ -70,7 +79,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
         var feedback = _formatter.FormatIterationFeedback(
             pending.Select(item => item.DiagnosticSet).ToArray(),
-            _options.Feedback);
+            Options.Feedback);
 
         if (!string.IsNullOrWhiteSpace(feedback))
         {
@@ -97,7 +106,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         BeforeFunctionContext context,
         CancellationToken cancellationToken)
     {
-        if (!_options.Enabled || !IsObservedCodingFunction(context.ToolHarnessName, context.Function))
+        EnsureOptions(context);
+        if (!Options.Enabled || !IsObservedCodingFunction(context.ToolHarnessName, context.Function))
             return;
 
         if (_workspaceRegistry is { } registry)
@@ -109,7 +119,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             lock (_leaseGate)
             {
                 _workspaceLease ??= registry.Acquire(
-                    $"{process.BindingId:N}/{workspace.Content.Value}", _options);
+                    $"{process.BindingId:N}/{workspace.Content.Value}", Options);
             }
             await LanguageServerService.ConfigureRuntimeAsync(process, workspace, cancellationToken)
                 .ConfigureAwait(false);
@@ -145,7 +155,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     public async Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled || !context.IsSuccess || _workspaceLease is null)
+        EnsureOptions(context);
+        if (!Options.Enabled || !context.IsSuccess || _workspaceLease is null)
             return;
 
         if (!context.ResultMetadata.TryGet<ReadFileSnapshot>(
@@ -167,7 +178,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     public Task AfterIterationAsync(AfterIterationContext context, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled)
+        EnsureOptions(context);
+        if (!Options.Enabled)
             return Task.CompletedTask;
 
         context.UpdateMiddlewareState<LanguageServerState>(state =>
@@ -196,7 +208,8 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     public Task AfterMessageTurnAsync(AfterMessageTurnContext context, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled)
+        EnsureOptions(context);
+        if (!Options.Enabled)
             return Task.CompletedTask;
 
         context.UpdateMiddlewareState<LanguageServerState>(state => state with
@@ -560,7 +573,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             resolution.Path,
             mutation.ToolName,
             diagnostics,
-            _options.Feedback);
+            Options.Feedback);
 
         if (!string.IsNullOrWhiteSpace(formatted))
             context.Result = AppendToResult(context.Result, formatted);
@@ -613,7 +626,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                 {
                     ServerId = status.ServerId,
                     Root = status.Root,
-                    ConfigVersion = _options.ConfigVersion,
+                    ConfigVersion = Options.ConfigVersion,
                     Reason = status.Message,
                     LastAttemptedAt = DateTimeOffset.UtcNow
                 };

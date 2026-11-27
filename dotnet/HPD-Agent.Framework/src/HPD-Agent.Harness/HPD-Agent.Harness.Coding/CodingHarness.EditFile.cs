@@ -25,7 +25,7 @@ public partial class CodingToolHarness
         try
         {
             var harnessConfig = _config.For(context);
-            harnessConfig.ValidateSettings();
+            harnessConfig.Validate();
             var editConfig = harnessConfig.EditFile;
             var mutationConfig = harnessConfig.Files;
             var argumentError = ValidateEditArguments(

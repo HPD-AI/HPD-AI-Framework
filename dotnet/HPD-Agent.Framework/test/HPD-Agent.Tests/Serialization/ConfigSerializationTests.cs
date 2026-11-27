@@ -161,6 +161,15 @@ public class ConfigSerializationTests
     }
 
     [Fact]
+    public void ToolHarnessReference_RejectsRemovedMiddlewareConfigs()
+    {
+        const string json = """{"name":"DatabaseHarness","middlewareConfigs":{"RateLimit":{}}}""";
+
+        var error = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ToolHarnessReference>(json));
+        Assert.Contains("Unknown harness reference property 'middlewareConfigs'", error.Message);
+    }
+
+    [Fact]
     public void MiddlewareReference_SimpleString_RoundTrip()
     {
         // Arrange

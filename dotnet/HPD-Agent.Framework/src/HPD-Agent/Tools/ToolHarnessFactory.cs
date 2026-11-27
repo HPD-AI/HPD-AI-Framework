@@ -189,7 +189,7 @@ public record ToolHarnessFactory(
 
     /// <summary>Generated owner-local defaults; external DI graphs remain opaque.</summary>
     IReadOnlyList<ToolHarnessDependency>? DependencyDefaults = null,
-    HarnessConfigurationContract? Configuration = null,
+    ConfigContract? Configuration = null,
 
     /// <summary>Delegate to serialize supported typed metadata without reflection.</summary>
     Func<IToolMetadata, JsonElement>? SerializeMetadata = null,

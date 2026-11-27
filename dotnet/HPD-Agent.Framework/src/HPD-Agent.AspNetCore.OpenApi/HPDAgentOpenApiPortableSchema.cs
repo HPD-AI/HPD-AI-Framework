@@ -153,12 +153,7 @@ internal static class HPDAgentOpenApiPortableSchema
                             Items = StringSchema()
                         },
                         ["config"] = JsonObjectSchema(),
-                        ["metadata"] = JsonObjectSchema(),
-                        ["middlewareConfigs"] = new OpenApiSchema
-                        {
-                            Type = JsonSchemaType.Object,
-                            AdditionalProperties = JsonObjectSchema()
-                        }
+                        ["metadata"] = JsonObjectSchema()
                     },
                     Required = new HashSet<string>(StringComparer.Ordinal) { "name" }
                 }

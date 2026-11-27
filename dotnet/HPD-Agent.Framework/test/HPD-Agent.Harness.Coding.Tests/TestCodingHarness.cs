@@ -11,7 +11,7 @@ namespace HPD.Agent.ToolHarness.Coding.Tests;
 /// Supplies an explicit logical workspace for legacy direct tool tests whose
 /// call sites predate the required Agent execution context.
 /// </summary>
-internal sealed class TestCodingHarness(IHarnessConfig<CodingHarnessConfig> config) : CodingToolHarness(config)
+internal sealed class TestCodingHarness(IConfig<CodingHarnessConfig> config) : CodingToolHarness(config)
 {
     public new Task<string> ListDirectory(
         string path,

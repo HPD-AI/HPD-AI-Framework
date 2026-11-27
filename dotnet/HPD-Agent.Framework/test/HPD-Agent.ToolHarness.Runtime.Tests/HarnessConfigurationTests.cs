@@ -356,21 +356,21 @@ public sealed record HarnessNestedSettings
 {
     public string Label { get; init; } = "library";
 }
-public sealed record HarnessTestSettings : IHarnessSettingsValidator
+public sealed record HarnessTestSettings : IConfigValidator
 {
-    [HarnessRunSetting] public int MaxItems { get; init; } = 10;
-    [HarnessRunSetting] public HarnessNestedSettings Nested { get; init; } = new();
+    [RunOverridable] public int MaxItems { get; init; } = 10;
+    [RunOverridable] public HarnessNestedSettings Nested { get; init; } = new();
     public string Destination { get; init; } = "host";
-    public void ValidateSettings()
+    public void Validate()
     {
         if (MaxItems < 1) throw new AgentRunConfigurationException("invalid_test_settings", "config.maxItems", "Must be positive.");
     }
 }
-public sealed class HandleCapture { public IHarnessConfig<HarnessTestSettings>? Handle { get; set; } }
+public sealed class HandleCapture { public IConfig<HarnessTestSettings>? Handle { get; set; } }
 public sealed class ConfiguredHarness
 {
-    private readonly IHarnessConfig<HarnessTestSettings> _settings;
-    public ConfiguredHarness(IHarnessConfig<HarnessTestSettings> settings, HandleCapture? capture = null)
+    private readonly IConfig<HarnessTestSettings> _settings;
+    public ConfiguredHarness(IConfig<HarnessTestSettings> settings, HandleCapture? capture = null)
     {
         _settings = settings;
         if (capture is not null) capture.Handle = settings;

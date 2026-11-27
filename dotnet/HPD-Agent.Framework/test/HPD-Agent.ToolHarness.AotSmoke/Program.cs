@@ -14,16 +14,21 @@ if (!ValidationMetadataRoundTrips())
     return 2;
 if (!SubAgentHarnessOverridesRoundTrip())
     return 3;
+if (!InvalidMiddlewareSettingsAreRejected())
+    return 4;
 
 var harnessClient = new HarnessClient();
 var runConfig = new AgentRunConfig();
 runConfig.Harnesses.For<DerivedExecutionHarness>().Override(
     new ExternalExecutionSettingsOverrides { Value = 42 });
+runConfig.Harnesses.For<DerivedExecutionHarness>().Middleware<AotSharedMiddleware>().Override(
+    new AotMiddlewareSettingsOverrides { Limit = 42, Mode = AotMiddlewareMode.Strict, URLValue = "harness" });
 
 await using (var agent = await new AgentBuilder(new AgentConfig
     {
         Name = "cross-assembly-toolharness-aot",
-        MaxAgenticIterations = 5
+        MaxAgenticIterations = 5,
+        Middlewares = [new() { Name = nameof(AotSharedMiddleware), Config = JsonDocument.Parse("{\"limit\":60,\"mode\":\"Strict\",\"uRLValue\":\"global\"}").RootElement.Clone() }]
     })
     .WithChatClient(harnessClient)
     .WithEventComposition(CoreAgentEventComposition.Instance)
@@ -43,7 +48,9 @@ await using (var agent = await new AgentBuilder(new AgentConfig
     });
 }
 
-var success = ExternalExecutionMiddleware.CreatedCount == 1 &&
+var success = AotSharedMiddleware.Observed.Contains((60, AotMiddlewareMode.Strict, "global")) &&
+    AotSharedMiddleware.Observed.Contains((42, AotMiddlewareMode.Strict, "harness")) &&
+    ExternalExecutionMiddleware.CreatedCount == 1 &&
     ExternalExecutionMiddleware.ActivatedCount == 1 &&
     ExternalExecutionMiddleware.DisposedCount == 1 &&
     ExternalEagerMiddleware.ActivatedCount == 1 &&
@@ -60,6 +67,19 @@ if (!success)
         $"configured={ExternalExecutionHarness.LastConfiguredValue} read={harnessClient.ContentReadText ?? "<null>"}");
 }
 return success ? 0 : 1;
+
+static bool InvalidMiddlewareSettingsAreRejected()
+{
+    var factory = HPD.Agent.Generated.MiddlewareRegistry.All.Single(value => value.MiddlewareType == typeof(AotSharedMiddleware));
+    foreach (var json in new[] { "{\"mode\":1}", "{\"mode\":\"Unknown\"}", "{\"alternateName\":\"bad\"}", "{\"limit\":1,\"limit\":2}" })
+    {
+        using var document = JsonDocument.Parse(json);
+        var contract = (ConfigContract<AotMiddlewareSettings>)factory.Config!.Contract;
+        try { ConfigJson.DecodePatch(contract, document.RootElement, "config"); return false; }
+        catch (AgentRunConfigurationException) { }
+    }
+    return true;
+}
 
 static bool ValidationMetadataRoundTrips()
 {

@@ -195,7 +195,7 @@ public sealed class EnvironmentContextMiddlewareTests
     [Fact]
     public async Task BeforeIterationAsync_InsertsEnvironmentContextAfterSystemMessages()
     {
-        var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+        var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
         var messages = new List<ChatMessage>
         {
             new(ChatRole.System, "system one"),
@@ -228,7 +228,7 @@ public sealed class EnvironmentContextMiddlewareTests
         try
         {
             Directory.SetCurrentDirectory(sourceDirectory);
-            var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+            var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
             var messages = new List<ChatMessage> { new(ChatRole.User, "hello") };
             var agentContext = CreateAgentContext();
             agentContext.RuntimeCapabilities.Set(TestRuntimeWorkspace.Create(selectedWorkspace, rootId: "default"));
@@ -253,7 +253,7 @@ public sealed class EnvironmentContextMiddlewareTests
     [Fact]
     public async Task BeforeIterationAsync_DoesNotInjectAgainWhenCwdIsUnchanged()
     {
-        var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+        var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
         var agentContext = CreateAgentContext();
 
         var firstMessages = new List<ChatMessage> { new(ChatRole.User, "first") };
@@ -284,7 +284,7 @@ public sealed class EnvironmentContextMiddlewareTests
 
         try
         {
-            var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+            var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
             var agentContext = CreateAgentContext();
 
             agentContext.RuntimeCapabilities.Set(TestRuntimeWorkspace.Create(firstDirectory, rootId: "first"));
@@ -312,7 +312,7 @@ public sealed class EnvironmentContextMiddlewareTests
     [Fact]
     public async Task BeforeIterationAsync_StoresLastContextInMiddlewareState()
     {
-        var middleware = new EnvironmentContextMiddleware(new EnvironmentContextConfig());
+        var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
         var messages = new List<ChatMessage> { new(ChatRole.User, "hello") };
         var context = CreateBeforeIterationContext(messages);
 

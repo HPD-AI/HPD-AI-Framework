@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace HPD.Agent;
 
-/// <summary>Small AOT-safe primitives used by library-generated settings codecs.</summary>
-public static class HarnessConfigJson
+/// <summary>Small AOT-safe primitives used by library-generated configuration codecs.</summary>
+public static class ConfigJson
 {
     public static JsonElement Encode(Action<Utf8JsonWriter> write)
     {
@@ -19,8 +19,18 @@ public static class HarnessConfigJson
         try { return read(); }
         catch (Exception ex) when (ex is JsonException or FormatException or OverflowException or InvalidOperationException or KeyNotFoundException
             && ex is not AgentRunConfigurationException)
-        { throw new AgentRunConfigurationException("HarnessConfigInvalidValue", path, "Value does not match the generated settings contract."); }
+        { throw new AgentRunConfigurationException("HarnessConfigInvalidValue", path, "Value does not match the generated configuration contract."); }
     }
+    /// <summary>Applies a configuration patch to generated defaults and validates the result.</summary>
+    public static T DecodePatch<T>(ConfigContract<T> contract, JsonElement patch, string path) where T : class
+    {
+        var defaults = contract.CreateDefaults();
+        var merged = contract.Merge(contract.Encode(defaults), patch, false, path);
+        var result = (T)contract.Decode(merged);
+        contract.Validate(result);
+        return result;
+    }
+
     public static void Object(JsonElement value, string[] names, string path)
     {
         if (value.ValueKind != JsonValueKind.Object)

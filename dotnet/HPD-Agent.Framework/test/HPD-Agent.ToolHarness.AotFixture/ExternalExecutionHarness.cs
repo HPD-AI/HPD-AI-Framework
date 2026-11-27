@@ -7,7 +7,7 @@ namespace HPD.Agent.ToolHarness.AotFixture;
 
 public sealed record ExternalExecutionSettings
 {
-    [HarnessRunSetting]
+    [RunOverridable]
     public int Value { get; init; } = 1;
 }
 
@@ -15,8 +15,8 @@ public sealed record ExternalExecutionSettings
     "Cross-assembly Native AOT harness",
     SystemPrompt = "Use the configured AOT harness value.",
     FunctionResult = "expanded",
-    Middlewares = [typeof(ExternalExecutionMiddleware)])]
-public partial class ExternalExecutionHarness(IHarnessConfig<ExternalExecutionSettings> configuration)
+    Middlewares = [typeof(ExternalExecutionMiddleware), typeof(AotSharedMiddleware)])]
+public partial class ExternalExecutionHarness(IConfig<ExternalExecutionSettings> configuration)
 {
     static ExternalExecutionHarness()
     {
@@ -62,7 +62,7 @@ public sealed record AotOffloadResult(
 public partial class AotToolOutputJsonContext : JsonSerializerContext;
 
 public sealed partial class DerivedExecutionHarness(
-    IHarnessConfig<ExternalExecutionSettings> configuration)
+    IConfig<ExternalExecutionSettings> configuration)
     : ExternalExecutionHarness(configuration)
 {
     [AIFunction]
@@ -143,5 +143,30 @@ public sealed class ExternalEagerMiddleware : IToolHarnessMiddleware
     {
         Interlocked.Increment(ref _deactivated);
         return ValueTask.CompletedTask;
+    }
+}
+
+public enum AotMiddlewareMode { Normal, Strict }
+
+public sealed record AotMiddlewareSettings
+{
+    [RunOverridable] public int Limit { get; init; } = 10;
+    [RunOverridable] public AotMiddlewareMode Mode { get; init; } = AotMiddlewareMode.Normal;
+    [JsonPropertyName("alternateName")]
+    [RunOverridable] public string URLValue { get; init; } = "default";
+}
+
+[Middleware("AotSharedMiddleware")]
+public sealed class AotSharedMiddleware : IAgentMiddleware, IToolHarnessMiddleware
+{
+    public static readonly System.Collections.Concurrent.ConcurrentBag<(int Limit, AotMiddlewareMode Mode, string Url)> Observed = new();
+    private readonly IConfig<AotMiddlewareSettings> _config;
+    public AotSharedMiddleware(IConfig<AotMiddlewareSettings> config) => _config = config;
+
+    public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken cancellationToken)
+    {
+        var current = _config.For(context);
+        Observed.Add((current.Limit, current.Mode, current.URLValue));
+        return Task.CompletedTask;
     }
 }

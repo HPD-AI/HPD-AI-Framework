@@ -221,7 +221,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains("functions", toolHarnessObject.Properties!.Keys);
         Assert.Contains("config", toolHarnessObject.Properties.Keys);
         Assert.Contains("metadata", toolHarnessObject.Properties.Keys);
-        Assert.Contains("middlewareConfigs", toolHarnessObject.Properties.Keys);
+        Assert.DoesNotContain("middlewareConfigs", toolHarnessObject.Properties.Keys);
 
         var middlewareContract = Assert.IsType<OpenApiSchema>(
             document.Components.Schemas["MiddlewareReference"]);

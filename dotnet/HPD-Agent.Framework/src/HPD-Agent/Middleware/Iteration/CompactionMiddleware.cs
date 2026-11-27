@@ -155,7 +155,7 @@ public sealed class CompactionMiddleware : IAgentMiddleware
         return await resolver.ResolveAsync(
             new AgentChatClientResolutionRequest
             {
-                AgentConfig = context.Config
+                AgentConfig = context.AgentConfig
                     ?? throw new InvalidOperationException("Agent configuration is not available."),
                 RunConfig = context switch
                 {

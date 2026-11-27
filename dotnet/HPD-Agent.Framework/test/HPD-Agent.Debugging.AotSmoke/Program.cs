@@ -417,9 +417,15 @@ return root.GetProperty("program").GetString() == "/workspace/app.py" &&
     : 2;
 
 internal sealed class StaticCodingHarnessConfig(CodingHarnessConfig value)
-    : IHarnessConfig<CodingHarnessConfig>
+    : IConfig<CodingHarnessConfig>
 {
     public CodingHarnessConfig AgentDefaults => value;
 
-    public CodingHarnessConfig For(IHarnessConfigurationContext context) => value;
+    public CodingHarnessConfig For(IConfigContext context) => value;
+
+    public TSettings Middleware<TSettings>(IConfigContext context, string identity) where TSettings : class =>
+        identity == global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextMiddleware.Identity &&
+        new global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextConfig() is TSettings settings
+            ? settings
+            : throw new InvalidOperationException($"No test settings for middleware '{identity}'.");
 }

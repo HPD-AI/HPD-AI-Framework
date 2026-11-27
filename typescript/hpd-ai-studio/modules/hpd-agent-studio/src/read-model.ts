@@ -99,7 +99,7 @@ export interface ToolHarnessProjection {
     readonly type: string;
     readonly activation: string;
     readonly ownership: string;
-    readonly usesHarnessConfiguration: boolean;
+    readonly configIdentity: string | null;
     readonly requiresCanonicalWorkspaceIdentity: boolean;
     readonly configurationType: string | null;
   }[];
@@ -946,7 +946,7 @@ function readMiddleware(value: unknown): ToolHarnessProjection['middleware'] {
     type: text(item.type),
     activation: text(item.activation) || 'unknown',
     ownership: text(item.ownership) || 'unknown',
-    usesHarnessConfiguration: item.usesHarnessConfiguration === true,
+    configIdentity: typeof item.configIdentity === 'string' ? item.configIdentity : null,
     requiresCanonicalWorkspaceIdentity: item.requiresCanonicalWorkspaceIdentity === true,
     configurationType: text(item.configurationType) || null
   }];

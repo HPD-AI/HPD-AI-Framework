@@ -14,7 +14,6 @@ namespace HPDOS.ToolHarnesses.Middleware;
 /// <summary>
 /// Config for <see cref="EnvironmentContextMiddleware"/>.
 /// </summary>
-[ToolHarnessJsonContext(typeof(global::CodingToolHarnessJsonContext))]
 public sealed record EnvironmentContextConfig
 {
     public string? ShellExecutableOverride { get; init; }
@@ -27,11 +26,15 @@ public sealed record EnvironmentContextConfig
 /// <summary>
 /// ToolHarness-scoped middleware that tells the model where the coding toolharness is running.
 /// </summary>
+[Middleware(Identity)]
 public sealed class EnvironmentContextMiddleware : IToolHarnessMiddleware
 {
-    private readonly EnvironmentContextConfig _config;
+    /// <summary>Stable configuration identity.</summary>
+    public const string Identity = "coding.environment";
 
-    public EnvironmentContextMiddleware([HarnessConfigurationSection(nameof(CodingHarnessConfig.Environment))] EnvironmentContextConfig config)
+    private readonly IConfig<EnvironmentContextConfig> _config;
+
+    public EnvironmentContextMiddleware(IConfig<EnvironmentContextConfig> config)
     {
         _config = config;
     }
@@ -40,7 +43,7 @@ public sealed class EnvironmentContextMiddleware : IToolHarnessMiddleware
     {
         context.RuntimeCapabilities.TryGet<RuntimeWorkspaceBinding>(out var workspace);
         context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var process);
-        var environmentContext = EnvironmentContext.ForExecution(process, _config);
+        var environmentContext = EnvironmentContext.ForExecution(process, _config.For(context));
         var environmentInstructions = environmentContext.SerializeToXml(workspace);
         var state = context.GetMiddlewareState<EnvironmentContextState>();
         if (state?.LastSerializedContext == environmentInstructions)

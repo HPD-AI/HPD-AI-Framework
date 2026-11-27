@@ -36,7 +36,7 @@ public partial class CodingToolHarness
                     "No Environment workspace binding is available for WriteFile.");
             }
             var harnessConfig = _config.For(context);
-            harnessConfig.ValidateSettings();
+            harnessConfig.Validate();
             var fileConfig = harnessConfig.Files;
             return await WriteWorkspaceFileAsync(
                 workspace,

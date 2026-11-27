@@ -35,7 +35,7 @@ public sealed class AgentRuntimeContext :
 
     public string AgentName { get; }
     public string? AgentId { get; }
-    public AgentConfig Config { get; }
+    public AgentConfig AgentConfig { get; }
     internal AgentRuntimeOptions RuntimeOptions { get; }
     public AgentRunConfig? RunConfig { get; }
     public AgentClientSet? ClientSet { get; }
@@ -75,7 +75,7 @@ public sealed class AgentRuntimeContext :
     {
         AgentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
         AgentId = agentId;
-        Config = config ?? throw new ArgumentNullException(nameof(config));
+        AgentConfig = config ?? throw new ArgumentNullException(nameof(config));
         RuntimeOptions = runtimeOptions ?? throw new ArgumentNullException(nameof(runtimeOptions));
         Services = services;
         EventCoordinator = eventCoordinator ?? throw new ArgumentNullException(nameof(eventCoordinator));
@@ -327,7 +327,7 @@ public abstract class RuntimeHookContext
 
     public string AgentName => Base.AgentName;
     public string? AgentId => Base.AgentId;
-    public AgentConfig Config => Base.Config;
+    public AgentConfig AgentConfig => Base.AgentConfig;
     internal AgentRuntimeOptions RuntimeOptions => Base.RuntimeOptions;
     public AgentRunConfig? RunConfig => Base.RunConfig;
     public AgentClientSet? ClientSet => Base.ClientSet;

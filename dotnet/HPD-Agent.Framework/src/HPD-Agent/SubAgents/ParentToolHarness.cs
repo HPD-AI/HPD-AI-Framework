@@ -132,10 +132,10 @@ internal sealed class ParentCommunicationMiddleware : IAgentMiddleware
         await ParentQuestions.AddPendingContextAsync(context, cancellationToken).ConfigureAwait(false);
         if (context.Options.Tools is null) return;
         var parentEnabled = context.RunConfig.EnableParentCommunication
-            ?? context.Config?.EnableParentCommunication
+            ?? context.AgentConfig?.EnableParentCommunication
             ?? false;
         var userQuestionsEnabled = context.RunConfig.AllowUserQuestions
-            ?? context.Config?.AllowUserQuestions
+            ?? context.AgentConfig?.AllowUserQuestions
             ?? false;
         var eligible = parentEnabled &&
             context.RuntimeOptions?.SessionStore is { } store && context.ThreadExecutionId is { } execution &&

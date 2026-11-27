@@ -505,15 +505,22 @@ public sealed class HostContainersSandboxAdapterTests
     }
 
     private sealed class TestHarnessConfig
-        : IHarnessConfig<CodingHarnessConfig>
+        : IConfig<CodingHarnessConfig>
     {
         private readonly CodingHarnessConfig _value = new();
 
         public CodingHarnessConfig AgentDefaults => _value;
 
         public CodingHarnessConfig For(
-            IHarnessConfigurationContext context) =>
+            IConfigContext context) =>
             _value;
+
+        public TSettings Middleware<TSettings>(
+            IConfigContext context, string identity) where TSettings : class =>
+            identity == global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextMiddleware.Identity &&
+            new global::HPDOS.ToolHarnesses.Middleware.EnvironmentContextConfig() is TSettings settings
+                ? settings
+                : throw new InvalidOperationException($"No test settings for middleware '{identity}'.");
     }
 
     private static async Task<string> CreateFakeDockerAsync(

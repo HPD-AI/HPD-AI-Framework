@@ -28,11 +28,23 @@ public sealed class ToolHarnessOptions
     internal readonly Dictionary<Type, ToolHarnessMiddlewareFactory> MiddlewareOverrides = [];
     internal readonly Dictionary<Type, object> Dependencies = [];
     internal object? Configuration;
-    public ToolHarnessOptions Configure<T>(T settings) where T : class
+    internal readonly Dictionary<Type, object> MiddlewareConfigs = [];
+
+    /// <summary>Supplies the harness's own configuration, replacing serialized harness-owned fields.</summary>
+    public ToolHarnessOptions Configure<T>(T config) where T : class
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        if (Configuration is not null) throw new InvalidOperationException("Harness settings have already been supplied.");
-        Configuration = settings;
+        ArgumentNullException.ThrowIfNull(config);
+        if (Configuration is not null) throw new InvalidOperationException("Harness configuration has already been supplied.");
+        Configuration = config;
+        return this;
+    }
+
+    /// <summary>Supplies the configuration of a middleware this harness declares.</summary>
+    public ToolHarnessOptions ConfigureMiddleware<TMiddleware>(object config) where TMiddleware : IToolHarnessMiddleware
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (!MiddlewareConfigs.TryAdd(typeof(TMiddleware), config))
+            throw new InvalidOperationException($"Middleware '{typeof(TMiddleware)}' configuration has already been supplied.");
         return this;
     }
 

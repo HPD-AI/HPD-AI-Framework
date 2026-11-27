@@ -566,11 +566,11 @@ public class SubAgentRuntimeTests
 
 public sealed record SubAgentHarnessSettings
 {
-    [HarnessRunSetting]
+    [RunOverridable]
     public int MaxItems { get; init; } = 10;
 }
 
-public sealed class SubAgentConfiguredHarness(IHarnessConfig<SubAgentHarnessSettings> settings)
+public sealed class SubAgentConfiguredHarness(IConfig<SubAgentHarnessSettings> settings)
 {
     [AIFunction]
     public string ReadSubAgentSetting(FunctionExecutionContext context)

@@ -4,16 +4,14 @@ using HPD.Agent;
 using HPDOS.ToolHarnesses.Middleware;
 
 /// <summary>Portable, deeply immutable settings for the complete coding capability.</summary>
-public record CodingHarnessConfig : IHarnessSettingsValidator
+public record CodingHarnessConfig : IConfigValidator
 {
-    [HarnessRunSetting] public ExecuteCommandOptions Commands { get; init; } = new();
-    [HarnessRunSetting] public GlobSearchOptions Glob { get; init; } = new();
-    [HarnessRunSetting] public EditFileConfig EditFile { get; init; } = new();
-    [HarnessRunSetting] public FileMutationConfig Files { get; init; } = new();
-    public EnvironmentContextConfig Environment { get; init; } = new();
-    public LanguageServerSettings LanguageServer { get; init; } = new();
+    [RunOverridable] public ExecuteCommandOptions Commands { get; init; } = new();
+    [RunOverridable] public GlobSearchOptions Glob { get; init; } = new();
+    [RunOverridable] public EditFileConfig EditFile { get; init; } = new();
+    [RunOverridable] public FileMutationConfig Files { get; init; } = new();
 
-    public void ValidateSettings()
+    public void Validate()
     {
         if (Glob.MaxTraversalEntries < 1 || Glob.TraversalTimeoutMilliseconds < 1)
             throw new AgentRunConfigurationException("CodingGlobSettingsInvalid", "config.glob", "Traversal limits must be positive.");

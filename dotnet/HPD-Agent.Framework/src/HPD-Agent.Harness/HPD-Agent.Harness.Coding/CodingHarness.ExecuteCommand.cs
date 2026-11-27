@@ -212,7 +212,7 @@ public partial class CodingToolHarness
                 $"Active background command limit exceeded for this session ({commandOptions.MaxActiveBackgroundCommands})."));
         }
 
-        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.For(context).Environment);
+        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
         var baseCommand = GetBaseCommand(request.Command);
         var category = DetectCommandCategory(baseCommand, request.Command);
         var processSpec = CreateProcessInvocationSpec(
@@ -383,7 +383,7 @@ public partial class CodingToolHarness
         bool allowSandboxCapabilityRetry = true)
     {
         var commandOptions = _config.For(context).Commands;
-        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.For(context).Environment);
+        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
         var baseCommand = GetBaseCommand(request.Command);
         var category = DetectCommandCategory(baseCommand, request.Command);
         var processSpec = CreateProcessInvocationSpec(

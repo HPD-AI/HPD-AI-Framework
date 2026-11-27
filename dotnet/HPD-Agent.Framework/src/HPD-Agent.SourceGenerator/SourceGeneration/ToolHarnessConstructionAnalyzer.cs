@@ -279,7 +279,7 @@ internal static class ToolHarnessConstructionAnalyzer
             return $"Type '{parameter.Type.ToDisplayString()}' is not accessible to generated code.";
 
         if (parameter.Type is INamedTypeSymbol named &&
-            named.OriginalDefinition.ToDisplayString() == "HPD.Agent.IHarnessConfig<T>")
+            named.OriginalDefinition.ToDisplayString() == "HPD.Agent.IConfig<T>")
         {
             var configuration = named.TypeArguments[0];
             if (!configuration.IsReferenceType ||
@@ -292,7 +292,7 @@ internal static class ToolHarnessConstructionAnalyzer
         }
 
         if (parameter.Type.Name.EndsWith("Config", StringComparison.Ordinal))
-            return "Plain configuration constructor parameters are not supported. Use IHarnessConfig<T>.";
+            return "Plain configuration constructor parameters are not supported. Use IConfig<T>.";
 
         if (parameter.IsOptional)
             return null;
@@ -305,7 +305,7 @@ internal static class ToolHarnessConstructionAnalyzer
     {
         var type = parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (parameter.Type is INamedTypeSymbol named &&
-            named.OriginalDefinition.ToDisplayString() == "HPD.Agent.IHarnessConfig<T>")
+            named.OriginalDefinition.ToDisplayString() == "HPD.Agent.IConfig<T>")
         {
             var configuration = named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             return new(parameter, ToolHarnessConstructorParameterKind.HarnessConfiguration,

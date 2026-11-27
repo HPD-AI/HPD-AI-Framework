@@ -94,7 +94,7 @@ public sealed class AgentContext
     /// <summary>
     /// Agent configuration for middleware that needs agent-level client-family defaults.
     /// </summary>
-    public AgentConfig? Config => _config;
+    public AgentConfig? AgentConfig => _config;
 
     /// <summary>
     /// Host-owned agent runtime state.

@@ -101,6 +101,15 @@ public class MiddlewareSerializationTests
 
     #endregion
 
+    [Theory]
+    [InlineData("{\"name\":\"one\",\"name\":\"two\"}")]
+    [InlineData("{\"name\":\"one\",\"unknown\":true}")]
+    [InlineData("{\"Name\":\"one\"}")]
+    public void MiddlewareReference_RejectsDuplicateOrUnknownProperties(string json)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<MiddlewareReference>(json));
+    }
+
     #region MiddlewareFactory Tests
 
     [Fact]
@@ -122,33 +131,19 @@ public class MiddlewareSerializationTests
     }
 
     [Fact]
-    public void MiddlewareFactory_CreateFromConfig_ReturnsConfiguredMiddleware()
+    public void MiddlewareFactory_CreateWithConfig_ConstructsWithTheConfigurationHandle()
     {
-        // Arrange
-        var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var expected = new TestMiddlewareConfig { MaxRetries = 5, Enabled = true };
         var factory = new MiddlewareFactory(
             Name: "ConfigurableMiddleware",
             MiddlewareType: typeof(ConfigurableTestMiddleware),
-            CreateInstance: () => new ConfigurableTestMiddleware(new TestMiddlewareConfig()),
-            ConfigType: typeof(TestMiddlewareConfig),
-            CreateFromConfig: json =>
-            {
-                var config = JsonSerializer.Deserialize<TestMiddlewareConfig>(json.GetRawText(), jsonOptions)!;
-                return new ConfigurableTestMiddleware(config);
-            }
-        );
+            CreateInstance: null,
+            CreateWithConfig: handle => new ConfigurableTestMiddleware(((IConfig<TestMiddlewareConfig>)handle).AgentDefaults));
 
-        var configJson = JsonDocument.Parse("""{"MaxRetries": 5, "Enabled": true}""").RootElement;
+        var instance = factory.CreateWithConfig!(new MiddlewareConfigHandle<TestMiddlewareConfig>(new object(), "configurable", expected));
 
-        // Act
-        var instance = factory.CreateFromConfig!(configJson);
-
-        // Assert
-        Assert.NotNull(instance);
-        Assert.IsType<ConfigurableTestMiddleware>(instance);
-        var configuredInstance = (ConfigurableTestMiddleware)instance;
-        Assert.Equal(5, configuredInstance.Config.MaxRetries);
-        Assert.True(configuredInstance.Config.Enabled);
+        var configured = Assert.IsType<ConfigurableTestMiddleware>(instance);
+        Assert.Same(expected, configured.Config);
     }
 
     [Fact]
@@ -165,23 +160,6 @@ public class MiddlewareSerializationTests
         // Assert
         Assert.True(factory.RequiresDI);
         Assert.Null(factory.CreateInstance);
-    }
-
-    [Fact]
-    public void MiddlewareFactory_ConfigType_IsSet()
-    {
-        // Arrange
-        var factory = new MiddlewareFactory(
-            Name: "ConfigurableMiddleware",
-            MiddlewareType: typeof(ConfigurableTestMiddleware),
-            CreateInstance: () => new ConfigurableTestMiddleware(new TestMiddlewareConfig()),
-            ConfigType: typeof(TestMiddlewareConfig),
-            CreateFromConfig: json => new ConfigurableTestMiddleware(
-                JsonSerializer.Deserialize<TestMiddlewareConfig>(json.GetRawText())!)
-        );
-
-        // Assert
-        Assert.Equal(typeof(TestMiddlewareConfig), factory.ConfigType);
     }
 
     #endregion

@@ -85,9 +85,9 @@ public sealed class FunctionExecutionPermission
 /// Function bodies may use runtime services, but live state mutation belongs to
 /// scheduler-owned middleware phases.
 /// </remarks>
-public sealed class FunctionExecutionContext : IHarnessConfigurationContext
+public sealed class FunctionExecutionContext : IConfigContext
 {
-    public HarnessConfigurationBinding? HarnessConfiguration { get; private init; }
+    public ConfigBinding? ComponentConfig { get; private init; }
 
     private readonly AgentLoopState _stateSnapshot;
     private readonly AgentChatClientHandle? _effectiveChatClient;
@@ -127,9 +127,9 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         };
         _stateSnapshot = request.State;
         RunConfig = request.RunConfig;
-        if (request.Function.AdditionalProperties?.TryGetValue(HPDCapabilityMetadata.AdditionalPropertiesKey, out var descriptor) == true &&
-            descriptor is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } owner })
-            HarnessConfiguration = request.RunConfig.HarnessConfiguration?.ForOwner(owner);
+        var owner = request.Function.AdditionalProperties?.TryGetValue(HPDCapabilityMetadata.AdditionalPropertiesKey, out var descriptor) == true &&
+            descriptor is HPDCapabilityMetadata { OwnerHarnessIdentity: { Length: > 0 } harness } ? harness : null;
+        ComponentConfig = request.RunConfig.HarnessConfiguration?.ForOwner(owner);
         SubAgentRunConfigs = request.SubAgentRunConfigs;
         InvocationMode = request.InvocationMode;
         Permission = new FunctionExecutionPermission(request.PermissionRequired, request.PermissionGrant);
@@ -144,7 +144,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         _parentAgentMetadata = hookContext.GetParentAgentMetadata();
         _parentSessionStore = hookContext.Session?.Store;
         _parentAgentStore = hookContext.GetParentAgentStore();
-        _parentConfig = hookContext.Config;
+        _parentConfig = hookContext.AgentConfig;
         _eventComposition = hookContext.EventComposition;
         _clientSet = hookContext.Base.ClientSet;
         _providerComposition = hookContext.Base.ChatClientResolver?.Composition
@@ -165,7 +165,7 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
         Permission = source.Permission;
         _stateSnapshot = source._stateSnapshot;
         RunConfig = source.RunConfig;
-        HarnessConfiguration = source.HarnessConfiguration;
+        ComponentConfig = source.ComponentConfig;
         SubAgentRunConfigs = source.SubAgentRunConfigs;
         ResultMetadata = new ToolResultMetadata();
         EventCoordinator = source.EventCoordinator;

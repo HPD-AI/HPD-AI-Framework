@@ -9,6 +9,7 @@ using HPD.Agent.Security;
 using HPD.Agent.Serialization;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
+using HPDOS.ToolHarnesses.Middleware;
 using HPD.Events;
 using Microsoft.Extensions.AI;
 
@@ -468,7 +469,8 @@ internal static class ExecuteCommandPermissionRuleValidator
         ExecuteCommandPermissionPlan current,
         RuntimeWorkspaceBinding? workspace,
         RuntimeProcessExecutionBinding? process,
-        CodingHarnessConfig config)
+        CodingHarnessConfig config,
+        EnvironmentContextConfig environment)
     {
         if (rule.Workspace != current.Workspace || string.IsNullOrEmpty(current.Workspace.ContentId))
             return ExecuteCommandPermissionRuleValidationResult.Failure("workspace_scope_mismatch");
@@ -501,7 +503,7 @@ internal static class ExecuteCommandPermissionRuleValidator
                     ["workingDirectory"] = $"@{current.Workspace.RootId}/{current.Workspace.RelativeWorkingDirectory}"
                 }
             },
-            workspace, process, config.Commands, config.Environment);
+            workspace, process, config.Commands, environment);
 
         return rule.MatchKind switch
         {

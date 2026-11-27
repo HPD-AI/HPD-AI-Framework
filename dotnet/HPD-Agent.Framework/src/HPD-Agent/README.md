@@ -276,7 +276,7 @@ handlers that do not require runtime C# compilation.
 ## ToolHarness construction
 
 ToolHarnesses have exactly one public constructor and one generated activation
-path. Harness settings use `IHarnessConfig<T>`; constructor dependencies are
+path. Harness settings use `IConfig<T>`; constructor dependencies are
 Agent-scoped services. Invalid constructor shapes and dependency defaults fail
 compilation with `HPDHIN009` through `HPDHIN013`.
 

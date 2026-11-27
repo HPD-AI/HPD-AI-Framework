@@ -71,7 +71,7 @@ public class ToolHarnessReference
     /// <remarks>
     /// <para>
     /// The source generator binds this payload through the owner's
-    /// <c>IHarnessConfig&lt;T&gt;</c> construction contract.
+    /// <c>IConfig&lt;T&gt;</c> construction contract.
     /// </para>
     /// <para>
     /// <b>Example:</b>
@@ -106,25 +106,6 @@ public class ToolHarnessReference
     /// </para>
     /// </remarks>
     public JsonElement? Metadata { get; set; }
-
-    /// <summary>
-    /// Per-middleware config overrides for toolharness-scoped middleware with config-constructor factories
-    /// . Keys are middleware simple type names (e.g. <c>"DbRateLimitMiddleware"</c>);
-    /// values are raw JSON objects passed to the generated config-constructor factory delegate.
-    /// Ignored when the ToolHarness has no matching generated middleware configuration descriptor.
-    /// </summary>
-    /// <remarks>
-    /// <b>Example:</b>
-    /// <code>
-    /// {
-    ///   "name": "DatabaseToolHarness",
-    ///   "middlewareConfigs": {
-    ///     "DbRateLimitMiddleware": { "requestsPerMinute": 20 }
-    ///   }
-    /// }
-    /// </code>
-    /// </remarks>
-    public Dictionary<string, JsonElement>? MiddlewareConfigs { get; set; }
 
     /// <summary>
     /// Implicit conversion from string for simple syntax support.
@@ -194,9 +175,6 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
                     case "metadata":
                         reference.Metadata = JsonElement.ParseValue(ref reader);
                         break;
-                    case "middlewareConfigs":
-                        reference.MiddlewareConfigs = ReadJsonElementDictionary(ref reader);
-                        break;
                     default:
                         throw new JsonException($"Unknown harness reference property '{propertyName}'.");
                 }
@@ -215,7 +193,7 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
     public override void Write(Utf8JsonWriter writer, ToolHarnessReference value, JsonSerializerOptions options)
     {
         // Use simple syntax if only name is set
-        if (value.Functions == null && !value.Config.HasValue && !value.Metadata.HasValue && value.MiddlewareConfigs == null)
+        if (value.Functions == null && !value.Config.HasValue && !value.Metadata.HasValue)
         {
             writer.WriteStringValue(value.Name);
             return;
@@ -243,12 +221,6 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
             value.Metadata.Value.WriteTo(writer);
         }
 
-        if (value.MiddlewareConfigs != null)
-        {
-            writer.WritePropertyName("middlewareConfigs");
-            WriteJsonElementDictionary(writer, value.MiddlewareConfigs);
-        }
-
         writer.WriteEndObject();
     }
 
@@ -272,28 +244,6 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
         throw new JsonException("Unexpected end of JSON while reading function names.");
     }
 
-    private static Dictionary<string, JsonElement> ReadJsonElementDictionary(ref Utf8JsonReader reader)
-    {
-        if (reader.TokenType != JsonTokenType.StartObject)
-            throw new JsonException("Expected an object for middleware configs.");
-
-        var values = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-        while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                return values;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException("Expected a middleware config property name.");
-
-            var name = reader.GetString() ?? string.Empty;
-            reader.Read();
-            values[name] = JsonElement.ParseValue(ref reader);
-        }
-
-        throw new JsonException("Unexpected end of JSON while reading middleware configs.");
-    }
-
     private static void WriteStringList(Utf8JsonWriter writer, IEnumerable<string> values)
     {
         writer.WriteStartArray();
@@ -302,14 +252,4 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
         writer.WriteEndArray();
     }
 
-    private static void WriteJsonElementDictionary(Utf8JsonWriter writer, IReadOnlyDictionary<string, JsonElement> values)
-    {
-        writer.WriteStartObject();
-        foreach (var (key, value) in values)
-        {
-            writer.WritePropertyName(key);
-            value.WriteTo(writer);
-        }
-        writer.WriteEndObject();
-    }
 }

@@ -145,6 +145,9 @@ public class AgentRunConfig
     /// <summary>Portable overrides for already registered harnesses.</summary>
     public List<HarnessRunOverride> Harnesses { get; set; } = [];
 
+    /// <summary>Portable overrides for already registered global middleware, addressed by identity.</summary>
+    public List<MiddlewareRunOverride> Middlewares { get; set; } = [];
+
     /// <summary>Gets or sets per-run native tool-output behavior overrides.</summary>
     public ToolOutputRunPolicy? ToolOutputs { get; set; }
 

@@ -6,6 +6,7 @@ namespace HPD.Agent;
 internal sealed class ToolHarnessCatalog : IReadOnlyDictionary<string, ToolHarnessFactory>
 {
     private readonly Dictionary<string, ToolHarnessFactory> _identities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ToolHarnessFactory> _originals = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, ToolHarnessFactory> _types = [];
     private readonly Dictionary<string, HashSet<string>> _aliases = new(StringComparer.OrdinalIgnoreCase);
 
@@ -15,7 +16,8 @@ internal sealed class ToolHarnessCatalog : IReadOnlyDictionary<string, ToolHarne
         var identity = factory.ActivationIdentity;
         if (_identities.TryGetValue(identity, out var existing))
         {
-            if (!ReferenceEquals(existing, factory) && !existing.Equals(factory))
+            var original = _originals[identity];
+            if (!ReferenceEquals(original, factory) && !original.Equals(factory) && !existing.Equals(factory))
                 throw new InvalidOperationException($"Conflicting ToolHarness registrations for identity '{identity}'.");
             return;
         }
@@ -23,6 +25,13 @@ internal sealed class ToolHarnessCatalog : IReadOnlyDictionary<string, ToolHarne
             throw new InvalidOperationException(
                 $"ToolHarness type '{factory.ToolHarnessType}' has conflicting identities '{existing.ActivationIdentity}' and '{identity}'.");
 
+        var originalFactory = factory;
+        var middlewareSettings = (factory.Middleware ?? []).Concat(factory.EagerMiddleware ?? [])
+            .Select(descriptor => descriptor.Config).OfType<ConfigDefinition>().ToArray();
+        if (middlewareSettings.Length > 0 && factory.Configuration is not ComposedHarnessConfigurationContract)
+            factory = factory with { Configuration = new ComposedHarnessConfigurationContract(factory.Configuration, middlewareSettings) };
+
+        _originals.Add(identity, originalFactory);
         _identities.Add(identity, factory);
         _types.Add(factory.ToolHarnessType, factory);
         if (!_aliases.TryGetValue(factory.Name, out var aliases))

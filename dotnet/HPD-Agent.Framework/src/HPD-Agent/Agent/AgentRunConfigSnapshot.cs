@@ -12,6 +12,7 @@ internal static class AgentRunConfigSnapshot
     internal static IReadOnlySet<string> CapturedPropertyNames { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         nameof(AgentRunConfig.Harnesses),
+        nameof(AgentRunConfig.Middlewares),
         nameof(AgentRunConfig.ToolOutputs),
         nameof(AgentRunConfig.HarnessOverrideLayers),
         nameof(AgentRunConfig.HarnessOverridePath),
@@ -84,6 +85,7 @@ internal static class AgentRunConfigSnapshot
             Target = target ?? SubAgentTarget.All,
             ClientInheritance = clientInheritance ?? new AgentClientInheritance(),
             Harnesses = core.Harnesses.Select(static value => value.Capture()).ToList(),
+            Middlewares = core.Middlewares.Select(static value => value.Capture()).ToList(),
             ToolOutputs = core.ToolOutputs,
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
             HarnessOverridePath = core.HarnessOverridePath,
@@ -111,6 +113,7 @@ internal static class AgentRunConfigSnapshot
     private static AgentRunConfig CloneCore(AgentRunConfig source, ProviderComposition? composition) => new()
     {
         Harnesses = source.Harnesses.Select(value => value.Capture()).ToList(),
+        Middlewares = source.Middlewares.Select(value => value.Capture()).ToList(),
         ToolOutputs = source.ToolOutputs,
         HarnessOverrideLayers = CloneHarnessOverrideLayers(source.HarnessOverrideLayers),
         HarnessOverridePath = source.HarnessOverridePath,

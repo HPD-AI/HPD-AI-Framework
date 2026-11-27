@@ -2300,7 +2300,7 @@ public sealed partial class Agent : IAsyncDisposable
         var context = CreateDiagnosticAgentContext(
             eventCoordinator: runtimeContext.EventCoordinator,
             cancellationToken: cancellationToken,
-            config: runtimeContext.Config,
+            config: runtimeContext.AgentConfig,
             services: runtimeContext.Services,
             clientSet: runtimeContext.ClientSet,
             contentStore: runtimeContext.ContentStore,
@@ -3318,7 +3318,8 @@ public sealed partial class Agent : IAsyncDisposable
         runConfig.HarnessConfiguration = _harnessConfigurations.Capture(
             runConfig.Harnesses,
             runConfig.HarnessOverrideLayers,
-            runConfig.HarnessOverridePath);
+            runConfig.HarnessOverridePath,
+            runConfig.Middlewares);
         var subAgentRunConfigs = SubAgentRunConfigurations.Normalize(
             input.SubAgentRunConfigs,
             _chatClientResolver.Composition,
@@ -3361,7 +3362,8 @@ public sealed partial class Agent : IAsyncDisposable
         captured.HarnessConfiguration = _harnessConfigurations.Capture(
             captured.Harnesses,
             captured.HarnessOverrideLayers,
-            captured.HarnessOverridePath);
+            captured.HarnessOverridePath,
+            captured.Middlewares);
         return captured;
     }
 

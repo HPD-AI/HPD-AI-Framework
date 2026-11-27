@@ -11,14 +11,14 @@ A concrete ToolHarness must expose exactly one public instance constructor.
 
 Supported constructor parameters are:
 
-- `IHarnessConfig<T>` for typed harness settings.
+- `IConfig<T>` for typed harness settings.
 - Required reference-type services resolved through the construction context.
 - Optional reference-type services with their declared fallback.
 - Optional primitives or enums with their declared fallback.
 - `ISecretResolver` as a normal reference-type service.
 
 Required value types and `ref`, `in`, `out`, pointer, or inaccessible parameter
-types are not supported. Values such as an `int` belong in `IHarnessConfig<T>`,
+types are not supported. Values such as an `int` belong in `IConfig<T>`,
 not in the service constructor.
 
 The generator emits one direct constructor call. The same contract is used for
@@ -31,7 +31,7 @@ Use a deeply immutable record with a parameterless default contract:
 ```csharp
 public sealed record SearchSettings
 {
-    [HarnessRunSetting]
+    [RunOverridable]
     public int MaxResults { get; init; } = 10;
 }
 ```
@@ -39,14 +39,14 @@ public sealed record SearchSettings
 Settings may contain supported scalar values, nested immutable records,
 `ImmutableArray<T>`, and `ImmutableDictionary<string,TValue>`.
 
-`[HarnessRunSetting]` opts a property into per-run overrides. Unmarked properties
+`[RunOverridable]` opts a property into per-run overrides. Unmarked properties
 are construction-only.
 
 ## Declare a ToolHarness
 
 ```csharp
 public sealed class SearchHarness(
-    IHarnessConfig<SearchSettings> settings,
+    IConfig<SearchSettings> settings,
     ISearchClient client)
 {
     [AIFunction]
@@ -104,7 +104,7 @@ middleware or `FunctionExecutionContext.Services`.
     typeof(ISearchClient),
     typeof(DefaultSearchClient))]
 public sealed class SearchHarness(
-    IHarnessConfig<SearchSettings> settings,
+    IConfig<SearchSettings> settings,
     ISearchClient client)
 {
 }
@@ -195,7 +195,7 @@ dependency declaration that must change.
 - Consolidate multiple public constructors into one.
 - Make helper constructors non-public.
 - Replace a plain `SomeConfig` constructor parameter with
-  `IHarnessConfig<SomeConfig>`.
+  `IConfig<SomeConfig>`.
 - Move required primitive values into harness settings.
 - Move per-input services into execution middleware.
 - Register a supplied instance when the application owns construction.

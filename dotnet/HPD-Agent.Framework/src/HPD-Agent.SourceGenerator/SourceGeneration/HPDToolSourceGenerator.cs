@@ -33,10 +33,6 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             .Where(static ToolHarness => ToolHarness is not null)
             .Collect();
 
-        context.RegisterSourceOutput(
-            toolClasses.Combine(context.CompilationProvider),
-            static (sourceContext, value) => GenerateToolRegistrations(sourceContext, value.Left, value.Right));
-
         // Middleware detection (classes with [Middleware] attribute)
         var middlewareClasses = context.SyntaxProvider
             .CreateSyntaxProvider(
@@ -45,6 +41,9 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             .Where(static middleware => middleware is not null)
             .Collect();
 
+        context.RegisterSourceOutput(
+            toolClasses.Combine(context.CompilationProvider).Combine(middlewareClasses),
+            static (sourceContext, value) => GenerateToolRegistrations(sourceContext, value.Left.Left, value.Left.Right, value.Right));
         context.RegisterSourceOutput(middlewareClasses, GenerateMiddlewareRegistry);
     }
 
@@ -215,6 +214,14 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 usesConstructorArguments: true);
         }
 
+        foreach (var duplicate in (middlewareEntries ?? []).Concat(eagerMiddlewareEntries ?? [])
+                     .Where(static entry => entry.SettingsIdentity is not null)
+                     .GroupBy(static entry => entry.SettingsIdentity!, StringComparer.Ordinal)
+                     .Where(static group => group.Select(entry => entry.FullyQualifiedTypeName).Distinct(StringComparer.Ordinal).Count() > 1))
+            diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG006", "Duplicate harness middleware identity",
+                "ToolHarness '{0}' declares middleware identity '{1}' on more than one middleware type.",
+                "HPD.Configuration", DiagnosticSeverity.Error, true), classDecl.GetLocation(), className, duplicate.Key));
+
         var mixedType = middlewareEntries
             ?.Select(static entry => entry.FullyQualifiedTypeName)
             .Intersect(
@@ -377,30 +384,6 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         }
     }
 
-    /// <summary>Detects the middleware convention for a single JSON configuration constructor.</summary>
-    private static string? GetConfigConstructorTypeName(ClassDeclarationSyntax classDecl, SemanticModel semanticModel)
-    {
-        foreach (var constructor in classDecl.Members.OfType<ConstructorDeclarationSyntax>())
-        {
-            if (constructor.ParameterList.Parameters.Count != 1)
-                continue;
-            var parameter = constructor.ParameterList.Parameters[0];
-            if (parameter.Type?.ToString().EndsWith("Config", StringComparison.Ordinal) != true)
-                continue;
-            return semanticModel.GetTypeInfo(parameter.Type).Type?
-                .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-        return null;
-    }
-
-    /// <summary>Checks whether a middleware class exposes an implicit or explicit parameterless constructor.</summary>
-    private static bool HasParameterlessConstructor(ClassDeclarationSyntax classDecl)
-    {
-        var constructors = classDecl.Members.OfType<ConstructorDeclarationSyntax>().ToArray();
-        return constructors.Length == 0 ||
-            constructors.Any(static constructor => constructor.ParameterList.Parameters.Count == 0);
-    }
-
     /// <summary>
     /// Checks if a class is publicly accessible from outside the assembly.
     /// A class must be:
@@ -455,7 +438,8 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
     private static void GenerateToolRegistrations(
         SourceProductionContext context,
         ImmutableArray<ToolHarnessInfo?> ToolHarnesses,
-        Compilation compilation)
+        Compilation compilation,
+        ImmutableArray<HPD.Agent.SourceGenerator.MiddlewareInfo?> middlewares)
     {
         // Group ToolHarnesses by name+namespace to handle partial classes FIRST
         // This prevents duplicate generation by merging partial classes before validation
@@ -543,6 +527,11 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                     harness.OwnerType?.Locations.FirstOrDefault(), harness.ClassName, invalid));
             else if (!settingsRoots.Any(type => SymbolEqualityComparer.Default.Equals(type, configType))) settingsRoots.Add(configType);
         }
+        foreach (var middleware in middlewares)
+            if (middleware?.ConfigSymbol is { } settings && middleware.Diagnostics.All(diagnostic => diagnostic.Severity != DiagnosticSeverity.Error) &&
+                SymbolEqualityComparer.Default.Equals(settings.ContainingAssembly, compilation.Assembly) &&
+                !settingsRoots.Any(type => SymbolEqualityComparer.Default.Equals(type, settings)))
+                settingsRoots.Add(settings);
         if (settingsRoots.Count > 0)
             context.AddSource("HPD.Agent.Generated.HarnessSettings.g.cs", HarnessConfigurationEmitter.Generate(settingsRoots, compilation.Assembly));
 
@@ -966,7 +955,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         sb.AppendLine("            if (HPDJsonContext.Default.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> hpdTypeInfo)");
         sb.AppendLine("                return hpdTypeInfo;");
         sb.AppendLine();
-        sb.AppendLine("            throw new NotSupportedException($\"No JSON metadata is registered for tool harness config type '{typeof(T).FullName}'. No JSON metadata is registered for tool metadata type '{typeof(T).FullName}'. No JSON metadata is registered for collapse middleware config type '{typeof(T).FullName}'.\");");
+        sb.AppendLine("            throw new NotSupportedException($\"No JSON metadata is registered for tool harness config type '{typeof(T).FullName}'. No JSON metadata is registered for tool metadata type '{typeof(T).FullName}'.\");");
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        private static JsonTypeInfo<T> GetJsonTypeInfo<T>(JsonSerializerContext context)");
@@ -1114,57 +1103,66 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         var className = classDecl.Identifier.ValueText;
         var namespaceName = GetNamespace(classDecl);
 
-        // Get custom name from [Middleware(Name = "...")] or [Middleware("name")]
-        var customName = GetMiddlewareCustomName(classDecl);
-
-        // Check constructor patterns
-        var hasParameterlessConstructor = HasParameterlessConstructor(classDecl);
-        var configConstructorTypeName = GetConfigConstructorTypeName(classDecl, semanticModel);
-        var isPubliclyAccessible = IsClassPubliclyAccessible(classDecl);
-
-        return new HPD.Agent.SourceGenerator.MiddlewareInfo
+        var symbol = semanticModel.GetDeclaredSymbol(classDecl) as INamedTypeSymbol;
+        if (symbol is null) return null;
+        var customName = GetMiddlewareIdentity(symbol);
+        var globalMarker = semanticModel.Compilation.GetTypeByMetadataName("HPD.Agent.Middleware.IAgentMiddleware");
+        if (globalMarker is null || !symbol.AllInterfaces.Any(type => SymbolEqualityComparer.Default.Equals(type, globalMarker)))
+            return null;
+        var constructors = symbol.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).ToArray();
+        var marked = constructors.Where(c => c.Parameters.Any(p => ConfigType(p) is not null)).ToArray();
+        var info = new HPD.Agent.SourceGenerator.MiddlewareInfo
         {
             ClassName = className,
             CustomName = customName,
             Namespace = namespaceName,
-            HasParameterlessConstructor = hasParameterlessConstructor,
-            ConfigConstructorTypeName = configConstructorTypeName,
-            IsPubliclyAccessible = isPubliclyAccessible
+            HasParameterlessConstructor = constructors.Any(c => c.Parameters.IsEmpty),
+            IsPubliclyAccessible = IsClassPubliclyAccessible(classDecl)
         };
-    }
-
-    /// <summary>
-    /// Gets the custom name from [Middleware] attribute if specified.
-    /// </summary>
-    private static string? GetMiddlewareCustomName(ClassDeclarationSyntax classDecl)
-    {
-        var middlewareAttr = classDecl.AttributeLists
-            .SelectMany(attrList => attrList.Attributes)
-            .FirstOrDefault(attr => attr.Name.ToString().Contains("Middleware"));
-
-        if (middlewareAttr?.ArgumentList?.Arguments.Count > 0)
+        if (string.IsNullOrWhiteSpace(customName))
+            info.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDMW005", "Missing middleware identity",
+                "Middleware '{0}' must declare a nonempty identity.",
+                "HPD.Configuration", DiagnosticSeverity.Error, true), classDecl.GetLocation(), className));
+        if (marked.Length > 0)
         {
-            var args = middlewareAttr.ArgumentList.Arguments;
-
-            // Check for named argument: Name = "..."
-            var namedArg = args.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "Name");
-            if (namedArg != null)
+            var ctor = marked[0];
+            if (marked.Length != 1 || ctor.Parameters.Count(p => ConfigType(p) is not null) != 1)
             {
-                return ExtractStringLiteral(namedArg.Expression);
+                info.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDMW001", "Invalid middleware configuration constructor",
+                    "Middleware '{0}' must have exactly one public constructor taking one IConfig<T> parameter.",
+                    "HPD.Configuration", DiagnosticSeverity.Error, true), classDecl.GetLocation(), className));
             }
-
-            // Check for positional argument: [Middleware("name")]
-            var firstArg = args.FirstOrDefault();
-            if (firstArg != null && firstArg.NameEquals == null)
+            else
             {
-                var value = ExtractStringLiteral(firstArg.Expression);
-                if (!string.IsNullOrEmpty(value))
-                    return value;
+                var config = ConfigType(ctor.Parameters.Single(p => ConfigType(p) is not null))!;
+                var immutableError = HarnessConfigurationEmitter.Validate(config, symbol.ContainingAssembly);
+                if (immutableError is not null)
+                    info.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDMW003", "Invalid middleware configuration",
+                        "Middleware '{0}' has an invalid configuration type: {1}.", "HPD.Configuration", DiagnosticSeverity.Error, true),
+                        classDecl.GetLocation(), className, immutableError));
+                else
+                {
+                    info.ConfigSymbol = config;
+                    // Global construction supports a constructor whose only parameter is the configuration handle.
+                    info.HasConfigConstructor = ctor.Parameters.Length == 1;
+                }
             }
         }
-
-        return null;
+        return info;
     }
+
+    /// <summary>Gets <c>T</c> when the parameter is <c>IConfig&lt;T&gt;</c>.</summary>
+    internal static INamedTypeSymbol? ConfigType(IParameterSymbol parameter) =>
+        parameter.Type is INamedTypeSymbol { IsGenericType: true } type &&
+        type.OriginalDefinition.ToDisplayString() == "HPD.Agent.IConfig<T>"
+            ? type.TypeArguments[0] as INamedTypeSymbol
+            : null;
+
+    /// <summary>Gets the declared identity, resolving constants through the semantic model.</summary>
+    internal static string? GetMiddlewareIdentity(INamedTypeSymbol type) =>
+        type.GetAttributes()
+            .FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.MiddlewareAttribute")?
+            .ConstructorArguments.FirstOrDefault().Value as string;
 
     /// <summary>
     /// Generates the MiddlewareRegistry.All array for AOT-compatible middleware resolution.
@@ -1173,10 +1171,18 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
     /// </summary>
     private static void GenerateMiddlewareRegistry(SourceProductionContext context, ImmutableArray<HPD.Agent.SourceGenerator.MiddlewareInfo?> middlewares)
     {
+        foreach (var middleware in middlewares)
+            if (middleware is not null)
+                foreach (var diagnostic in middleware.Diagnostics) context.ReportDiagnostic(diagnostic);
+
         var validMiddlewares = middlewares
-            .Where(m => m != null && m.IsPubliclyAccessible)
+            .Where(m => m != null && m.IsPubliclyAccessible && m.Diagnostics.All(diagnostic => diagnostic.Severity != DiagnosticSeverity.Error))
             .OrderBy(m => m!.EffectiveName)
             .ToList();
+        foreach (var group in validMiddlewares.GroupBy(m => m!.EffectiveName, StringComparer.Ordinal).Where(group => group.Count() > 1))
+            context.ReportDiagnostic(Diagnostic.Create(new DiagnosticDescriptor("HPDMW004", "Duplicate middleware identity",
+                "Middleware identity '{0}' is declared by multiple global middleware types.",
+                "HPD.Configuration", DiagnosticSeverity.Error, true), Location.None, group.Key));
         if (!validMiddlewares.Any())
             return;
 
@@ -1196,6 +1202,17 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("namespace HPD.Agent.Generated");
         sb.AppendLine("{");
+        foreach (var middleware in validMiddlewares)
+        {
+            var definition = middleware!;
+            if (definition.ConfigSymbol is null) continue;
+            var name = HarnessConfigurationEmitter.MiddlewareDefinitionName(definition.FullTypeName);
+            var identityLiteral = Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(definition.EffectiveName, true);
+            // One generated contract per configuration type, shared with every other owner of that type.
+            sb.AppendLine($"    public static class {name} {{");
+            sb.AppendLine($"        public static readonly global::HPD.Agent.ConfigDefinition Definition = new({identityLiteral}, typeof({definition.FullTypeName}), {HarnessConfigurationEmitter.Name(definition.ConfigSymbol)}.Contract);");
+            sb.AppendLine("    }");
+        }
         sb.AppendLine("    /// <summary>");
         sb.AppendLine("    /// AOT-compatible catalog of all middlewares in this assembly.");
         sb.AppendLine("    /// Generated by HPDToolSourceGenerator.");
@@ -1231,38 +1248,24 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 sb.AppendLine($"                CreateInstance: null,");
             }
 
-            // Config constructor support
-            if (!string.IsNullOrEmpty(m.ConfigConstructorTypeName))
+            sb.AppendLine($"                RequiresDI: {m.RequiresDI.ToString().ToLower()},");
+            if (m.ConfigSymbol is null)
             {
-                sb.AppendLine($"                ConfigType: typeof({m.ConfigConstructorTypeName}),");
-                sb.AppendLine($"                // No JSON metadata is registered for middleware config type");
-                sb.AppendLine($"                CreateFromConfig: json => new {fullTypeName}(JsonSerializer.Deserialize(json, GetJsonTypeInfo<{m.ConfigConstructorTypeName}>())!),");
+                sb.AppendLine("                Config: null,");
+                sb.AppendLine("                CreateWithConfig: null");
             }
             else
             {
-                sb.AppendLine($"                ConfigType: null,");
-                sb.AppendLine($"                CreateFromConfig: null,");
+                var configType = m.ConfigSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                sb.AppendLine($"                Config: global::HPD.Agent.Generated.{HarnessConfigurationEmitter.MiddlewareDefinitionName(m.FullTypeName)}.Definition,");
+                sb.AppendLine(m.HasConfigConstructor
+                    ? $"                CreateWithConfig: handle => new {fullTypeName}((global::HPD.Agent.IConfig<{configType}>)handle)"
+                    : "                CreateWithConfig: null");
             }
-
-            sb.AppendLine($"                RequiresDI: {m.RequiresDI.ToString().ToLower()}");
             sb.AppendLine($"            ),");
         }
 
         sb.AppendLine("        };");
-        sb.AppendLine();
-        sb.AppendLine("        private static JsonTypeInfo<T> GetJsonTypeInfo<T>()");
-        sb.AppendLine("        {");
-        sb.AppendLine("            foreach (var resolver in AIJsonUtilities.DefaultOptions.TypeInfoResolverChain)");
-        sb.AppendLine("            {");
-        sb.AppendLine("                if (resolver.GetTypeInfo(typeof(T), AIJsonUtilities.DefaultOptions) is JsonTypeInfo<T> typeInfo)");
-        sb.AppendLine("                    return typeInfo;");
-        sb.AppendLine("            }");
-        sb.AppendLine();
-        sb.AppendLine("            if (HPDJsonContext.Default.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> hpdTypeInfo)");
-        sb.AppendLine("                return hpdTypeInfo;");
-        sb.AppendLine();
-        sb.AppendLine("            throw new NotSupportedException($\"No JSON metadata is registered for middleware config type '{typeof(T).FullName}'.\");");
-        sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("#pragma warning disable CA2255");
         sb.AppendLine("        [ModuleInitializer]");
@@ -2285,24 +2288,12 @@ $@"    /// <summary>
                 resourceArguments += "context.GetCanonicalWorkspaceIdentity(), ";
             if (entry.HarnessConfigurationExpression is not null)
             {
-                sb.AppendLine("                        UsesHarnessConfiguration = true,");
+                sb.AppendLine($"                        Config = {entry.SettingsDefinitionFqn},");
                 sb.AppendLine($"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}({resourceArguments}{entry.HarnessConfigurationExpression}))");
             }
             else if (entry.ServicesOwned)
             {
                 sb.AppendLine($"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ServicesOwned(context.GetRequiredService<{entry.FullyQualifiedTypeName}>())");
-            }
-            else if (entry.AgentResourceTypeFqn is not null)
-            {
-                sb.AppendLine($"                        ConfigurationType = typeof({entry.ConfigTypeFqn}),");
-                sb.AppendLine($"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}({resourceArguments}context.GetConfigurationOrDefault(GetJsonTypeInfo<{entry.ConfigTypeFqn}>({entry.JsonContextTypeFqn}.Default), static () => new {entry.ConfigTypeFqn}())) )");
-            }
-            else if (entry.ConfigTypeFqn is not null)
-            {
-                sb.AppendLine($"                        ConfigurationType = typeof({entry.ConfigTypeFqn}),");
-                sb.AppendLine(entry.ConfigHasGeneratedDefault
-                    ? $"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}(context.GetConfigurationOrDefault(GetJsonTypeInfo<{entry.ConfigTypeFqn}>({entry.JsonContextTypeFqn}.Default), static () => new {entry.ConfigTypeFqn}())))"
-                    : $"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}(context.GetConfiguration(GetJsonTypeInfo<{entry.ConfigTypeFqn}>({entry.JsonContextTypeFqn}.Default))))");
             }
             else
             {
@@ -2322,32 +2313,8 @@ $@"    /// <summary>
     {
         var lifetimeAttributeType = semanticModel.Compilation.GetTypeByMetadataName(
             "HPD.Agent.ToolHarnessMiddlewareLifetimeAttribute");
-        var jsonContextAttributeType = semanticModel.Compilation.GetTypeByMetadataName(
-            "HPD.Agent.ToolHarnessJsonContextAttribute");
-        var jsonSerializableAttributeType = semanticModel.Compilation.GetTypeByMetadataName(
-            "System.Text.Json.Serialization.JsonSerializableAttribute");
         var agentResourceAttributeType = semanticModel.Compilation.GetTypeByMetadataName(
             "HPD.Agent.ToolHarnessAgentResourceAttribute");
-
-        string? GetJsonContextType(ITypeSymbol configType)
-        {
-            var attribute = configType.GetAttributes().SingleOrDefault(candidate =>
-                jsonContextAttributeType is not null &&
-                SymbolEqualityComparer.Default.Equals(candidate.AttributeClass, jsonContextAttributeType));
-            if (attribute is null ||
-                attribute.ConstructorArguments.Length != 1 ||
-                attribute.ConstructorArguments[0].Value is not INamedTypeSymbol contextType)
-                return null;
-
-            var containsMetadata = contextType.GetAttributes().Any(candidate =>
-                jsonSerializableAttributeType is not null &&
-                SymbolEqualityComparer.Default.Equals(candidate.AttributeClass, jsonSerializableAttributeType) &&
-                candidate.ConstructorArguments.Length > 0 &&
-                SymbolEqualityComparer.Default.Equals(candidate.ConstructorArguments[0].Value as ITypeSymbol, configType));
-            return containsMetadata
-                ? contextType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                : null;
-        }
 
         var entries = new List<ToolHarnessMiddlewareEntry>();
         var seenTypes = new HashSet<string>(StringComparer.Ordinal);
@@ -2476,13 +2443,11 @@ $@"    /// <summary>
                     agentResourceAttributeType is not null &&
                     SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, agentResourceAttributeType)) &&
                 (constructor.Parameters.Length == 2 || constructor.Parameters[1].Type.SpecialType == SpecialType.System_String) &&
-                (constructor.Parameters[constructor.Parameters.Length - 1].Type.Name.EndsWith("Config") || constructor.Parameters[constructor.Parameters.Length - 1].Type.Name.EndsWith("Options") ||
-                    constructor.Parameters[constructor.Parameters.Length - 1].GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.HarnessConfigurationSectionAttribute")))
+                ConfigType(constructor.Parameters[constructor.Parameters.Length - 1]) is not null)
                 .ToArray();
             var configConstructors = publicConstructors.Where(static constructor =>
                 constructor.Parameters.Length == 1 &&
-                (constructor.Parameters[0].Type.Name.EndsWith("Config") || constructor.Parameters[0].Type.Name.EndsWith("Options") ||
-                    constructor.Parameters[0].GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.HarnessConfigurationSectionAttribute")))
+                ConfigType(constructor.Parameters[0]) is not null)
                 .ToArray();
             var hasParameterlessCtor = publicConstructors.Any(static constructor => constructor.Parameters.IsEmpty) || namedType.IsValueType;
             var generatedShapeCount = (resourceConstructors.Length > 0 ? 1 : 0) +
@@ -2493,7 +2458,16 @@ $@"    /// <summary>
                 // Explicit Services ownership suppresses every constructor-based generated path.
                 // The child container may legitimately construct the service through any DI shape,
                 // including an implicit/public parameterless constructor.
-                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, null, null, true));
+                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, null, true));
+                continue;
+            }
+
+            var configParameters = publicConstructors.Sum(c => c.Parameters.Count(p => ConfigType(p) is not null));
+            if (configParameters > 0 && (configParameters != 1 || resourceConstructors.Length + configConstructors.Length != 1))
+            {
+                diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG005", "Invalid middleware configuration constructor",
+                    "ToolHarness '{0}' middleware '{1}' must take one IConfig<T> parameter in a supported constructor.",
+                    "HPD.Configuration", DiagnosticSeverity.Error, true), location, classDecl.Identifier.ValueText, namedType.Name));
                 continue;
             }
 
@@ -2509,120 +2483,44 @@ $@"    /// <summary>
 
             var projectionConstructor = resourceConstructors.SingleOrDefault() ?? configConstructors.SingleOrDefault();
             var sectionParameter = projectionConstructor?.Parameters.LastOrDefault();
-            var sectionAttribute = sectionParameter?.GetAttributes().SingleOrDefault(attribute =>
-                attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.HarnessConfigurationSectionAttribute");
-            if (sectionAttribute is not null)
+            if (projectionConstructor is not null)
             {
-                var root = HarnessConfigurationEmitter.ConfigType(semanticModel.GetDeclaredSymbol(classDecl) as INamedTypeSymbol);
-                var section = sectionAttribute.ConstructorArguments[0].Value as string;
-                var member = root?.GetMembers(section ?? "").OfType<IPropertySymbol>().SingleOrDefault();
-                // Include inherited settings properties from compiled base contracts.
-                for (var parent = root?.BaseType; member is null && parent is not null; parent = parent.BaseType)
-                    member = parent.GetMembers(section ?? "").OfType<IPropertySymbol>().SingleOrDefault();
-                var projectionMethod = sectionAttribute.ConstructorArguments.Length > 1 ? sectionAttribute.ConstructorArguments[1].Value as string : null;
-                var projectedType = projectionMethod is null ? member?.Type : (member?.Type as INamedTypeSymbol)?.GetMembers(projectionMethod)
-                    .OfType<IMethodSymbol>().SingleOrDefault(method => !method.IsStatic && method.Parameters.Length == 0 && method.DeclaredAccessibility == Accessibility.Public)?.ReturnType;
-                if (root is null || member is null || !SymbolEqualityComparer.Default.Equals(projectedType, sectionParameter!.Type))
+                var identity = GetMiddlewareIdentity(namedType);
+                if (string.IsNullOrWhiteSpace(identity))
                 {
-                    diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG002", "Invalid middleware settings projection",
-                        "Middleware '{0}' section '{1}' must project from the owning immutable settings contract to its constructor parameter.",
-                        "HPD.Configuration", DiagnosticSeverity.Error, true), location, namedType.Name, section));
+                    diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG002", "Missing middleware identity",
+                        "ToolHarness '{0}' middleware '{1}' must declare an explicit middleware identity.",
+                        "HPD.Configuration", DiagnosticSeverity.Error, true), location, classDecl.Identifier.ValueText, namedType.Name));
                     continue;
                 }
-                var expression = $"context.GetHarnessConfiguration<{root.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>().@{member.Name}" +
-                    (projectionMethod is null ? "" : $".@{projectionMethod}()");
+                var middlewareTypeName = namedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var definition = "global::HPD.Agent.Generated." +
+                    HarnessConfigurationEmitter.MiddlewareDefinitionName(middlewareTypeName.Replace("global::", "")) + ".Definition";
+                var configTypeName = ConfigType(sectionParameter!)!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var expression = $"context.CreateMiddlewareConfig<{configTypeName}>({definition})";
                 string? resourceInterface = null; string? resourceImplementation = null;
                 if (resourceConstructors.Length == 1)
                 {
                     var resourceDeclaration = projectionConstructor!.Parameters[0].Type.GetAttributes().Single(attribute =>
                         attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.ToolHarnessAgentResourceAttribute");
                     resourceInterface = projectionConstructor.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    resourceImplementation = ((INamedTypeSymbol)resourceDeclaration.ConstructorArguments[0].Value!).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                }
-                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn,
-                    sectionParameter!.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), null, false,
-                    resourceInterface, resourceImplementation, resourceInterface is not null && projectionConstructor!.Parameters.Length == 3, false, expression));
-                continue;
-            }
-
-            // Agent-owned resource constructor: (attributed resource, optional canonical workspace identity, config/options).
-            var resourceCtor = resourceConstructors.SingleOrDefault();
-            if (resourceCtor is not null)
-            {
-                var resourceAttribute = resourceCtor.Parameters[0].Type.GetAttributes()
-                    .Single(attribute => agentResourceAttributeType is not null &&
-                        SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, agentResourceAttributeType));
-                if (resourceAttribute.ConstructorArguments.Length != 1 ||
-                    resourceAttribute.ConstructorArguments[0].Value is not INamedTypeSymbol implementationType ||
-                    implementationType.IsAbstract || implementationType.IsGenericType)
-                {
-                    diagnostics.Add(Diagnostic.Create(
-                        new DiagnosticDescriptor("HPDAG0208", "Invalid Agent resource declaration",
+                    if (resourceDeclaration.ConstructorArguments.Length != 1 || resourceDeclaration.ConstructorArguments[0].Value is not INamedTypeSymbol resourceType || resourceType.IsAbstract || resourceType.IsGenericType)
+                    {
+                        diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDAG0208", "Invalid Agent resource declaration",
                             "ToolHarness '{0}' middleware '{1}' requires an Agent resource with a concrete implementation type.",
-                            "HPDAgent.SourceGenerator", DiagnosticSeverity.Error, true),
-                        location, classDecl.Identifier.ValueText, namedType.Name));
-                    continue;
+                            "HPDAgent.SourceGenerator", DiagnosticSeverity.Error, true), location, classDecl.Identifier.ValueText, namedType.Name));
+                        continue;
+                    }
+                    resourceImplementation = resourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 }
-
-                var configType = resourceCtor.Parameters[resourceCtor.Parameters.Length - 1].Type;
-                var jsonContextTypeFqn = GetJsonContextType(configType);
-                if (jsonContextTypeFqn is null)
-                {
-                    diagnostics.Add(Diagnostic.Create(
-                        new DiagnosticDescriptor("HPDAG0209", "Missing middleware configuration JSON metadata",
-                            "ToolHarness '{0}' middleware '{1}' configuration type '{2}' must declare ToolHarnessJsonContext(typeof(...)) for Native AOT activation.",
-                            "HPDAgent.SourceGenerator", DiagnosticSeverity.Error, true),
-                        location, classDecl.Identifier.ValueText, namedType.Name, configType.Name));
-                    continue;
-                }
-                entries.Add(new ToolHarnessMiddlewareEntry(
-                    namedType.Name,
-                    fqn,
-                    configType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    jsonContextTypeFqn,
-                    false,
-                    resourceCtor.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    implementationType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    resourceCtor.Parameters.Length == 3));
+                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, configTypeName, false,
+                    resourceInterface, resourceImplementation, resourceInterface is not null && projectionConstructor!.Parameters.Length == 3, expression, definition, identity));
                 continue;
             }
 
-            // §parameterless path: public parameterless constructor or value type
             if (hasParameterlessCtor)
             {
-                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, null, null, false));
-                continue;
-            }
-
-            // §5A path: single public constructor whose sole parameter type name ends with "Config"
-            var singleConfigCtor = configConstructors.SingleOrDefault();
-
-            if (singleConfigCtor != null)
-            {
-                var configTypeFqn = singleConfigCtor.Parameters[0].Type
-                    .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var jsonContextTypeFqn = GetJsonContextType(singleConfigCtor.Parameters[0].Type);
-                if (jsonContextTypeFqn is null)
-                {
-                    diagnostics.Add(Diagnostic.Create(
-                        new DiagnosticDescriptor("HPDAG0209", "Missing middleware configuration JSON metadata",
-                            "ToolHarness '{0}' middleware '{1}' configuration type '{2}' must declare ToolHarnessJsonContext(typeof(...)) for Native AOT activation.",
-                            "HPDAgent.SourceGenerator", DiagnosticSeverity.Error, true),
-                        location, classDecl.Identifier.ValueText, namedType.Name, singleConfigCtor.Parameters[0].Type.Name));
-                    continue;
-                }
-                entries.Add(new ToolHarnessMiddlewareEntry(
-                    SimpleName: namedType.Name,
-                    FullyQualifiedTypeName: fqn,
-                    ConfigTypeFqn: configTypeFqn,
-                    JsonContextTypeFqn: jsonContextTypeFqn,
-                    ServicesOwned: false,
-                    ConfigHasGeneratedDefault:
-                        singleConfigCtor.Parameters[0].HasExplicitDefaultValue &&
-                        singleConfigCtor.Parameters[0].Type is INamedTypeSymbol configNamedType &&
-                        configNamedType.InstanceConstructors.Any(static constructor =>
-                            constructor.DeclaredAccessibility == Accessibility.Public &&
-                            constructor.Parameters.IsEmpty)));
+                entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, null, false));
                 continue;
             }
 
@@ -2631,7 +2529,7 @@ $@"    /// <summary>
                 new DiagnosticDescriptor(
                     "HPDAG0204",
                     "Scoped middleware requires a parameterless or single-config-parameter constructor",
-                    "ToolHarness '{0}': Type '{1}' has no public parameterless constructor and no single-Config/Options-parameter constructor. " +
+                    "ToolHarness '{0}': Type '{1}' has no supported generated constructor. " +
                     "Use an explicit ToolHarnessMiddlewareLifetime(Services) declaration for child-scope activation.",
                     "HPDAgent.SourceGenerator",
                     DiagnosticSeverity.Error,

@@ -524,7 +524,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 writer.WriteEndArray();
                 writer.WriteBoolean("hasConfiguration", reference.Config is not null);
                 writer.WriteBoolean("hasMetadata", reference.Metadata is not null);
-                writer.WriteNumber("middlewareConfigurationCount", reference.MiddlewareConfigs?.Count ?? 0);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -2446,14 +2445,14 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("type", value.MiddlewareType.FullName ?? value.MiddlewareType.Name);
         writer.WriteString("activation", activation);
         writer.WriteString("ownership", value.Ownership.ToString());
-        writer.WriteBoolean("usesHarnessConfiguration", value.UsesHarnessConfiguration);
+        WriteNullableString(writer, "configIdentity", value.Config?.Identity);
         writer.WriteBoolean("requiresCanonicalWorkspaceIdentity",
             value.RequiresCanonicalWorkspaceIdentity);
-        WriteNullableString(writer, "configurationType", value.ConfigurationType?.FullName);
+        WriteNullableString(writer, "configurationType", value.Config?.Contract.ConfigurationType.FullName);
         writer.WriteEndObject();
     }
 
-    private static void WriteSettingSchema(Utf8JsonWriter writer, HarnessSettingSchema schema)
+    private static void WriteSettingSchema(Utf8JsonWriter writer, ConfigSchema schema)
     {
         writer.WriteStartObject();
         writer.WriteString("kind", schema.Kind.ToString());

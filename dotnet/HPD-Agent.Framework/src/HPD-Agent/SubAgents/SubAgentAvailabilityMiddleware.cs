@@ -44,7 +44,7 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
         }
         var catalog = pin.Catalog;
         var depth = context.GetParentAgentMetadata()?.Depth ?? 0;
-        var maximumDepth = context.Base.Config?.MaxSubAgentDepth ?? 4;
+        var maximumDepth = context.Base.AgentConfig?.MaxSubAgentDepth ?? 4;
         var expanded = context.GetMiddlewareState<ContainerMiddlewareState>()?.ExpandedContainers
             ?? System.Collections.Immutable.ImmutableHashSet<string>.Empty;
         var available = pin.Actions.Where(action =>

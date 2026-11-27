@@ -116,7 +116,6 @@ public interface ILanguageServerToolResolver
         CancellationToken cancellationToken = default);
 }
 
-[ToolHarnessJsonContext(typeof(global::CodingToolHarnessJsonContext))]
 public sealed record LanguageServerOptions
 {
     public bool Enabled { get; init; } = true;

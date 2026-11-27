@@ -118,9 +118,9 @@ public sealed class CompiledHarnessInheritanceTests
             namespace SettingsPackage;
             public record BaseSettings
             {
-                [HarnessRunSetting] public int Limit { get; init; } = 1;
+                [RunOverridable] public int Limit { get; init; } = 1;
             }
-            public class BaseSettingsHarness(IHarnessConfig<BaseSettings> configuration)
+            public class BaseSettingsHarness(IConfig<BaseSettings> configuration)
             {
                 [AIFunction] public string BaseValue(FunctionExecutionContext context)
                     => $"base:{configuration.For(context).Limit}";
@@ -138,7 +138,7 @@ public sealed class CompiledHarnessInheritanceTests
                 public string Label { get; init; } = "derived";
             }
             public sealed class DerivedSettingsHarness(
-                IHarnessConfig<DerivedSettings> configuration)
+                IConfig<DerivedSettings> configuration)
                 : SettingsPackage.BaseSettingsHarness(configuration)
             {
                 [AIFunction] public string DerivedValue(FunctionExecutionContext context)

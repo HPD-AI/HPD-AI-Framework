@@ -19,7 +19,7 @@ public sealed class BeforeInputContext
 
     public string AgentName => Handling.AgentName;
     public string AgentId => Handling.AgentId;
-    public AgentConfig Config => Handling.Config;
+    public AgentConfig AgentConfig => Handling.Config;
     public ISessionStore? SessionStore => Handling.RuntimeOptions.SessionStore;
     public IAgentStore? AgentStore => Handling.RuntimeOptions.AgentStore;
     public AgentEventComposition? EventComposition => Handling.RuntimeOptions.EventComposition;
@@ -71,7 +71,7 @@ public sealed class AfterInputContext
 
     public string AgentName => Handling.AgentName;
     public string AgentId => Handling.AgentId;
-    public AgentConfig Config => Handling.Config;
+    public AgentConfig AgentConfig => Handling.Config;
     public ISessionStore? SessionStore => Handling.RuntimeOptions.SessionStore;
     public IAgentStore? AgentStore => Handling.RuntimeOptions.AgentStore;
     public AgentEventComposition? EventComposition => Handling.RuntimeOptions.EventComposition;

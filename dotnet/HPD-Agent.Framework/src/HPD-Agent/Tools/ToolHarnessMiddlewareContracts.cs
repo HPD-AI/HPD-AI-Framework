@@ -1,6 +1,4 @@
 using HPD.Agent.Middleware;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace HPD.Agent;
 
@@ -29,14 +27,6 @@ public sealed class ToolHarnessAgentResourceAttribute(Type implementationType) :
 {
     /// <summary>Gets the concrete async resource type created once per built Agent.</summary>
     public Type ImplementationType { get; } = implementationType ?? throw new ArgumentNullException(nameof(implementationType));
-}
-
-/// <summary>Declares the source-generated JSON context that owns Native-AOT metadata for a middleware configuration type.</summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
-public sealed class ToolHarnessJsonContextAttribute(Type contextType) : Attribute
-{
-    /// <summary>Gets the <see cref="System.Text.Json.Serialization.JsonSerializerContext"/> type containing the configuration metadata.</summary>
-    public Type ContextType { get; } = contextType ?? throw new ArgumentNullException(nameof(contextType));
 }
 
 /// <summary>Creates one resource owned by the built Agent rather than application DI.</summary>
@@ -82,7 +72,8 @@ public delegate ToolHarnessMiddlewareActivation ToolHarnessMiddlewareFactory(Too
 /// <summary>Generated immutable declaration for one ordered ToolHarness middleware position.</summary>
 public sealed record ToolHarnessMiddlewareDescriptor
 {
-    public bool UsesHarnessConfiguration { get; init; }
+    /// <summary>Gets the generated configuration definition, when the middleware takes <see cref="IConfig{T}"/>.</summary>
+    public ConfigDefinition? Config { get; init; }
     /// <summary>Gets which component owns deterministic middleware disposal.</summary>
     public ToolHarnessMiddlewareOwnership Ownership { get; init; } = ToolHarnessMiddlewareOwnership.Execution;
     /// <summary>Gets whether activation requires the canonical workspace identity.</summary>
@@ -93,20 +84,29 @@ public sealed record ToolHarnessMiddlewareDescriptor
     /// <summary>Gets the reflection-free per-execution activation factory.</summary>
     public required ToolHarnessMiddlewareFactory Factory { get; init; }
 
-    /// <summary>Gets the generated configuration type, when activation requires configuration.</summary>
-    public Type? ConfigurationType { get; init; }
 }
 
 /// <summary>Runtime-only facts available while activating one ToolHarness pipeline.</summary>
-public sealed class ToolHarnessActivationContext : IHarnessConfigurationContext
+public sealed class ToolHarnessActivationContext : IConfigContext
 {
-    public HarnessConfigurationBinding? HarnessConfiguration => RunConfig.HarnessConfiguration?.ForOwner(HarnessIdentity);
-    public T GetHarnessConfiguration<T>() where T : class
-        => HarnessConfiguration?.Execution.Values.TryGetValue(HarnessIdentity, out var value) == true && value is T typed
-            ? typed : throw new InvalidOperationException($"Harness '{HarnessIdentity}' has no effective configuration '{typeof(T)}'.");
+    public ConfigBinding? ComponentConfig => RunConfig.HarnessConfiguration?.ForOwner(HarnessIdentity);
+
+    /// <summary>Creates the configuration handle for a middleware this harness declares. Used by generated code.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public IConfig<T> CreateMiddlewareConfig<T>(ConfigDefinition definition) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var execution = RunConfig.HarnessConfiguration
+            ?? throw ConfigContract.Error("HarnessConfigurationUnbound", "harnesses", "No execution configuration binding is available.");
+        var defaults = execution.AgentValues.TryGetValue(HarnessIdentity, out var value) && value is ComposedHarnessConfig composed &&
+                       composed.MiddlewareConfigs.TryGetValue(definition.Identity, out var config)
+            ? config
+            : throw ConfigContract.Error("MiddlewareNotDeclared", "harnesses",
+                $"Harness '{HarnessIdentity}' has no configuration for middleware '{definition.Identity}'.");
+        return (IConfig<T>)definition.Contract.CreateHarnessMiddlewareHandle(execution.AgentToken, HarnessIdentity, definition.Identity, defaults);
+    }
 
     private readonly IReadOnlyDictionary<Type, object> _agentResources;
-    private readonly IReadOnlyDictionary<Type, JsonElement> _configuration;
     private readonly Type? _middlewareType;
     private readonly string? _activationHook;
     private readonly HashSet<object> _resolvedServices = new(ReferenceEqualityComparer.Instance);
@@ -117,7 +117,6 @@ public sealed class ToolHarnessActivationContext : IHarnessConfigurationContext
         IServiceProvider? services,
         AgentRunConfig runConfig,
         IReadOnlyDictionary<Type, object>? agentResources = null,
-        IReadOnlyDictionary<Type, JsonElement>? configuration = null,
         string? sessionId = null,
         string? threadId = null,
         string? canonicalWorkspaceIdentity = null,
@@ -134,7 +133,6 @@ public sealed class ToolHarnessActivationContext : IHarnessConfigurationContext
         _middlewareType = middlewareType;
         _activationHook = activationHook;
         _agentResources = agentResources ?? new Dictionary<Type, object>();
-        _configuration = configuration ?? new Dictionary<Type, JsonElement>();
     }
 
     /// <summary>Gets the stable generated harness identity.</summary>
@@ -150,26 +148,6 @@ public sealed class ToolHarnessActivationContext : IHarnessConfigurationContext
     /// <summary>Gets the thread identity, when available.</summary>
     public string? ThreadId { get; }
     internal string? CanonicalWorkspaceIdentity { get; }
-
-    /// <summary>Gets required stable configuration without runtime constructor discovery.</summary>
-    public T GetConfiguration<T>(JsonTypeInfo<T> typeInfo) where T : notnull
-    {
-        ArgumentNullException.ThrowIfNull(typeInfo);
-        if (!_configuration.TryGetValue(typeof(T), out var value))
-            throw Failure($"required configuration '{typeof(T).FullName}' is unavailable");
-        return JsonSerializer.Deserialize(value, typeInfo) ??
-            throw Failure($"required configuration '{typeof(T).FullName}' decoded to null");
-    }
-
-    /// <summary>Gets configured data or a generated declaration's explicit default value.</summary>
-    public T GetConfigurationOrDefault<T>(JsonTypeInfo<T> typeInfo, Func<T> defaultFactory) where T : notnull
-    {
-        ArgumentNullException.ThrowIfNull(typeInfo);
-        ArgumentNullException.ThrowIfNull(defaultFactory);
-        return _configuration.TryGetValue(typeof(T), out var value)
-            ? JsonSerializer.Deserialize(value, typeInfo) ?? throw Failure($"configuration '{typeof(T).FullName}' decoded to null")
-            : defaultFactory();
-    }
 
     /// <summary>Gets an optional child-scope service.</summary>
     public T? GetService<T>()
@@ -209,7 +187,7 @@ public sealed class ToolHarnessActivationContext : IHarnessConfigurationContext
             : throw Failure("canonical workspace identity is unavailable");
 
     internal ToolHarnessActivationContext ForMiddleware(Type middlewareType, string activationHook) => new(
-        HarnessIdentity, InputExecutionId, Services, RunConfig, _agentResources, _configuration,
+        HarnessIdentity, InputExecutionId, Services, RunConfig, _agentResources,
         SessionId, ThreadId, CanonicalWorkspaceIdentity,
         middlewareType ?? throw new ArgumentNullException(nameof(middlewareType)),
         string.IsNullOrWhiteSpace(activationHook) ? throw new ArgumentException("Activation hook is required.", nameof(activationHook)) : activationHook);
