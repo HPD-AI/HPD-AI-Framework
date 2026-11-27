@@ -480,10 +480,9 @@
     return text(name) || agentId() || "Agent";
   }
 
-  // The agent page's tabs. Runs arrives with the observability API (proposal 040, step 4).
+  // The agent page's tabs. Runs joins them with the observability API (proposal 040, step 4).
   const agentTabs = $derived([
     { id: "agent.workspace", label: "Chat", href: agentLink(route.parameters.resource) },
-    { id: "agent.runs", label: "Runs", href: null },
     { id: "agent.configuration", label: "Configuration", href: `${agentLink(route.parameters.resource)}/configuration` },
   ]);
 
@@ -944,13 +943,8 @@
     {#if pageId === "agent.workspace" || pageId === "agent.configuration"}
       <nav class="-mt-2 flex gap-5 border-b border-studio-line" aria-label="Agent">
         {#each agentTabs as tab (tab.id)}
-          {#if tab.href === null}
-            <span class="-mb-px cursor-default border-b-2 border-transparent pb-2.5 text-body-sm text-studio-disabled" aria-disabled="true"
-              title="Runs arrive with the observability API">{tab.label}</span>
-          {:else}
-            <a class={["-mb-px border-b-2 pb-2.5 text-body-sm", tab.id === pageId ? "border-studio-accent font-medium text-studio-ink" : "border-transparent text-studio-muted hover:text-studio-ink"]}
-              href={tab.href} aria-current={tab.id === pageId ? "page" : undefined}>{tab.label}</a>
-          {/if}
+          <a class={["-mb-px inline-flex items-center border-b-2 pb-2.5 text-body-sm pointer-coarse:min-h-11", tab.id === pageId ? "border-studio-accent font-medium text-studio-ink" : "border-transparent text-studio-muted hover:text-studio-ink"]}
+            href={tab.href} aria-current={tab.id === pageId ? "page" : undefined}>{tab.label}</a>
         {/each}
       </nav>
     {/if}

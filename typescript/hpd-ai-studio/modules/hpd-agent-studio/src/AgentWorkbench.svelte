@@ -16,7 +16,7 @@
   type ThreadWorkGroup = Extract<TimelineItem, { type: "work" }>["work"];
   type RuntimeRequest = Extract<TimelineItem, { type: "runtime-request" }>["request"];
 
-  const selectClass = "h-[1.875rem] rounded-studio-sm border border-studio-line bg-studio-panel px-2 text-body-sm text-studio-ink";
+  const selectClass = "h-[1.875rem] pointer-coarse:h-11 rounded-studio-sm border border-studio-line bg-studio-panel px-2 text-body-sm text-studio-ink";
   const sectionClass = "border-b border-studio-line px-4 py-3.5 last:border-b-0";
   const headingClass = "mb-2 text-body-sm font-semibold";
   const chipClass = "inline-flex items-center gap-1.5 rounded-studio-xs bg-studio-panel-soft px-1.5 py-0.5 font-mono text-xs text-studio-ink-soft";
@@ -144,11 +144,11 @@
           <select class={selectClass} aria-label="Thread" bind:value={threadId} disabled={threads.length === 0}>
             {#each threads as item (item.id)}<option value={item.id}>{item.name || item.id}</option>{/each}
           </select>
-          <StudioButton size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
+          <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
         </div>
-        <button class="ml-auto cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
-          {panelOpen ? "Hide agent" : "Show agent"}
-        </button>
+        <StudioButton class="ml-auto pointer-coarse:min-h-11" size="small" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
+          {panelOpen ? "Hide details" : "Show details"}
+        </StudioButton>
       </header>
 
       {#if loadError}
@@ -185,7 +185,7 @@
               <div class="mt-1.5 flex items-center gap-3 text-body-sm text-studio-muted">
                 <span>{model.name}</span>
                 {#if busy}<span>Working…</span>{/if}
-                <button {...props.submit} class="ml-auto h-[1.875rem] cursor-pointer rounded-studio-pill bg-studio-accent px-3.5 text-body-sm font-medium text-studio-panel disabled:cursor-default disabled:opacity-45">Send</button>
+                <StudioButton {...props.submit} class="ml-auto pointer-coarse:min-h-11" variant="primary" size="small">Send message</StudioButton>
               </div>
             {/snippet}
           </ThreadComposer>
@@ -194,10 +194,10 @@
     </section>
 
     {#if panelOpen}
-      <aside class={["studio-panel min-h-0 overflow-auto !p-0", !wide && "absolute inset-y-0 right-0 z-10 w-[min(20rem,calc(100%-2rem))] shadow-lg"]} aria-label="Agent">
+      <aside class={["studio-panel min-h-0 overflow-auto !p-0", !wide && "absolute inset-y-0 right-0 z-10 w-[min(20rem,calc(100%-2rem))] shadow-lg"]} aria-label="Agent details">
         <section class={[sectionClass, "relative"]}>
           {#if !wide}
-            <button class="absolute top-3 right-3 cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-label="Close agent panel" onclick={() => (panelChoice = false)}>✕</button>
+            <button class="absolute top-2 right-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-studio-sm text-studio-muted hover:bg-studio-panel-soft hover:text-studio-ink pointer-coarse:size-11" type="button" aria-label="Close details" onclick={() => (panelChoice = false)}>✕</button>
           {/if}
           <h2 class="text-heading font-bold">{agent?.name ?? agentId}</h2>
           <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
