@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1631,
-  "MethodCount": 6337,
-  "ConstructorCount": 1062,
-  "PropertyCount": 5665,
+  "TypeCount": 1632,
+  "MethodCount": 6345,
+  "ConstructorCount": 1063,
+  "PropertyCount": 5667,
   "FieldCount": 1195,
   "EventCount": 1,
-  "Fingerprint": "e687399cc0c22ca46b46dab4e62f53ee4ae23d5bfa593937af33e039e4667e79",
+  "Fingerprint": "38bfba148e705769bdc4fdf620e1a808b108e9fbefdc54532853e59443658d1c",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1501,6 +1501,7 @@
         "System.String[].ctor()"
       ],
       "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentConfig Clone()",
         "System.String[]System.String[]HPD.Agent.ChatClientConfig EnsureChatClientConfig()",
         "System.String[]System.String[]HPD.Agent.ProviderClientConfig EnsureClientConfig(System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
         "System.String[]System.String[]HPD.Agent.ProviderClientConfig? ResolveClientConfig(System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.AgentClientsConfig? runClients = null)",
@@ -32895,6 +32896,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
+        "System.String[]System.String[]static System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadDeliveryBatch\u003E ReadThreadDeliveriesAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadEventReadRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Session\u003E UpdateSessionAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E metadata,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Thread\u003E UpdateThreadAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Session\u003E\u003E SearchSessionsAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.SessionSearch? search = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -36217,6 +36219,31 @@
       "Methods": [],
       "Properties": [
         "System.String[]HPD.Agent.ThreadKey Thread { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadDeliveryBatch",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadDeliveryBatch\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEventDelivery\u003E Deliveries,System.String[]System.Int64 Generation)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ThreadDeliveryBatch \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadDeliveryBatch? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEventDelivery\u003E Deliveries,System.String[]out System.Int64 Generation)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEventDelivery\u003E Deliveries { get; init; }",
+        "System.String[]System.Int64 Generation { get; init; }"
       ],
       "Fields": [],
       "Events": []
