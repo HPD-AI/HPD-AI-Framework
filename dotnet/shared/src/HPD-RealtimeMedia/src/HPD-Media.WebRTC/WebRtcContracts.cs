@@ -2015,12 +2015,14 @@ public static class TurnChannelDataMessage
         }
 
         int payloadLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        int encodedLength = GetEncodedLength(payloadLength);
-        if (packet.Length < encodedLength)
+        if (packet.Length < HeaderLength + payloadLength)
         {
             return TurnChannelDataStatus.InvalidPacket;
         }
 
+        // RFC 8656 section 12.5: over UDP the padding to a 4-byte boundary may be omitted, and
+        // coturn omits it, so a message ends with its payload or with its padding.
+        int encodedLength = Math.Min(GetEncodedLength(payloadLength), packet.Length);
         view = new TurnChannelDataView(
             channelNumber,
             packet.Slice(HeaderLength, payloadLength),

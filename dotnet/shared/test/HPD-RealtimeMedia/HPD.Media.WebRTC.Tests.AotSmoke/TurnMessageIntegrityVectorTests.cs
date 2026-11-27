@@ -26,6 +26,19 @@ public sealed class TurnMessageIntegrityVectorTests
         TurnAllocationMessage.CreateLongTermCredentialKey("マトリックス", "example.org", "TheMatrIX");
 
     [Fact]
+    public void ChannelData_WithoutPaddingOverUdp_Parses()
+    {
+        // RFC 8656 section 12.5: coturn sends a 9-byte payload as a 13-byte datagram, unpadded.
+        byte[] datagram = [0x40, 0x00, 0x00, 0x09, .. "from-peer"u8];
+        Assert.Equal(TurnChannelDataStatus.Success, TurnChannelDataMessage.TryParse(datagram, out TurnChannelDataView view));
+        Assert.Equal(0x4000, view.ChannelNumber);
+        Assert.Equal("from-peer"u8.ToArray(), view.Payload.ToArray());
+
+        // A payload shorter than its length field is still refused.
+        Assert.Equal(TurnChannelDataStatus.InvalidPacket, TurnChannelDataMessage.TryParse(datagram.AsSpan(0, 12), out _));
+    }
+
+    [Fact]
     public void Verify_AcceptsTheRfc5769LongTermRequest()
     {
         Assert.True(TurnAllocationMessage.TryVerifyMessageIntegrity(Rfc5769LongTermRequest, Rfc5769Key));
