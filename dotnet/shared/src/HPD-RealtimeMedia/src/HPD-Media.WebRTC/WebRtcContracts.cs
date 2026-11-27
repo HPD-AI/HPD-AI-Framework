@@ -5586,6 +5586,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     private readonly IceCandidate? localCandidate;
     private readonly ulong tieBreaker = CreateTieBreaker();
     private IceCandidate? selectedRemoteCandidate;
+    private IceSocketPath? currentSocketPath;
     private IceCredentials? remoteCredentials;
     private IceConnectivityAgent? activeAgent;
     private bool disposed;
@@ -5757,6 +5758,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
         IceAgentState agentState;
         IceConnectivityAgent agent;
+        IceSocketPath? previous;
         lock (gate)
         {
             if (remoteCredentials is null)
@@ -5769,6 +5771,11 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             {
                 throw new InvalidOperationException("An ICE connect is already in progress.");
             }
+
+            // A restart or reconnect while a path is in use: the agent reads the shared socket and hands
+            // that path its datagrams, so media keeps flowing on the old pair (RFC 8445 section 9).
+            previous = currentSocketPath;
+            previous?.BeginHandOver();
 
             // ICE-lite answers checks and waits for nomination; it never sends checks (RFC 8445 section 2.5).
             bool lite = options.Mode == IceMode.IceLite;
@@ -5785,7 +5792,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                     SendChecks = !lite,
                     CheckInterval = options.CheckInterval,
                     PairTimeout = options.DegradedTimeout,
-                    ConnectTimeout = options.FailedTimeout
+                    ConnectTimeout = options.FailedTimeout,
+                    Previous = previous
                 },
                 CreatePriorityOrderedRemoteCandidateSnapshot(),
                 (kind, reason, endPoint) => EnqueuePathEvent(kind, reason, endPoint),
@@ -5798,6 +5806,11 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         {
             result = await agent.RunAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch
+        {
+            previous?.ResumeSocket();
+            throw;
+        }
         finally
         {
             lock (gate)
@@ -5808,6 +5821,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
         if (result is null)
         {
+            previous?.ResumeSocket();
             EnqueuePathEvent(IcePathEventKind.Failed, "ICE connectivity checks did not select a candidate pair.");
             throw new InvalidOperationException("ICE connectivity checks did not select a candidate pair before the failed timeout.");
         }
@@ -5821,7 +5835,14 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         EnqueuePathEvent(IcePathEventKind.SelectedPairChanged, "Selected ICE candidate pair changed.", selected.EndPoint);
         EnqueuePathEvent(IcePathEventKind.Ready, "ICE path ready.", selected.EndPoint);
 
-        IDatagramPath transport = new UdpDatagramPath(socket, selected.EndPoint!, ownsSocket: false);
+        var socketPath = new IceSocketPath(socket, selected.EndPoint!, previous);
+        previous?.Retire();
+        lock (gate)
+        {
+            currentSocketPath = socketPath;
+        }
+
+        IDatagramPath transport = socketPath;
         if (selected.CandidateType == IceCandidateType.Relay &&
             TryGetTurnChannelNumber(selected, out ushort channelNumber))
         {

@@ -93,6 +93,10 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     private readonly BoundedAudioFramePipe? inbound;
     private readonly Channel<byte[]> sendQueue = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(128) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly SemaphoreSlim pathChange = new(1, 1);
+    private IDatagramPath path;
+    private WebRtcAudioMediaMap mediaMap;
+    private CancellationTokenSource receiveStop;
     private Task receiveLoop = Task.CompletedTask;
     private Task sendLoop = Task.CompletedTask;
     private WebRtcAudioSecurityContext? security;
@@ -105,7 +109,10 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     private WebRtcAudioMediaSession(WebRtcAudioMediaSessionOptions options)
     {
         this.options = options;
-        dtls = new DtlsView(options.Path);
+        path = options.Path;
+        mediaMap = options.MediaMap;
+        receiveStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        dtls = new DtlsView(() => Volatile.Read(ref path));
         if (options.MediaMap.CanReceive && TryGetDecodeFormat(options.MediaMap, out AudioFormat pcm))
         {
             inbound = new BoundedAudioFramePipe(pcm, options.InboundFrameCapacity);
@@ -117,6 +124,21 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
 
     /// <summary>Gets the sink for audio to send, or null when the session does not send.</summary>
     public IAudioSink? OutboundAudio => outbound;
+
+    /// <summary>Gets the path the session currently reads and sends on.</summary>
+    public IDatagramPath Path => Volatile.Read(ref path);
+
+    /// <summary>Gets the media map in force.</summary>
+    public WebRtcAudioMediaMap MediaMap
+    {
+        get
+        {
+            lock (mediaGate)
+            {
+                return mediaMap;
+            }
+        }
+    }
 
     /// <summary>Gets the DTLS-SRTP security context.</summary>
     public WebRtcAudioSecurityContext Security => security ?? throw new InvalidOperationException("The session has not started.");
@@ -145,7 +167,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.InboundFrameCapacity);
 
         var session = new WebRtcAudioMediaSession(options);
-        session.receiveLoop = session.ReceiveLoopAsync(session.stop.Token);
+        session.receiveLoop = session.ReceiveLoopAsync(session.path, session.receiveStop.Token);
         WebRtcAudioSecurityContext? security;
         try
         {
@@ -201,6 +223,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             await inbound.CompleteAsync().ConfigureAwait(false);
         }
 
+        receiveStop.Dispose();
         inboundStream?.Dispose();
         if (outbound is not null)
         {
@@ -210,9 +233,126 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         stop.Dispose();
     }
 
+    /// <summary>
+    /// Moves the session to a new ICE path, as after an ICE restart, without a new DTLS
+    /// handshake: the DTLS association and SRTP keys carry on (RFC 8445 section 2.4).
+    /// </summary>
+    /// <param name="connect">
+    /// Produces the new path, typically <c>factory.RestartAsync(...)</c> or <c>factory.ConnectAsync()</c>.
+    /// The session keeps reading the old path while it runs; with the built-in ICE factories the
+    /// connecting agent hands the old path the datagrams of the old pair, so media keeps flowing
+    /// until the session switches to the new path.
+    /// </param>
+    /// <param name="cancellationToken">A token that cancels the switch.</param>
+    /// <returns>True when the session moved; false, with the old path still in use, when connecting failed.</returns>
+    public async ValueTask<bool> ReplacePathAsync(
+        Func<CancellationToken, ValueTask<IDatagramPath>> connect,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        await pathChange.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The old path keeps receiving while the new one connects: an ICE restart hands it the
+            // datagrams of the old pair, so media is not interrupted.
+            IDatagramPath old = Volatile.Read(ref path);
+            IDatagramPath next;
+            try
+            {
+                next = await connect(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!stop.IsCancellationRequested)
+            {
+                // Keep using the old path; it is still valid while its ICE consent holds.
+                return false;
+            }
+
+            await receiveStop.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await receiveLoop.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            receiveStop.Dispose();
+            Volatile.Write(ref path, next);
+            receiveStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            receiveLoop = ReceiveLoopAsync(next, receiveStop.Token);
+            if (!ReferenceEquals(old, next))
+            {
+                // The old path shares the socket and does not own it; disposing stops its consent checks.
+                await old.DisposeAsync().ConfigureAwait(false);
+            }
+
+            return true;
+        }
+        finally
+        {
+            pathChange.Release();
+        }
+    }
+
+    /// <summary>
+    /// Applies the media map of a renegotiated media generation. Payload maps are swapped in place,
+    /// so SSRCs, sequence numbers, timestamps, and SRTP rollover counters carry on; packets of
+    /// payload types the new map keeps are accepted throughout.
+    /// </summary>
+    /// <returns>
+    /// False, leaving the session unchanged, when the new map no longer carries the sending
+    /// payload type with the same codec; that needs a new session.
+    /// </returns>
+    public bool UpdateMediaMap(WebRtcAudioMediaMap map)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        lock (mediaGate)
+        {
+            if (map.Version == mediaMap.Version)
+            {
+                mediaMap = map;
+                return true;
+            }
+
+            if (outbound is { } sink &&
+                (!map.FormatMap.TryGetFormat(sink.PayloadType, out RtpAudioFormatBinding sending) ||
+                 !SameCodec(sending, sink.Binding)))
+            {
+                return false;
+            }
+
+            mediaMap = map;
+            outbound?.UpdateFormatMap(map.FormatMap, map.CanSend);
+            if (inboundStream is { } stream)
+            {
+                if (map.FormatMap.TryGetFormat(stream.PayloadType, out RtpAudioFormatBinding receiving) &&
+                    SameCodec(receiving, stream.Binding))
+                {
+                    stream.Pump.UpdateFormatMap(map.FormatMap);
+                }
+                else
+                {
+                    inboundStream.Dispose();
+                    inboundStream = null;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private static bool SameCodec(in RtpAudioFormatBinding left, in RtpAudioFormatBinding right)
+    {
+        return left.EncodedFormat.Encoding == right.EncodedFormat.Encoding &&
+            left.EncodedFormat.SampleRate == right.EncodedFormat.SampleRate &&
+            left.EncodedFormat.ChannelCount == right.EncodedFormat.ChannelCount &&
+            (left.EncodedFormat.RtpClockRate ?? left.EncodedFormat.SampleRate) ==
+                (right.EncodedFormat.RtpClockRate ?? right.EncodedFormat.SampleRate);
+    }
+
     private void Activate(WebRtcAudioSecurityContext context)
     {
-        if (options.MediaMap.CanSend &&
+        if (mediaMap.CanSend &&
             TryCreateOutbound(context, out OutboundAudioSink? sink))
         {
             outbound = sink;
@@ -238,7 +378,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
+    private async Task ReceiveLoopAsync(IDatagramPath source, CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[ReceiveBufferBytes];
         while (!cancellationToken.IsCancellationRequested)
@@ -246,7 +386,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             DatagramReceiveResult result;
             try
             {
-                result = await options.Path.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+                result = await source.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -313,7 +453,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             return;
         }
 
-        if (inbound is null)
+        if (inbound is null || !mediaMap.CanReceive)
         {
             return;
         }
@@ -348,7 +488,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         inboundStream?.Dispose();
         inboundStream = null;
         if (security is null ||
-            !options.MediaMap.FormatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
+            !mediaMap.FormatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
             !options.CodecFactory.TryCreateDecoder(binding.EncodedFormat, out IAudioDecoder decoder))
         {
             return null;
@@ -362,16 +502,16 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             return null;
         }
 
-        var pump = security.CreateInboundAudioPump(ssrc, options.MediaMap.FormatMap, realtime, new CopyingFrameSink(inbound));
-        inboundStream = new InboundStream(ssrc, payloadType, pump, decoder);
+        var pump = security.CreateInboundAudioPump(ssrc, mediaMap.FormatMap, realtime, new CopyingFrameSink(inbound));
+        inboundStream = new InboundStream(ssrc, payloadType, binding, pump, decoder);
         return inboundStream;
     }
 
     private bool TryCreateOutbound(WebRtcAudioSecurityContext context, out OutboundAudioSink? sink)
     {
         sink = null;
-        RtpAudioFormatMap map = options.MediaMap.FormatMap;
-        byte payloadType = options.SendPayloadType ?? options.MediaMap.NegotiatedMedia.PayloadTypes.Span[0];
+        RtpAudioFormatMap map = mediaMap.FormatMap;
+        byte payloadType = options.SendPayloadType ?? mediaMap.NegotiatedMedia.PayloadTypes.Span[0];
         if (!map.TryGetFormat(payloadType, out RtpAudioFormatBinding binding))
         {
             return false;
@@ -394,7 +534,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         uint timestamp = BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
         var packetSink = new QueueingPacketSink(sendQueue.Writer);
         WebRtcAudioOutboundPump pump = context.CreateOutboundAudioPump(ssrc, payloadType, map, realtime, packetSink, sequence, timestamp);
-        sink = new OutboundAudioSink(pcm, pump, encoder);
+        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding);
         return true;
     }
 
@@ -406,7 +546,7 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             {
                 try
                 {
-                    await options.Path.SendAsync(packet, cancellationToken).ConfigureAwait(false);
+                    await Volatile.Read(ref path).SendAsync(packet, cancellationToken).ConfigureAwait(false);
                 }
                 catch (InvalidOperationException)
                 {
@@ -438,11 +578,18 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
         return true;
     }
 
-    private sealed class InboundStream(uint ssrc, byte payloadType, WebRtcAudioInboundPump pump, IAudioDecoder decoder) : IDisposable
+    private sealed class InboundStream(
+        uint ssrc,
+        byte payloadType,
+        RtpAudioFormatBinding binding,
+        WebRtcAudioInboundPump pump,
+        IAudioDecoder decoder) : IDisposable
     {
         public uint Ssrc { get; } = ssrc;
 
         public byte PayloadType { get; } = payloadType;
+
+        public RtpAudioFormatBinding Binding { get; } = binding;
 
         public WebRtcAudioInboundPump Pump { get; } = pump;
 
@@ -471,12 +618,31 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     }
 
     /// <summary>Encodes, packetizes, and protects frames written by the application.</summary>
-    private sealed class OutboundAudioSink(AudioFormat format, WebRtcAudioOutboundPump pump, IAudioEncoder encoder) : IAudioSink
+    private sealed class OutboundAudioSink(
+        AudioFormat format,
+        WebRtcAudioOutboundPump pump,
+        IAudioEncoder encoder,
+        byte payloadType,
+        RtpAudioFormatBinding binding) : IAudioSink
     {
         private readonly byte[] scratch = new byte[MaxDatagramBytes];
         private readonly object gate = new();
         private bool disposed;
         private bool completed;
+        private bool sending = true;
+
+        public byte PayloadType { get; } = payloadType;
+
+        public RtpAudioFormatBinding Binding { get; } = binding;
+
+        public void UpdateFormatMap(IRtpAudioFormatMap map, bool canSend)
+        {
+            lock (gate)
+            {
+                pump.UpdateFormatMap(map);
+                sending = canSend;
+            }
+        }
 
         public AudioFormat? PreferredFormat => format;
 
@@ -489,6 +655,12 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
                 if (disposed || completed)
                 {
                     return false;
+                }
+
+                if (!sending)
+                {
+                    // The renegotiated direction does not send; drop quietly rather than fail the caller.
+                    return true;
                 }
 
                 var view = new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel);
@@ -534,23 +706,23 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
     /// A DTLS-only view of the path for the handshake provider. Reads come from the session's
     /// receive loop; sends go straight to the path.
     /// </summary>
-    private sealed class DtlsView(IDatagramPath path) : IDatagramPath
+    private sealed class DtlsView(Func<IDatagramPath> currentPath) : IDatagramPath
     {
         private readonly Channel<byte[]> datagrams = Channel.CreateBounded<byte[]>(
             new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
-        public IPEndPoint LocalEndPoint => path.LocalEndPoint;
+        public IPEndPoint LocalEndPoint => currentPath().LocalEndPoint;
 
-        public IPEndPoint RemoteEndPoint => path.RemoteEndPoint;
+        public IPEndPoint RemoteEndPoint => currentPath().RemoteEndPoint;
 
-        public PathState State => path.State;
+        public PathState State => currentPath().State;
 
         public void Deliver(ReadOnlySpan<byte> datagram) => datagrams.Writer.TryWrite(datagram.ToArray());
 
         public void Complete() => datagrams.Writer.TryComplete();
 
         public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
-            path.ReadStateChangeAsync(cancellationToken);
+            currentPath().ReadStateChangeAsync(cancellationToken);
 
         public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
         {
@@ -566,15 +738,15 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
             {
                 HasDatagram = true,
                 BytesWritten = length,
-                LocalEndPoint = path.LocalEndPoint,
-                RemoteEndPoint = path.RemoteEndPoint,
+                LocalEndPoint = currentPath().LocalEndPoint,
+                RemoteEndPoint = currentPath().RemoteEndPoint,
                 ReceivedAt = DateTimeOffset.UtcNow,
                 Hint = DatagramProtocolHint.Dtls
             };
         }
 
         public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
-            path.SendAsync(payload, cancellationToken);
+            currentPath().SendAsync(payload, cancellationToken);
 
         // The session owns the real path; the handshake must not dispose it.
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

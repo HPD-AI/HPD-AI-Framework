@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC;
@@ -188,6 +189,13 @@ internal sealed class IceConnectivityAgentOptions
     public required TimeSpan PairTimeout { get; init; }
 
     public required TimeSpan ConnectTimeout { get; init; }
+
+    /// <summary>
+    /// Gets the path still in use while this agent runs (an ICE restart or reconnect). Datagrams from
+    /// its remote endpoint that are not this agent's checks are handed to it as they arrive, so media
+    /// and the old path's consent keep flowing on the previous pair until the new one is selected.
+    /// </summary>
+    public IceSocketPath? Previous { get; init; }
 }
 
 internal sealed class IceAgentResult
@@ -580,13 +588,21 @@ internal sealed class IceConnectivityAgent
                 continue;
             }
 
-            ReadOnlyMemory<byte> datagram = buffer.AsMemory(0, result.ReceivedBytes);
+            ReadOnlyMemory<byte> raw = buffer.AsMemory(0, result.ReceivedBytes);
+            ReadOnlyMemory<byte> datagram = raw;
+            IceSocketPath? previous = options.Previous;
+            bool fromPrevious = previous is not null && previous.RemoteEndPoint.Equals(source);
             ushort? channel = GetPairTurnChannel(source);
             if (channel is { } channelNumber)
             {
                 if (TurnChannelDataMessage.TryParse(datagram.Span, out TurnChannelDataView view) != TurnChannelDataStatus.Success ||
                     view.ChannelNumber != channelNumber)
                 {
+                    if (fromPrevious)
+                    {
+                        previous!.Feed(raw.ToArray());
+                    }
+
                     continue;
                 }
 
@@ -596,15 +612,27 @@ internal sealed class IceConnectivityAgent
 
             if (IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message))
             {
-                if (message.Class == IceStunMessageClass.Request)
+                bool handled = message.Class switch
                 {
-                    await HandleRequestAsync(datagram, message, source, response, cancellationToken).ConfigureAwait(false);
-                }
-                else if (message.Class is IceStunMessageClass.SuccessResponse or IceStunMessageClass.ErrorResponse)
+                    IceStunMessageClass.Request =>
+                        await HandleRequestAsync(datagram, message, source, response, cancellationToken).ConfigureAwait(false),
+                    IceStunMessageClass.SuccessResponse or IceStunMessageClass.ErrorResponse =>
+                        HandleResponse(datagram.Span, message, source),
+                    _ => false
+                };
+
+                // Checks and responses under the previous credentials belong to the path still in use.
+                if (!handled && fromPrevious)
                 {
-                    HandleResponse(datagram.Span, message, source);
+                    previous!.Feed(raw.ToArray());
                 }
 
+                continue;
+            }
+
+            if (fromPrevious)
+            {
+                previous!.Feed(raw.ToArray());
                 continue;
             }
 
@@ -622,7 +650,8 @@ internal sealed class IceConnectivityAgent
         }
     }
 
-    private async ValueTask HandleRequestAsync(
+    /// <returns>True when the request carried this agent's credentials.</returns>
+    private async ValueTask<bool> HandleRequestAsync(
         ReadOnlyMemory<byte> datagram,
         IceStunMessageView message,
         IPEndPoint source,
@@ -632,7 +661,7 @@ internal sealed class IceConnectivityAgent
         IceInboundRequest request = IceStunResponder.Handle(state, datagram.Span, message, source, response, out int responseLength);
         if (request.Outcome == IceInboundRequestOutcome.Ignored)
         {
-            return;
+            return false;
         }
 
         CandidatePair? pair;
@@ -664,7 +693,7 @@ internal sealed class IceConnectivityAgent
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
         {
-            return;
+            return true;
         }
 
         if (learned is { } peerReflexive)
@@ -691,30 +720,32 @@ internal sealed class IceConnectivityAgent
         }
 
         _ = wake.Release();
+        return true;
     }
 
-    private void HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source)
+    /// <returns>True when the response answers one of this agent's checks.</returns>
+    private bool HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source)
     {
         PendingCheck check;
         lock (gate)
         {
             if (!pending.TryGetValue(message.TransactionId, out check))
             {
-                return;
+                return false;
             }
         }
 
         if (!message.HasFingerprint || !IceStunMessage.VerifyIntegrity(datagram, message, state.RemoteKey))
         {
             // Unauthenticated responses are ignored so a spoofed reply cannot complete the check.
-            return;
+            return true;
         }
 
         if (!check.EndPoint.Equals(source))
         {
             // RFC 8445 section 7.2.5.2.1: a response from another address fails the check.
             check.Completion.TrySetResult(CheckOutcome.Failed);
-            return;
+            return true;
         }
 
         CheckOutcome outcome = message.Class == IceStunMessageClass.SuccessResponse
@@ -723,6 +754,7 @@ internal sealed class IceConnectivityAgent
                 ? CheckOutcome.RoleConflict
                 : CheckOutcome.Failed;
         check.Completion.TrySetResult(outcome);
+        return true;
     }
 
     private ValueTask<int> SendToPairAsync(CandidatePair pair, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
@@ -1174,5 +1206,181 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
     {
         // RFC 7675 section 5.1: randomize the interval to 0.8 to 1.2 times its base value.
         return interval * (0.8 + (Random.Shared.NextDouble() * 0.4));
+    }
+}
+
+/// <summary>
+/// The socket-level path for one selected pair on the shared ICE socket. Normally it reads the
+/// socket; while a later ICE connect runs on the same socket (a restart), that connect's agent
+/// owns the socket and hands this path the datagrams from its remote endpoint, so the path's
+/// consumer keeps receiving media without pausing. Datagrams handed over but not yet read when
+/// the new pair is selected are delivered by the new path before anything from the socket.
+/// </summary>
+internal sealed class IceSocketPath : IDatagramPath
+{
+    private readonly UdpDatagramPath inner;
+    private readonly object gate = new();
+    private IceSocketPath? previous;
+    private Channel<byte[]>? handedOver;
+    private CancellationTokenSource modeChanged = new();
+    private bool fed;
+
+    public IceSocketPath(Socket socket, IPEndPoint remoteEndPoint, IceSocketPath? previous)
+    {
+        inner = new UdpDatagramPath(socket, remoteEndPoint, ownsSocket: false);
+        this.previous = previous;
+    }
+
+    public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
+
+    public IPEndPoint RemoteEndPoint => inner.RemoteEndPoint;
+
+    public PathState State => inner.State;
+
+    public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default)
+    {
+        return inner.ReadStateChangeAsync(cancellationToken);
+    }
+
+    /// <summary>Stops reading the socket; an ICE agent now owns it and calls <see cref="Feed"/>.</summary>
+    public void BeginHandOver()
+    {
+        CancellationTokenSource changed;
+        lock (gate)
+        {
+            handedOver ??= Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleWriter = true });
+            fed = true;
+            changed = modeChanged;
+            modeChanged = new CancellationTokenSource();
+        }
+
+        // Ends a socket read in progress so the agent is the only socket reader.
+        changed.Cancel();
+        changed.Dispose();
+    }
+
+    /// <summary>Queues a datagram from this path's remote endpoint that the agent received.</summary>
+    public void Feed(byte[] datagram)
+    {
+        _ = handedOver!.Writer.TryWrite(datagram);
+    }
+
+    /// <summary>The agent stopped without selecting a pair: read the socket again after the queue.</summary>
+    public void ResumeSocket()
+    {
+        CancellationTokenSource changed;
+        lock (gate)
+        {
+            fed = false;
+            changed = modeChanged;
+            modeChanged = new CancellationTokenSource();
+        }
+
+        changed.Cancel();
+        changed.Dispose();
+    }
+
+    /// <summary>A new pair was selected: this path never reads the socket again.</summary>
+    public void Retire()
+    {
+        _ = handedOver!.Writer.TryComplete();
+    }
+
+    public async ValueTask<DatagramReceiveResult> ReceiveAsync(
+        Memory<byte> destination,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref previous) is { } prior)
+        {
+            if (prior.TryTakeHandedOver(destination, out DatagramReceiveResult inherited))
+            {
+                return inherited;
+            }
+
+            if (prior.IsDrained)
+            {
+                Volatile.Write(ref previous, null);
+            }
+        }
+
+        while (true)
+        {
+            if (TryTakeHandedOver(destination, out DatagramReceiveResult queued))
+            {
+                return queued;
+            }
+
+            Channel<byte[]>? queue;
+            bool readQueue;
+            CancellationToken changed;
+            lock (gate)
+            {
+                queue = handedOver;
+                readQueue = fed;
+                changed = modeChanged.Token;
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, changed);
+            try
+            {
+                if (readQueue)
+                {
+                    if (!await queue!.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false))
+                    {
+                        // Retired and drained.
+                        return new DatagramReceiveResult
+                        {
+                            HasDatagram = false,
+                            LocalEndPoint = LocalEndPoint,
+                            RemoteEndPoint = RemoteEndPoint,
+                            ReceivedAt = DateTimeOffset.UtcNow
+                        };
+                    }
+
+                    continue;
+                }
+
+                return await inner.ReceiveAsync(destination, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The hand-over mode changed; read from the other source.
+            }
+        }
+    }
+
+    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    {
+        return inner.SendAsync(payload, cancellationToken);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        // Queued datagrams stay readable by the path that inherits them.
+        return inner.DisposeAsync();
+    }
+
+    private bool IsDrained => Volatile.Read(ref handedOver) is not { } queue || queue.Reader.Completion.IsCompleted;
+
+    private bool TryTakeHandedOver(Memory<byte> destination, out DatagramReceiveResult result)
+    {
+        Channel<byte[]>? queue = Volatile.Read(ref handedOver);
+        if (queue is null || !queue.Reader.TryRead(out byte[]? datagram))
+        {
+            result = default;
+            return false;
+        }
+
+        datagram.CopyTo(destination);
+        result = new DatagramReceiveResult
+        {
+            HasDatagram = true,
+            BytesWritten = datagram.Length,
+            LocalEndPoint = LocalEndPoint,
+            RemoteEndPoint = RemoteEndPoint,
+            ReceivedAt = DateTimeOffset.UtcNow,
+            Hint = DatagramProtocolClassifier.Classify(datagram)
+        };
+        return true;
     }
 }

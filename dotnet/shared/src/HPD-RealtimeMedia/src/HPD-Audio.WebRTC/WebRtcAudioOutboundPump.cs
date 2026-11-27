@@ -53,7 +53,7 @@ public interface IWebRtcProtectedPacketSink
 public sealed class WebRtcAudioOutboundPump
 {
     private readonly IRealtimeAudioEncoder encoder;
-    private readonly IRtpAudioFormatMap formatMap;
+    private IRtpAudioFormatMap formatMap;
     private readonly IPacketProtector rtpProtector;
     private readonly IWebRtcProtectedPacketSink sink;
     private readonly uint ssrc;
@@ -86,6 +86,16 @@ public sealed class WebRtcAudioOutboundPump
         nextTimestamp = initialTimestamp;
         formatMapVersion = formatMap.Version;
         encodedSink = new EncodedSink(this);
+    }
+
+    /// <summary>
+    /// Switches to a renegotiated payload map. SSRC, sequence numbers, timestamps, and the SRTP
+    /// protector (with its rollover counter) carry on, so the receiver sees one continuous stream.
+    /// </summary>
+    public void UpdateFormatMap(IRtpAudioFormatMap formatMap)
+    {
+        this.formatMap = formatMap ?? throw new ArgumentNullException(nameof(formatMap));
+        formatMapVersion = formatMap.Version;
     }
 
     /// <summary>

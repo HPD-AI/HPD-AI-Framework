@@ -41,7 +41,7 @@ public enum WebRtcAudioInboundStatus
 public sealed class WebRtcAudioInboundPump
 {
     private readonly IPacketProtector rtpProtector;
-    private readonly IRtpAudioFormatMap formatMap;
+    private IRtpAudioFormatMap formatMap;
     private readonly IRealtimeAudioDecoder decoder;
     private readonly IAudioFrameViewSink sink;
     private bool hasPreviousPacket;
@@ -64,6 +64,15 @@ public sealed class WebRtcAudioInboundPump
         this.decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
         this.sink = sink ?? throw new ArgumentNullException(nameof(sink));
         formatMapVersion = formatMap.Version;
+    }
+
+    /// <summary>
+    /// Switches to a renegotiated payload map. The SRTP protector, and with it the rollover
+    /// counter, carries on; duration tracking restarts at the next packet.
+    /// </summary>
+    public void UpdateFormatMap(IRtpAudioFormatMap formatMap)
+    {
+        this.formatMap = formatMap ?? throw new ArgumentNullException(nameof(formatMap));
     }
 
     /// <summary>

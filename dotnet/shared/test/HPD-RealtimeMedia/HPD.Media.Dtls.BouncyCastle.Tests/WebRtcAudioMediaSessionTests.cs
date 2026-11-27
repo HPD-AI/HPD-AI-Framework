@@ -87,9 +87,172 @@ public sealed class WebRtcAudioMediaSessionTests
             await using (answerer)
             {
                 _ = await ReceiveSamples(answerer.InboundAudio!, codec, Frames);
-                Assert.Equal(Frames, answerer.ReceivedRtpPackets);
+                await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
                 Assert.Equal(0, answerer.DroppedRtpPackets);
             }
+        }
+    }
+
+    [Fact]
+    public async Task IceRestart_MidCall_MovesBothSessionsToNewPathsWithoutLosingAudio()
+    {
+        var codec = Pcmu();
+        await using Peers peers = await Peers.ConnectAsync(codec);
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            IDatagramPath offererPath = offerer.Path;
+            IDatagramPath answererPath = answerer.Path;
+            WebRtcAudioSecurityContext offererSecurity = offerer.Security;
+            // 3 s of audio; the restart below takes more than 2 s of it.
+            const int Frames = 150;
+            Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+            Task backward = StreamTone(answerer.OutboundAudio!, codec, 600, Frames);
+            Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+            Task<short[]> atOfferer = ReceiveSamples(offerer.InboundAudio!, codec, Frames);
+
+            await Task.Delay(TimeSpan.FromMilliseconds(600));
+
+            // The controlling side restarts with new local credentials; the controlled side
+            // learns them and reconnects. Both keep the DTLS association and SRTP keys.
+            var rotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<bool> offererMoved = offerer.ReplacePathAsync(ct =>
+            {
+                ValueTask<IDatagramPath> restart = peers.OffererIce.RestartAsync(
+                    new IceRestartRequest { RemoteCredentials = peers.AnswererIce.LocalCredentials, RestartId = "mid-call" }, ct);
+                rotated.TrySetResult();
+                return restart;
+            }).AsTask();
+            await rotated.Task;
+
+            // The new credentials reach the answerer after a slow signaling round trip. Until the
+            // restart completes, media must keep flowing on the old pair.
+            await Task.Delay(TimeSpan.FromMilliseconds(1500));
+            Task<bool> answererMoved = answerer.ReplacePathAsync(async ct =>
+            {
+                await peers.AnswererIce.SetRemoteCredentialsAsync(peers.OffererIce.LocalCredentials, ct);
+                return await peers.AnswererIce.ConnectAsync(ct);
+            }).AsTask();
+            Assert.True(await offererMoved.WaitAsync(TestTimeout));
+            Assert.True(await answererMoved.WaitAsync(TestTimeout));
+
+            await Task.WhenAll(forward, backward).WaitAsync(TestTimeout);
+            AssertTone(await atAnswerer, codec.SampleRate, 440, 1300);
+            AssertTone(await atOfferer, codec.SampleRate, 600, 1500);
+            await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
+            await AssertEventually(Frames, () => offerer.ReceivedRtpPackets);
+            Assert.Equal(0, answerer.DroppedRtpPackets);
+            Assert.Equal(0, offerer.DroppedRtpPackets);
+            Assert.NotSame(offererPath, offerer.Path);
+            Assert.NotSame(answererPath, answerer.Path);
+            Assert.Same(offererSecurity, offerer.Security);
+        }
+    }
+
+    [Fact]
+    public async Task Renegotiation_MidCall_AppliesTheNewMediaMapWithoutLosingAudio()
+    {
+        var codec = Pcmu();
+        await using Peers peers = await Peers.ConnectAsync(codec);
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            const int Frames = 100;
+            Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+            Task backward = StreamTone(answerer.OutboundAudio!, codec, 600, Frames);
+            Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+            Task<short[]> atOfferer = ReceiveSamples(offerer.InboundAudio!, codec, Frames);
+            await Task.Delay(TimeSpan.FromMilliseconds(600));
+
+            // A second offer/answer whose answer adds a=ptime:20, which changes the negotiated media.
+            var writer = new SdpWriter();
+            Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(peers.OffererDescription, writer, out WebRtcSessionDescription offer, out _));
+            Assert.Equal(WebRtcSessionStatus.Success, peers.OffererState.ApplyLocalOffer(offer, out string negotiationId));
+            Assert.Equal(WebRtcSessionStatus.Success, peers.AnswererState.ApplyRemoteOffer(offer, negotiationId, out WebRtcParsedSessionDescription parsed));
+            var answerOptions = new WebRtcAudioSessionDescriptionOptions
+            {
+                LocalIceCredentials = peers.AnswererDescription.LocalIceCredentials,
+                LocalCertificate = peers.AnswererDescription.LocalCertificate,
+                PayloadTypes = peers.AnswererDescription.PayloadTypes,
+                RtpMaps = peers.AnswererDescription.RtpMaps,
+                Fmtps = peers.AnswererDescription.Fmtps,
+                Attributes = new[] { new SdpAttribute { Name = "ptime", Value = "20" } }
+            };
+            Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsed, answerOptions, writer, out WebRtcSessionDescription answer, out _));
+            Assert.Equal(WebRtcSessionStatus.Success, peers.AnswererState.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? answererGeneration));
+            Assert.Equal(WebRtcSessionStatus.Success, peers.OffererState.ApplyRemoteAnswer(answer, negotiationId, out WebRtcMediaGeneration? offererGeneration));
+            Assert.False(answererGeneration!.IceRestart);
+            Assert.Equal(WebRtcAudioMediaMapStatus.Success, WebRtcAudioMediaMap.TryCreate(offererGeneration!, offerer.MediaMap, null, out WebRtcAudioMediaMap? offererMap));
+            Assert.Equal(WebRtcAudioMediaMapStatus.Success, WebRtcAudioMediaMap.TryCreate(answererGeneration, answerer.MediaMap, null, out WebRtcAudioMediaMap? answererMap));
+            Assert.Equal(2UL, offererMap!.Version);
+            Assert.Equal(2UL, answererMap!.Version);
+
+            Assert.True(offerer.UpdateMediaMap(offererMap));
+            Assert.True(answerer.UpdateMediaMap(answererMap));
+
+            await Task.WhenAll(forward, backward).WaitAsync(TestTimeout);
+            AssertTone(await atAnswerer, codec.SampleRate, 440, 1300);
+            AssertTone(await atOfferer, codec.SampleRate, 600, 1500);
+            await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
+            await AssertEventually(Frames, () => offerer.ReceivedRtpPackets);
+            Assert.Equal(0, answerer.DroppedRtpPackets + offerer.DroppedRtpPackets);
+            Assert.Equal(2UL, offerer.MediaMap.Version);
+        }
+    }
+
+    /// <summary>
+    /// Waits briefly for a session counter: a frame reaches the inbound pipe inside the pump, just
+    /// before the session increments its packet counter.
+    /// </summary>
+    private static async Task AssertEventually(long expected, Func<long> read)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (read() != expected && clock.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(expected, read());
+    }
+
+    private static Codec Pcmu() => new(
+        new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 },
+        Fmtp: null,
+        new G711CodecFactory(),
+        SampleRate: 8000,
+        Channels: 1);
+
+    private static async Task<(WebRtcAudioMediaSession Offerer, WebRtcAudioMediaSession Answerer)> StartBothAsync(Peers peers)
+    {
+        Task<WebRtcAudioMediaSession?> offerer = WebRtcAudioMediaSession.StartAsync(peers.OffererOptions).AsTask();
+        Task<WebRtcAudioMediaSession?> answerer = WebRtcAudioMediaSession.StartAsync(peers.AnswererOptions).AsTask();
+        WebRtcAudioMediaSession?[] sessions = await Task.WhenAll(offerer, answerer).WaitAsync(TestTimeout);
+        Assert.NotNull(sessions[0]);
+        Assert.NotNull(sessions[1]);
+        return (sessions[0]!, sessions[1]!);
+    }
+
+    /// <summary>Sends 20 ms frames on a real-time clock, as a capture device would.</summary>
+    private static async Task StreamTone(IAudioSink sink, Codec codec, double frequency, int frames)
+    {
+        int samples = codec.SampleRate / 50;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+        for (int frame = 0; frame < frames; frame++)
+        {
+            await timer.WaitForNextTickAsync();
+            byte[] pcm = new byte[samples * codec.Channels * 2];
+            for (int i = 0; i < samples; i++)
+            {
+                short value = (short)(Math.Sin(2 * Math.PI * frequency * ((frame * samples) + i) / codec.SampleRate) * 10000);
+                for (int channel = 0; channel < codec.Channels; channel++)
+                {
+                    BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * codec.Channels) + channel) * 2), value);
+                }
+            }
+
+            await sink.WriteAsync(new AudioFrame { Data = pcm, Format = sink.PreferredFormat!.Value, SamplesPerChannel = samples });
         }
     }
 
@@ -113,13 +276,13 @@ public sealed class WebRtcAudioMediaSessionTests
             {
                 await sendEarly;
                 short[] atAnswerer = await ReceiveSamples(answerer.InboundAudio!, codec, Frames);
-                Assert.Equal(Frames, answerer.ReceivedRtpPackets);
+                await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
                 Assert.Equal(0, answerer.DroppedRtpPackets);
                 AssertTone(atAnswerer, codec.SampleRate, 440, 1300);
 
                 await SendTone(answerer.OutboundAudio!, codec, 600, Frames);
                 short[] atOfferer = await ReceiveSamples(offerer.InboundAudio!, codec, Frames);
-                Assert.Equal(Frames, offerer.ReceivedRtpPackets);
+                await AssertEventually(Frames, () => offerer.ReceivedRtpPackets);
                 AssertTone(atOfferer, codec.SampleRate, 600, 1500);
 
                 Assert.Equal(
@@ -196,6 +359,18 @@ public sealed class WebRtcAudioMediaSessionTests
         private readonly List<IAsyncDisposable> owned = [];
         private readonly List<IDisposable> certificates = [];
 
+        public PublicHostFullIceDatagramPathFactory OffererIce { get; private set; } = null!;
+
+        public PublicHostFullIceDatagramPathFactory AnswererIce { get; private set; } = null!;
+
+        public WebRtcSessionState OffererState { get; private set; } = null!;
+
+        public WebRtcSessionState AnswererState { get; private set; } = null!;
+
+        public WebRtcAudioSessionDescriptionOptions OffererDescription { get; private set; } = null!;
+
+        public WebRtcAudioSessionDescriptionOptions AnswererDescription { get; private set; } = null!;
+
         public WebRtcAudioMediaSessionOptions OffererOptions { get; private set; } = null!;
 
         public WebRtcAudioMediaSessionOptions AnswererOptions { get; private set; } = null!;
@@ -219,12 +394,18 @@ public sealed class WebRtcAudioMediaSessionTests
             var writer = new SdpWriter();
             var offererState = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = parser });
             var answererState = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = parser });
+            peers.OffererIce = offererIce;
+            peers.AnswererIce = answererIce;
+            peers.OffererState = offererState;
+            peers.AnswererState = answererState;
+            peers.OffererDescription = DescriptionOptions(codec, offererIce.LocalCredentials, offererCertificate, offererCandidate);
+            peers.AnswererDescription = DescriptionOptions(codec, answererIce.LocalCredentials, answererCertificate, answererCandidate);
             Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(
-                DescriptionOptions(codec, offererIce.LocalCredentials, offererCertificate, offererCandidate), writer, out WebRtcSessionDescription offer, out _));
+                peers.OffererDescription, writer, out WebRtcSessionDescription offer, out _));
             Assert.Equal(WebRtcSessionStatus.Success, offererState.ApplyLocalOffer(offer, out string negotiationId));
             Assert.Equal(WebRtcSessionStatus.Success, answererState.ApplyRemoteOffer(offer, negotiationId, out WebRtcParsedSessionDescription parsedOffer));
             Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(
-                parsedOffer, DescriptionOptions(codec, answererIce.LocalCredentials, answererCertificate, answererCandidate), writer, out WebRtcSessionDescription answer, out _));
+                parsedOffer, peers.AnswererDescription, writer, out WebRtcSessionDescription answer, out _));
             Assert.Equal(WebRtcSessionStatus.Success, answererState.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? answererGeneration));
             Assert.Equal(WebRtcSessionStatus.Success, offererState.ApplyRemoteAnswer(answer, negotiationId, out WebRtcMediaGeneration? offererGeneration));
             Assert.Equal(WebRtcAudioMediaMapStatus.Success, WebRtcAudioMediaMap.TryCreate(offererGeneration!, null, null, out WebRtcAudioMediaMap? offererMap));
@@ -238,7 +419,31 @@ public sealed class WebRtcAudioMediaSessionTests
                 await offererIce.AddRemoteCandidateAsync(candidate);
             }
 
-            IDatagramPath[] paths = await Task.WhenAll(offererIce.ConnectAsync().AsTask(), answererIce.ConnectAsync().AsTask()).WaitAsync(TestTimeout);
+            // A selected path answers the peer's checks only while it is read. Real peers start reading at
+            // once; here both sides start together later, so whichever side connects first keeps reading
+            // until the other has connected too. Otherwise its peer's checks go unanswered and time out.
+            using var bothConnected = new CancellationTokenSource();
+            var serving = new List<Task>();
+            Task<IDatagramPath> offererConnect = ConnectAndServeAsync(offererIce, serving, bothConnected.Token);
+            Task<IDatagramPath> answererConnect = ConnectAndServeAsync(answererIce, serving, bothConnected.Token);
+            IDatagramPath[] paths;
+            try
+            {
+                paths = await Task.WhenAll(offererConnect, answererConnect).WaitAsync(TestTimeout);
+            }
+            finally
+            {
+                bothConnected.Cancel();
+                Task[] servers;
+                lock (serving)
+                {
+                    servers = [.. serving];
+                }
+
+                // The sessions become the only readers once these stop.
+                await Task.WhenAll(servers);
+            }
+
             peers.owned.Add(paths[0]);
             peers.owned.Add(paths[1]);
 
@@ -249,6 +454,36 @@ public sealed class WebRtcAudioMediaSessionTests
             peers.AnswererOptions = SessionOptions(
                 answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec);
             return peers;
+        }
+
+        private static async Task<IDatagramPath> ConnectAndServeAsync(
+            PublicHostFullIceDatagramPathFactory ice,
+            List<Task> serving,
+            CancellationToken bothConnected)
+        {
+            IDatagramPath path = await ice.ConnectAsync();
+            lock (serving)
+            {
+                serving.Add(ServeChecksAsync(path, bothConnected));
+            }
+
+            return path;
+        }
+
+        private static async Task ServeChecksAsync(IDatagramPath path, CancellationToken bothConnected)
+        {
+            // Only STUN flows before the sessions start, and the path answers it inside ReceiveAsync.
+            byte[] buffer = new byte[2048];
+            try
+            {
+                while (!bothConnected.IsCancellationRequested)
+                {
+                    await path.ReceiveAsync(buffer, bothConnected);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
 
         public async ValueTask DisposeAsync()
