@@ -233,7 +233,7 @@ public sealed class SrtpPacketProtectorTests
     }
 
     [Fact]
-    public void ProtectRtcp_Aes128CmHmacSha1_32_UsesIndexAndFourByteAuthenticationTag()
+    public void ProtectRtcp_Aes128CmHmacSha1_32_UsesIndexAndEightyBitAuthenticationTag()
     {
         byte[] masterKey = Convert.FromHexString("E1F97A0D3E018BE0D64FA32C06DE4139");
         byte[] masterSalt = Convert.FromHexString("0EC675AD498AFEEBB6960B3AABE6");
@@ -247,9 +247,10 @@ public sealed class SrtpPacketProtectorTests
         PacketProtectionStatus protectStatus = outbound.Protect(packet, 8, out int protectedLength);
         PacketProtectionStatus unprotectStatus = inbound.Unprotect(packet, protectedLength, out int unprotectedLength);
 
-        Assert.Equal(8, outbound.MaximumExpansionBytes);
+        // RFC 5764 section 4.1.2: the 32-bit profile keeps an 80-bit SRTCP tag.
+        Assert.Equal(14, outbound.MaximumExpansionBytes);
         Assert.Equal(PacketProtectionStatus.Success, protectStatus);
-        Assert.Equal(16, protectedLength);
+        Assert.Equal(22, protectedLength);
         Assert.Equal(PacketProtectionStatus.Success, unprotectStatus);
         Assert.Equal(8, unprotectedLength);
     }

@@ -102,7 +102,12 @@ internal static class AesCmSha1KeyDerivation
     internal const int MasterSaltBytes = 14;
     internal const int SessionEncryptionKeyBytes = 16;
     internal const int SessionSaltBytes = 14;
-    internal const int SessionAuthenticationKeyBytes = 94;
+    // RFC 3711 section 4.2 and RFC 5764 section 4.1.2: HMAC-SHA1 uses a 160-bit session
+    // authentication key. (Appendix B.3 derives 94 bytes only to exercise the key derivation.)
+    internal const int SessionAuthenticationKeyBytes = 20;
+
+    // RFC 5764 section 4.1.2: the 32-bit profile shortens only the SRTP tag; SRTCP keeps 80 bits.
+    internal const int SrtcpAuthenticationTagBytes = 10;
 
     internal static AesCmSha1SessionKeys DeriveRtp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
     {
@@ -198,7 +203,7 @@ internal sealed class AesCmSha1PacketProtectorFactory : IPacketProtectorFactory
 
         return purpose == PacketProtectionPurpose.Rtp
             ? new AesCmSha1RtpPacketProtector(keys, direction, ssrc, authenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry)
-            : new AesCmSha1RtcpPacketProtector(keys, direction, ssrc, authenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry);
+            : new AesCmSha1RtcpPacketProtector(keys, direction, ssrc, AesCmSha1KeyDerivation.SrtcpAuthenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry);
     }
 }
 
@@ -1097,8 +1102,9 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.WrongSsrc;
         }
 
-        int authenticatedLength = inputLength + mki.Length;
-        if (!CanAuthenticate(authenticatedLength, suffixLength: 4))
+        // RFC 3711 sections 3.1 and 4.2: the MKI follows the authenticated portion and is not authenticated.
+        int tagOffset = inputLength + mki.Length;
+        if (!CanAuthenticate(inputLength, suffixLength: 4))
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: false);
             return PacketProtectionStatus.InvalidPacket;
@@ -1119,13 +1125,13 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
         Span<byte> rocBytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(rocBytes, roc);
         mki.CopyTo(packet.Slice(inputLength, mki.Length));
-        if (!TryWriteAuthenticationTag(packet[..authenticatedLength], rocBytes, packet.Slice(authenticatedLength, AuthenticationTagBytes)))
+        if (!TryWriteAuthenticationTag(packet[..inputLength], rocBytes, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: false);
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        outputLength = authenticatedLength + AuthenticationTagBytes;
+        outputLength = tagOffset + AuthenticationTagBytes;
         return PacketProtectionStatus.Success;
     }
 
@@ -1139,8 +1145,8 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        int authenticatedLength = inputLength - AuthenticationTagBytes;
-        int protectedLength = authenticatedLength - mki.Length;
+        int tagOffset = inputLength - AuthenticationTagBytes;
+        int protectedLength = tagOffset - mki.Length;
         if (protectedLength < 12)
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: false);
@@ -1171,7 +1177,7 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
 
         Span<byte> rocBytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(rocBytes, guessedRoc);
-        if (!VerifyAuthenticationTag(packet[..authenticatedLength], rocBytes, packet.Slice(authenticatedLength, AuthenticationTagBytes)))
+        if (!VerifyAuthenticationTag(packet[..protectedLength], rocBytes, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: false);
             return PacketProtectionStatus.AuthenticationFailed;
@@ -1322,7 +1328,9 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.WrongSsrc;
         }
 
-        int authenticatedLength = inputLength + 4 + mki.Length;
+        // The authenticated portion ends with the E||SRTCP index word; the MKI follows it unauthenticated.
+        int authenticatedLength = inputLength + 4;
+        int tagOffset = authenticatedLength + mki.Length;
         if (!CanAuthenticate(authenticatedLength, suffixLength: 0))
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: true);
@@ -1337,13 +1345,13 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
         uint encryptedIndex = index | 0x80000000u;
         BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(inputLength, 4), encryptedIndex);
         mki.CopyTo(packet.Slice(inputLength + 4, mki.Length));
-        if (!TryWriteAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(authenticatedLength, AuthenticationTagBytes)))
+        if (!TryWriteAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        outputLength = authenticatedLength + AuthenticationTagBytes;
+        outputLength = tagOffset + AuthenticationTagBytes;
         return PacketProtectionStatus.Success;
     }
 
@@ -1357,8 +1365,9 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        int authenticatedLength = inputLength - AuthenticationTagBytes;
-        int plainLength = authenticatedLength - 4 - mki.Length;
+        int tagOffset = inputLength - AuthenticationTagBytes;
+        int plainLength = tagOffset - 4 - mki.Length;
+        int authenticatedLength = plainLength + 4;
         if (plainLength < 8)
         {
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: true);
@@ -1387,7 +1396,7 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.ReplayRejected;
         }
 
-        if (!VerifyAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(authenticatedLength, AuthenticationTagBytes)))
+        if (!VerifyAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.AuthenticationFailed;

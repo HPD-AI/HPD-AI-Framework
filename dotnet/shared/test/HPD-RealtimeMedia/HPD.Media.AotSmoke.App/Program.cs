@@ -54,6 +54,7 @@ SmokeTurnAllocationControl();
 SmokeRtpAndRtcp();
 SmokeRtcpFeedback();
 SmokeSrtpAndKeySchedule();
+SmokeSrtpMatchesLibsrtp();
 SmokeWebRtcAudioInboundPump();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
@@ -650,6 +651,31 @@ static void SmokeRtcpFeedback()
         feedbackView.FeedbackMessageType == 15 &&
         feedbackView.FeedbackControlInformation.SequenceEqual(feedbackControlInformation),
         "RTCP generic feedback did not round-trip.");
+}
+
+static void SmokeSrtpMatchesLibsrtp()
+{
+    // libsrtp test/srtp_driver.c srtp_validate: AES_CM_128_HMAC_SHA1_80, SSRC 0xcafebabe.
+    byte[] key = Convert.FromHexString("E1F97A0D3E018BE0D64FA32C06DE4139");
+    byte[] salt = Convert.FromHexString("0EC675AD498AFEEBB6960B3AABE6");
+    IPacketProtectorFactory factory = new AesCmSha1SrtpPacketProtectorFactoryBuilder().Create(
+        new SrtpProtectionMaterial
+        {
+            Profile = SrtpProtectionProfile.Aes128CmHmacSha1_80,
+            OutboundMasterKey = key,
+            OutboundMasterSalt = salt,
+            InboundMasterKey = key,
+            InboundMasterSalt = salt
+        },
+        new SrtpPacketProtectionOptions());
+    byte[] packet = new byte[38];
+    Convert.FromHexString("800F1234DECAFBADCAFEBABEABABABABABABABABABABABABABABABAB").CopyTo(packet, 0);
+    IPacketProtector protector = factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, 0xCAFEBABE);
+    Require(
+        protector.Protect(packet, 28, out int length) == PacketProtectionStatus.Success &&
+        packet.AsSpan(0, length).SequenceEqual(Convert.FromHexString(
+            "800F1234DECAFBADCAFEBABE4E55DC4CE79978D88CA4D215949D2402B78D6ACC99EA179B8DBB")),
+        "SRTP AES_CM_128_HMAC_SHA1_80 output did not match the libsrtp reference packet.");
 }
 
 static void SmokeSrtpAndKeySchedule()
