@@ -95,11 +95,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 await AddCommonErrorsAsync(operation, context, includeNotFound: true, includeConflict: true, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
                 break;
-            case "GetAgentStorageInfo":
-                await DescribeTypedResponseAsync<HPDAgentStorageInfo>(
-                        operation, context, "200", "Hosting storage configuration and durability capabilities.", cancellationToken)
-                    .ConfigureAwait(false);
-                break;
             case "RespondToAgentRequest":
                 await DescribeMiddlewareResponseAsync(operation, context, cancellationToken)
                     .ConfigureAwait(false);

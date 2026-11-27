@@ -18,6 +18,13 @@ namespace HPD.Agent;
 /// </summary>
 public class AgentConfig
 {
+    /// <summary>
+    /// Returns an independent copy of this definition. Members marked
+    /// <see cref="System.Text.Json.Serialization.JsonIgnoreAttribute"/> hold runtime objects rather
+    /// than definition data and are not copied.
+    /// </summary>
+    public AgentConfig Clone() => AgentConfigSnapshot.Create(this);
+
     public string Name { get; set; } = "HPD-Agent";
     public string SystemInstructions { get; set; } = "You are a helpful assistant.";
 

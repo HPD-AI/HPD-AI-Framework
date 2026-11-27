@@ -47,8 +47,6 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ThreadRuntimeStateDto))]
 [JsonSerializable(typeof(InputSubmissionDto))]
 [JsonSerializable(typeof(ThreadForkResultDto))]
-[JsonSerializable(typeof(HPDAgentStorageInfo))]
-[JsonSerializable(typeof(HPDAgentStoreInfo))]
 // Thread event DTOs
 [JsonSerializable(typeof(ProviderUsageMeasurement))]
 [JsonSerializable(typeof(MessageTurnUsageSummary))]

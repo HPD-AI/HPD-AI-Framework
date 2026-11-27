@@ -42,7 +42,6 @@ public sealed class HttpJsonContractTests : IClassFixture<TestWebApplicationFact
         typeof(AgentInputCatalog),
         typeof(RuntimeAgentExtensionCatalog),
         typeof(RuntimeAgentExtensionDescriptor),
-        typeof(HPDAgentStorageInfo),
         typeof(ProblemDetails),
         typeof(HttpValidationProblemDetails)
     ];

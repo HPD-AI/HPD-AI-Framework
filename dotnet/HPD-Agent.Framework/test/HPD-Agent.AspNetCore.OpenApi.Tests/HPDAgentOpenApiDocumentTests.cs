@@ -186,7 +186,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             .Operations[HttpMethod.Post];
         Assert.Contains("409", queueStart.Responses.Keys);
 
-        Assert.Contains("/storage", document.Paths.Keys);
+        Assert.DoesNotContain("/storage", document.Paths.Keys);
         Assert.DoesNotContain(document.Paths.Keys, static path =>
             path.Contains("{sid}", StringComparison.Ordinal) ||
             path.Contains("{bid}", StringComparison.Ordinal));

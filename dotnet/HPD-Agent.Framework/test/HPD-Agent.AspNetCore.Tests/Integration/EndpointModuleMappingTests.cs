@@ -22,7 +22,7 @@ public sealed class EndpointModuleMappingTests
         var paths = EndpointPaths(server);
 
         paths.Should().Contain("/hpd/api/sessions");
-        paths.Should().Contain("/hpd/api/storage");
+        paths.Should().NotContain("/hpd/api/storage");
         paths.Should().Contain("/hpd/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs");
         paths.Should().NotContain("/hpd/api/agents");
 
@@ -49,23 +49,6 @@ public sealed class EndpointModuleMappingTests
         PolicyFor("/hpd/api/sessions").Policy.Should().Be("AgentUser");
         PolicyFor("/hpd/client-tools/client-tool-providers").Policy.Should().Be("AgentUser");
         PolicyFor("/hpd/admin/agents").Policy.Should().Be("AgentAdmin");
-    }
-
-    [Fact]
-    public async Task StorageEndpoint_ReportsDefaultFallbackCapabilities()
-    {
-        using var server = CreateServer(applyAuthorization: false);
-        using var client = server.CreateClient();
-
-        var storage = await client.GetFromJsonAsync<HPDAgentStorageInfo>("/hpd/api/storage");
-
-        storage.Should().NotBeNull();
-        storage!.Sessions.UsingDefaultFallback.Should().BeTrue();
-        storage.Sessions.Persistence.Should().Be(StorePersistenceCapability.Ephemeral);
-        storage.AgentDefinitions.UsingDefaultFallback.Should().BeTrue();
-        storage.AgentDefinitions.Persistence.Should().Be(StorePersistenceCapability.Ephemeral);
-        storage.Content.UsingDefaultFallback.Should().BeTrue();
-        storage.Content.Persistence.Should().Be(StorePersistenceCapability.Ephemeral);
     }
 
     [Fact]

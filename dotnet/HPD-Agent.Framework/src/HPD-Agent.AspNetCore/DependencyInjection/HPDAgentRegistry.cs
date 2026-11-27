@@ -53,8 +53,8 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
         HPDApplicationComposition composition,
         CancellationToken cancellationToken)
     {
-        var definition = AgentConfigSnapshot.Create(
-            await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false));
+        // The runtime names the default agent after its registration; the caller's definition stays unchanged.
+        var definition = (await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false)).Clone();
         var agentId = string.IsNullOrWhiteSpace(registration.Name) ? "default" : registration.Name;
         if (definition.Name == new AgentConfig().Name)
             definition.Name = agentId;
@@ -82,23 +82,4 @@ internal sealed record HPDAgentPair(
     AgentEventComposition EventComposition,
     AgentInputComposition InputComposition)
 {
-    /// <summary>The running agent's stores and whether they survive a restart.</summary>
-    public HPDAgentStorageInfo GetStorage()
-    {
-        var agent = Host.Agent;
-        var session = agent.SessionStore;
-        var agents = agent.Runtime.AgentStore;
-        var content = agent.ContentStore;
-        return new HPDAgentStorageInfo(
-            Describe(session.PersistenceCapability, session is InMemorySessionStore),
-            Describe(agents?.PersistenceCapability ?? StorePersistenceCapability.Ephemeral, agents is null or InMemoryAgentStore),
-            Describe(
-                content?.PersistenceCapability == ContentStorePersistenceCapability.RestartDurable
-                    ? StorePersistenceCapability.RestartDurable
-                    : StorePersistenceCapability.Ephemeral,
-                content is null or InMemoryContentStore));
-
-        static HPDAgentStoreInfo Describe(StorePersistenceCapability capability, bool isDefault) =>
-            new(capability, Configured: !isDefault, UsingDefaultFallback: isDefault);
-    }
 }

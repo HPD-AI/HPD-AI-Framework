@@ -176,11 +176,6 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
             HPDAgentAspNetCoreJsonSerializerContext.Default.AgentInputCatalog))
             .WithName($"{endpointName}.GetAgentInputCatalog")
             .WithSummary("Get the immutable public and internal agent input compatibility catalog");
-        routeGroup.MapGet("/storage", () => Results.Json(
-            pair.GetStorage(),
-            HPDAgentApiJsonSerializerContext.Default.HPDAgentStorageInfo))
-            .WithName($"{endpointName}.GetAgentStorageInfo")
-            .WithSummary("Get hosting storage configuration and restart durability capabilities");
         if (options.MapRuntimeExtensions)
         {
             routeGroup.MapGet(
