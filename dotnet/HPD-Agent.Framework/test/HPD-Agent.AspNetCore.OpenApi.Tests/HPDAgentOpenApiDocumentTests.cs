@@ -34,6 +34,9 @@ public sealed class HPDAgentOpenApiDocumentTests
             .GetOpenApiDocumentAsync();
 
         Assert.Equal("HPD Agent API", document.Info.Title);
+        // Build metadata ("+<commit>") would change the contract on every commit.
+        Assert.DoesNotContain('+', document.Info.Version);
+        Assert.False(string.IsNullOrWhiteSpace(document.Info.Version));
         Assert.Contains(
             "GetSession",
             document.Paths["/sessions/{sessionId}"].Operations.Values.Select(operation => operation.OperationId));

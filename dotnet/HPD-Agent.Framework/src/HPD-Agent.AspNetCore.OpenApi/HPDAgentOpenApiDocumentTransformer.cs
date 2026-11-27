@@ -17,10 +17,7 @@ internal sealed class HPDAgentOpenApiDocumentTransformer : IOpenApiDocumentTrans
         document.Info = new OpenApiInfo
         {
             Title = "HPD Agent API",
-            Version = typeof(HPDAgentOpenApiDocumentTransformer).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-                .InformationalVersion
-                ?? "0.0.0",
+            Version = ContractVersion(),
             Description =
                 "HTTP resources, runtime-owned thread execution, and resumable " +
                 "committed agent events for HPD-Agent."
@@ -35,5 +32,19 @@ internal sealed class HPDAgentOpenApiDocumentTransformer : IOpenApiDocumentTrans
         HPDAgentOpenApiPortableSchema.EnsureReferenceComponents(document);
 
         return Task.CompletedTask;
+    }
+
+    // The informational version carries SemVer build metadata such as "+<commit>". Build metadata
+    // does not change the API, and keeping it would make the contract, and every SDK generated from
+    // it, differ on each commit.
+    private static string ContractVersion()
+    {
+        var version = typeof(HPDAgentOpenApiDocumentTransformer).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion;
+        if (string.IsNullOrWhiteSpace(version))
+            return "0.0.0";
+        var metadata = version.IndexOf('+', StringComparison.Ordinal);
+        return metadata < 0 ? version : version[..metadata];
     }
 }
