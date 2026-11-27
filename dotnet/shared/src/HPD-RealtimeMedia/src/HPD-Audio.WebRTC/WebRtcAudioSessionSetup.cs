@@ -40,7 +40,7 @@ public sealed class WebRtcAudioSessionSetupOptions
     /// <summary>Gets the packet-protector factory provider.</summary>
     public required IWebRtcAudioPacketProtectorFactoryProvider PacketProtectorFactoryProvider { get; init; }
 
-    /// <summary>Gets the preferred audio media identifier, or null to select the first audio section.</summary>
+    /// <summary>Gets the preferred audio media identifier, or null to select the first audio section that is not rejected.</summary>
     public string? MediaId { get; init; }
 
     /// <summary>Gets the RTP payload-map version for this negotiated media generation.</summary>
@@ -193,7 +193,7 @@ public static class WebRtcAudioSessionSetup
     {
         foreach (WebRtcMediaDescription candidate in mediaDescriptions)
         {
-            if (candidate.SdpMedia.Kind != SdpMediaKind.Audio)
+            if (candidate.SdpMedia.Kind != SdpMediaKind.Audio || candidate.IsRejected)
             {
                 continue;
             }

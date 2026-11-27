@@ -1,0 +1,239 @@
+#nullable enable
+
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using HPD.Media.Sdp;
+using HPD.Media.Transport;
+using HPD.Media.WebRTC;
+
+namespace HPD.Audio.WebRTC.Tests.Pipeline;
+
+public sealed class WebRtcAudioMediaMapTests
+{
+    private static readonly LocalCertificate Certificate = CreateCertificate();
+
+    [Fact]
+    public void TryCreate_FirstGenerationStartsAtVersionOne()
+    {
+        var state = CreateState();
+
+        WebRtcAudioMediaMap map = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+
+        Assert.Equal("0", map.Mid);
+        Assert.Equal(1UL, map.Version);
+        Assert.Equal(1UL, map.MediaGeneration);
+        Assert.Equal(1UL, map.FormatMap.Version);
+        Assert.True(map.FormatMap.TryGetFormat(111, out _));
+        Assert.True(map.FormatMap.TryGetFormat(0, out _));
+        Assert.Equal(SdpMediaDirection.SendRecv, map.LocalDirection);
+    }
+
+    [Fact]
+    public void TryCreate_IceRestartWithSameMediaKeepsVersionAndFormatMapInstance()
+    {
+        var state = CreateState();
+        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+
+        WebRtcMediaGeneration restart = AnswerRemoteOffer(state, RemoteOffer(usernameFragment: "restartedUfrag"));
+        WebRtcAudioMediaMap second = CreateMap(restart, first);
+
+        Assert.True(restart.IceRestart);
+        Assert.Equal(2UL, second.MediaGeneration);
+        Assert.Equal(first.Version, second.Version);
+        Assert.Same(first.FormatMap, second.FormatMap);
+    }
+
+    [Fact]
+    public void TryCreate_CodecChangeIncrementsVersion()
+    {
+        var state = CreateState();
+        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+
+        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(payloads: "111")), first);
+
+        Assert.Equal(2UL, second.Version);
+        Assert.Equal(2UL, second.FormatMap.Version);
+        Assert.NotSame(first.FormatMap, second.FormatMap);
+        Assert.False(second.FormatMap.TryGetFormat(0, out _));
+    }
+
+    [Fact]
+    public void TryCreate_DirectionChangeIncrementsVersion()
+    {
+        var state = CreateState();
+        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+
+        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(direction: "sendonly")), first);
+
+        Assert.Equal(2UL, second.Version);
+        Assert.Equal(SdpMediaDirection.RecvOnly, second.LocalDirection);
+        Assert.True(second.CanReceive);
+        Assert.False(second.CanSend);
+    }
+
+    [Fact]
+    public void TryCreate_ExtMapChangeIncrementsVersion()
+    {
+        var state = CreateState();
+        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 1)), previous: null);
+
+        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 4)), first);
+
+        Assert.Equal(2UL, second.Version);
+        Assert.Equal(4, Assert.Single(second.ExtMaps.ToArray()).Id);
+    }
+
+    [Fact]
+    public void TryCreate_OffererRoleReversesAnswerDirection()
+    {
+        var state = CreateState();
+        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(
+            CreateOptions(),
+            new SdpWriter(),
+            out WebRtcSessionDescription offer,
+            out _));
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalOffer(offer, out string negotiationId));
+        var answer = new WebRtcSessionDescription
+        {
+            Type = WebRtcSessionDescriptionType.Answer,
+            Sdp = AudioSdp("remoteUfrag", "111 0", "recvonly", extMapId: null, setup: "active")
+        };
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteAnswer(answer, negotiationId, out WebRtcMediaGeneration? generation));
+
+        WebRtcAudioMediaMap map = CreateMap(generation!, previous: null);
+
+        Assert.Equal(SdpMediaDirection.SendOnly, map.LocalDirection);
+    }
+
+    [Fact]
+    public void TryCreate_ReturnsAudioMediaNotFoundWhenAnswerRejectsAudio()
+    {
+        var state = CreateState();
+        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(CreateOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out _));
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalOffer(offer, out string negotiationId));
+        const string RejectingAnswer = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+m=audio 0 UDP/TLS/RTP/SAVPF 111
+c=IN IP4 0.0.0.0
+a=mid:0
+a=inactive
+
+""";
+
+        // A rejected-only answer carries no ICE credentials, so the session refuses it before a map is needed.
+        Assert.Equal(
+            WebRtcSessionStatus.InvalidDescription,
+            state.ApplyRemoteAnswer(
+                new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Answer, Sdp = RejectingAnswer.ReplaceLineEndings("\r\n") },
+                negotiationId,
+                out _));
+
+        WebRtcMediaGeneration generation = AnswerRemoteOffer(CreateState(), RemoteOffer());
+        Assert.Equal(
+            WebRtcAudioMediaMapStatus.AudioMediaNotFound,
+            WebRtcAudioMediaMap.TryCreate(generation, previous: null, mediaId: "missing", out WebRtcAudioMediaMap? map));
+        Assert.Null(map);
+    }
+
+    private static WebRtcAudioMediaMap CreateMap(WebRtcMediaGeneration generation, WebRtcAudioMediaMap? previous)
+    {
+        Assert.Equal(
+            WebRtcAudioMediaMapStatus.Success,
+            WebRtcAudioMediaMap.TryCreate(generation, previous, mediaId: null, out WebRtcAudioMediaMap? map));
+        return map!;
+    }
+
+    private static WebRtcMediaGeneration AnswerRemoteOffer(WebRtcSessionState state, WebRtcSessionDescription remoteOffer)
+    {
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteOffer(remoteOffer, null, out WebRtcParsedSessionDescription offer));
+        Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(
+            offer,
+            CreateOptions(),
+            new SdpWriter(),
+            out WebRtcSessionDescription answer,
+            out SdpStatus status));
+        Assert.Equal(SdpStatus.Success, status);
+        Assert.Equal(WebRtcSessionStatus.Success, state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation));
+        return generation!;
+    }
+
+    private static WebRtcSessionState CreateState()
+    {
+        return new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = new SdpParser() });
+    }
+
+    private static WebRtcSessionDescription RemoteOffer(
+        string usernameFragment = "remoteUfrag",
+        string payloads = "111 0",
+        string direction = "sendrecv",
+        int? extMapId = null)
+    {
+        return new WebRtcSessionDescription
+        {
+            Type = WebRtcSessionDescriptionType.Offer,
+            Sdp = AudioSdp(usernameFragment, payloads, direction, extMapId, setup: "actpass")
+        };
+    }
+
+    private static string AudioSdp(string usernameFragment, string payloads, string direction, int? extMapId, string setup)
+    {
+        string extMap = extMapId is null
+            ? string.Empty
+            : $"a=extmap:{extMapId} urn:ietf:params:rtp-hdrext:ssrc-audio-level\n";
+        string pcmu = payloads.Contains(" 0", StringComparison.Ordinal) ? "a=rtpmap:0 PCMU/8000\n" : string.Empty;
+        string sdp = $"""
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0
+a=ice-ufrag:{usernameFragment}
+a=ice-pwd:remotePassword
+a=fingerprint:sha-256 01:23:45:67:89:AB:CD:EF
+m=audio 9 UDP/TLS/RTP/SAVPF {payloads}
+c=IN IP4 0.0.0.0
+a=mid:0
+a={direction}
+a=rtcp-mux
+a=rtpmap:111 opus/48000/2
+
+""" + pcmu + extMap + $"a=setup:{setup}\n";
+        return sdp.ReplaceLineEndings("\r\n");
+    }
+
+    private static WebRtcAudioSessionDescriptionOptions CreateOptions()
+    {
+        return new WebRtcAudioSessionDescriptionOptions
+        {
+            LocalIceCredentials = new IceCredentials
+            {
+                UsernameFragment = "localUfrag",
+                Password = "localPassword"
+            },
+            LocalCertificate = Certificate,
+            PayloadTypes = new byte[] { 111, 0 },
+            RtpMaps = new[]
+            {
+                new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
+                new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+            },
+            ExtMaps = new[]
+            {
+                new SdpExtMap { Id = 9, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" }
+            }
+        };
+    }
+
+    private static LocalCertificate CreateCertificate()
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=HPD WebRTC Media Map Test", key, HashAlgorithmName.SHA256);
+        return new LocalCertificate
+        {
+            Certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1))
+        };
+    }
+}

@@ -46,6 +46,7 @@ a=msid:stream track
 SmokeWebRtcSignalingJson();
 SmokeSdpNegotiationAndRtpAudioMap();
 SmokeWebRtcSessionDescriptionBuilder();
+SmokeWebRtcSessionStateAndAudioMediaMap();
 SmokeStunBinding();
 SmokeTurnChannelData();
 SmokeTurnAllocationControl();
@@ -178,6 +179,49 @@ static void SmokeWebRtcSessionDescriptionBuilder()
         answerAudio.PayloadTypes.Span[0] == 111 &&
         answerAudio.PayloadTypes.Span[1] == 0,
         "WebRTC local answer did not select Opus first and the static PCMU payload offered without an rtpmap.");
+}
+
+static void SmokeWebRtcSessionStateAndAudioMediaMap()
+{
+    var state = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = new SdpParser() });
+    Require(
+        IceCandidateParser.TryParse(
+            "candidate:2 1 udp 2122260223 192.0.2.2 54401 typ host ufrag ufrag123",
+            "0",
+            out IceCandidate earlyCandidate,
+            out _),
+        "Early ICE candidate did not parse.");
+    Require(
+        state.AddRemoteCandidate(earlyCandidate, out WebRtcRemoteCandidateDisposition early) == WebRtcSessionStatus.Success &&
+        early == WebRtcRemoteCandidateDisposition.Queued,
+        "Session state did not queue a candidate that arrived before the remote description.");
+
+    var remoteOffer = new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Offer, Sdp = BrowserAudioOffer };
+    Require(
+        state.ApplyRemoteOffer(remoteOffer, "smoke-1", out WebRtcParsedSessionDescription parsedOffer) == WebRtcSessionStatus.Success,
+        "Session state rejected the remote offer.");
+    Require(
+        state.TryTakePendingRemoteCandidate(out IceCandidate drained) && drained.EndPoint!.Port == 54401,
+        "Session state did not release the queued candidate after the remote description.");
+
+    Require(
+        WebRtcSessionDescriptionBuilder.TryCreateAnswer(
+            parsedOffer,
+            CreateSmokeAudioDescriptionOptions(),
+            new SdpWriter(),
+            out WebRtcSessionDescription answer,
+            out _),
+        "Answer generation failed for the session-state smoke.");
+    Require(
+        state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success &&
+        generation is { Generation: 1, NegotiationId: "smoke-1", IceRestart: false },
+        "Session state did not complete the first media generation.");
+
+    Require(
+        WebRtcAudioMediaMap.TryCreate(generation!, previous: null, mediaId: null, out WebRtcAudioMediaMap? map) == WebRtcAudioMediaMapStatus.Success &&
+        map is { Mid: "0", Version: 1 } &&
+        map.FormatMap.TryGetFormat(111, out _),
+        "Audio media map was not created from the first media generation.");
 }
 
 static void SmokeStunBinding()

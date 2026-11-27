@@ -611,6 +611,30 @@ public readonly struct WebRtcMediaDescription
 
     /// <summary>Gets parsed remote ICE candidates for this media section.</summary>
     public ReadOnlyMemory<IceCandidate> IceCandidates { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the m-line is rejected: port 0 without <c>a=bundle-only</c>.
+    /// A bundle-only m-line also carries port 0 but is still offered (RFC 8843 section 6).
+    /// </summary>
+    public bool IsRejected => IsRejectedSection(SdpMedia);
+
+    internal static bool IsRejectedSection(in SdpMediaSection media)
+    {
+        if (media.Port != 0)
+        {
+            return false;
+        }
+
+        foreach (SdpAttribute attribute in media.Attributes.Span)
+        {
+            if (attribute.Name.Equals("bundle-only", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>
@@ -693,7 +717,7 @@ public static class WebRtcSdpNegotiation
 
         // A rejected m-line (port 0 without bundle-only) has no transport of its own, so it may
         // omit ICE credentials, fingerprint, and DTLS setup.
-        bool rejected = media.Port == 0 && !HasBundleOnlyAttribute(media);
+        bool rejected = WebRtcMediaDescription.IsRejectedSection(media);
         IceCredentials? credentials = null;
         ExpectedPeerIdentity? identity = null;
         if (TryGetIceCredentials(session, media, out IceCredentials resolvedCredentials))
@@ -759,19 +783,6 @@ public static class WebRtcSdpNegotiation
         }
 
         return null;
-    }
-
-    private static bool HasBundleOnlyAttribute(in SdpMediaSection media)
-    {
-        foreach (SdpAttribute attribute in media.Attributes.Span)
-        {
-            if (attribute.Name.Equals("bundle-only", StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool TryGetIceCredentials(
@@ -1008,7 +1019,7 @@ public static class WebRtcSessionDescriptionBuilder
 
             if (audioIndex >= 0 ||
                 candidate.SdpMedia.Kind != SdpMediaKind.Audio ||
-                IsRejectedOfferSection(candidate.SdpMedia) ||
+                candidate.IsRejected ||
                 !TryResolveAnswerSetup(candidate.Setup, options.Setup, out WebRtcDtlsSetup setup) ||
                 !TryNegotiatePayloads(candidate.SdpMedia, options, out NegotiatedAudioPayloads negotiated))
             {
@@ -1121,25 +1132,6 @@ public static class WebRtcSessionDescriptionBuilder
             PayloadTypes = remote.PayloadTypes,
             Formats = remote.Formats
         };
-    }
-
-    private static bool IsRejectedOfferSection(in SdpMediaSection media)
-    {
-        // RFC 8843 section 6: a bundle-only m-line carries port 0 but is still offered.
-        return media.Port == 0 && !HasAttribute(media.Attributes.Span, "bundle-only");
-    }
-
-    private static bool HasAttribute(ReadOnlySpan<SdpAttribute> attributes, string name)
-    {
-        foreach (SdpAttribute attribute in attributes)
-        {
-            if (attribute.Name.Equals(name, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool ContainsMid(ReadOnlySpan<string> mids, string mid)

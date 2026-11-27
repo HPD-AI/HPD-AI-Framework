@@ -69,6 +69,41 @@ a=end-of-candidates
     }
 
     [Fact]
+    public async Task TryCreateAsync_SkipsRejectedAudioMediaSection()
+    {
+        const string StoppedAudio = """
+m=audio 0 UDP/TLS/RTP/SAVPF 111
+c=IN IP4 0.0.0.0
+a=mid:old
+a=inactive
+a=rtpmap:111 opus/48000/2
+
+""";
+        int firstMedia = BrowserAudioOffer.IndexOf("m=audio", StringComparison.Ordinal);
+        string offer = BrowserAudioOffer[..firstMedia] + StoppedAudio + BrowserAudioOffer[firstMedia..];
+
+        WebRtcAudioSession? session = await WebRtcAudioSessionSetup.TryCreateAsync(new WebRtcAudioSessionSetupOptions
+        {
+            RemoteDescription = new WebRtcSessionDescription
+            {
+                Type = WebRtcSessionDescriptionType.Offer,
+                Sdp = offer
+            },
+            SdpParser = new SdpParser(),
+            Ice = new CapturingIceDatagramPathFactory(),
+            SecureHandshake = new SuccessfulHandshake(),
+            LocalCertificate = new LocalCertificate { Certificate = new X509Certificate2() },
+            HandshakeOptions = new SecureHandshakeOptions(),
+            PeerIdentityVerifier = new AcceptingPeerVerifier(),
+            KeySchedule = new FixedKeySchedule(),
+            PacketProtectorFactoryProvider = new NoOpPacketProtectorFactoryProvider()
+        });
+
+        Assert.NotNull(session);
+        Assert.Equal("0", session.Media.Mid);
+    }
+
+    [Fact]
     public async Task TryCreateAsync_ReturnsNullForMissingRequestedMediaId()
     {
         WebRtcAudioSession? session = await WebRtcAudioSessionSetup.TryCreateAsync(new WebRtcAudioSessionSetupOptions
