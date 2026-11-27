@@ -655,13 +655,22 @@ internal static class AuditSuite
             await AssertThrowsArgumentExceptionAsync(
                 () => sessionStore.DeleteSessionAsync("../escape"));
 
-            var agentStore = new JsonAgentStore(Path.Combine(root, "agents"));
-            await AssertThrowsArgumentExceptionAsync(
-                () => agentStore.SaveAsync(new StoredAgent
-                {
-                    Id = "../escape",
-                    Config = new AgentConfig { Name = "Unsafe" }
-                }));
+            // The agent store names each file by a hash of its id, so any id stays inside its root.
+            var agentsRoot = Path.Combine(root, "agents");
+            var agentStore = new JsonAgentStore(agentsRoot);
+            await agentStore.SaveAsync(new StoredAgent
+            {
+                Id = "../escape",
+                Config = new AgentConfig { Name = "Unsafe" }
+            });
+            Require(
+                Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                    .Where(path => path.EndsWith(".json", StringComparison.Ordinal) && path.Contains("agent_", StringComparison.Ordinal))
+                    .All(path => Path.GetDirectoryName(path) == agentsRoot),
+                "An agent id placed its file outside the agent store's root.");
+            Require(
+                (await agentStore.LoadAsync("../escape"))?.Config.Name == "Unsafe",
+                "An agent saved under an unusual id could not be read back by that id.");
 
             Require(
                 !Directory.Exists(Path.Combine(root, "escape")),
