@@ -175,8 +175,15 @@ public readonly struct SdpMediaSection
     /// <summary>Gets the media direction.</summary>
     public SdpMediaDirection Direction { get; init; }
 
-    /// <summary>Gets the payload types listed by the media section.</summary>
+    /// <summary>Gets the RTP payload types listed by an RTP-based media section.</summary>
     public ReadOnlyMemory<byte> PayloadTypes { get; init; }
+
+    /// <summary>
+    /// Gets the format tokens listed by a non-RTP media section, such as <c>webrtc-datachannel</c>
+    /// on a <c>UDP/DTLS/SCTP</c> m-line. Exactly one of <see cref="PayloadTypes"/> and
+    /// <see cref="Formats"/> is non-empty.
+    /// </summary>
+    public ReadOnlyMemory<string> Formats { get; init; }
 
     /// <summary>Gets parsed RTP map bindings.</summary>
     public ReadOnlyMemory<SdpRtpMap> RtpMaps { get; init; }
@@ -404,7 +411,7 @@ public sealed class SdpParser : ISdpParser
 
     private static bool ValidateMediaPayloadReferences(MutableMediaSection media)
     {
-        if (media.PayloadTypes.Count == 0)
+        if ((media.PayloadTypes.Count == 0) == (media.Formats.Count == 0))
         {
             return false;
         }
@@ -505,6 +512,16 @@ public sealed class SdpParser : ISdpParser
         media.Port = port;
         media.Protocol = parts[2];
 
+        if (!IsRtpProtocol(parts[2]))
+        {
+            for (int i = 3; i < parts.Length; i++)
+            {
+                media.Formats.Add(parts[i]);
+            }
+
+            return true;
+        }
+
         for (int i = 3; i < parts.Length; i++)
         {
             if (!TryParsePayloadType(parts[i], out byte payloadType))
@@ -516,6 +533,11 @@ public sealed class SdpParser : ISdpParser
         }
 
         return true;
+    }
+
+    private static bool IsRtpProtocol(string protocol)
+    {
+        return protocol.Contains("RTP", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryParseTimingLine(ReadOnlySpan<char> value)
@@ -1063,6 +1085,8 @@ public sealed class SdpParser : ISdpParser
 
         public List<byte> PayloadTypes { get; } = [];
 
+        public List<string> Formats { get; } = [];
+
         public List<SdpRtpMap> RtpMaps { get; } = [];
 
         public List<SdpFmtp> Fmtps { get; } = [];
@@ -1103,6 +1127,7 @@ public sealed class SdpParser : ISdpParser
                 Port = Port,
                 Direction = Direction,
                 PayloadTypes = PayloadTypes.ToArray(),
+                Formats = Formats.ToArray(),
                 RtpMaps = RtpMaps.ToArray(),
                 Fmtps = Fmtps.ToArray(),
                 RtcpFeedback = RtcpFeedback.ToArray(),
@@ -1258,10 +1283,18 @@ public sealed class SdpWriter : ISdpWriter
         foreach (SdpMediaSection media in description.MediaSections.Span)
         {
             if (media.Port is < 0 or > MaxUdpPort ||
-                media.PayloadTypes.IsEmpty ||
+                media.PayloadTypes.IsEmpty == media.Formats.IsEmpty ||
                 (media.Protocol is not null && !IsValidText(media.Protocol)))
             {
                 return SdpStatus.InvalidSyntax;
+            }
+
+            foreach (string format in media.Formats.Span)
+            {
+                if (!IsValidText(format) || format.AsSpan().ContainsAny(' ', '\t'))
+                {
+                    return SdpStatus.InvalidSyntax;
+                }
             }
 
             foreach (byte payloadType in media.PayloadTypes.Span)
@@ -1393,7 +1426,7 @@ public sealed class SdpWriter : ISdpWriter
     private static bool ValidateMediaPayloadReferences(in SdpMediaSection media)
     {
         ReadOnlySpan<byte> payloadTypes = media.PayloadTypes.Span;
-        if (payloadTypes.IsEmpty)
+        if (payloadTypes.IsEmpty == media.Formats.IsEmpty)
         {
             return false;
         }
@@ -1547,6 +1580,12 @@ public sealed class SdpWriter : ISdpWriter
         {
             Write(destination, " ");
             Write(destination, payloadType.ToString(CultureInfo.InvariantCulture));
+        }
+
+        foreach (string format in media.Formats.Span)
+        {
+            Write(destination, " ");
+            Write(destination, format);
         }
 
         WriteCrlf(destination);

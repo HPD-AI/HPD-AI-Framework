@@ -174,8 +174,10 @@ static void SmokeWebRtcSessionDescriptionBuilder()
     Require(answerAudio.Mid == "0", "WebRTC local answer did not preserve the remote MID.");
     Require(answerAudio.Setup == "active", "WebRTC local answer did not resolve actpass to active.");
     Require(
-        answerAudio.PayloadTypes.Length == 1 && answerAudio.PayloadTypes.Span[0] == 111,
-        "WebRTC local answer did not select the negotiated Opus payload.");
+        answerAudio.PayloadTypes.Length == 2 &&
+        answerAudio.PayloadTypes.Span[0] == 111 &&
+        answerAudio.PayloadTypes.Span[1] == 0,
+        "WebRTC local answer did not select Opus first and the static PCMU payload offered without an rtpmap.");
 }
 
 static void SmokeStunBinding()

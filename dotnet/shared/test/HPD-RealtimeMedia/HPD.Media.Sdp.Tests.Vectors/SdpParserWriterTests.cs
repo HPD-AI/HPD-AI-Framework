@@ -156,6 +156,69 @@ m=audio 9 UDP/TLS/RTP/SAVPF 128
     }
 
     [Fact]
+    public void TryParse_ReadsNonRtpFormatsAndRoundTrips()
+    {
+        var parser = new SdpParser();
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+a=mid:2
+a=sctp-port:5000
+""";
+
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription parsed));
+        SdpMediaSection application = Assert.Single(parsed.MediaSections.ToArray());
+        Assert.Equal(SdpMediaKind.Application, application.Kind);
+        Assert.True(application.PayloadTypes.IsEmpty);
+        Assert.Equal(["webrtc-datachannel"], application.Formats.ToArray());
+
+        var buffer = new ArrayBufferWriter<char>();
+        Assert.Equal(SdpStatus.Success, new SdpWriter().TryWrite(parsed, buffer));
+        Assert.Contains("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n", new string(buffer.WrittenSpan));
+    }
+
+    [Fact]
+    public void TryParse_RejectsNonNumericFormatOnRtpMediaLine()
+    {
+        var parser = new SdpParser();
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+m=audio 9 UDP/TLS/RTP/SAVPF opus
+""";
+
+        Assert.Equal(SdpStatus.InvalidSyntax, parser.TryParse(Sdp, out _));
+    }
+
+    [Fact]
+    public void TryWrite_RejectsMediaWithBothPayloadTypesAndFormats()
+    {
+        var description = new SdpSessionDescription
+        {
+            Origin = "- 1 1 IN IP4 127.0.0.1",
+            SessionName = "-",
+            MediaSections = new[]
+            {
+                new SdpMediaSection
+                {
+                    Kind = SdpMediaKind.Application,
+                    Port = 9,
+                    Protocol = "UDP/DTLS/SCTP",
+                    PayloadTypes = new byte[] { 111 },
+                    Formats = new[] { "webrtc-datachannel" }
+                }
+            }
+        };
+
+        Assert.Equal(SdpStatus.InvalidSyntax, new SdpWriter().TryWrite(description, new ArrayBufferWriter<char>()));
+    }
+
+    [Fact]
     public void TryParse_RejectsEmptyFingerprintBytes()
     {
         var parser = new SdpParser();
