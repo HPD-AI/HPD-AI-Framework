@@ -2133,6 +2133,12 @@ public partial class AgentBuilder
 
     private AgentRunConfig? _runtimeRunConfig;
 
+    // The runtime catalog this builder's agent belongs to. A builder the runtime creates for another
+    // definition shares its parent's catalog; a user's builder creates and owns a new one.
+    internal AgentRuntimeCatalog? _runtimeCatalog;
+    private List<IAgentMiddleware>? _runtimeMiddlewares;
+    private IServiceProvider? _hostServices;
+
     public AgentBuilder WithName(string name)
     {
         _config.Name = name ?? throw new ArgumentNullException(nameof(name));
@@ -2244,6 +2250,15 @@ public partial class AgentBuilder
             !_builderAddedToolHarnesses.Contains(nameof(QuestionToolHarness)))
             this.WithToolHarness<QuestionToolHarness>();
         var hostServices = _serviceProvider;
+        _hostServices = hostServices;
+        var ownsRuntimeCatalog = _runtimeCatalog is null;
+        _runtimeCatalog ??= new AgentRuntimeCatalog(
+            _runtimeOptions.AgentStore ??= new InMemoryAgentStore(),
+            BuildRuntimeInstanceAsync);
+        // Middleware registered on the builder belongs to the runtime and reaches every agent it runs.
+        // Captured before the build adds the middleware this agent's own definition implies.
+        if (ownsRuntimeCatalog)
+            _runtimeMiddlewares = _middlewares.ToList();
         if (hostServices?.GetService(typeof(AgentPolicyExtensionRegistry)) is AgentPolicyExtensionRegistry parentExtensions)
             _runtimeOptions.PolicyExtensions.SetParent(parentExtensions);
         if (_config.Goals is { Enabled: true } goals)
@@ -2287,7 +2302,8 @@ public partial class AgentBuilder
             externalRegistry,
             strategyRegistry,
             storeRegistry,
-            _runtimeOptions.PolicyExtensions);
+            _runtimeOptions.PolicyExtensions,
+            _runtimeCatalog.Resolver);
 
         // Skill sources participate in epoch-zero tool construction, so their infrastructure
         // must be final before BuildDependenciesAsync invokes BuildToolOptionsAsync.
@@ -2313,7 +2329,7 @@ public partial class AgentBuilder
         }
 
         var buildData = await BuildDependenciesAsync(cancellationToken).ConfigureAwait(false);
-        await MaterializeSubAgentDefinitionsAsync(buildData, cancellationToken).ConfigureAwait(false);
+        await RegisterCodeSubAgentsAsync(buildData, cancellationToken).ConfigureAwait(false);
 
         // Default content store: InMemoryContentStore for zero-config out-of-the-box experience (V3)
         // Users can override with WithContentStore() for persistent storage (LocalFileContentStore, etc.)
@@ -2326,7 +2342,12 @@ public partial class AgentBuilder
 
         ActivateRegisteredFeatures();
         RegisterAutoMiddleware(buildData);
-        return CreateAgent(buildData);
+        var agent = CreateAgent(buildData);
+        agent.RuntimeCatalog = _runtimeCatalog;
+        agent.OwnsRuntimeCatalog = ownsRuntimeCatalog;
+        if (ownsRuntimeCatalog)
+            _runtimeCatalog.SetDefaultAgent(agent, agent.AgentId);
+        return agent;
         }
         catch (Exception buildFailure)
         {
@@ -2678,24 +2699,70 @@ public partial class AgentBuilder
                 services?.GetServices<ProviderAuthorizationStoreRegistration>() ?? []));
     }
 
-    private async Task MaterializeSubAgentDefinitionsAsync(
+    private async Task RegisterCodeSubAgentsAsync(
         AgentBuildDependencies buildData,
         CancellationToken cancellationToken)
     {
         var declarations = SubAgentAvailabilityMiddleware.ReadActions(buildData.MergedOptions?.Tools ?? []);
-        if (declarations.Count == 0)
-            return;
-
-        var store = _runtimeOptions.AgentStore ??= new InMemoryAgentStore();
-        var materializer = new AgentDefinitionMaterializer(store);
         foreach (var declaration in declarations)
         {
-            await materializer.MaterializeAsync(
-                declaration.Definition,
-                _config,
-                declaration.CapabilityId.Value,
-                cancellationToken).ConfigureAwait(false);
+            var definition = declaration.Definition;
+            if (definition.Configuration is StoredAgentConfiguration)
+            {
+                // A stored subagent runs a definition already in the agent store; a missing id fails the build.
+                _ = await _runtimeOptions.AgentStore!.LoadAsync(definition.AgentId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Stored subagent definition '{definition.AgentId}' was not found.");
+                continue;
+            }
+
+            // Harness subagents are code-owned: the runtime builds them from this definition when
+            // they are needed, and nothing is written to the agent store.
+            var config = definition.Configuration switch
+            {
+                SuppliedAgentConfiguration supplied => AgentConfigSnapshot.Create(supplied.Config),
+                ParentAgentConfiguration => AgentConfigSnapshot.Create(_config),
+                _ => throw new ArgumentOutOfRangeException(nameof(definition.Configuration))
+            };
+            config.EnableParentCommunication ??= true;
+            _runtimeCatalog!.RegisterCode(definition.AgentId, config, declaration.CapabilityId.Value);
         }
+    }
+
+    /// <summary>
+    /// Builds another agent this runtime runs: its own definition plus the runtime composition
+    /// (stores, services, providers and secrets, events) and the builder's middleware, shared as one
+    /// instance each. Harnesses and definition middleware come from the agent's own definition.
+    /// </summary>
+    private Task<Agent> BuildRuntimeInstanceAsync(AgentConfig config, string agentId, CancellationToken cancellationToken)
+    {
+        var child = new AgentBuilder(config, _providerRegistry)
+        {
+            _runtimeCatalog = _runtimeCatalog,
+            _serviceProvider = _hostServices,
+            _secretResolver = _secretResolver,
+            _secretResolverChainBuilt = _secretResolverChainBuilt,
+            _logger = _logger,
+            _eventApplicationIdentity = _eventApplicationIdentity,
+            _eventDurabilityPolicy = _eventDurabilityPolicy,
+            _contentStore = _contentStore,
+            _hasExplicitContentStore = _contentStore is not null,
+            _runtimeRunConfig = _runtimeRunConfig
+        };
+        child._runtimeOptions.AgentId = agentId;
+        child._runtimeOptions.AgentStore = _runtimeOptions.AgentStore;
+        child._runtimeOptions.AgentStoreOptions = new AgentStoreOptions { PersistOnBuild = false };
+        child._runtimeOptions.SessionStore = _runtimeOptions.SessionStore;
+        child._runtimeOptions.SessionStoreOptions = _runtimeOptions.SessionStoreOptions;
+        child._runtimeOptions.EventComposition = _runtimeOptions.EventComposition;
+        child._runtimeOptions.RuntimeEventOwner = _runtimeCatalog!.DefaultAgent?.EventCoordinator;
+        child._externalIdentityRegistrations.AddRange(_externalIdentityRegistrations);
+        child._authenticationStrategies.AddRange(_authenticationStrategies);
+        child._authorizationStores.AddRange(_authorizationStores);
+        var runtimeMiddlewares = _runtimeMiddlewares ?? [];
+        child._middlewares.AddRange(runtimeMiddlewares);
+        child._runtimeOptions.RuntimeOwnedMiddlewares =
+            new HashSet<IAgentMiddleware>(runtimeMiddlewares, ReferenceEqualityComparer.Instance);
+        return child.BuildAsync(cancellationToken);
     }
 
     private void MaterializeStoredSkillSources()
@@ -3106,9 +3173,7 @@ public partial class AgentBuilder
             buildData.MergedOptions,
             _functionToToolHarnessMap,
             _functionToSkillMap,
-            _middlewares.Select(middleware => middleware is PermissionMiddleware permission
-                ? permission.ForAgent(_runtimeOptions.AgentId ?? _config.Name, _config.Name) : middleware)
-                .Concat(agentResources.Resources.Values.OfType<IAgentMiddleware>()).ToList(),
+            _middlewares.Concat(agentResources.Resources.Values.OfType<IAgentMiddleware>()).ToList(),
             _serviceProvider,
             _eventSubscriptionFactories,
             _providerRegistry,

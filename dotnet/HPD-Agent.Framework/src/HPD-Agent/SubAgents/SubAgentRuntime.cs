@@ -1738,43 +1738,32 @@ internal static class SubAgentRuntime
         return thread.Id;
     }
 
-    private static async Task<IAgentRuntimeLease> AcquireRuntimeAsync(
+    private static Task<IAgentRuntimeLease> AcquireRuntimeAsync(
         SubAgent subAgent,
         FunctionExecutionContext? functionContext,
         SubAgentInvocationRoute route,
         CancellationToken cancellationToken)
     {
-        if (functionContext?.Services?.GetService(typeof(IAgentRuntimeResolver)) is IAgentRuntimeResolver resolver)
+        // Every agent the runtime runs, including subagents, is built and cached by the runtime.
+        var resolver = functionContext?.Services?.GetService(typeof(IAgentRuntimeResolver)) as IAgentRuntimeResolver
+            ?? throw new InvalidOperationException("subagent_unavailable: the subagent was invoked outside an agent runtime.");
+        if (resolver is AgentRuntimeCatalog.CatalogResolver runtime)
         {
-            return await resolver.GetOrBuildAsync(
-                subAgent.AgentId,
-                route.SessionId,
-                route.ThreadId,
-                cancellationToken).ConfigureAwait(false);
+            // A code-owned definition travels with its invocation; the runtime learns it on first use.
+            var config = subAgent.Configuration switch
+            {
+                SuppliedAgentConfiguration supplied => supplied.Config,
+                ParentAgentConfiguration => functionContext!.ParentConfig,
+                _ => null
+            };
+            if (config is not null)
+            {
+                var snapshot = AgentConfigSnapshot.Create(config);
+                snapshot.EnableParentCommunication ??= true;
+                runtime.Catalog.RegisterCode(subAgent.AgentId, snapshot, "invocation");
+            }
         }
-
-        var agentStore = functionContext?.GetParentAgentStore()
-            ?? throw new InvalidOperationException("Standalone subagent execution requires an IAgentStore.");
-        var sessionStore = functionContext.GetParentSessionStore()
-            ?? throw new InvalidOperationException("Standalone subagent execution requires an ISessionStore.");
-        var stored = await agentStore.LoadAsync(subAgent.AgentId, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Subagent definition '{subAgent.AgentId}' was not found.");
-        var config = AgentConfigSnapshot.Create(stored.Config);
-        config.EnableParentCommunication ??= true;
-        var builder = new AgentBuilder(config)
-            .WithAgentId(subAgent.AgentId)
-            .WithAgentStore(agentStore)
-            .WithSessionStore(sessionStore);
-        if (functionContext.Services is not null)
-            builder.WithServiceProvider(functionContext.Services);
-        var agent = await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
-        return new LocalAgentRuntimeLease(agent);
-    }
-
-    private sealed class LocalAgentRuntimeLease(Agent agent) : IAgentRuntimeLease
-    {
-        public Agent Agent { get; } = agent;
-        public ValueTask DisposeAsync() => Agent.DisposeAsync();
+        return resolver.GetOrBuildAsync(subAgent.AgentId, route.SessionId, route.ThreadId, cancellationToken);
     }
 
     private static void AttachParentCoordinator(

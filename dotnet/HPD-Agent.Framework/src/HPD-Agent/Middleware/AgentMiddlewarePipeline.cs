@@ -27,18 +27,29 @@ internal class AgentMiddlewarePipeline
 {
     private readonly IReadOnlyList<IAgentMiddleware> _middlewares;
     private readonly IReadOnlyList<IAgentMiddleware> _reversedMiddlewares;
+    private readonly IReadOnlyList<IAgentMiddleware> _lifecycle;
+    private readonly IReadOnlyList<IAgentMiddleware> _reversedLifecycle;
 
-    public AgentMiddlewarePipeline(IEnumerable<IAgentMiddleware> middlewares)
+    /// <param name="middlewares">The agent's middleware, in order.</param>
+    /// <param name="runtimeOwned">
+    /// Middleware shared from the runtime. They run every turn hook, but their runtime start and stop
+    /// hooks run once on the runtime's default agent, not on each agent that shares them.
+    /// </param>
+    public AgentMiddlewarePipeline(IEnumerable<IAgentMiddleware> middlewares, IReadOnlySet<IAgentMiddleware>? runtimeOwned = null)
     {
         _middlewares = middlewares?.ToList() ?? throw new ArgumentNullException(nameof(middlewares));
         _reversedMiddlewares = _middlewares.Reverse().ToList();
+        _lifecycle = runtimeOwned is null ? _middlewares : _middlewares.Where(m => !runtimeOwned.Contains(m)).ToList();
+        _reversedLifecycle = _lifecycle.Reverse().ToList();
     }
 
     public AgentMiddlewarePipeline(IReadOnlyList<IAgentMiddleware> middlewares)
+        : this((IEnumerable<IAgentMiddleware>)middlewares)
     {
-        _middlewares = middlewares ?? throw new ArgumentNullException(nameof(middlewares));
-        _reversedMiddlewares = _middlewares.Reverse().ToList();
     }
+
+    /// <summary>Middleware whose runtime start, stop, and disposal this agent owns.</summary>
+    public IReadOnlyList<IAgentMiddleware> LifecycleMiddlewares => _lifecycle;
 
     public bool IsEmpty => _middlewares.Count == 0;
     public int Count => _middlewares.Count;
@@ -52,7 +63,7 @@ internal class AgentMiddlewarePipeline
         BeforeStartContext context,
         CancellationToken cancellationToken)
     {
-        foreach (var middleware in _middlewares)
+        foreach (var middleware in _lifecycle)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await middleware.BeforeStartAsync(context, cancellationToken).ConfigureAwait(false);
@@ -63,7 +74,7 @@ internal class AgentMiddlewarePipeline
         AfterStartedContext context,
         CancellationToken cancellationToken)
     {
-        foreach (var middleware in _reversedMiddlewares)
+        foreach (var middleware in _reversedLifecycle)
         {
             cancellationToken.ThrowIfCancellationRequested();
             await middleware.AfterStartedAsync(context, cancellationToken).ConfigureAwait(false);
@@ -76,7 +87,7 @@ internal class AgentMiddlewarePipeline
     {
         List<Exception>? exceptions = null;
 
-        foreach (var middleware in _reversedMiddlewares)
+        foreach (var middleware in _reversedLifecycle)
         {
             try
             {
@@ -99,7 +110,7 @@ internal class AgentMiddlewarePipeline
     {
         List<Exception>? exceptions = null;
 
-        foreach (var middleware in _reversedMiddlewares)
+        foreach (var middleware in _reversedLifecycle)
         {
             try
             {

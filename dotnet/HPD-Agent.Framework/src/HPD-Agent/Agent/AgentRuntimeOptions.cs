@@ -15,6 +15,18 @@ internal sealed class AgentRuntimeOptions
 
     public string? AgentId { get; set; }
 
+    /// <summary>
+    /// The event coordinator of the runtime's default agent. Agents the runtime builds publish
+    /// under it with the same owner, so subscribers on the default agent see every agent's events.
+    /// </summary>
+    public HPD.Events.IEventCoordinator? RuntimeEventOwner { get; set; }
+
+    /// <summary>
+    /// The runtime's builder middleware, shared by every agent it builds. The runtime's default agent
+    /// owns their start, stop, and disposal.
+    /// </summary>
+    public IReadOnlySet<Middleware.IAgentMiddleware>? RuntimeOwnedMiddlewares { get; set; }
+
     public ISessionStore? SessionStore { get; set; }
 
     public AgentEventComposition? EventComposition { get; set; }

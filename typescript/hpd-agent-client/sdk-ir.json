@@ -1,12 +1,12 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:b8f800d5c2dd18c9a1fd5f8287c3073b419bfe3e57ec96663e568abcd1b378a8",
+  "sourceOpenApiSha256": "sha256:12e6c3c13993df478293bbec4916bf2a01166e1772295e9e579579d8cda7b5a9",
   "eventDigest": "48786ede225270fa42219d0ec79fce5db398faf890ead5feb0d8d5e501175297",
   "inputDigest": "sha256:41292e02a0614679d4b691af31788fa0cd61b4cbe44cd4aaeaaefa9d9a113d16",
   "api": {
     "title": "HPD Agent API",
-    "apiVersion": "0.9.7\u002B267fa245a05a3a66f0f87b3d0a638ee039cb4776",
+    "apiVersion": "0.9.7\u002B05a0db3e294dfd155014ff8ea43c32dc8f584576",
     "openApiVersion": "3.1.2"
   },
   "types": [

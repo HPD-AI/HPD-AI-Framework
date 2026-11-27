@@ -76,7 +76,7 @@ public sealed class AudioSessionInputRuntimeTests
         var started = Assert.IsType<AgentInputResult.AudioSession>(await agent.RunAsync(
             new AudioSessionInputEvent
             {
-                AgentId = "agent",
+                AgentId = agent.AgentId,
                 SessionId = "session",
                 ThreadId = "main",
                 Command = new AudioSessionCommand.Start()
@@ -93,7 +93,7 @@ public sealed class AudioSessionInputRuntimeTests
         var committed = Assert.IsType<AgentInputResult.AudioSession>(await agent.RunAsync(
             new AudioSessionInputEvent
             {
-                AgentId = "agent",
+                AgentId = agent.AgentId,
                 SessionId = "session",
                 ThreadId = "main",
                 Command = new AudioSessionCommand.CommitInputTurn(
@@ -123,7 +123,7 @@ public sealed class AudioSessionInputRuntimeTests
         await agent.CreateSessionAsync("session");
         await agent.RunAsync(new AudioSessionInputEvent
         {
-            AgentId = "agent",
+            AgentId = agent.AgentId,
             SessionId = "session",
             ThreadId = "main",
             Command = new AudioSessionCommand.Start()
@@ -268,7 +268,7 @@ public sealed class AudioSessionInputRuntimeTests
         await agent.CreateSessionAsync("session");
         await agent.RunAsync(new AudioSessionInputEvent
         {
-            AgentId = "agent",
+            AgentId = agent.AgentId,
             SessionId = "session",
             ThreadId = "main",
             Command = new AudioSessionCommand.Start()

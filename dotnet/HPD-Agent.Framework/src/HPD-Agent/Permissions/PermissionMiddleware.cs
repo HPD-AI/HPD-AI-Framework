@@ -34,9 +34,6 @@ public sealed class PermissionMiddleware : IAgentMiddleware
 
     internal AuthorizationMode Mode => _mode;
 
-    internal PermissionMiddleware ForAgent(string agentId, string agentName) =>
-        new(agentId, agentName, _source, _overrides, _catalog, _mode);
-
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public async Task BeforeParallelBatchAsync(BeforeParallelBatchContext context, CancellationToken cancellationToken)
@@ -100,6 +97,9 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         string callId, IReadOnlyDictionary<string, object?> arguments, ResolvedFunctionInvocation? invocation,
         AgentRunConfig runConfig, CancellationToken cancellationToken)
     {
+        // One shared instance serves every agent in the runtime: identity comes from the calling agent.
+        var stableAgentId = string.IsNullOrWhiteSpace(context.RuntimeOptions?.AgentId) ? _stableAgentId : context.RuntimeOptions!.AgentId;
+        var agentId = stableAgentId ?? context.Base.AgentName ?? _agentId;
         var function = resolvedFunction.Function;
         if (resolvedFunction.Permission is not { } binding) return new Invoke(null);
         var originalDeclaration = ResolveDeclaration(function, invocation?.Action);
@@ -134,7 +134,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 preparedInvocation.Mode, preparedInvocation.InputContractKind,
                 preparedInvocation.InputValidation, preparedInvocation.IngressProvenance)
             : null;
-        var key = new PermissionDecisionKey(_agentId, binding.Authority, invocation?.Action, binding.PolicyDescriptorId!)
+        var key = new PermissionDecisionKey(agentId, binding.Authority, invocation?.Action, binding.PolicyDescriptorId!)
         { Scope = scope };
         var canonical = Canonicalize(arguments);
         var source = PermissionGrantSource.PolicyDecision;
@@ -169,7 +169,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
                 evaluation = await policy.EvaluateAsync(input, evaluationContext, cancellationToken).ConfigureAwait(false);
             }
             PermissionValidation.Validate(evaluation, policy);
-            await context.PublishAsync(new PermissionEvaluatedEvent(permissionId, callId, _agentId,
+            await context.PublishAsync(new PermissionEvaluatedEvent(permissionId, callId, agentId,
                 PermissionDomains.ToolExecution, key.Authority, key.Action, key.PolicyDescriptorId,
                 evaluation.Outcome switch { PermissionAllow => "Allow", PermissionDeny => "Deny", _ => "Ask" }), cancellationToken).ConfigureAwait(false);
         }
@@ -179,7 +179,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         if (evaluation.Outcome is PermissionAllow)
             return await Resolve(PermissionDecisionKind.Allow, null, source).ConfigureAwait(false);
         var ask = (PermissionAsk)evaluation.Outcome;
-        if (_stableAgentId is not null && scope is not null)
+        if (stableAgentId is not null && scope is not null)
         {
             var available = ReadState(context);
             foreach (var record in available.Decisions.Where(record => record.Key == key))
@@ -194,7 +194,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
             }
         }
         var choices = ask.Choices.ToList();
-        PersistenceUnavailableReason? unavailable = _stableAgentId is null ? PersistenceUnavailableReason.NoStableAgentId
+        PersistenceUnavailableReason? unavailable = stableAgentId is null ? PersistenceUnavailableReason.NoStableAgentId
             : context.Session?.Store is null ? PersistenceUnavailableReason.NoSessionStore
             : string.IsNullOrWhiteSpace(policyVersion) ? PersistenceUnavailableReason.NoPolicyVersion
             : scope is null ? PersistenceUnavailableReason.NoContractIdentity : null;
@@ -260,7 +260,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         {
             var token = decisionSource is PermissionGrantSource.Cancelled or PermissionGrantSource.TimedOut
                 ? CancellationToken.None : cancellationToken;
-            await context.PublishAsync(new PermissionResolvedEvent(permissionId, callId, _agentId,
+            await context.PublishAsync(new PermissionResolvedEvent(permissionId, callId, agentId,
                 PermissionDomains.ToolExecution, key.Authority, key.Action, key.PolicyDescriptorId,
                 (evaluation.Outcome as PermissionAsk)?.Resource, decision, choiceId, decisionSource,
                 decision == PermissionDecisionKind.Allow ? null : reason ?? "Permission denied."), token).ConfigureAwait(false);

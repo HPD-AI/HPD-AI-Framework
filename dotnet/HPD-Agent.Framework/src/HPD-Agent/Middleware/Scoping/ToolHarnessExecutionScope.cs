@@ -31,7 +31,11 @@ internal sealed class ToolHarnessExecutionScope
             Path.GetFullPath(global::System.Environment.CurrentDirectory));
         var factory = baseServices?.GetService<IServiceScopeFactory>();
         _serviceScope = factory is null ? null : factory.CreateAsyncScope();
-        Services = _serviceScope?.ServiceProvider;
+        // The scope resolves from the host container; the agent's own services (secrets, policy,
+        // the runtime's agent resolver) are an overlay that must stay visible inside the scope.
+        Services = _serviceScope?.ServiceProvider is { } scoped && baseServices is HPD.Agent.Secrets.CompositeServiceProvider overlay
+            ? overlay.WithInner(scoped)
+            : _serviceScope?.ServiceProvider;
         _registry = new ToolHarnessPipelineRegistry();
     }
 

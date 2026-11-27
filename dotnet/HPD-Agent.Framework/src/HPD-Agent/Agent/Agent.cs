@@ -219,6 +219,19 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     internal AgentRuntimeOptions Runtime { get; }
 
+    /// <summary>The catalog of agents this runtime runs; owned by the agent the user built.</summary>
+    internal AgentRuntimeCatalog? RuntimeCatalog { get; set; }
+    internal bool OwnsRuntimeCatalog { get; set; }
+
+    /// <summary>
+    /// The agent definitions this runtime can run: code-owned definitions (this agent and harness
+    /// subagents, read-only) and the agent store (editable).
+    /// </summary>
+    public AgentDefinitions Definitions => _definitions ??= new AgentDefinitions(
+        RuntimeCatalog ?? throw new InvalidOperationException("The agent has no runtime catalog."));
+
+    private AgentDefinitions? _definitions;
+
     /// <summary>
     /// The session store this agent runs against: the configured store, or the in-memory store the
     /// agent owns when none was configured. Read, search, and update session and thread data through
@@ -402,14 +415,17 @@ public sealed partial class Agent : IAsyncDisposable
         );
 
         // Initialize unified middleware pipeline
-        _middlewarePipeline = new AgentMiddlewarePipeline(middlewares ?? Array.Empty<IAgentMiddleware>());
+        _middlewarePipeline = new AgentMiddlewarePipeline(
+            middlewares ?? Array.Empty<IAgentMiddleware>(),
+            Runtime.RuntimeOwnedMiddlewares);
         _containerMiddleware = middlewares?.OfType<ContainerMiddleware>().SingleOrDefault();
         _toolHarnessExecutionMiddleware = middlewares?.OfType<ToolHarnessExecutionMiddleware>().SingleOrDefault();
         _inputDispatcher = new AgentInputDispatcher(_middlewarePipeline);
 
         // Create event coordinator for Middleware events and human-in-the-loop
         // Direct use of HPD.Events.EventCoordinator (no wrapper)
-        _eventCoordinator = new HPD.Events.Core.EventCoordinator();
+        _eventCoordinator = Runtime.RuntimeEventOwner?.CreateChild(HPD.Events.EventChildOwnership.InheritOwner)
+            ?? new HPD.Events.Core.EventCoordinator();
         AgentEventRoutes.Initialize(_eventCoordinator);
         var operationThreadEvents = Runtime.SessionStore is null
             ? null
@@ -2774,6 +2790,16 @@ public sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
+        // An input addressed to another agent runs on that agent's instance, in the same stores,
+        // under the same execution owner per thread.
+        if (input.AgentId is { Length: > 0 } targetId &&
+            !string.Equals(targetId, AgentId, StringComparison.Ordinal) &&
+            RuntimeCatalog is { } catalog)
+        {
+            var target = await catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
+            if (!ReferenceEquals(target, this))
+                return await target.RunAsync(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
+        }
         try
         {
             return await RunCapturedInputAsync(
@@ -3168,6 +3194,10 @@ public sealed partial class Agent : IAsyncDisposable
     /// Optional durable thread identifier. When omitted, the session's sole thread is selected.
     /// If the session has no threads, a default <c>main</c> thread is created. Multiple threads are ambiguous.
     /// </param>
+    /// <param name="agentId">
+    /// The agent that answers: a code-owned or stored definition this runtime knows. Omitted, this agent answers.
+    /// A thread keeps one history whichever agent answers each turn.
+    /// </param>
     /// <param name="runConfig">Per-invocation configuration for this agent.</param>
     /// <param name="subAgentRunConfigs">Shared and exact-target configurations for direct children invoked by this input.</param>
     /// <param name="cancellationToken">Cancels input admission or execution.</param>
@@ -3176,6 +3206,7 @@ public sealed partial class Agent : IAsyncDisposable
         string userMessage,
         string? sessionId = null,
         string? threadId = null,
+        string? agentId = null,
         AgentRunConfig? runConfig = null,
         IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs = null,
         CancellationToken cancellationToken = default)
@@ -3185,6 +3216,7 @@ public sealed partial class Agent : IAsyncDisposable
         return RunTextAsync(new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, userMessage)],
             SessionId = sessionId,
             ThreadId = threadId,
+            AgentId = agentId,
             RunConfig = runConfig,
             SubAgentRunConfigs = subAgentRunConfigs
         }, cancellationToken);
@@ -5399,6 +5431,10 @@ public sealed partial class Agent : IAsyncDisposable
             await StopAsync(gracefulDrain.Token).ConfigureAwait(false);
         }).ConfigureAwait(false);
 
+        // Agents the runtime built for other definitions stop after the work that used them.
+        if (OwnsRuntimeCatalog && RuntimeCatalog is { } catalog)
+            await AttemptAsync(() => catalog.DisposeAsync()).ConfigureAwait(false);
+
         _skillWatchCancellation?.Cancel();
         if (_skillWatchTasks.Count > 0)
         {
@@ -5428,7 +5464,7 @@ public sealed partial class Agent : IAsyncDisposable
         if (_harnessOwnerLifetime is not null)
             await AttemptAsync(_harnessOwnerLifetime.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(() => _agentResources.DisposeAsync()).ConfigureAwait(false);
-        foreach (var middleware in _middlewarePipeline.Middlewares.OfType<IAgentOwnedMiddleware>().Reverse())
+        foreach (var middleware in _middlewarePipeline.LifecycleMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
 
 

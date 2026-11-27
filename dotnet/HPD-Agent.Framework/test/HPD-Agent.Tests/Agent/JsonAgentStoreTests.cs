@@ -131,10 +131,11 @@ public sealed class JsonAgentStoreTests : IDisposable
         const string first = "my-app/reviewer";
         const string second = "my-app/Reviewer";
         var store = new JsonAgentStore(_root);
-        var definition = SubAgent.FromConfig(
-            first, "review", "Reviews code.", new AgentConfig { Name = "Reviewer" });
-        await new AgentDefinitionMaterializer(store).MaterializeAsync(
-            definition, new AgentConfig(), "TestHarness.Reviewer", CancellationToken.None);
+        await store.SaveAsync(new StoredAgent
+        {
+            Id = first,
+            Config = new AgentConfig { Name = "Reviewer" }
+        });
         await store.SaveAsync(new StoredAgent
         {
             Id = second,

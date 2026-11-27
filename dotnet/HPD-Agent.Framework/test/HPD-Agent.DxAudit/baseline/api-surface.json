@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1616,
-  "MethodCount": 6264,
-  "ConstructorCount": 1053,
-  "PropertyCount": 5636,
-  "FieldCount": 1185,
+  "TypeCount": 1619,
+  "MethodCount": 6275,
+  "ConstructorCount": 1054,
+  "PropertyCount": 5642,
+  "FieldCount": 1188,
   "EventCount": 1,
-  "Fingerprint": "7c11f1bd73d1e371016743d696626bd41b3c4930bdd4844ef4b329f042172a1e",
+  "Fingerprint": "87b8d77a7fa64794ab7de4784af64d08c3bf64389fb817b95729bd03dd533e93",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -784,7 +784,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task RestoreThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunAsync(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunAsync(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -801,6 +801,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentConfig? Config { get; private set; }",
+        "System.String[]HPD.Agent.AgentDefinitions Definitions { get; }",
         "System.String[]HPD.Agent.AgentMetadata? AgentMetadata { get; set; }",
         "System.String[]HPD.Agent.ISessionStore SessionStore { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatClientMetadata Metadata { get; }",
@@ -1558,6 +1559,34 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.AgentDefinitionInfo",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentDefinitionInfo\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Id,System.String[]HPD.Agent.AgentDefinitionSource Source,System.String[]HPD.Agent.AgentConfig Config,System.String[]System.String? Owner = null)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentDefinitionInfo \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentDefinitionInfo? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Id,System.String[]out HPD.Agent.AgentDefinitionSource Source,System.String[]out HPD.Agent.AgentConfig Config,System.String[]out System.String? Owner)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentConfig Config { get; init; }",
+        "System.String[]HPD.Agent.AgentDefinitionSource Source { get; init; }",
+        "System.String[]System.Boolean IsEditable { get; }",
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String? Owner { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.AgentDefinitionRevision",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -1565,6 +1594,43 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]static System.String Compute(System.String[]HPD.Agent.StoredAgent agent)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentDefinitionSource",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.AgentDefinitionSource Code = 0",
+        "System.String[]const HPD.Agent.AgentDefinitionSource Stored = 1"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentDefinitions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E GetAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentDefinitionInfo\u003E\u003E ListAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],

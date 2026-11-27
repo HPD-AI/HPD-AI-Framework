@@ -31,6 +31,15 @@ internal class CompositeServiceProvider : IServiceProvider
         _overrides = overrides;
     }
 
+    private CompositeServiceProvider(IServiceProvider inner, IReadOnlyDictionary<Type, object> overrides)
+    {
+        _inner = inner;
+        _overrides = overrides;
+    }
+
+    /// <summary>The same overlay over another provider, such as a scope created from the inner one.</summary>
+    internal CompositeServiceProvider WithInner(IServiceProvider inner) => new(inner, _overrides);
+
     public object? GetService(Type serviceType)
     {
         return _overrides.TryGetValue(serviceType, out var service)
