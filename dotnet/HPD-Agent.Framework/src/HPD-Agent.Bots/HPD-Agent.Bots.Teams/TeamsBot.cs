@@ -209,7 +209,7 @@ public sealed class TeamsBot(
                 SessionId = sessionId,
                 ThreadId = threadId,
                 RunConfig = null,
-            }, ct);
+            }, ct).Completion;
             await DrainEventsUntilRunCompletesAsync(subscription, runTask, HandleEventAsync, ct);
             await runTask.ConfigureAwait(false);
 

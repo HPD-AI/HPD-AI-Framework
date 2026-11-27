@@ -39,7 +39,7 @@ public class GoalRuntimeTests
         var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" }, cancellation.Token);
         await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         var state = await GoalPersistence.ReadAsync(agent.Runtime.SessionStore!, new("s1", "main"), default);
         Assert.Equal(GoalStatus.Paused, state.Goal.Current!.Status);
         Assert.Null(state.Goal.Current.Continuation);
@@ -68,10 +68,10 @@ public class GoalRuntimeTests
             var active = await controller.FindActiveAsync(key);
             var mismatch = await controller.CancelAsync(key, "stale-execution", "Must not cancel");
             Assert.False(mismatch.Accepted);
-            Assert.False(running.IsCompleted);
+            Assert.False(running.Completion.IsCompleted);
             await controller.CancelAsync(key, active.ThreadExecutionId!, "User requested pause");
         }
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         var state = await GoalPersistence.ReadAsync(agent.Runtime.SessionStore!, key, default);
         Assert.Equal(shutdown ? GoalStatus.Active : GoalStatus.Paused, state.Goal.Current!.Status);
         Assert.Null(state.Goal.PendingExecution);
@@ -158,7 +158,7 @@ public class GoalRuntimeTests
             var running = first.RunAsync(new CreateGoalInputEvent { Objective = "Verify restart", SessionId = "s1", ThreadId = "main" });
             await firstClient.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await first.DisposeAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         }
         var secondClient = new FakeChatClient();
         secondClient.EnqueueToolCall("goal", "complete", new() { ["operation"] = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
@@ -214,7 +214,7 @@ public class GoalRuntimeTests
         await agent.CreateSessionAsync("s1");
         var input = new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" };
         await agent.RunAsync(input);
-        await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync(input with { Objective = "Replace it silently" }));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync(input with { Objective = "Replace it silently" }));
         Assert.Single(client.CapturedRequests);
     }
 }

@@ -94,37 +94,22 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (lease.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(lease.Status, default, lease.ErrorCode, lease.ErrorMessage, lease.ErrorMessages);
 
-        var agent = lease.Value!;
-        var (reservation, execution, activeExecutionId) = await HostedThreadExecutions.TryAdmitAsync(
-                _host.Store, agent, agentId, sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-        if (reservation is null || execution is null)
+        // The run outlives the request; a busy thread is a conflict, not a wait.
+        var run = lease.Value!.RunAsync(
+            ApplyRouteScope(input, agentId, sessionId, threadId),
+            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
+            CancellationToken.None);
+        _ = ObserveExecutionAsync(run);
+        var start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return start switch
         {
-            return AgentServiceResult<InputSubmissionDto>.ConflictWith(
+            AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
+                new InputSubmissionDto("queued", started.ThreadExecutionId, started.StartedAt)),
+            AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
-                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{activeExecutionId}'.");
-        }
-
-        input = ApplyRouteScope(input, agentId, sessionId, threadId, execution.ThreadExecutionId);
-        input = agent.AuthorizeCoordinatorAssignedWork(input, reservation);
-
-        try
-        {
-            var submission = await agent.SubmitRuntimeInputAsync(input, CancellationToken.None).ConfigureAwait(false);
-            _ = ObserveExecutionAsync(submission);
-        }
-        catch (Exception exception)
-        {
-            await HostedThreadExecutions.ReleaseUnstartedAsync(_host.Store, reservation, exception)
-                .ConfigureAwait(false);
-            throw;
-        }
-
-        return AgentServiceResult<InputSubmissionDto>.Success(
-            new InputSubmissionDto(
-                "queued",
-                execution.ThreadExecutionId,
-                execution.StartedAt));
+                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
+            _ => throw new InvalidOperationException($"Work input '{input.GetType().Name}' started no execution.")
+        };
     }
 
     /// <inheritdoc />
@@ -268,20 +253,16 @@ public sealed class AgentStreamingService : IAgentStreamingService
             Result: result));
     }
 
-    private async Task ObserveExecutionAsync(RuntimeInputReceipt submission)
+    private async Task ObserveExecutionAsync(AgentRun run)
     {
-        // The execution's lease commits its finish; this only releases the submission.
+        // The execution's lease commits its finish; this only observes the run's outcome.
         try
         {
-            _ = await submission.Completion.ConfigureAwait(false);
+            _ = await run.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger?.LogDebug(ex, "Hosted thread execution ended with an exception.");
-        }
-        finally
-        {
-            submission.Dispose();
         }
     }
 

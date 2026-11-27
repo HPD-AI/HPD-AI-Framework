@@ -367,7 +367,7 @@ public sealed class FunctionCollapseIntegrationTests
                         NeverCollapseFunctions = [nameof(FunctionCollapseTestHarness) + ".Echo"]
                     }
                 }
-            }, timeout.Token),
+            }, timeout.Token).Completion,
             agent.RunAsync(new UserMessagesInputEvent
             {
                 Messages = [new(ChatRole.User, "closed-policy")],
@@ -380,7 +380,7 @@ public sealed class FunctionCollapseIntegrationTests
                         NeverCollapseFunctions = []
                     }
                 }
-            }, timeout.Token));
+            }, timeout.Token).Completion);
 
         var openRequests = client.RequestsFor("open-policy");
         var closedRequests = client.RequestsFor("closed-policy");

@@ -17,7 +17,7 @@ public sealed class MiddlewareErrorRoutingTests
             .WithMiddleware(probe)
             .BuildAsync();
 
-        await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync("hello"));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync("hello"));
 
         var observation = Assert.Single(probe.Errors);
         Assert.Equal(ErrorSource.ModelCall, observation.Source);
@@ -32,7 +32,7 @@ public sealed class MiddlewareErrorRoutingTests
             .WithMiddleware(probe)
             .BuildAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => agent.RunAsync("hello"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync("hello"));
 
         var observation = Assert.Single(probe.Errors);
         Assert.Equal(ErrorSource.Iteration, observation.Source);
@@ -47,7 +47,7 @@ public sealed class MiddlewareErrorRoutingTests
             .WithMiddleware(probe)
             .BuildAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => agent.RunAsync("hello"));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync("hello"));
 
         var observation = Assert.Single(probe.Errors);
         Assert.Equal(ErrorSource.Input, observation.Source);

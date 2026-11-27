@@ -1966,6 +1966,7 @@ public sealed partial class Agent : IAsyncDisposable
         {
             var reservation = input.WorkIdentityReservation as CoordinatorWorkReservation
                 ?? throw new InvalidOperationException("Coordinator-assigned work lacks its promotion reservation.");
+            input.RunStart?.Started(reservation.ThreadExecutionId, DateTimeOffset.UtcNow);
             var finished = false;
             try
             {
@@ -2023,7 +2024,11 @@ public sealed partial class Agent : IAsyncDisposable
                 this),
             cancellationToken).ConfigureAwait(false);
         if (!acquired.Acquired || acquired.Lease is null)
+        {
+            input.RunStart?.Busy(acquired.ActiveThreadExecutionId);
             throw new InvalidOperationException($"thread_execution_busy:{acquired.ActiveThreadExecutionId}");
+        }
+        input.RunStart?.Started(input.ThreadExecutionId, acquired.Lease.StartedAt);
 
         try
         {
@@ -2871,15 +2876,37 @@ public sealed partial class Agent : IAsyncDisposable
         }
     }
 
+    /// <summary>Runs a semantic input event. Await the returned run for its result.</summary>
+    public AgentRun RunAsync(AgentInputEvent input, CancellationToken cancellationToken = default) =>
+        RunAsync(input, null, cancellationToken);
+
     /// <summary>
-    /// Sends a semantic input event to the agent.
+    /// Runs a semantic input event. Await the returned run for its result; its
+    /// <see cref="AgentRun.Started"/> reports the execution as soon as the run owns its thread.
     /// </summary>
-    /// <returns>The semantic admission or completion result.</returns>
-    public async Task<AgentInputResult> RunAsync(
+    public AgentRun RunAsync(
         AgentInputEvent input,
+        AgentRunOptions? options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
+        var signal = new AgentRunStartSignal();
+        var completion = RunCoreAsync(
+            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+            cancellationToken);
+        _ = completion.ContinueWith(
+            static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
+            signal,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return new AgentRun(signal.Task, completion);
+    }
+
+    private async Task<AgentInputResult> RunCoreAsync(
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
         // An input addressed to another agent runs on that agent's instance, in the same stores,
         // under the same execution owner per thread.
         if (input.AgentId is { Length: > 0 } targetId &&
@@ -2888,7 +2915,7 @@ public sealed partial class Agent : IAsyncDisposable
         {
             var target = await catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
             if (!ReferenceEquals(target, this))
-                return await target.RunAsync(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
+                return await target.RunCoreAsync(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
         }
         try
         {
@@ -2928,9 +2955,36 @@ public sealed partial class Agent : IAsyncDisposable
             if (registration.RoutingClass == AgentInputRoutingClass.Work)
                 input = await AdmitWorkScopeAsync(input, cancellationToken).ConfigureAwait(false);
 
+            CoordinatorWorkReservation? rejectable = null;
+            if (registration.RoutingClass == AgentInputRoutingClass.Work &&
+                input.WhenBusy == AgentBusyBehavior.Reject &&
+                input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
+            {
+                if (!string.IsNullOrWhiteSpace(input.ThreadExecutionId))
+                    throw new InvalidOperationException("Framework-allocated work must not supply a thread execution ID.");
+                var (reservation, activeExecutionId) = await TryReserveThreadAsync(input, cancellationToken)
+                    .ConfigureAwait(false);
+                if (reservation is null)
+                    return new AgentInputResult.Rejected(activeExecutionId);
+                rejectable = reservation;
+                input = AuthorizeCoordinatorAssignedWork(
+                    input with { AgentId = AgentId, ThreadExecutionId = reservation.ThreadExecutionId },
+                    reservation);
+            }
+
             input = AuthorizeWorkIdentity(input, registration);
 
-            return await RunCapturedInputCoreAsync(input, registration, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await RunCapturedInputCoreAsync(input, registration, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (rejectable is not null)
+            {
+                // Releases the thread when the run failed before it started; a run that started released it.
+                await rejectable.FinishAsync(ThreadExecutionOutcome.Failed, exception, CancellationToken.None)
+                    .ConfigureAwait(false);
+                throw;
+            }
         }
         catch (Exception ex)
         {
@@ -2948,6 +3002,41 @@ public sealed partial class Agent : IAsyncDisposable
             _activeRunCompletions.TryRemove(runId, out _);
             completion.TrySetResult();
         }
+    }
+
+    /// <summary>
+    /// Acquires the input's thread now, so a busy thread is reported instead of waited for.
+    /// The returned reservation releases the thread once, when the run finishes.
+    /// </summary>
+    private async ValueTask<(CoordinatorWorkReservation? Reservation, string? ActiveThreadExecutionId)> TryReserveThreadAsync(
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        var store = Runtime.SessionStore
+            ?? throw new InvalidOperationException("Work requires the agent's session store.");
+        var controller = ThreadExecutionControllerRegistry.For(store);
+        var executionId = Guid.NewGuid().ToString("N");
+        var acquired = await controller.TryAcquireAsync(
+            new ThreadExecutionStartRequest(new ThreadKey(input.SessionId!, input.ThreadId!), executionId, this),
+            cancellationToken).ConfigureAwait(false);
+        if (!acquired.Acquired || acquired.Lease is not { } lease)
+        {
+            input.RunStart?.Busy(acquired.ActiveThreadExecutionId);
+            return (null, acquired.ActiveThreadExecutionId);
+        }
+
+        var reservation = new CoordinatorWorkReservation(AgentId, input.SessionId!, input.ThreadId!, executionId);
+        var released = 0;
+        reservation.BindPromotion(
+            static _ => ValueTask.CompletedTask,
+            (outcome, error, token) => Interlocked.Exchange(ref released, 1) != 0
+                ? ValueTask.CompletedTask
+                : controller.ReleaseAsync(
+                    lease,
+                    new ThreadExecutionTerminalResult(outcome, error?.GetType().Name, error?.Message),
+                    token));
+        input.RunStart?.Started(executionId, lease.StartedAt);
+        return (reservation, null);
     }
 
     internal AgentInputEvent AuthorizeCoordinatorAssignedWork(

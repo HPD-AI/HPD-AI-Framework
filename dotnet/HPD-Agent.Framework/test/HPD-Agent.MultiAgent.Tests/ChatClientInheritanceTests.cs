@@ -118,7 +118,7 @@ public class ChatClientInheritanceTests
         var agent = await new AgentBuilder(config).BuildAsync(CancellationToken.None);
 
         // Act
-        var act = () => agent.RunAsync("hello", cancellationToken: CancellationToken.None);
+        var act = async () => await agent.RunAsync("hello", cancellationToken: CancellationToken.None);
 
         // Assert
         await act.Should()

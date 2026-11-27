@@ -1227,7 +1227,7 @@ internal static class AuditSuite
                             [new DataContent(bytes, "image/png")])
                     ]
                 },
-                cancellationToken).WaitAsync(
+                cancellationToken).Completion.WaitAsync(
                     TimeSpan.FromSeconds(5),
                     cancellationToken);
 

@@ -90,7 +90,7 @@ public sealed class RuntimeCatalogTests
 
         await agent.DisposeAsync();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => child.RunAsync("after disposal"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await child.RunAsync("after disposal"));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class RuntimeCatalogTests
             .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();
 
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => agent.RunAsync("hi", agentId: "missing"));
+        await Assert.ThrowsAsync<KeyNotFoundException>(async () => await agent.RunAsync("hi", agentId: "missing"));
     }
 
     [Fact]

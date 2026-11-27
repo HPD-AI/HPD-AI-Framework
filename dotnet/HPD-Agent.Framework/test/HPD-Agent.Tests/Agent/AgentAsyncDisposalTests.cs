@@ -20,7 +20,7 @@ public sealed class AgentAsyncDisposalTests
         var second = agent.DisposeAsync().AsTask();
         await Task.WhenAll(first, second);
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => agent.RunAsync("new turn"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await agent.RunAsync("new turn"));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => agent.StartAsync());
         await Assert.ThrowsAsync<ObjectDisposedException>(() =>
             agent.RefreshCapabilitiesAsync().AsTask());

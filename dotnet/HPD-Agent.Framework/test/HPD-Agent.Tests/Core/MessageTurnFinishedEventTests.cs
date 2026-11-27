@@ -134,7 +134,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var agent = CreateAgentWithMiddlewares(client: fakeClient, middlewares: [new FailingFinalizationMiddleware()]);
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
-        await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync("hi", cancellationToken: TestCancellationToken));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync("hi", cancellationToken: TestCancellationToken));
 
         Assert.Contains(events, evt => evt is MessageTurnErrorEvent);
         Assert.DoesNotContain(events, evt => evt is MessageTurnFinishedEvent or AgentCompletionEvent);
@@ -164,7 +164,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var agent = CreateAgentWithMiddlewares(client: fakeClient, middlewares: [new ProviderCallingFinalizer(true)]);
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
-        await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync("hi", cancellationToken: TestCancellationToken));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync("hi", cancellationToken: TestCancellationToken));
 
         await WaitForAsync(() => events.OfType<MessageTurnErrorEvent>().Any());
         var usage = Assert.Single(events.OfType<MessageTurnErrorEvent>()).Usage;
@@ -211,7 +211,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => agent.RunAsync("hi", "session-invalid-history", "main", cancellationToken: TestCancellationToken));
+            async () => await agent.RunAsync("hi", "session-invalid-history", "main", cancellationToken: TestCancellationToken));
 
         Assert.Contains(events, evt => evt is MessageTurnErrorEvent);
         Assert.DoesNotContain(events, evt => evt is MessageTurnFinishedEvent or AgentCompletionEvent);
@@ -230,7 +230,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         await agent.CreateSessionAsync("session-reconcile-failure", cancellationToken: TestCancellationToken);
         using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => agent.RunAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync(
             "hi", "session-reconcile-failure", "main", cancellationToken: TestCancellationToken));
 
         Assert.Contains(events, evt => evt is MessageTurnErrorEvent);

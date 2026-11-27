@@ -103,6 +103,9 @@ public abstract record AgentInputResult
 
     /// <summary>The outcome of a <see cref="RespondInputEvent"/>.</summary>
     public sealed record Responded(AgentRespondResult Result) : AgentInputResult;
+
+    /// <summary>The thread was busy and the run asked to be rejected rather than wait.</summary>
+    public sealed record Rejected(string? ActiveThreadExecutionId) : AgentInputResult;
 }
 
 /// <summary>Internal receipt for one tracked runtime submission.</summary>

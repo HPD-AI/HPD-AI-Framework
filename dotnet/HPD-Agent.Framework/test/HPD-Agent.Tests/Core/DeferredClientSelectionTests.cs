@@ -18,7 +18,7 @@ public sealed class DeferredClientSelectionTests
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
 
-        var exception = await Assert.ThrowsAsync<ClientSetupException>(() => agent.RunAsync("hello"));
+        var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
         Assert.Equal("provider.model_required", exception.Diagnostic.Code);
         Assert.Equal("openai", exception.Diagnostic.ProviderKey);
@@ -41,7 +41,7 @@ public sealed class DeferredClientSelectionTests
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
 
-        var exception = await Assert.ThrowsAsync<ProviderAuthenticationException>(() => agent.RunAsync("hello"));
+        var exception = await Assert.ThrowsAsync<ProviderAuthenticationException>(async () => await agent.RunAsync("hello"));
 
         Assert.Equal("SecretNotFound", exception.Diagnostic.Code);
         Assert.Equal("openai", exception.Diagnostic.ProviderKey);
@@ -61,7 +61,7 @@ public sealed class DeferredClientSelectionTests
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
 
-        var exception = await Assert.ThrowsAsync<ClientSetupException>(() => agent.RunAsync("hello"));
+        var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
         Assert.Equal("ProviderDefaultRequired", exception.Diagnostic.Code);
         Assert.Equal(ProviderClientFamily.Chat, exception.Diagnostic.Family);
@@ -92,7 +92,7 @@ public sealed class DeferredClientSelectionTests
         }).WithEventComposition(TestEventApplication.Composition);
         await using var agent = await builder.BuildAsync();
 
-        var exception = await Assert.ThrowsAsync<ClientSetupException>(() => agent.RunAsync("hello"));
+        var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
         Assert.Equal("provider.not_registered", exception.Diagnostic.Code);
         Assert.Equal("not-installed", exception.Diagnostic.ProviderKey);

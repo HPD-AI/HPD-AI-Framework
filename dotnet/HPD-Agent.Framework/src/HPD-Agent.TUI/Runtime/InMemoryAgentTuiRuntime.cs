@@ -878,18 +878,24 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         try
         {
             await _agent.StartAsync(input.RunConfig, CancellationToken.None).ConfigureAwait(false);
-            var submission = await _agent.SubmitRuntimeInputAsync(scopedInput, cancellationToken).ConfigureAwait(false);
-            var executionId = submission.Input.ThreadExecutionId
-                ?? throw new InvalidOperationException("Admitted work has no execution identity.");
-            var activeExecution = new AgentTuiThreadExecution(
-                executionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", DateTimeOffset.UtcNow);
-            if (!ActivateReservedExecution(activeExecution, reservationId))
+            var run = _agent.RunAsync(
+                scopedInput,
+                new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
+                cancellationToken);
+            var start = await run.Started.ConfigureAwait(false);
+            if (start is not AgentRunStart.Started started)
             {
-                submission.Dispose();
-                throw new InvalidOperationException($"Thread execution '{executionId}' lost its reserved ownership before activation.");
+                throw new InvalidOperationException(start is AgentRunStart.Busy busy
+                    ? $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."
+                    : "Admitted work has no execution identity.");
             }
+            var executionId = started.ThreadExecutionId;
+            var activeExecution = new AgentTuiThreadExecution(
+                executionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", started.StartedAt);
+            if (!ActivateReservedExecution(activeExecution, reservationId))
+                throw new InvalidOperationException($"Thread execution '{executionId}' lost its reserved ownership before activation.");
 
-            _ = CompleteSubmittedInputAsync(submission, executionId);
+            _ = CompleteSubmittedInputAsync(run, executionId, cancellationToken);
             return new AgentTuiSubmitResult(AgentInputDisposition.Queued, executionId, activeExecution);
         }
         catch
@@ -915,21 +921,20 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             active));
     }
 
-    private async Task CompleteSubmittedInputAsync(RuntimeInputReceipt submission, string executionId)
+    private async Task CompleteSubmittedInputAsync(AgentRun run, string executionId, CancellationToken callerToken)
     {
         try
         {
             // Lifecycle facts belong to the agent's execution coordinator.
-            await submission.Completion.ConfigureAwait(false);
+            await run.ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (submission.CallerToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
         {
             // A caller can cancel queued work before execution begins.
         }
         finally
         {
             ReleaseExecution(executionId);
-            submission.Dispose();
         }
     }
 

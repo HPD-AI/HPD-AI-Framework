@@ -45,8 +45,8 @@ public sealed class ControlInputTests
             .WithEventApplicationIdentity("HPD-Agent")
             .BuildAsync();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => agent.RunAsync(new CancelInputEvent()));
-        await Assert.ThrowsAsync<ArgumentException>(() => agent.RunAsync(new CancelInputEvent
+        await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(new CancelInputEvent()));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(new CancelInputEvent
         {
             SessionId = "s",
             ThreadId = "main",
@@ -81,7 +81,7 @@ public sealed class ControlInputTests
             .WithEventApplicationIdentity("HPD-Agent")
             .BuildAsync();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => agent.RunAsync(new RespondInputEvent
+        await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(new RespondInputEvent
         {
             Response = new TextDeltaEvent("not a response", "message")
         }));

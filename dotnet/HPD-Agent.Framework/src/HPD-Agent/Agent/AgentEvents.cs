@@ -197,6 +197,8 @@ public abstract record AgentInputEvent
     internal AgentWorkIdentityAuthority WorkIdentityAuthority { get; init; }
     internal object? WorkIdentityReservation { get; init; }
     internal bool WorkIdentityValidated { get; init; }
+    internal AgentRunStartSignal? RunStart { get; init; }
+    internal AgentBusyBehavior WhenBusy { get; init; }
     /// <summary>Client-owned correlation identifier for reconciling submitted input with admitted transcript messages.</summary>
     public string? ClientInputId { get; init; }
 

@@ -437,7 +437,7 @@ public class AgentBuilderWithToolTests
             var parent = new ThreadKey(input.SessionId!, input.ThreadId!);
             using var observationTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => agent.RunAsync(input, cancellation.Token));
+                async () => await agent.RunAsync(input, cancellation.Token));
             await foreach (var batch in store.ObserveThreadEventsAsync(
                 parent, ThreadJournalCursor.Start(1), new ThreadObservationOptions(), observationTimeout.Token))
             {
