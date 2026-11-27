@@ -617,11 +617,6 @@ public sealed class AgentStudioLifecycleCommandTests
             ClaimsPrincipal principal, CancellationToken cancellationToken) =>
             ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(null);
 
-        public ValueTask<StudioFrameworkSurfaceResponse?> PreflightAsync(
-            string operationId, string relativePath, ReadOnlyMemory<byte> requestBody,
-            string applicationId, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(null);
-
         public ValueTask<bool> ExistsAsync(
             StudioResourceIdentity resource, CancellationToken cancellationToken) =>
             ValueTask.FromResult(false);

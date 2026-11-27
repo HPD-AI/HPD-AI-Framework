@@ -15,7 +15,7 @@ public sealed class AgentStudioModuleRegistryTests
         StudioModuleRegistration module = AgentStudioModuleRegistry.Create(Snapshot());
 
         Assert.Equal("agents", module.Identity.ModuleId);
-        Assert.Equal(17, module.Pages.Length);
+        Assert.Equal(16, module.Pages.Length);
         Assert.Empty(module.Pages.Single(value => value.PageId == "agent.catalog").AcceptedResources);
         Assert.Equal(StudioResourceKind.Application,
             Assert.Single(module.Pages.Single(value => value.PageId == "agent.creation").AcceptedResources));
@@ -26,12 +26,9 @@ public sealed class AgentStudioModuleRegistryTests
             module.Resources.Select(static value => value.Kind));
         Assert.Equal(7, module.Links.Length);
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
-        Assert.Equal(14, module.Commands.Length);
-        StudioCommandRegistration update = module.Commands.Single(value => value.CommandId == "agent.configuration.update");
-        Assert.Equal("agent.configuration.update", update.CommandId);
-        Assert.Equal(StudioActionClass.OperationalTransition, update.ActionClass);
+        Assert.Equal(13, module.Commands.Length);
         Assert.Equal(
-            ["agent.client-tool.respond", "agent.configuration.update", "agent.continuation.respond", "agent.create",
+            ["agent.client-tool.respond", "agent.continuation.respond", "agent.create",
              "agent.execution.cancel", "agent.input.steer", "agent.input.submit",
              "agent.permission.respond", "agent.question.respond", "agent.session.create",
              "agent.session.delete", "agent.thread.create", "agent.thread.delete", "agent.thread.fork"],
@@ -63,7 +60,7 @@ public sealed class AgentStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(39, runtime.Producers.Length);
+        Assert.Equal(37, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);
@@ -143,11 +140,6 @@ public sealed class AgentStudioModuleRegistryTests
         public ValueTask<StudioFrameworkSurfaceResponse?> ObserveAsync(
             string operationId, string relativePath, string query, string applicationId,
             System.Security.Claims.ClaimsPrincipal principal, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(null);
-
-        public ValueTask<StudioFrameworkSurfaceResponse?> PreflightAsync(
-            string operationId, string relativePath, ReadOnlyMemory<byte> requestBody,
-            string applicationId, CancellationToken cancellationToken) =>
             ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(null);
 
         public ValueTask<bool> ExistsAsync(StudioResourceIdentity resource, CancellationToken cancellationToken) =>

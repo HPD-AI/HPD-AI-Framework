@@ -37,8 +37,6 @@ public static class HPDAgentStudioBuilderExtensions
             AgentStudioActivityTelemetryCollector>());
         builder.Services.TryAddSingleton<HPD.Agent.Studio.IAgentStudioInspectionAuthority,
             HPD.Agent.Studio.DefaultAgentStudioInspectionAuthority>();
-        builder.Services.TryAddSingleton<HPD.Agent.Studio.IAgentStudioConfigurationAuthority,
-            HPD.Agent.Studio.DefaultAgentStudioConfigurationAuthority>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IStudioFrameworkEndpointSurface,
             HPD.Agent.Studio.AgentStudioEndpointSurface>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IStudioModuleRuntimeContributionFactory,

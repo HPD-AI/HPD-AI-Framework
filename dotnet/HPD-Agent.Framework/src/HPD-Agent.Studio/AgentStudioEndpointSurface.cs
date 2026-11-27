@@ -25,18 +25,12 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
         byte[] requestBody = request.GetBody();
         bool observation = operation.Purpose == StudioTransportPurpose.Observation &&
             request.Method == StudioTransportMethod.Get && requestBody.Length == 0;
-        bool preflight = operation.Purpose == StudioTransportPurpose.CommandPreview &&
-            request.Method == StudioTransportMethod.Post && requestBody.Length > 0;
-        if (!observation && !preflight) return null;
+        if (!observation) return null;
         await using AsyncServiceScope scope = services.CreateAsyncScope();
         AuthorizationResult authorized = await scope.ServiceProvider.GetRequiredService<IAuthorizationService>()
             .AuthorizeAsync(request.GetPrincipal(), null, operation.RequiredCapability).ConfigureAwait(false);
         if (!authorized.Succeeded) return Error(403, "agent.studio.authorizationDenied");
         string applicationId = scope.ServiceProvider.GetRequiredService<HPDBaseStudioAuthoritySnapshot>().ApplicationId;
-        if (preflight)
-            return await inspection.PreflightAsync(request.OperationId, request.RelativePath,
-                requestBody.AsMemory(), applicationId, cancellationToken).ConfigureAwait(false) ??
-                Error(422, "agent.studio.preflightRejected");
         return await inspection.ObserveAsync(
                 request.OperationId, request.RelativePath, request.Query, applicationId,
                 request.GetPrincipal(), cancellationToken)
@@ -45,8 +39,6 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
 
     internal static ImmutableArray<StudioFrameworkSurfaceOperation> CreateOperations() =>
     [
-        Operation("agent.configuration.get", "agents/{agentId}/configuration"),
-        PreviewOperation("agent.configuration.preflight", "agents/{agentId}/configuration:preflight"),
         Operation("agent.get", "agents/{agentId}"),
         Operation("agent.list", "agents"),
         Operation("agent.sessions.list", "agents/{agentId}/sessions"),
@@ -74,11 +66,6 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
             StudioTransportPurpose.Observation, "base.studio.resource.inspect", 0, MaximumResponseBytes,
             TimeSpan.FromSeconds(30), [], ["application/json"], [], []);
 
-    private static StudioFrameworkSurfaceOperation PreviewOperation(string id, string path) =>
-        StudioFrameworkSurfaceOperation.Create(id, StudioTransportMethod.Post, path,
-            StudioTransportPurpose.CommandPreview, "base.studio.action.preview", 1_048_576, MaximumResponseBytes,
-            TimeSpan.FromSeconds(30), ["application/json"], ["application/json"], [], []);
-
     private static StudioFrameworkSurfaceResponse Error(int status, string code) =>
         StudioFrameworkSurfaceResponse.Create(status, "application/json",
             System.Text.Encoding.UTF8.GetBytes($"{{\"code\":\"{code}\"}}"), MaximumResponseBytes);
@@ -91,8 +78,5 @@ public interface IAgentStudioInspectionAuthority
         string operationId, string relativePath, string query, string applicationId,
         System.Security.Claims.ClaimsPrincipal principal,
         CancellationToken cancellationToken);
-    ValueTask<StudioFrameworkSurfaceResponse?> PreflightAsync(
-        string operationId, string relativePath, ReadOnlyMemory<byte> requestBody,
-        string applicationId, CancellationToken cancellationToken);
     ValueTask<bool> ExistsAsync(StudioResourceIdentity resource, CancellationToken cancellationToken);
 }

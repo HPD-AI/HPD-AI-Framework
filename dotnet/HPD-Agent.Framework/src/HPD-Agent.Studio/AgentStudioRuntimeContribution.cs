@@ -60,7 +60,7 @@ public sealed class AgentStudioRuntimeContributionFactory(
             [("harnessId", text), ("functionId", text), ("actionId", text)]);
         Add(StudioResourceKind.AgentTrace, "agent.studio.resolve.trace", "agent.studio.resource.trace",
             "agentTrace", "trace.detail", [("traceId", text)]);
-        AddConfigurationCommand();
+        AddSharedCommandTypes();
         AddCreationCommand();
         AddExperimentCommands();
         AddLifecycleCommands();
@@ -73,24 +73,15 @@ public sealed class AgentStudioRuntimeContributionFactory(
             methods.OrderBy(static value => value.RegisteredMethodId, StringComparer.Ordinal),
             producers.OrderBy(static value => value.RegisteredMethodId, StringComparer.Ordinal));
 
-        void AddConfigurationCommand()
+        // Command types shared by agent creation and the experiment commands.
+        void AddSharedCommandTypes()
         {
-            StudioCommandRegistration command = module.Commands.Single(value =>
-                StringComparer.Ordinal.Equals(value.CommandId, "agent.configuration.update"));
             StudioNamedTypeContract optionalText = Type("agent.studio.optional-text",
                 "{\"kind\":\"string\",\"minLength\":0,\"maxLength\":4096,\"format\":\"plain\"}");
             StudioNamedTypeContract optionalChecksum = Type("agent.studio.optional-sha256",
                 "{\"kind\":\"string\",\"minLength\":0,\"maxLength\":64,\"format\":\"optional-sha256\"}");
             StudioNamedTypeContract configurationMode = Type("agent.studio.configuration-command-mode",
                 "{\"kind\":\"enum\",\"values\":[\"execute\",\"preview\"]}");
-            StudioNamedTypeContract changeKind = Type("agent.studio.configuration-change-kind",
-                "{\"kind\":\"enum\",\"values\":[\"added\",\"changed\",\"removed\"]}");
-            StudioNamedTypeContract diffItem = Type("agent.studio.configuration-diff-item", Obj(
-                P("path", text), P("change", changeKind), PN("before", optionalText), PN("after", optionalText)));
-            StudioNamedTypeContract diffs = Type("agent.studio.configuration-diffs",
-                "{\"kind\":\"array\",\"elementTypeId\":\"agent.studio.configuration-diff-item\",\"minItems\":0,\"maxItems\":256}");
-            StudioNamedTypeContract changeCount = Type("agent.studio.configuration-change-count",
-                "{\"kind\":\"integer\",\"wire\":\"number\",\"minimum\":\"0\",\"maximum\":\"256\"}");
             StudioNamedTypeContract acknowledgement = Type("agent.studio.command-acknowledgement", Obj(
                 P("purposeId", text), P("impactId", text)));
             StudioNamedTypeContract acknowledgements = Type("agent.studio.command-acknowledgements.one",
@@ -101,47 +92,10 @@ public sealed class AgentStudioRuntimeContributionFactory(
                 "{\"kind\":\"array\",\"elementTypeId\":\"agent.studio.execute-acknowledgement\",\"minItems\":1,\"maxItems\":1}");
             StudioNamedTypeContract configurationJson = Type("agent.studio.configuration-json",
                 "{\"kind\":\"string\",\"minLength\":2,\"maxLength\":1048576,\"format\":\"plain\"}");
-            StudioNamedTypeContract configurationInput = AgentStudioModuleRegistry.ConfigurationUpdateInputType;
-            StudioNamedTypeContract result = AgentStudioModuleRegistry.ConfigurationUpdateResultType;
-            StudioNamedTypeContract agent = types.Single(value => value.TypeId == "agent.studio.resource.agent");
-            StudioNamedTypeContract previewRequest = Type("agent.configuration.update.preview.request", Obj(
-                P("commandId", text), P("pageId", text), P("target", agent), P("input", configurationInput),
-                P("responseAuthorityChecksum", checksum)));
-            StudioNamedTypeContract executeRequest = Type("agent.configuration.update.execute.request", Obj(
-                P("commandId", text), P("pageId", text), P("target", agent), P("preview", result),
-                P("requestIdentity", text), P("acknowledgements", executeAcknowledgements),
-                PN("freshAuthentication", optionalText), P("responseAuthorityChecksum", checksum)));
             types.AddRange([
-                acknowledgement, acknowledgements, changeCount, changeKind, configurationJson,
-                diffItem, diffs, executeAcknowledgement, executeAcknowledgements, optionalChecksum,
-                optionalText, configurationMode,
+                acknowledgement, acknowledgements, configurationJson, executeAcknowledgement,
+                executeAcknowledgements, optionalChecksum, optionalText, configurationMode,
             ]);
-            types.Add(configurationInput);
-            types.Add(result);
-            types.Add(previewRequest);
-            types.Add(executeRequest);
-
-            const string previewMethod = "agent.studio.command.agent.configuration.update.preview";
-            const string executeMethod = "agent.studio.command.agent.configuration.update.execute";
-            const string previewEndpoint = "agent.studio.command.agent.configuration.update.preview";
-            const string executeEndpoint = "agent.studio.command.agent.configuration.update.execute";
-            endpoints.Add(StudioEndpointContract.Create(previewEndpoint, 1, StudioTransportMethod.Post,
-                "/agents/studio/commands/agent.configuration.update/preview", StudioEndpointAudience.ControlPlane,
-                StudioTransportKind.SameOriginHttp, previewRequest.TypeId, previewRequest.NodeChecksum,
-                result.TypeId, result.NodeChecksum, error.TypeId, error.NodeChecksum,
-                1_048_576, MaximumBytes, TimeSpan.FromSeconds(30)));
-            endpoints.Add(StudioEndpointContract.Create(executeEndpoint, 1, StudioTransportMethod.Post,
-                "/agents/studio/commands/agent.configuration.update/execute", StudioEndpointAudience.ControlPlane,
-                StudioTransportKind.SameOriginHttp, executeRequest.TypeId, executeRequest.NodeChecksum,
-                result.TypeId, result.NodeChecksum, error.TypeId, error.NodeChecksum,
-                1_048_576, MaximumBytes, TimeSpan.FromSeconds(30)));
-            methods.Add(StudioMethodBinding.Create(previewMethod, StudioMethodKind.Preview, "agents",
-                command.CommandId, previewEndpoint, previewRequest.TypeId, result.TypeId));
-            methods.Add(StudioMethodBinding.Create(executeMethod, StudioMethodKind.Execute, "agents",
-                command.CommandId, executeEndpoint, executeRequest.TypeId, result.TypeId));
-            var producer = new ConfigurationUpdateProducer(services);
-            producers.Add(new StudioCommandPreviewProducerBinding(previewMethod, producer));
-            producers.Add(new StudioCommandExecuteProducerBinding(executeMethod, producer));
         }
 
         void AddCreationCommand()

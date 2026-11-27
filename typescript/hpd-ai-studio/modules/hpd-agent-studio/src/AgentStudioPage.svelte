@@ -9,7 +9,7 @@
     StudioStatusBadge
   } from '@hpd-research/hpd-studio-design';
   import type { StudioOutwardResourceAuthority, StudioPageProps } from '@hpd-research/hpd-studio-core';
-  import { readAction, readConfiguration, readConfigurationPreflight, readEventCatalog, readEventPayload, readExecution,
+  import { readAction, readEventCatalog, readEventPayload, readExecution,
     readFunction, readLiveEvent, readMetrics, readSession, readThreadDetail, readToolHarness, readTrace } from './read-model.ts';
   import type { AgentPendingRequestProjection, AgentTraceEventProjection } from './read-model.ts';
   import AIFunctionCard from './AIFunctionCard.svelte';
@@ -97,14 +97,8 @@
       event.traceId, event.spanId, ...Object.values(event.attributes)]
       .some(value => value.toLowerCase().includes(query));
   }));
-  let configurationProjection = $derived(readConfiguration(payload));
-  let draftJson: string = $state("");
-  let draftPreflight = $state<ReturnType<typeof readConfigurationPreflight>>(null);
-  let preflightBusy: boolean = $state(false);
-  let preflightFailure: string = $state("");
   let commandState: unknown = $state({ kind: "closed" });
   let commandBusy: boolean = $state(false);
-  let impactAccepted: boolean = $state(false);
   let commandFailure: string = $state("");
   let deleteAccepted: boolean = $state(false);
   let deleteRecursive: boolean = $state(false);
@@ -130,10 +124,6 @@
     failure = "";
     try {
       payload = await readPage(client, pageId, route.parameters, resource, signal);
-      if (pageId === "agent.configuration") {
-        const configuration = readConfiguration(payload);
-        if (configuration) draftJson = JSON.stringify(configuration.canonicalConfig, null, 2);
-      }
       if (!signal.aborted) {
         phase = "ready";
         if (pageId === "observability.events") startEventStream();
@@ -476,21 +466,14 @@
   }
 
   function agentName(): string {
-    const name = pageId === "agent.configuration" ? configurationProjection?.name : (payload as { name?: unknown } | null)?.name;
+    const name = (payload as { name?: unknown } | null)?.name;
     return text(name) || agentId() || "Agent";
   }
-
-  // The agent page's tabs. Runs joins them with the observability API (proposal 040, step 4).
-  const agentTabs = $derived([
-    { id: "agent.workspace", label: "Chat", href: agentLink(route.parameters.resource) },
-    { id: "agent.configuration", label: "Configuration", href: `${agentLink(route.parameters.resource)}/configuration` },
-  ]);
 
   function title(): string {
     return ({
       "agent.catalog": "Agents",
       "agent.workspace": agentName(),
-      "agent.configuration": agentName(),
       "harness.catalog": "ToolHarnesses",
       "harness.detail": harness?.name || text(resource?.harnessId) || "ToolHarness",
       "aiFunction.detail": functionProjection?.name || text(resource?.functionId) || "AIFunction",
@@ -518,8 +501,6 @@
     // The chat reads everything through the public agent client.
     if (pageId === "agent.workspace")
       return agentRuntime.agentClient?.agents.get(requiredText(resource, "agentId"), { signal }) ?? null;
-    if (pageId === "agent.configuration")
-      return client.getAgentConfiguration(requiredText(resource, "agentId"), signal);
     if (pageId === "harness.catalog") return client.listHarnesses(signal);
     if (pageId === "harness.detail") return client.getHarness(requiredText(resource, "harnessId"), signal);
     if (pageId === "aiFunction.detail")
@@ -618,64 +599,6 @@
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
     return n.toLocaleString();
-  }
-
-  async function runConfigurationPreflight(): Promise<void> {
-    if (preflightBusy) return;
-    preflightBusy = true;
-    preflightFailure = "";
-    try {
-      const draft = JSON.parse(draftJson) as unknown;
-      const result = await client.preflightAgentConfiguration(requiredText(resource, "agentId"), draft);
-      const projection = readConfigurationPreflight(result);
-      if (!projection) throw new TypeError("The server returned an invalid preflight response.");
-      draftPreflight = projection;
-    } catch (error) {
-      preflightFailure = error instanceof Error ? error.message : "Configuration preflight failed.";
-    } finally {
-      preflightBusy = false;
-    }
-  }
-
-  async function reviewConfigurationChange(): Promise<void> {
-    if (commandBusy || !currentAgent() || !draftPreflight || draftPreflight.state !== "valid") return;
-    commandBusy = true;
-    commandFailure = "";
-    impactAccepted = false;
-    try {
-      commands.open("agent.configuration.update", currentAgent()!, Object.freeze({ configJson: draftJson }));
-      await commands.preview();
-    } catch (error) {
-      commandFailure = error instanceof Error ? error.message : "Configuration review failed.";
-    } finally {
-      commandBusy = false;
-    }
-  }
-
-  async function executeConfigurationChange(): Promise<void> {
-    if (commandBusy || commandKind !== "review") return;
-    commandBusy = true;
-    commandFailure = "";
-    try {
-      await commands.execute();
-      if (readCommandKind(commandState) === "confirmed" || readCommandKind(commandState) === "duplicate") {
-        commands.close();
-        impactAccepted = false;
-        await load(new AbortController().signal);
-      }
-    } catch (error) {
-      commandFailure = error instanceof Error ? error.message : "Configuration update failed.";
-    } finally {
-      commandBusy = false;
-    }
-  }
-
-  function acknowledgeConfigurationImpact(accepted: boolean): void {
-    impactAccepted = accepted;
-    const acknowledgement = commandPreview?.acknowledgements[0];
-    if (acknowledgement) {
-      commands.acknowledge(`${acknowledgement.purposeId}\0${acknowledgement.impactId}`, accepted);
-    }
   }
 
   function deletionCommandId(): string | null {
@@ -797,15 +720,9 @@
   }
 
   function readCommandPreview(value: unknown): {
-    diff: readonly { path: string; change: string; before: string | null; after: string | null }[];
     acknowledgements: readonly { purposeId: string; impactId: string }[];
-    changeCount: number;
     previewChecksum: string;
     expiresAtUtc: string;
-    agentId: string;
-    name: string;
-    configChecksum: string;
-    created: boolean;
   } | null {
     if (value === null || typeof value !== "object" || (value as { kind?: unknown }).kind !== "review")
       return null;
@@ -813,17 +730,6 @@
     if (candidate === null || typeof candidate !== "object") return null;
     const preview = candidate as Record<string, unknown>;
     return {
-      diff: Array.isArray(preview.diff)
-        ? preview.diff.flatMap(item => {
-            if (item === null || typeof item !== "object") return [];
-            const entry = item as Record<string, unknown>;
-            return typeof entry.path === "string" && typeof entry.change === "string"
-              ? [{ path: entry.path, change: entry.change,
-                  before: typeof entry.before === "string" ? entry.before : null,
-                  after: typeof entry.after === "string" ? entry.after : null }]
-              : [];
-          })
-        : [],
       acknowledgements: Array.isArray(preview.acknowledgements)
         ? preview.acknowledgements.flatMap(item => {
             if (item === null || typeof item !== "object") return [];
@@ -833,13 +739,8 @@
               : [];
           })
         : [],
-      changeCount: typeof preview.changeCount === "number" ? preview.changeCount : 0,
       previewChecksum: text(preview.previewChecksum),
       expiresAtUtc: text(preview.expiresAtUtc),
-      agentId: text(preview.agentId),
-      name: text(preview.name),
-      configChecksum: text(preview.configChecksum),
-      created: preview.created === true,
     };
   }
 
@@ -940,14 +841,6 @@
       {/snippet}
     </StudioPageHeader>
 
-    {#if pageId === "agent.workspace" || pageId === "agent.configuration"}
-      <nav class="-mt-2 flex gap-5 border-b border-studio-line" aria-label="Agent">
-        {#each agentTabs as tab (tab.id)}
-          <a class={["-mb-px inline-flex items-center border-b-2 pb-2.5 text-body-sm pointer-coarse:min-h-11", tab.id === pageId ? "border-studio-accent font-medium text-studio-ink" : "border-transparent text-studio-muted hover:text-studio-ink"]}
-            href={tab.href} aria-current={tab.id === pageId ? "page" : undefined}>{tab.label}</a>
-        {/each}
-      </nav>
-    {/if}
 
     {#if phase === "ready" && ["observability.overview", "observability.metrics", "observability.events", "trace.catalog", "trace.detail"].includes(pageId)}
       <nav class="flex flex-wrap gap-2" aria-label="Observability sections">
@@ -1016,190 +909,6 @@
       </section>
     {:else if pageId === "agent.workspace"}
       <AgentWorkbench agentId={agentId()} />
-    {:else if pageId === "agent.configuration"}
-      {#if configurationProjection}
-        <StudioPanel title={`Configuration layers · ${configurationProjection.name || configurationProjection.agentId}`}
-          description="The stored definition, host changes and per-run overrides, kept separate.">
-          <div class="flex flex-wrap gap-2">
-            <StudioStatusBadge tone={configurationProjection.preflightState === "valid" ? "success" : configurationProjection.preflightState === "invalid" ? "danger" : "warning"}>
-              Preflight: {configurationProjection.preflightState}
-            </StudioStatusBadge>
-            <StudioStatusBadge>{configurationProjection.toolHarnesses.length} ToolHarnesses</StudioStatusBadge>
-            <StudioStatusBadge>{configurationProjection.middlewareCount} middleware references</StudioStatusBadge>
-          </div>
-          <div class="grid gap-3 md:grid-cols-2">
-            {#each configurationProjection.layers as layer (layer.id)}
-              <article class="rounded-studio border border-studio-line bg-studio-panel-soft p-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <strong>{layer.label}</strong>
-                  <StudioStatusBadge tone={layer.state === "authoritative" || layer.state === "configured" ? "info" : layer.state === "none" ? "neutral" : "warning"}>{layer.state}</StudioStatusBadge>
-                </div>
-                <p class="studio-text-safe mt-2 text-body-sm text-studio-muted">{layer.description}</p>
-              </article>
-            {/each}
-          </div>
-        </StudioPanel>
-        <StudioPanel title="Effective stored values" description="Values resolved from the stored definition.">
-          <dl class="grid gap-2 text-body-sm md:grid-cols-2 xl:grid-cols-4">
-            <div><dt class="studio-label">Name</dt><dd>{configurationProjection.name || "Unavailable"}</dd></div>
-            <div><dt class="studio-label">Max Agentic iterations</dt><dd>{configurationProjection.maxAgenticIterations}</dd></div>
-            <div><dt class="studio-label">Max subagent depth</dt><dd>{configurationProjection.maxSubAgentDepth}</dd></div>
-            <div><dt class="studio-label">Middleware references</dt><dd>{configurationProjection.middlewareCount}</dd></div>
-          </dl>
-          <div>
-            <p class="studio-label">System instructions</p>
-            <p class="studio-text-safe mt-1 whitespace-pre-wrap text-body">{configurationProjection.systemInstructions || "No system instructions are stored."}</p>
-          </div>
-        </StudioPanel>
-        <StudioPanel title="ToolHarness references">
-          <div class="grid gap-2">
-            {#each configurationProjection.toolHarnesses as reference (reference.name)}
-              <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <strong class="font-mono">{reference.name}</strong>
-                  <div class="flex flex-wrap gap-2">
-                    <StudioStatusBadge tone={reference.hasConfiguration ? "info" : "neutral"}>{reference.hasConfiguration ? "typed config" : "default config"}</StudioStatusBadge>
-                    <StudioStatusBadge tone={reference.hasMetadata ? "info" : "neutral"}>{reference.hasMetadata ? "metadata" : "default metadata"}</StudioStatusBadge>
-                  </div>
-                </div>
-                <p class="text-body-sm text-studio-muted">
-                  {reference.allFunctions ? "All generated functions selected" : `${reference.functions.length} selected functions`}
-                  · {reference.middlewareConfigurationCount} middleware configs
-                </p>
-                {#if reference.functions.length > 0}
-                  <p class="studio-text-safe font-mono text-xs text-studio-muted">{reference.functions.join(", ")}</p>
-                {/if}
-              </article>
-            {:else}
-              <p class="text-body-sm text-studio-muted">No ToolHarness reference is stored.</p>
-            {/each}
-          </div>
-        </StudioPanel>
-        <StudioPanel title="Configuration preflight" description="Checks that must pass before you can save.">
-          <div class="grid gap-2">
-            {#each configurationProjection.checks as check (check.id)}
-              <article class="flex flex-wrap items-start justify-between gap-3 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
-                <div class="min-w-0">
-                  <strong>{check.label}</strong>
-                  <p class="studio-text-safe mt-1 text-body-sm text-studio-muted">{check.summary}</p>
-                </div>
-                <StudioStatusBadge tone={check.state === "pass" ? "success" : check.state === "fail" ? "danger" : check.state === "warn" ? "warning" : "neutral"}>{check.state}</StudioStatusBadge>
-              </article>
-            {/each}
-          </div>
-          {#if configurationProjection.errors.length > 0}
-            <StudioNotice tone="danger" title="Preflight errors">
-              <ul class="grid gap-1">
-                {#each configurationProjection.errors as error, index (index)}<li class="studio-text-safe">{error}</li>{/each}
-              </ul>
-            </StudioNotice>
-          {/if}
-        </StudioPanel>
-        <StudioNotice tone="warning" title="Reviewed configuration updates">
-          <p>A draft cannot be saved directly. Server preflight and a checksum-bound semantic review must both pass before the PATCH command is enabled.</p>
-        </StudioNotice>
-        <StudioPanel title="Draft preflight" description="Validate the draft on the server without saving it.">
-          <label class="grid gap-1 text-body-sm font-semibold">
-            Draft AgentConfig JSON
-            <textarea class="studio-input min-h-[30rem] font-mono text-code" spellcheck="false"
-              bind:value={draftJson}
-              oninput={() => { draftPreflight = null; preflightFailure = ""; }}></textarea>
-          </label>
-          <div class="flex flex-wrap items-center gap-3">
-            <StudioButton variant="primary" type="button" loading={preflightBusy}
-              onclick={() => void runConfigurationPreflight()}>Run server preflight</StudioButton>
-            <StudioButton type="button" loading={commandBusy}
-              disabled={!draftPreflight || draftPreflight.state !== "valid"}
-              onclick={() => void reviewConfigurationChange()}>Review configuration change</StudioButton>
-            <span class="text-body-sm text-studio-muted">No configuration is saved by this action.</span>
-          </div>
-          {#if preflightFailure}
-            <StudioNotice tone="danger" title="Draft preflight failed"><p class="studio-text-safe">{preflightFailure}</p></StudioNotice>
-          {:else if draftPreflight}
-            <div class="flex flex-wrap gap-2">
-              <StudioStatusBadge tone={draftPreflight.state === "valid" ? "success" : "danger"}>{draftPreflight.state}</StudioStatusBadge>
-              <StudioStatusBadge>{draftPreflight.toolHarnessCount} ToolHarnesses</StudioStatusBadge>
-            </div>
-            <div class="grid gap-2">
-              {#each draftPreflight.checks as check (check.id)}
-                <article class="flex flex-wrap items-start justify-between gap-3 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
-                  <div class="min-w-0"><strong>{check.label}</strong><p class="studio-text-safe mt-1 text-body-sm text-studio-muted">{check.summary}</p></div>
-                  <StudioStatusBadge tone={check.state === "pass" ? "success" : check.state === "fail" ? "danger" : check.state === "warn" ? "warning" : "neutral"}>{check.state}</StudioStatusBadge>
-                </article>
-              {/each}
-            </div>
-            {#if draftPreflight.errors.length > 0}
-              <StudioNotice tone="danger" title="Draft errors">
-                <ul class="grid gap-1">
-                  {#each draftPreflight.errors as error, index (index)}<li class="studio-text-safe">{error}</li>{/each}
-                </ul>
-              </StudioNotice>
-            {/if}
-          {/if}
-          {#if commandFailure}
-            <StudioNotice tone="danger" title="Configuration command failed">
-              <p class="studio-text-safe">{commandFailure}</p>
-            </StudioNotice>
-          {/if}
-        </StudioPanel>
-        {#if commandKind !== "closed"}
-          <StudioPanel title="Reviewed PATCH"
-            description="Review the change before saving.">
-            <div class="flex flex-wrap gap-2">
-              <StudioStatusBadge tone={commandKind === "review" ? "warning" : commandKind === "confirmed" || commandKind === "duplicate" ? "success" : commandKind === "failed" ? "danger" : "info"}>
-                {commandKind}
-              </StudioStatusBadge>
-              {#if commandPreview}
-                <StudioStatusBadge>{commandPreview.changeCount} semantic changes</StudioStatusBadge>
-              {/if}
-            </div>
-            {#if commandKind === "previewing"}
-              <p class="text-body-sm text-studio-muted">Computing the server-side semantic diff…</p>
-            {:else if commandKind === "review" && commandPreview}
-              <div class="overflow-x-auto rounded-studio border border-studio-line">
-                <table class="w-full border-collapse text-left text-body-sm">
-                  <thead>
-                    <tr class="border-b border-studio-line bg-studio-panel-soft">
-                      <th class="p-3">Field</th><th class="p-3">Change</th><th class="p-3">Stored</th><th class="p-3">Draft</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {#each commandPreview.diff as entry (`${entry.path}:${entry.change}`)}
-                      <tr class="border-b border-studio-line last:border-b-0">
-                        <td class="p-3 font-mono text-xs">{entry.path}</td>
-                        <td class="p-3"><StudioStatusBadge tone={entry.change === "removed" ? "danger" : entry.change === "added" ? "success" : "warning"}>{entry.change}</StudioStatusBadge></td>
-                        <td class="max-w-[24rem] break-words p-3 font-mono text-xs text-studio-muted">{displayDiffValue(entry.before)}</td>
-                        <td class="max-w-[24rem] break-words p-3 font-mono text-xs">{displayDiffValue(entry.after)}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-              <label class="flex items-start gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3 text-body-sm">
-                <input class="mt-1" type="checkbox" checked={impactAccepted}
-                  onchange={(event) => acknowledgeConfigurationImpact(event.currentTarget.checked)}>
-                <span>I reviewed this exact diff. Supplied sections and collections replace the stored values; omitted PATCH fields are not merged from the draft editor.</span>
-              </label>
-              <div class="flex flex-wrap items-center gap-3">
-                <StudioButton variant="primary" type="button" loading={commandBusy} disabled={!impactAccepted}
-                  onclick={() => void executeConfigurationChange()}>Save reviewed configuration</StudioButton>
-                <StudioButton type="button" disabled={commandBusy} onclick={() => { impactAccepted = false; commands.close(); }}>Discard review</StudioButton>
-              </div>
-            {:else if commandKind === "confirmed" || commandKind === "duplicate"}
-              <StudioNotice tone="success" title="Configuration saved"><p>The reviewed PATCH completed and the page is refreshing from stored authority.</p></StudioNotice>
-            {:else if commandKind === "failed" || commandKind === "retryable"}
-              <StudioNotice tone="danger" title="Reviewed PATCH did not complete"><p class="studio-text-safe">Refresh the page and generate a new review before trying again.</p></StudioNotice>
-            {:else if commandKind === "indeterminate" || commandKind === "unresolved"}
-              <StudioNotice tone="warning" title="Update outcome is indeterminate">
-                <p>Do not retry. Resolve the command receipt against the original request identity.</p>
-              </StudioNotice>
-              <StudioButton type="button" loading={commandBusy} onclick={() => void commands.resolve()}>Resolve receipt</StudioButton>
-            {/if}
-          </StudioPanel>
-        {/if}
-      {:else}
-        <StudioNotice tone="danger" title="Configuration projection unavailable"><p>The response did not match the closed AgentConfig read model.</p></StudioNotice>
-      {/if}
     {:else if pageId === "harness.catalog"}
       <div class="grid gap-3 lg:grid-cols-2">
         {#each rows(payload) as item}

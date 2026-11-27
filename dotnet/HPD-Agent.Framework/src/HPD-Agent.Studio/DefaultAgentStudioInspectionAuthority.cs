@@ -35,8 +35,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 await AgentSessionsAsync(applicationId, agentId, cancellationToken).ConfigureAwait(false),
             "agent.thread.activity" when segments is ["agents", var agentId, "sessions", var sessionId, "threads", var threadId, "activity"] =>
                 await ThreadActivityAsync(agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false),
-            "agent.configuration.get" when segments is ["agents", var agentId, "configuration"] =>
-                await ConfigurationAsync(applicationId, agentId, cancellationToken).ConfigureAwait(false),
             "session.list" when segments is ["sessions"] => await SessionsAsync(applicationId, cancellationToken).ConfigureAwait(false),
             "session.get" when segments is ["sessions", var sessionId] => await SessionAsync(applicationId, sessionId, cancellationToken).ConfigureAwait(false),
             "thread.list" when segments is ["sessions", var sessionId, "threads"] =>
@@ -67,72 +65,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 await TracesAsync(applicationId, traceId, null, cancellationToken).ConfigureAwait(false),
             _ => null,
         };
-    }
-
-    public ValueTask<StudioFrameworkSurfaceResponse?> PreflightAsync(
-        string operationId, string relativePath, ReadOnlyMemory<byte> requestBody,
-        string applicationId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        string[] segments = relativePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Select(Uri.UnescapeDataString).ToArray();
-        if (operationId != "agent.configuration.preflight" || segments is not ["agents", _, "configuration:preflight"])
-            return ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(null);
-        var errors = new List<string>();
-        AgentConfig? config = null;
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(requestBody);
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.EnumerateObject().Select(static value => value.Name).SequenceEqual(["config"]))
-                errors.Add("request: an exact config object is required.");
-            else
-            {
-                config = HpdAgentConfigSerializer.Deserialize(root.GetProperty("config").GetRawText());
-                if (config is null) errors.Add("config: the AgentConfig document is null.");
-            }
-        }
-        catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException)
-        {
-            errors.Add("config: strict AgentConfig binding failed.");
-        }
-        if (config is not null)
-        {
-            HPDAgentHost? host = services.GetService<HPDAgentHost>();
-            errors.AddRange(AgentConfigValidator.Validate(config, host?.Options.ValidationLimits));
-        }
-        bool valid = config is not null && errors.Count == 0;
-        string? normalized = valid ? HpdAgentConfigSerializer.Serialize(config!) : null;
-        return ValueTask.FromResult<StudioFrameworkSurfaceResponse?>(Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", valid ? "valid" : "invalid");
-            writer.WriteNumber("toolHarnessCount", config?.ToolHarnesses.Count ?? 0);
-            writer.WriteStartArray("checks");
-            WriteCheck(writer, "strict-binding", "Strict configuration binding", config is null ? "fail" : "pass",
-                config is null ? "The submitted JSON could not be bound to AgentConfig." : "The submitted document bound through the canonical AgentConfig serializer.");
-            WriteCheck(writer, "agent-config", "AgentConfig validation", errors.Count == 0 ? "pass" : "fail",
-                errors.Count == 0 ? "Canonical AgentConfig validation passed." : $"{errors.Count} validation error(s) require correction.");
-            WriteCheck(writer, "toolharnesses", "ToolHarness declarations",
-                config?.ToolHarnesses.All(static item => !string.IsNullOrWhiteSpace(item.Name)) == true ? "pass" : "fail",
-                config is null ? "No configuration was bound." : $"{config.ToolHarnesses.Count} ToolHarness reference(s) were checked.");
-            WriteCheck(writer, "provider-composition", "Provider composition",
-                config?.Clients is null ? "unavailable" : "pass",
-                config?.Clients is null ? "No provider client declaration is present." : "Portable provider declarations bound successfully.");
-            WriteCheck(writer, "run-overrides", "Portable run override eligibility",
-                valid ? "pass" : "warn", "Run overrides remain invocation-scoped and are not persisted by preflight.");
-            writer.WriteEndArray();
-            writer.WriteStartArray("errors");
-            foreach (string error in errors.Distinct(StringComparer.Ordinal).Take(128)) writer.WriteStringValue(error);
-            writer.WriteEndArray();
-            if (normalized is not null)
-            {
-                writer.WritePropertyName("normalizedConfig");
-                writer.WriteRawValue(normalized, skipInputValidation: false);
-            }
-            writer.WriteEndObject();
-        }));
     }
 
     public async ValueTask<bool> ExistsAsync(StudioResourceIdentity resource, CancellationToken cancellationToken)
@@ -489,78 +421,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 break;
         }
         writer.WriteEndObject();
-    }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> ConfigurationAsync(
-        string applicationId, string agentId, CancellationToken cancellationToken)
-    {
-        if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
-        StoredAgentDto? value = await agents.GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
-        if (value is null) return null;
-        HPDAgentHost? host = services.GetService<HPDAgentHost>();
-        IReadOnlyList<string> errors = AgentConfigValidator.Validate(value.Config, host?.Options.ValidationLimits);
-        string config = HpdAgentConfigSerializer.Serialize(value.Config);
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            writer.WriteString("agentId", value.Id);
-            writer.WriteStartArray("layers");
-            WriteLayer(writer, "library", "Library and service defaults", "inherited",
-                "Portable fields without a stored value inherit the host's construction defaults.");
-            WriteLayer(writer, "stored", "Stored AgentConfig", "authoritative",
-                "Immutable snapshot currently resolved from the Agent definition store.");
-            WriteLayer(writer, "host", "Runtime composition", host is null ? "none" : "configured",
-                host is null
-                    ? "No hosted runtime is registered."
-                    : "The runtime adds its stores, providers, services, and builder middleware to every agent it builds."); 
-            WriteLayer(writer, "runOverride", "AgentRunConfig override", "none",
-                "No invocation override is active in this configuration inspection.");
-            writer.WriteEndArray();
-            writer.WriteStartObject("effective");
-            writer.WriteString("name", value.Config.Name);
-            writer.WriteString("systemInstructions", value.Config.SystemInstructions);
-            writer.WriteNumber("maxAgenticIterations", value.Config.MaxAgenticIterations);
-            writer.WriteNumber("maxSubAgentDepth", value.Config.MaxSubAgentDepth);
-            writer.WriteNumber("toolHarnessCount", value.Config.ToolHarnesses.Count);
-            writer.WriteNumber("middlewareCount", value.Config.Middlewares.Count);
-            writer.WriteStartArray("toolHarnesses");
-            foreach (ToolHarnessReference reference in value.Config.ToolHarnesses.OrderBy(static item => item.Name, StringComparer.Ordinal))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("name", reference.Name);
-                writer.WriteBoolean("allFunctions", reference.Functions is null);
-                writer.WriteStartArray("functions");
-                foreach (string function in (reference.Functions ?? []).Order(StringComparer.Ordinal)) writer.WriteStringValue(function);
-                writer.WriteEndArray();
-                writer.WriteBoolean("hasConfiguration", reference.Config is not null);
-                writer.WriteBoolean("hasMetadata", reference.Metadata is not null);
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-            writer.WriteStartObject("preflight");
-            writer.WriteString("state", errors.Count == 0 ? "valid" : "invalid");
-            writer.WriteStartArray("checks");
-            WriteCheck(writer, "agent-config", "AgentConfig validation", errors.Count == 0 ? "pass" : "fail",
-                errors.Count == 0 ? "Canonical AgentConfig validation passed." : $"{errors.Count} validation error(s) must be resolved.");
-            WriteCheck(writer, "toolharnesses", "ToolHarness declarations", value.Config.ToolHarnesses.All(static item => !string.IsNullOrWhiteSpace(item.Name)) ? "pass" : "fail",
-                $"{value.Config.ToolHarnesses.Count} ToolHarness reference(s) declared.");
-            WriteCheck(writer, "providers", "Provider declaration", value.Config.Clients is null ? "unavailable" : "pass",
-                value.Config.Clients is null ? "No provider client declaration is present." : "Provider client configuration is declared for runtime composition.");
-            WriteCheck(writer, "mcp", "MCP declarations", value.Config.Mcp is null ? "pass" : "pass",
-                value.Config.Mcp is null ? "No MCP declaration requires construction." : "MCP declarations passed canonical configuration validation.");
-            WriteCheck(writer, "run-overrides", "Portable run override eligibility", errors.Count == 0 ? "pass" : "warn",
-                "Run overrides remain invocation-scoped and are not persisted by this inspection.");
-            writer.WriteEndArray();
-            writer.WriteStartArray("errors");
-            foreach (string error in errors.Take(128)) writer.WriteStringValue(error);
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-            writer.WritePropertyName("canonicalConfig");
-            writer.WriteRawValue(config, skipInputValidation: false);
-            writer.WriteEndObject();
-        });
     }
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> SessionAsync(
@@ -2627,26 +2487,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.Flush();
         }
         return StudioFrameworkSurfaceResponse.Create(200, "application/json", buffer.WrittenSpan, MaximumBytes);
-    }
-
-    private static void WriteLayer(Utf8JsonWriter writer, string id, string label, string state, string description)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("id", id);
-        writer.WriteString("label", label);
-        writer.WriteString("state", state);
-        writer.WriteString("description", description);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteCheck(Utf8JsonWriter writer, string id, string label, string state, string summary)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("id", id);
-        writer.WriteString("label", label);
-        writer.WriteString("state", state);
-        writer.WriteString("summary", summary);
-        writer.WriteEndObject();
     }
 
     private static StudioFrameworkSurfaceResponse Unsupported(string code) => Json(writer =>

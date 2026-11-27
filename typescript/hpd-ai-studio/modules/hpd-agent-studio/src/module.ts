@@ -41,8 +41,6 @@ const generatedContractChecksum = studioSha256("811e852537f0c02ad9807e187335b2f3
 const componentAbiChecksum = studioSha256("9b256fa00bf2b97c3d4ee8c50a89cb476c6ff3de30c8181eb001df867c1b09dd");
 
 const operations: readonly StudioOperation[] = Object.freeze([
-  operation("agent.configuration.get", "agents/{agentId}/configuration"),
-  previewOperation("agent.configuration.preflight", "agents/{agentId}/configuration:preflight"),
   operation("agent.get", "agents/{agentId}"),
   operation("agent.list", "agents"),
   operation("agent.sessions.list", "agents/{agentId}/sessions"),
@@ -100,7 +98,6 @@ const limitsChecksum = studioSha256(studioCanonicalHash("base.studio.frameworkCl
 
 const pageIds = [
   "agent.catalog",
-  "agent.configuration",
   "agent.creation",
   "agent.workspace",
   "aiFunction.action.detail",
@@ -202,11 +199,6 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
       principalGeneration: context.principalGeneration.toString(),
       listAgents: (signal?: AbortSignal) => read("agent.list", "agents", signal),
       getAgent: (agentId: string, signal?: AbortSignal) => read("agent.get", `agents/${encodeURIComponent(agentId)}`, signal),
-      getAgentConfiguration: (agentId: string, signal?: AbortSignal) =>
-        read("agent.configuration.get", `agents/${encodeURIComponent(agentId)}/configuration`, signal),
-      preflightAgentConfiguration: (agentId: string, config: unknown, signal?: AbortSignal) =>
-        preview("agent.configuration.preflight", `agents/${encodeURIComponent(agentId)}/configuration:preflight`,
-          Object.freeze({ config }), signal),
       listAgentSessions: (agentId: string, signal?: AbortSignal) =>
         read("agent.sessions.list", `agents/${encodeURIComponent(agentId)}/sessions`, signal),
       getThreadActivity: (agentId: string, sessionId: string, threadId: string, signal?: AbortSignal) =>
@@ -338,7 +330,7 @@ function previewOperation(operationId: string, relativePathTemplate: string): St
 
 function isAgentClient(value: object): value is AgentStudioClient {
   const candidate = value as Record<string, unknown>;
-  return ["listAgents", "getAgent", "getAgentConfiguration", "preflightAgentConfiguration", "listAgentSessions", "getThreadActivity", "listSessions", "getSession", "listThreads", "getThread", "listExecutions",
+  return ["listAgents", "getAgent", "listAgentSessions", "getThreadActivity", "listSessions", "getSession", "listThreads", "getThread", "listExecutions",
     "getExecution", "getFunction", "getFunctionAction", "listHarnesses", "getHarness", "observabilitySummary",
     "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
     .every(name => typeof candidate[name] === "function");

@@ -11,15 +11,6 @@ public static class AgentStudioModuleRegistry
 {
     private const string ClientId = "agent.control-plane";
     private const string CreateAgentCommand = AgentStudioCreationContracts.CreateAgent;
-    private const string ConfigurationUpdateCommand = "agent.configuration.update";
-    private const string ConfigurationInputDescriptor =
-        "{\"kind\":\"object\",\"properties\":[{\"name\":\"configJson\",\"wireName\":\"configJson\",\"typeId\":\"agent.studio.configuration-json\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}],\"additionalProperties\":false}";
-    private const string ConfigurationResultDescriptor =
-        "{\"kind\":\"object\",\"properties\":[{\"name\":\"acknowledgements\",\"wireName\":\"acknowledgements\",\"typeId\":\"agent.studio.command-acknowledgements.one\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"},{\"name\":\"changeCount\",\"wireName\":\"changeCount\",\"typeId\":\"agent.studio.configuration-change-count\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"},{\"name\":\"diff\",\"wireName\":\"diff\",\"typeId\":\"agent.studio.configuration-diffs\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"},{\"name\":\"expiresAtUtc\",\"wireName\":\"expiresAtUtc\",\"typeId\":\"agent.studio.optional-text\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"},{\"name\":\"mode\",\"wireName\":\"mode\",\"typeId\":\"agent.studio.configuration-command-mode\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"},{\"name\":\"previewChecksum\",\"wireName\":\"previewChecksum\",\"typeId\":\"agent.studio.sha256\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"},{\"name\":\"receiptChecksum\",\"wireName\":\"receiptChecksum\",\"typeId\":\"agent.studio.optional-sha256\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"},{\"name\":\"updatedAtUtc\",\"wireName\":\"updatedAtUtc\",\"typeId\":\"agent.studio.optional-text\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}],\"additionalProperties\":false}";
-    private static readonly StudioNamedTypeContract ConfigurationInput =
-        StudioNamedTypeContract.Create("agent.configuration.update.input", Encoding.UTF8.GetBytes(ConfigurationInputDescriptor));
-    private static readonly StudioNamedTypeContract ConfigurationResult =
-        StudioNamedTypeContract.Create("agent.configuration.update.result", Encoding.UTF8.GetBytes(ConfigurationResultDescriptor));
     private static readonly StudioSha256 RuntimeAbi = Digest("agent.studio.generated-client-runtime-abi.v1");
     private static readonly StudioSha256 ClientContract = Digest("agent.studio.generated-control-plane-contract.v1");
     private static readonly StudioSha256 ComponentAbi = StudioSha256.FromDigest(
@@ -33,7 +24,6 @@ public static class AgentStudioModuleRegistry
         new("agent.creation", "operations/agent-creation", StudioPageKind.Action,
             ["identity", "model", "runtime", "capabilities", "review"], []),
         new("agent.workspace", "operations/agents/:resource", StudioPageKind.Action, ["threads", "chat", "execution"], ["agent.get"]),
-        new("agent.configuration", "operations/agents/:resource/configuration", StudioPageKind.ResourceDetail, ["definition", "layers", "validation"], ["agent.get"]),
         new("harness.catalog", "operations/harnesses", StudioPageKind.ResourceList, ["harnesses"], ["harness.list"]),
         new("harness.detail", "operations/harnesses/:resource", StudioPageKind.ResourceDetail, ["contents", "configuration", "dependencies"], ["harness.get"]),
         new("aiFunction.detail", "operations/agent-functions/:resource", StudioPageKind.ResourceDetail, ["summary", "schema", "policy", "activity"], ["function.get"]),
@@ -68,17 +58,6 @@ public static class AgentStudioModuleRegistry
         StudioGrantRequirement actionExecute = Grant(authority, "base.studio.action.execute");
         StudioPageRegistration[] pages = Pages.Select(spec => Page(spec, bootstrap, inspect))
             .OrderBy(static value => value.PageId, StringComparer.Ordinal).ToArray();
-        StudioCommandRegistration configurationUpdate = StudioCommandRegistration.Create(
-            ConfigurationUpdateCommand, 1, ConfigurationUpdateCommand,
-            ConfigurationInput.TypeId, ConfigurationInput.NodeChecksum,
-            ConfigurationResult.TypeId, ConfigurationResult.NodeChecksum,
-            StudioActionClass.OperationalTransition,
-            [actionDiscover, actionExecute, actionPreview, inspect],
-            1_048_576, 1_048_576, null,
-            [
-                StudioCommandAcknowledgementRequirement.Create(
-                    "confirm.agent.configuration.update", "impact.agent.configuration.update"),
-            ]);
         StudioCommandRegistration createAgent = StudioCommandRegistration.Create(
             CreateAgentCommand, 1, CreateAgentCommand,
             AgentStudioCreationContracts.Input.TypeId, AgentStudioCreationContracts.Input.NodeChecksum,
@@ -120,7 +99,7 @@ public static class AgentStudioModuleRegistry
             LifecycleCommand(AgentStudioExperimentContracts.DeleteThread, StudioActionClass.Destructive,
                 actionDiscover, actionExecute, actionPreview, inspect, "confirm.thread.delete", "impact.thread.delete"),
         ];
-        StudioCommandRegistration[] commands = new[] { configurationUpdate, createAgent }.Concat(experimentCommands)
+        StudioCommandRegistration[] commands = new[] { createAgent }.Concat(experimentCommands)
             .Concat(lifecycleCommands)
             .OrderBy(static value => value.CommandId, StringComparer.Ordinal)
             .ToArray();
@@ -155,7 +134,7 @@ public static class AgentStudioModuleRegistry
         return StudioModuleRegistration.CreateFramework("agents", 1, authority.ApplicationId, "agent", "studio.module.agents",
             Asset(), Frontend(), pages, [], resources, commands, links,
             [Client(pages.Select(static value => value.PageId))],
-            [bootstrap], StudioModuleLimits.Create(18, 1, 32, 14, 16, 2));
+            [bootstrap], StudioModuleLimits.Create(17, 1, 32, 13, 16, 2));
     }
 
     private static StudioPageRegistration Page(PageSpec spec, StudioGrantRequirement bootstrap, StudioGrantRequirement inspect)
@@ -165,7 +144,6 @@ public static class AgentStudioModuleRegistry
             string[] commandIds = spec.Id switch
             {
                 "agent.creation" when index == spec.Sections.Length - 1 => [CreateAgentCommand],
-                "agent.configuration" when index == spec.Sections.Length - 1 => [ConfigurationUpdateCommand],
                 "agent.workspace" when index == 1 =>
                 [
                     AgentStudioExperimentContracts.ClientToolRespond,
@@ -197,7 +175,7 @@ public static class AgentStudioModuleRegistry
         StudioResourceKind[] accepted = spec.Id switch
         {
             "agent.creation" => [StudioResourceKind.Application],
-            "agent.workspace" or "agent.configuration" => [StudioResourceKind.Agent],
+            "agent.workspace" => [StudioResourceKind.Agent],
             "harness.detail" => [StudioResourceKind.ToolHarness],
             "aiFunction.detail" => [StudioResourceKind.AiFunction],
             "aiFunction.action.detail" => [StudioResourceKind.AiFunctionAction],
@@ -214,8 +192,7 @@ public static class AgentStudioModuleRegistry
                 StudioPageKind.Timeline => StudioWorkspaceKind.Timeline,
                 StudioPageKind.QueryTool => StudioWorkspaceKind.QueryTool,
                 _ => StudioWorkspaceKind.Detail,
-            }, sections, null, null,
-            spec.Id == "agent.configuration" ? StudioDraftRetentionClass.CurrentDocumentNavigation : StudioDraftRetentionClass.None);
+            }, sections, null, null, StudioDraftRetentionClass.None);
         return StudioPageRegistration.Create(spec.Id, 1, StudioArea.Operations, "studio.page." + spec.Id, Route(spec), spec.Kind,
             presentation, accepted, spec.Endpoints.Order(StringComparer.Ordinal),
             accepted.Length == 0 ? [bootstrap] : [inspect], StudioDisclosureClass.ProtectedValue);
@@ -330,14 +307,6 @@ public static class AgentStudioModuleRegistry
             "control-plane", grant.Subject.Kind.ToString().ToLowerInvariant(), authority.ApplicationId, "base", null,
             StudioProtectedScopeRule.Application, requiresUnderlying);
     }
-
-    internal static StudioNamedTypeContract ConfigurationUpdateInputType =>
-        StudioNamedTypeContract.Create(ConfigurationInput.TypeId,
-            ConfigurationInput.GetCanonicalDescriptor());
-
-    internal static StudioNamedTypeContract ConfigurationUpdateResultType =>
-        StudioNamedTypeContract.Create(ConfigurationResult.TypeId,
-            ConfigurationResult.GetCanonicalDescriptor());
 
     private static StudioAssetManifest Asset()
     {

@@ -352,52 +352,6 @@ export interface AgentEventPayloadProjection {
   readonly payload: string | null;
 }
 
-export interface AgentConfigurationLayerProjection {
-  readonly id: string;
-  readonly label: string;
-  readonly state: string;
-  readonly description: string;
-}
-
-export interface AgentConfigurationHarnessProjection {
-  readonly name: string;
-  readonly allFunctions: boolean;
-  readonly functions: readonly string[];
-  readonly hasConfiguration: boolean;
-  readonly hasMetadata: boolean;
-  readonly middlewareConfigurationCount: number;
-}
-
-export interface AgentPreflightCheckProjection {
-  readonly id: string;
-  readonly label: string;
-  readonly state: string;
-  readonly summary: string;
-}
-
-export interface AgentConfigurationProjection {
-  readonly agentId: string;
-  readonly layers: readonly AgentConfigurationLayerProjection[];
-  readonly name: string;
-  readonly systemInstructions: string;
-  readonly maxAgenticIterations: number;
-  readonly maxSubAgentDepth: number;
-  readonly toolHarnesses: readonly AgentConfigurationHarnessProjection[];
-  readonly middlewareCount: number;
-  readonly preflightState: string;
-  readonly checks: readonly AgentPreflightCheckProjection[];
-  readonly errors: readonly string[];
-  readonly canonicalConfig: unknown;
-}
-
-export interface AgentConfigurationPreflightProjection {
-  readonly state: string;
-  readonly toolHarnessCount: number;
-  readonly checks: readonly AgentPreflightCheckProjection[];
-  readonly errors: readonly string[];
-  readonly normalizedConfig: unknown;
-}
-
 export function readToolHarness(value: unknown): ToolHarnessProjection | null {
   const item = record(value);
   if (!item) return null;
@@ -702,50 +656,6 @@ export function readEventPayload(value: unknown): AgentEventPayloadProjection | 
   };
 }
 
-export function readConfiguration(value: unknown): AgentConfigurationProjection | null {
-  const item = record(value);
-  if (!item) return null;
-  const agentId = text(item.agentId);
-  if (!agentId) return null;
-  const effective = record(item.effective);
-  const preflight = record(item.preflight);
-  return {
-    agentId,
-    layers: list(item.layers).flatMap(readConfigurationLayer),
-    name: text(effective?.name),
-    systemInstructions: text(effective?.systemInstructions),
-    maxAgenticIterations: count(effective?.maxAgenticIterations),
-    maxSubAgentDepth: count(effective?.maxSubAgentDepth),
-    toolHarnesses: list(effective?.toolHarnesses).flatMap(readConfigurationHarness),
-    middlewareCount: count(effective?.middlewareCount),
-    preflightState: text(preflight?.state) || 'unavailable',
-    checks: list(preflight?.checks).flatMap(readPreflightCheck),
-    errors: strings(preflight?.errors),
-    canonicalConfig: item.canonicalConfig ?? null
-  };
-}
-
-export function readConfigurationPreflight(value: unknown): AgentConfigurationPreflightProjection | null {
-  const item = record(value);
-  if (!item) return null;
-  const state = text(item.state);
-  if (state !== 'valid' && state !== 'invalid') return null;
-  return {
-    state,
-    toolHarnessCount: count(item.toolHarnessCount),
-    checks: list(item.checks).flatMap(readPreflightCheck),
-    errors: strings(item.errors),
-    normalizedConfig: item.normalizedConfig ?? null
-  };
-}
-
-function readConfigurationLayer(value: unknown): AgentConfigurationLayerProjection[] {
-  const item = record(value);
-  const id = text(item?.id);
-  return id ? [{ id, label: text(item?.label) || id, state: text(item?.state) || 'unavailable',
-    description: text(item?.description) }] : [];
-}
-
 function readTranscriptMessage(value: unknown): AgentTranscriptMessageProjection[] {
   const item = record(value);
   const id = text(item?.id);
@@ -825,26 +735,6 @@ function readPendingRequest(value: unknown): AgentPendingRequestProjection[] {
       }];
     })
   }];
-}
-
-function readConfigurationHarness(value: unknown): AgentConfigurationHarnessProjection[] {
-  const item = record(value);
-  const name = text(item?.name);
-  return name ? [{
-    name,
-    allFunctions: item?.allFunctions === true,
-    functions: strings(item?.functions),
-    hasConfiguration: item?.hasConfiguration === true,
-    hasMetadata: item?.hasMetadata === true,
-    middlewareConfigurationCount: count(item?.middlewareConfigurationCount)
-  }] : [];
-}
-
-function readPreflightCheck(value: unknown): AgentPreflightCheckProjection[] {
-  const item = record(value);
-  const id = text(item?.id);
-  return id ? [{ id, label: text(item?.label) || id, state: text(item?.state) || 'unavailable',
-    summary: text(item?.summary) }] : [];
 }
 
 function readSpan(value: unknown): AgentTraceSpanProjection[] {
