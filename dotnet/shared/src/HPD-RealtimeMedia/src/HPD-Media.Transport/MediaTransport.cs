@@ -105,6 +105,50 @@ public readonly ref struct DatagramView
 }
 
 /// <summary>
+/// Classifies a datagram by its first bytes using the RFC 7983 demultiplexing ranges.
+/// </summary>
+public static class DatagramProtocolClassifier
+{
+    /// <summary>Classifies one datagram payload.</summary>
+    public static DatagramProtocolHint Classify(ReadOnlySpan<byte> payload)
+    {
+        if (IsStun(payload))
+        {
+            return DatagramProtocolHint.Stun;
+        }
+
+        if (!payload.IsEmpty && payload[0] is >= 20 and <= 63)
+        {
+            return DatagramProtocolHint.Dtls;
+        }
+
+        if (!payload.IsEmpty && payload[0] is >= 128 and <= 191)
+        {
+            return DatagramProtocolHint.SrtpOrSrtcp;
+        }
+
+        return DatagramProtocolHint.Unknown;
+    }
+
+    private static bool IsStun(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length < 20 ||
+            (payload[0] & 0xC0) != 0 ||
+            payload[4] != 0x21 ||
+            payload[5] != 0x12 ||
+            payload[6] != 0xA4 ||
+            payload[7] != 0x42)
+        {
+            return false;
+        }
+
+        int messageLength = (payload[2] << 8) | payload[3];
+        return (messageLength & 0x03) == 0 &&
+            messageLength == payload.Length - 20;
+    }
+}
+
+/// <summary>
 /// Represents the result of a caller-buffer datagram receive operation.
 /// </summary>
 public readonly struct DatagramReceiveResult
@@ -379,39 +423,7 @@ public sealed class UdpDatagramPath : IDatagramPath
 
     private static DatagramProtocolHint ClassifyProtocol(ReadOnlySpan<byte> payload)
     {
-        if (IsStunDatagram(payload))
-        {
-            return DatagramProtocolHint.Stun;
-        }
-
-        if (!payload.IsEmpty && payload[0] is >= 20 and <= 63)
-        {
-            return DatagramProtocolHint.Dtls;
-        }
-
-        if (!payload.IsEmpty && payload[0] is >= 128 and <= 191)
-        {
-            return DatagramProtocolHint.SrtpOrSrtcp;
-        }
-
-        return DatagramProtocolHint.Unknown;
-    }
-
-    private static bool IsStunDatagram(ReadOnlySpan<byte> payload)
-    {
-        if (payload.Length < 20 ||
-            (payload[0] & 0xC0) != 0 ||
-            payload[4] != 0x21 ||
-            payload[5] != 0x12 ||
-            payload[6] != 0xA4 ||
-            payload[7] != 0x42)
-        {
-            return false;
-        }
-
-        int messageLength = (payload[2] << 8) | payload[3];
-        return (messageLength & 0x03) == 0 &&
-            messageLength == payload.Length - 20;
+        return DatagramProtocolClassifier.Classify(payload);
     }
 
     private static bool EndPointsEqual(IPEndPoint left, IPEndPoint right)

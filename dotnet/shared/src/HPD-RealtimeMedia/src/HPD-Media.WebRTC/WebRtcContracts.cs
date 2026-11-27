@@ -1888,22 +1888,6 @@ public interface ITurnRelayAllocation : IAsyncDisposable
 }
 
 /// <summary>
-/// Performs ICE connectivity checks for a candidate pair through an explicit provider.
-/// </summary>
-public interface IIceConnectivityChecker
-{
-    /// <summary>Attempts to validate one local and remote candidate pair.</summary>
-    ValueTask<bool> CheckAsync(
-        Socket socket,
-        IceCredentials localCredentials,
-        IceCredentials remoteCredentials,
-        IceCandidate localCandidate,
-        IceCandidate remoteCandidate,
-        TimeSpan timeout,
-        CancellationToken cancellationToken = default);
-}
-
-/// <summary>
 /// Classifies TURN ChannelData parse and write results without exceptions for normal packet flow.
 /// </summary>
 public enum TurnChannelDataStatus
@@ -4437,164 +4421,6 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 }
 
 /// <summary>
-/// Performs UDP STUN binding checks for directly reachable ICE candidate pairs.
-/// </summary>
-public sealed class UdpIceConnectivityChecker : IIceConnectivityChecker
-{
-    /// <inheritdoc />
-    public async ValueTask<bool> CheckAsync(
-        Socket socket,
-        IceCredentials localCredentials,
-        IceCredentials remoteCredentials,
-        IceCandidate localCandidate,
-        IceCandidate remoteCandidate,
-        TimeSpan timeout,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(socket);
-        cancellationToken.ThrowIfCancellationRequested();
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
-        _ = localCredentials;
-        _ = remoteCredentials;
-
-        if (!IsCheckableCandidate(localCandidate, socket.AddressFamily) ||
-            !IsCheckableCandidate(remoteCandidate, socket.AddressFamily) ||
-            remoteCandidate.EndPoint is null)
-        {
-            return false;
-        }
-
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
-        StunBindingMessage.CreateTransactionId(transactionId);
-        byte[] request = new byte[StunBindingMessage.HeaderLength];
-        if (!StunBindingMessage.TryWriteBindingRequest(request, transactionId, out int requestLength))
-        {
-            return false;
-        }
-
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-
-        try
-        {
-            _ = await socket.SendToAsync(
-                request.AsMemory(0, requestLength),
-                SocketFlags.None,
-                remoteCandidate.EndPoint,
-                timeoutSource.Token).ConfigureAwait(false);
-
-            byte[] response = new byte[576];
-            while (true)
-            {
-                EndPoint remote = new IPEndPoint(
-                    socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
-                    0);
-                SocketReceiveFromResult result = await socket.ReceiveFromAsync(
-                    response,
-                    SocketFlags.None,
-                    remote,
-                    timeoutSource.Token).ConfigureAwait(false);
-
-                if (result.RemoteEndPoint is not IPEndPoint responseEndPoint ||
-                    !responseEndPoint.Equals(remoteCandidate.EndPoint))
-                {
-                    continue;
-                }
-
-                return StunBindingMessage.TryParseBindingSuccessResponse(
-                    response.AsSpan(0, result.ReceivedBytes),
-                    transactionId,
-                    out _);
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-        catch (SocketException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsCheckableCandidate(in IceCandidate candidate, AddressFamily addressFamily)
-    {
-        return candidate.Transport.Equals("UDP", StringComparison.OrdinalIgnoreCase) &&
-            candidate.EndPoint is not null &&
-            candidate.EndPoint.AddressFamily == addressFamily;
-    }
-}
-
-internal sealed class IceControlledDatagramPath(IDatagramPath inner) : IDatagramPath
-{
-    private readonly byte[] stunResponseScratch = new byte[64];
-
-    public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
-
-    public IPEndPoint RemoteEndPoint => inner.RemoteEndPoint;
-
-    public PathState State => inner.State;
-
-    public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default)
-    {
-        return inner.ReadStateChangeAsync(cancellationToken);
-    }
-
-    public async ValueTask<DatagramReceiveResult> ReceiveAsync(
-        Memory<byte> destination,
-        CancellationToken cancellationToken = default)
-    {
-        while (true)
-        {
-            DatagramReceiveResult result = await inner.ReceiveAsync(destination, cancellationToken).ConfigureAwait(false);
-            if (!result.HasDatagram || !IsIceControlDatagram(result))
-            {
-                return result;
-            }
-
-            await HandleIceControlDatagramAsync(
-                destination.Slice(0, result.BytesWritten),
-                result.RemoteEndPoint!,
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
-    {
-        return inner.SendAsync(payload, cancellationToken);
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        return inner.DisposeAsync();
-    }
-
-    private static bool IsIceControlDatagram(in DatagramReceiveResult result)
-    {
-        return result.Hint == DatagramProtocolHint.Stun && result.RemoteEndPoint is not null;
-    }
-
-    private async ValueTask HandleIceControlDatagramAsync(
-        Memory<byte> packet,
-        IPEndPoint remoteEndPoint,
-        CancellationToken cancellationToken)
-    {
-        if (StunBindingMessage.TryWriteBindingSuccessResponseForRequest(
-            stunResponseScratch,
-            packet.Span,
-            remoteEndPoint,
-            out int bytesWritten))
-        {
-            await inner.SendAsync(stunResponseScratch.AsMemory(0, bytesWritten), cancellationToken).ConfigureAwait(false);
-        }
-    }
-}
-
-/// <summary>
 /// Resolves host names through <see cref="Dns"/> for deployments that provide mDNS through the platform resolver.
 /// </summary>
 public sealed class SystemNetIceMdnsResolver : IIceMdnsResolver
@@ -4646,8 +4472,11 @@ public sealed class IceDatagramPathOptions
     /// <summary>Gets the explicit TURN provider used to allocate relay candidates.</summary>
     public IIceRelayCandidateAllocator? RelayCandidateAllocator { get; init; }
 
-    /// <summary>Gets the explicit provider used to run ICE connectivity checks.</summary>
-    public IIceConnectivityChecker? ConnectivityChecker { get; init; }
+    /// <summary>
+    /// Gets the ICE role. The offerer is normally controlling and the answerer controlled, so an
+    /// HPD server answering a browser offer is controlled. ICE-lite agents are always controlled.
+    /// </summary>
+    public IceRole Role { get; init; } = IceRole.Controlled;
 
     /// <summary>Gets a value indicating whether ICE restart operations are allowed.</summary>
     public bool EnableIceRestart { get; init; } = true;
@@ -5274,8 +5103,10 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     private readonly object gate = new();
     private readonly IceDatagramPathOptions options;
     private readonly IceCandidate? localCandidate;
+    private readonly ulong tieBreaker = CreateTieBreaker();
     private IceCandidate? selectedRemoteCandidate;
     private IceCredentials? remoteCredentials;
+    private IceConnectivityAgent? activeAgent;
     private bool disposed;
     private bool remoteCandidatesEnded;
     private readonly List<IceCandidate> acceptedRemoteCandidates = [];
@@ -5410,7 +5241,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             }
 
             acceptedRemoteCandidates.Add(acceptedCandidate);
-            selectedRemoteCandidate = SelectPreferredRemoteCandidate(selectedRemoteCandidate, acceptedCandidate);
+            activeAgent?.AddRemoteCandidate(acceptedCandidate);
         }
 
         EnqueueCandidateEvent(new IceCandidateEvent
@@ -5443,9 +5274,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
-        IceCredentials remoteCredentialSnapshot;
-        IceCandidate local;
-        List<IceCandidate> remoteCandidates;
+        IceAgentState agentState;
+        IceConnectivityAgent agent;
         lock (gate)
         {
             if (remoteCredentials is null)
@@ -5454,70 +5284,91 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 throw new InvalidOperationException("Remote ICE credentials must be installed before connecting.");
             }
 
-            if (selectedRemoteCandidate is null || selectedRemoteCandidate.Value.EndPoint is null)
+            if (activeAgent is not null)
             {
-                EnqueuePathEvent(IcePathEventKind.Failed, "No directly reachable remote ICE candidate is available.");
-                throw new InvalidOperationException("A directly reachable remote ICE candidate is required.");
+                throw new InvalidOperationException("An ICE connect is already in progress.");
             }
 
-            remoteCredentialSnapshot = remoteCredentials.Value;
-            local = localCandidate ?? CreateHostCandidate();
-            remoteCandidates = CreatePriorityOrderedRemoteCandidateSnapshot();
+            // ICE-lite answers checks and waits for nomination; it never sends checks (RFC 8445 section 2.5).
+            bool lite = options.Mode == IceMode.IceLite;
+            agentState = new IceAgentState(
+                LocalCredentials,
+                remoteCredentials.Value,
+                lite ? IceRole.Controlled : options.Role,
+                tieBreaker);
+            agent = new IceConnectivityAgent(
+                socket,
+                agentState,
+                new IceConnectivityAgentOptions
+                {
+                    SendChecks = !lite,
+                    CheckInterval = options.CheckInterval,
+                    PairTimeout = options.DegradedTimeout,
+                    ConnectTimeout = options.FailedTimeout
+                },
+                CreatePriorityOrderedRemoteCandidateSnapshot(),
+                (kind, reason, endPoint) => EnqueuePathEvent(kind, reason, endPoint),
+                OnPeerReflexiveCandidate);
+            activeAgent = agent;
         }
 
-        IceCandidate? selectedRemote = null;
-        for (int i = 0; i < remoteCandidates.Count; i++)
+        IceAgentResult? result;
+        try
         {
-            IceCandidate remote = remoteCandidates[i];
-            EnqueuePathEvent(IcePathEventKind.CheckingStarted, "Public host candidate pair check started.", remote.EndPoint);
-
-            if (options.ConnectivityChecker is null)
-            {
-                selectedRemote = remote;
-                break;
-            }
-
-            bool succeeded = await options.ConnectivityChecker
-                .CheckAsync(
-                    socket,
-                    LocalCredentials,
-                    remoteCredentialSnapshot,
-                    local,
-                    remote,
-                    options.DegradedTimeout,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            if (succeeded)
-            {
-                selectedRemote = remote;
-                break;
-            }
+            result = await agent.RunAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        if (selectedRemote is null)
+        finally
         {
-            IPEndPoint? failedEndPoint = remoteCandidates.Count == 0 ? null : remoteCandidates[^1].EndPoint;
-            EnqueuePathEvent(IcePathEventKind.Failed, "Public host candidate pair check failed.", failedEndPoint);
-            throw new InvalidOperationException("ICE connectivity check failed for all candidate pairs.");
+            lock (gate)
+            {
+                activeAgent = null;
+            }
         }
 
-        IceCandidate selected = selectedRemote.Value;
+        if (result is null)
+        {
+            EnqueuePathEvent(IcePathEventKind.Failed, "ICE connectivity checks did not select a candidate pair.");
+            throw new InvalidOperationException("ICE connectivity checks did not select a candidate pair before the failed timeout.");
+        }
+
+        IceCandidate selected = result.Selected;
         lock (gate)
         {
             selectedRemoteCandidate = selected;
         }
 
-        EnqueuePathEvent(IcePathEventKind.CandidatePairSucceeded, "Public host candidate pair selected.", selected.EndPoint);
-        EnqueuePathEvent(IcePathEventKind.CandidatePairNominated, "Public host candidate pair nominated.", selected.EndPoint);
-        EnqueuePathEvent(IcePathEventKind.SelectedPairChanged, "Selected public host candidate pair changed.", selected.EndPoint);
-        EnqueuePathEvent(IcePathEventKind.Ready, "ICE public host path ready.", selected.EndPoint);
+        EnqueuePathEvent(IcePathEventKind.SelectedPairChanged, "Selected ICE candidate pair changed.", selected.EndPoint);
+        EnqueuePathEvent(IcePathEventKind.Ready, "ICE path ready.", selected.EndPoint);
 
-        IDatagramPath path = new IceControlledDatagramPath(new UdpDatagramPath(socket, selected.EndPoint!, ownsSocket: false));
-        return selected.CandidateType == IceCandidateType.Relay &&
-            TryGetTurnChannelNumber(selected, out ushort channelNumber)
-            ? new TurnChannelDataDatagramPath(path, channelNumber)
-            : path;
+        IDatagramPath transport = new UdpDatagramPath(socket, selected.EndPoint!, ownsSocket: false);
+        if (selected.CandidateType == IceCandidateType.Relay &&
+            TryGetTurnChannelNumber(selected, out ushort channelNumber))
+        {
+            transport = new TurnChannelDataDatagramPath(transport, channelNumber);
+        }
+
+        return new IceControlledDatagramPath(transport, agentState, result.EarlyDatagrams);
+    }
+
+    private void OnPeerReflexiveCandidate(IceCandidate candidate)
+    {
+        lock (gate)
+        {
+            acceptedRemoteCandidates.Add(candidate);
+        }
+
+        EnqueueCandidateEvent(new IceCandidateEvent
+        {
+            Kind = IceCandidateEventKind.RemoteCandidateAccepted,
+            Candidate = candidate
+        });
+    }
+
+    private static ulong CreateTieBreaker()
+    {
+        Span<byte> bytes = stackalloc byte[8];
+        RandomNumberGenerator.Fill(bytes);
+        return BinaryPrimitives.ReadUInt64BigEndian(bytes);
     }
 
     /// <inheritdoc />
@@ -5809,13 +5660,6 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
         return string.Equals(left.MdnsHostName, right.MdnsHostName, StringComparison.OrdinalIgnoreCase) &&
             left.Port == right.Port;
-    }
-
-    private static IceCandidate SelectPreferredRemoteCandidate(IceCandidate? current, in IceCandidate candidate)
-    {
-        return current is null || candidate.Priority > current.Value.Priority
-            ? candidate
-            : current.Value;
     }
 
     private static bool TryGetTurnChannelNumber(in IceCandidate candidate, out ushort channelNumber)

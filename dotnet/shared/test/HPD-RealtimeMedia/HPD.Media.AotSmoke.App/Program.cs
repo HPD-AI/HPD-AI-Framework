@@ -48,6 +48,7 @@ SmokeSdpNegotiationAndRtpAudioMap();
 SmokeWebRtcSessionDescriptionBuilder();
 SmokeWebRtcSessionStateAndAudioMediaMap();
 SmokeStunBinding();
+SmokeIceStunAndConnectivityAgent();
 SmokeTurnChannelData();
 SmokeTurnAllocationControl();
 SmokeRtpAndRtcp();
@@ -222,6 +223,64 @@ static void SmokeWebRtcSessionStateAndAudioMediaMap()
         map is { Mid: "0", Version: 1 } &&
         map.FormatMap.TryGetFormat(111, out _),
         "Audio media map was not created from the first media generation.");
+}
+
+static void SmokeIceStunAndConnectivityAgent()
+{
+    byte[] key = IceStunMessage.CreateShortTermKey("smokePassword");
+    byte[] request = new byte[IceStunMessage.MaxMessageLength];
+    Require(
+        IceStunMessage.TryWriteBindingRequest(
+            request,
+            StunTransactionId.CreateRandom(),
+            new IceBindingRequest
+            {
+                Username = "remote:local",
+                Priority = 1_862_270_975,
+                Role = IceRole.Controlling,
+                TieBreaker = 42,
+                UseCandidate = true
+            },
+            key,
+            out int requestLength) &&
+        IceStunMessage.TryParse(request.AsSpan(0, requestLength), out IceStunMessageView parsed) &&
+        parsed.UseCandidate &&
+        parsed.HasFingerprint &&
+        IceStunMessage.VerifyIntegrity(request.AsSpan(0, requestLength), parsed, key),
+        "ICE STUN request did not round-trip with MESSAGE-INTEGRITY and FINGERPRINT.");
+
+    var controlling = new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions
+    {
+        Mode = IceMode.PublicHostFull,
+        BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+        Role = IceRole.Controlling
+    });
+    var controlled = new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions
+    {
+        Mode = IceMode.PublicHostFull,
+        BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0)
+    });
+    try
+    {
+        Require(controlled.TryReadCandidateEvent(out IceCandidateEvent controlledCandidate), "Controlled ICE agent gathered no host candidate.");
+        controlling.SetRemoteCredentialsAsync(controlled.LocalCredentials).AsTask().GetAwaiter().GetResult();
+        controlled.SetRemoteCredentialsAsync(controlling.LocalCredentials).AsTask().GetAwaiter().GetResult();
+        controlling.AddRemoteCandidateAsync(controlledCandidate.Candidate).AsTask().GetAwaiter().GetResult();
+
+        Task<IDatagramPath> left = controlling.ConnectAsync().AsTask();
+        Task<IDatagramPath> right = controlled.ConnectAsync().AsTask();
+        IDatagramPath[] paths = Task.WhenAll(left, right).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        Require(
+            paths[0].RemoteEndPoint.Equals(controlledCandidate.Candidate.EndPoint),
+            "ICE agents did not select the controlled host candidate.");
+        paths[0].DisposeAsync().AsTask().GetAwaiter().GetResult();
+        paths[1].DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+    finally
+    {
+        controlling.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        controlled.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
 }
 
 static void SmokeStunBinding()
