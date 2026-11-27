@@ -323,6 +323,7 @@ export interface AgentConfig {
   privacy?: null | PrivacyConfig;
   compaction?: null | CompactionConfig;
   goals?: null | GoalConfig;
+  planMode?: null | PlanModeConfig;
   enableParentCommunication?: boolean | null;
   allowUserQuestions?: boolean | null;
   agenticLoop?: null | AgenticLoopConfig;
@@ -430,6 +431,7 @@ export interface AgentProviderFamilyDefault {
 
 export interface AgentRunConfig {
   harnesses?: Array<null | HarnessRunOverride> | null;
+  middlewares?: Array<null | MiddlewareRunOverride> | null;
   toolOutputs?: null | ToolOutputRunPolicy;
   allowUserQuestions?: boolean | null;
   enableParentCommunication?: boolean | null;
@@ -1279,7 +1281,7 @@ export interface HPDAgentAgentOperationNotificationInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -1500,7 +1502,7 @@ export interface HPDAgentAudioSessionInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -1606,7 +1608,7 @@ export interface HPDAgentClientToolsClientToolOperationOutcomeEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -1668,7 +1670,7 @@ export interface HPDAgentCompactThreadInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -2005,7 +2007,7 @@ export interface HPDAgentGoalsCreateGoalInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -3321,7 +3323,7 @@ export interface HPDAgentRuntimeAgentInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -4684,7 +4686,7 @@ export interface HPDAgentUserMessagesInputEvent {
   threadId?: string | null;
   agentId?: string | null;
   runConfig?: AgentRunConfig | null;
-  subAgentRunConfig?: SubAgentRunConfig | null;
+  subAgentRunConfigs?: Array<InlineSubAgentRunConfigCollectionItem> | null;
   threadExecutionId?: string | null;
 }
 
@@ -11303,13 +11305,19 @@ export interface InlineHPDAgentSubAgentChildRegisteredEventChildChildThread {
 export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicy {
   contractVersion: number;
   initialRunConfig?: unknown;
+  portableInitialRunConfig: string;
   harnessOverrideLayers?: Array<Array<InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyHarnessOverrideLayersItemItem>> | null;
   handoffCompaction?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyHandoffCompaction | null;
   descendantDefaults?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyDescendantDefaults | null;
   lockedClients: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyLockedClients;
+  portableLockedClients: string;
   clientSources: Record<string, number>;
+  target?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf0 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf1 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf2 | null;
+  resolvedDeclarationIdentity?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyResolvedDeclarationIdentity | null;
   authority: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyAuthority;
   propagation: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationAnyOf0 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationAnyOf1 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationAnyOf2;
+  propagationScopes?: Array<InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItem> | null;
+  portablePropagationScopes?: Array<string> | null;
   fingerprint: string;
 }
 
@@ -12300,6 +12308,74 @@ export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyL
   type: "anonymous";
 }
 
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItem {
+  client: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClient;
+  remaining: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf0 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf1 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientReasoning | null;
+  provider?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
 export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationAnyOf0 {
   kind?: "none" | null;
 }
@@ -12311,6 +12387,26 @@ export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyP
 
 export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyPropagationAnyOf2 {
   kind?: "unbounded" | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyResolvedDeclarationIdentity {
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineHPDAgentSubAgentChildRegisteredEventChildExecutionPolicyTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
 }
 
 export interface InlineHPDAgentSubAgentChildRegisteredEventChildLocalId {
@@ -12411,13 +12507,19 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestContext
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicy {
   contractVersion: number;
   initialRunConfig?: unknown;
+  portableInitialRunConfig: string;
   harnessOverrideLayers?: Array<Array<InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyHarnessOverrideLayersItemItem>> | null;
   handoffCompaction?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyHandoffCompaction | null;
   descendantDefaults?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyDescendantDefaults | null;
   lockedClients: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyLockedClients;
+  portableLockedClients: string;
   clientSources: Record<string, number>;
+  target?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf2 | null;
+  resolvedDeclarationIdentity?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyResolvedDeclarationIdentity | null;
   authority: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyAuthority;
   propagation: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationAnyOf2;
+  propagationScopes?: Array<InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItem> | null;
+  portablePropagationScopes?: Array<string> | null;
   fingerprint: string;
 }
 
@@ -13408,6 +13510,74 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecuti
   type: "anonymous";
 }
 
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItem {
+  client: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClient;
+  remaining: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientReasoning | null;
+  provider?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationAnyOf0 {
   kind?: "none" | null;
 }
@@ -13419,6 +13589,26 @@ export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecuti
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyPropagationAnyOf2 {
   kind?: "unbounded" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyResolvedDeclarationIdentity {
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationAdvancedEventRecordRequestExecutionPolicyTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
 }
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecord {
@@ -13483,13 +13673,19 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestContext
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicy {
   contractVersion: number;
   initialRunConfig?: unknown;
+  portableInitialRunConfig: string;
   harnessOverrideLayers?: Array<Array<InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyHarnessOverrideLayersItemItem>> | null;
   handoffCompaction?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyHandoffCompaction | null;
   descendantDefaults?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyDescendantDefaults | null;
   lockedClients: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyLockedClients;
+  portableLockedClients: string;
   clientSources: Record<string, number>;
+  target?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf2 | null;
+  resolvedDeclarationIdentity?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyResolvedDeclarationIdentity | null;
   authority: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyAuthority;
   propagation: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationAnyOf2;
+  propagationScopes?: Array<InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItem> | null;
+  portablePropagationScopes?: Array<string> | null;
   fingerprint: string;
 }
 
@@ -14480,6 +14676,74 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecuti
   type: "anonymous";
 }
 
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItem {
+  client: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClient;
+  remaining: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientReasoning | null;
+  provider?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationAnyOf0 {
   kind?: "none" | null;
 }
@@ -14491,6 +14755,26 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecuti
 
 export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyPropagationAnyOf2 {
   kind?: "unbounded" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyResolvedDeclarationIdentity {
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestExecutionPolicyTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
 }
 
 export interface InlineHPDAgentSubAgentExecutionControllerEventController {
@@ -14555,13 +14839,19 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildCh
 export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicy {
   contractVersion: number;
   initialRunConfig?: unknown;
+  portableInitialRunConfig: string;
   harnessOverrideLayers?: Array<Array<InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyHarnessOverrideLayersItemItem>> | null;
   handoffCompaction?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyHandoffCompaction | null;
   descendantDefaults?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyDescendantDefaults | null;
   lockedClients: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyLockedClients;
+  portableLockedClients: string;
   clientSources: Record<string, number>;
+  target?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf2 | null;
+  resolvedDeclarationIdentity?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyResolvedDeclarationIdentity | null;
   authority: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyAuthority;
   propagation: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationAnyOf2;
+  propagationScopes?: Array<InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItem> | null;
+  portablePropagationScopes?: Array<string> | null;
   fingerprint: string;
 }
 
@@ -15552,6 +15842,74 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildEx
   type: "anonymous";
 }
 
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItem {
+  client: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClient;
+  remaining: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientReasoning | null;
+  provider?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
 export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationAnyOf0 {
   kind?: "none" | null;
 }
@@ -15563,6 +15921,26 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildEx
 
 export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyPropagationAnyOf2 {
   kind?: "unbounded" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyResolvedDeclarationIdentity {
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildExecutionPolicyTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
 }
 
 export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildLocalId {
@@ -15649,13 +16027,19 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequ
 export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicy {
   contractVersion: number;
   initialRunConfig?: unknown;
+  portableInitialRunConfig: string;
   harnessOverrideLayers?: Array<Array<InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyHarnessOverrideLayersItemItem>> | null;
   handoffCompaction?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyHandoffCompaction | null;
   descendantDefaults?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyDescendantDefaults | null;
   lockedClients: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyLockedClients;
+  portableLockedClients: string;
   clientSources: Record<string, number>;
+  target?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf2 | null;
+  resolvedDeclarationIdentity?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyResolvedDeclarationIdentity | null;
   authority: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyAuthority;
   propagation: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationAnyOf2;
+  propagationScopes?: Array<InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItem> | null;
+  portablePropagationScopes?: Array<string> | null;
   fingerprint: string;
 }
 
@@ -16125,6 +16509,41 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequ
   authentication?: unknown;
 }
 
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItem {
+  client: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemClient;
+  remaining: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: unknown;
+  reasoning?: unknown;
+  provider?: unknown;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: unknown;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
 export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationAnyOf0 {
   kind?: "none" | null;
 }
@@ -16136,6 +16555,26 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequ
 
 export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyPropagationAnyOf2 {
   kind?: "unbounded" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyResolvedDeclarationIdentity {
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
 }
 
 export interface InlineHPDAgentSubAgentResultSubmittedEventController {
@@ -23823,12 +24262,40 @@ export interface InlineSpeechToTextClientConfigProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigAudio {
+export interface InlineSubAgentRunConfigCollectionItem {
+  target?: InlineSubAgentRunConfigCollectionItemTargetAnyOf0 | InlineSubAgentRunConfigCollectionItemTargetAnyOf1 | InlineSubAgentRunConfigCollectionItemTargetAnyOf2 | null;
+  handoffCompaction?: InlineSubAgentRunConfigCollectionItemHandoffCompaction | null;
+  descendantDefaults?: InlineSubAgentRunConfigCollectionItemDescendantDefaults | null;
+  clientPropagation?: InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf2 | null;
+  clientInheritance?: InlineSubAgentRunConfigCollectionItemClientInheritance | null;
+  propagationScopes?: Array<InlineSubAgentRunConfigCollectionItemPropagationScopesItem> | null;
+  harnesses?: Array<InlineSubAgentRunConfigCollectionItemHarnessesItem> | null;
+  middlewares?: Array<InlineSubAgentRunConfigCollectionItemMiddlewaresItem> | null;
+  toolOutputs?: InlineSubAgentRunConfigCollectionItemToolOutputs | null;
+  allowUserQuestions?: boolean | null;
+  enableParentCommunication?: boolean | null;
+  security?: InlineSubAgentRunConfigCollectionItemSecurity | null;
+  clients?: InlineSubAgentRunConfigCollectionItemClients | null;
+  systemInstructions?: InlineSubAgentRunConfigCollectionItemSystemInstructions | null;
+  tools?: InlineSubAgentRunConfigCollectionItemTools | null;
+  context?: InlineSubAgentRunConfigCollectionItemContext | null;
+  workspace?: InlineSubAgentRunConfigCollectionItemWorkspace | null;
+  backgroundResponses?: InlineSubAgentRunConfigCollectionItemBackgroundResponses | null;
+  streaming?: InlineSubAgentRunConfigCollectionItemStreaming | null;
+  uploadStrategy?: number | null;
+  audio?: InlineSubAgentRunConfigCollectionItemAudio | null;
+  compaction?: InlineSubAgentRunConfigCollectionItemCompaction | null;
+  goals?: InlineSubAgentRunConfigCollectionItemGoals | null;
+  collapsing?: InlineSubAgentRunConfigCollectionItemCollapsing | null;
+  structuredOutput?: InlineSubAgentRunConfigCollectionItemStructuredOutput | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemAudio {
   enabled?: boolean | null;
   inputMode?: number | null;
   outputMode?: number | null;
   assistantOutputMode?: number | null;
-  pacing?: InlineSubAgentRunConfigAudioPacing | null;
+  pacing?: InlineSubAgentRunConfigCollectionItemAudioPacing | null;
   progressiveRouteMode?: number | null;
   pushTextAggregationMode?: number | null;
   artifactCapturePolicy?: number | null;
@@ -23836,15 +24303,15 @@ export interface InlineSubAgentRunConfigAudio {
   enablePlayback?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigAudioPacing {
+export interface InlineSubAgentRunConfigCollectionItemAudioPacing {
   mode?: number | null;
-  first?: InlineSubAgentRunConfigAudioPacingFirst | null;
-  continuation?: InlineSubAgentRunConfigAudioPacingContinuation | null;
-  boundaries?: InlineSubAgentRunConfigAudioPacingBoundaries | null;
-  filtering?: InlineSubAgentRunConfigAudioPacingFiltering | null;
+  first?: InlineSubAgentRunConfigCollectionItemAudioPacingFirst | null;
+  continuation?: InlineSubAgentRunConfigCollectionItemAudioPacingContinuation | null;
+  boundaries?: InlineSubAgentRunConfigCollectionItemAudioPacingBoundaries | null;
+  filtering?: InlineSubAgentRunConfigCollectionItemAudioPacingFiltering | null;
 }
 
-export interface InlineSubAgentRunConfigAudioPacingBoundaries {
+export interface InlineSubAgentRunConfigCollectionItemAudioPacingBoundaries {
   requireLookahead?: boolean | null;
   protectDecimals?: boolean | null;
   protectAbbreviations?: boolean | null;
@@ -23853,14 +24320,14 @@ export interface InlineSubAgentRunConfigAudioPacingBoundaries {
   protectEllipses?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigAudioPacingContinuation {
+export interface InlineSubAgentRunConfigCollectionItemAudioPacingContinuation {
   maxCharacters?: number | null;
   preferSentenceBoundaries?: boolean | null;
   allowPhraseBoundaries?: boolean | null;
   maxInFlightSynthesisRequests?: number | null;
 }
 
-export interface InlineSubAgentRunConfigAudioPacingFiltering {
+export interface InlineSubAgentRunConfigCollectionItemAudioPacingFiltering {
   enabled?: boolean | null;
   removeCodeBlocks?: boolean | null;
   removeMarkdownTables?: boolean | null;
@@ -23871,45 +24338,57 @@ export interface InlineSubAgentRunConfigAudioPacingFiltering {
   emojiPolicy?: number | null;
 }
 
-export interface InlineSubAgentRunConfigAudioPacingFirst {
+export interface InlineSubAgentRunConfigCollectionItemAudioPacingFirst {
   minCharacters?: number | null;
   maxCharacters?: number | null;
   emitFirstSafeSentenceImmediately?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigBackgroundResponses {
+export interface InlineSubAgentRunConfigCollectionItemBackgroundResponses {
   allow?: boolean | null;
   pollingInterval?: string | null;
   timeout?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientPropagationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientInheritance {
+  chat?: number | null;
+  realtime?: number | null;
+  imageGeneration?: number | null;
+  embeddings?: number | null;
+  textToSpeech?: number | null;
+  speechToText?: number | null;
+  hostedFiles?: number | null;
+  voiceActivityDetection?: number | null;
+  endOfTurnDetection?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf0 {
   kind?: "direct" | null;
 }
 
-export interface InlineSubAgentRunConfigClientPropagationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf1 {
   kind?: "bounded" | null;
   depth: number;
 }
 
-export interface InlineSubAgentRunConfigClientPropagationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientPropagationAnyOf2 {
   kind?: "unbounded" | null;
 }
 
-export interface InlineSubAgentRunConfigClients {
+export interface InlineSubAgentRunConfigCollectionItemClients {
   transport?: number | null;
-  chat?: InlineSubAgentRunConfigClientsChat | null;
-  textToSpeech?: InlineSubAgentRunConfigClientsTextToSpeech | null;
-  speechToText?: InlineSubAgentRunConfigClientsSpeechToText | null;
-  realtime?: InlineSubAgentRunConfigClientsRealtime | null;
-  imageGeneration?: InlineSubAgentRunConfigClientsImageGeneration | null;
-  embeddings?: InlineSubAgentRunConfigClientsEmbeddings | null;
-  hostedFiles?: InlineSubAgentRunConfigClientsHostedFiles | null;
-  voiceActivity?: InlineSubAgentRunConfigClientsVoiceActivity | null;
-  endOfTurn?: InlineSubAgentRunConfigClientsEndOfTurn | null;
+  chat?: InlineSubAgentRunConfigCollectionItemClientsChat | null;
+  textToSpeech?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeech | null;
+  speechToText?: InlineSubAgentRunConfigCollectionItemClientsSpeechToText | null;
+  realtime?: InlineSubAgentRunConfigCollectionItemClientsRealtime | null;
+  imageGeneration?: InlineSubAgentRunConfigCollectionItemClientsImageGeneration | null;
+  embeddings?: InlineSubAgentRunConfigCollectionItemClientsEmbeddings | null;
+  hostedFiles?: InlineSubAgentRunConfigCollectionItemClientsHostedFiles | null;
+  voiceActivity?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivity | null;
+  endOfTurn?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurn | null;
 }
 
-export interface InlineSubAgentRunConfigClientsChat {
+export interface InlineSubAgentRunConfigCollectionItemClientsChat {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -23918,25 +24397,25 @@ export interface InlineSubAgentRunConfigClientsChat {
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigClientsChatReasoning | null;
-  provider?: InlineSubAgentRunConfigClientsChatProvider | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemClientsChatReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsChatProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsChatProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -23944,40 +24423,40 @@ export interface InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf1 
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsChatProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsChatReasoning {
+export interface InlineSubAgentRunConfigCollectionItemClientsChatReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddings {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddings {
   dimensions?: number | null;
-  provider?: InlineSubAgentRunConfigClientsEmbeddingsProvider | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddingsProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -23985,34 +24464,34 @@ export interface InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationA
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsEmbeddingsProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurn {
-  provider?: InlineSubAgentRunConfigClientsEndOfTurnProvider | null;
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurn {
+  provider?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurnProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24020,37 +24499,37 @@ export interface InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAn
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsEndOfTurnProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFiles {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFiles {
   scope?: string | null;
   purpose?: string | null;
   limit?: number | null;
-  provider?: InlineSubAgentRunConfigClientsHostedFilesProvider | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFilesProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24058,43 +24537,43 @@ export interface InlineSubAgentRunConfigClientsHostedFilesProviderAuthentication
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsHostedFilesProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsImageGeneration {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGeneration {
   count?: number | null;
-  imageSize?: InlineSubAgentRunConfigClientsImageGenerationImageSize | null;
+  imageSize?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSize | null;
   mediaType?: string | null;
   streamingCount?: number | null;
-  provider?: InlineSubAgentRunConfigClientsImageGenerationProvider | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationImageSize {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationImageSize {
   width?: number | null;
   height?: number | null;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24102,44 +24581,44 @@ export interface InlineSubAgentRunConfigClientsImageGenerationProviderAuthentica
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsImageGenerationProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsRealtime {
-  outputAudioFormat?: InlineSubAgentRunConfigClientsRealtimeOutputAudioFormat | null;
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtime {
+  outputAudioFormat?: InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormat | null;
   voice?: string | null;
   maxOutputTokens?: number | null;
   outputModalities?: Array<string> | null;
-  transcription?: InlineSubAgentRunConfigClientsRealtimeTranscription | null;
-  provider?: InlineSubAgentRunConfigClientsRealtimeProvider | null;
+  transcription?: InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscription | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeOutputAudioFormat {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudioFormat {
   mediaType?: string | null;
   sampleRate?: number | null;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24147,43 +24626,43 @@ export interface InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAny
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsRealtimeTranscription {
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscription {
   modelName?: string | null;
   speechLanguage?: string | null;
   prompt?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToText {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToText {
   speechLanguage?: string | null;
   speechSampleRate?: number | null;
   textLanguage?: string | null;
-  provider?: InlineSubAgentRunConfigClientsSpeechToTextProvider | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToTextProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24191,40 +24670,40 @@ export interface InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticatio
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsSpeechToTextProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeech {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeech {
   voiceId?: string | null;
   language?: string | null;
   audioFormat?: string | null;
   speed?: number | null;
   pitch?: number | null;
   volume?: number | null;
-  provider?: InlineSubAgentRunConfigClientsTextToSpeechProvider | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeechProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24232,34 +24711,34 @@ export interface InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticatio
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsTextToSpeechProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivity {
-  provider?: InlineSubAgentRunConfigClientsVoiceActivityProvider | null;
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivity {
+  provider?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivityProvider {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24267,146 +24746,146 @@ export interface InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticati
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigClientsVoiceActivityProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigCollapsing {
+export interface InlineSubAgentRunConfigCollectionItemCollapsing {
   enableErrorRecovery?: boolean | null;
   recoveryHistoryMode?: number | null;
   hideToolHarnessInteractionsWithinTurn?: boolean | null;
   neverCollapseFunctions?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigCompaction {
-  automatic?: InlineSubAgentRunConfigCompactionAutomatic | null;
+export interface InlineSubAgentRunConfigCollectionItemCompaction {
+  automatic?: InlineSubAgentRunConfigCollectionItemCompactionAutomatic | null;
 }
 
-export interface InlineSubAgentRunConfigCompactionAutomatic {
-  trigger: InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf2;
-  compaction: InlineSubAgentRunConfigCompactionAutomaticCompaction;
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomatic {
+  trigger: InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2;
+  compaction: InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction;
   continuation?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCompactionAutomaticCompaction {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticCompaction {
   point: unknown;
   preservation?: unknown;
   strategy: unknown;
   commitMode?: number | null;
 }
 
-export interface InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigCompactionAutomaticTriggerAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemCompactionAutomaticTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   totalInputTokens: number;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigContext {
+export interface InlineSubAgentRunConfigCollectionItemContext {
   properties?: unknown;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaults {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaults {
   allowUserQuestions?: boolean | null;
-  harnesses?: Array<InlineSubAgentRunConfigDescendantDefaultsHarnessesItem> | null;
-  toolOutputs?: InlineSubAgentRunConfigDescendantDefaultsToolOutputs | null;
-  context?: InlineSubAgentRunConfigDescendantDefaultsContext | null;
-  collapsing?: InlineSubAgentRunConfigDescendantDefaultsCollapsing | null;
-  compaction?: InlineSubAgentRunConfigDescendantDefaultsCompaction | null;
-  handoffCompaction?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompaction | null;
-  security?: InlineSubAgentRunConfigDescendantDefaultsSecurity | null;
+  harnesses?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem> | null;
+  toolOutputs?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs | null;
+  context?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext | null;
+  collapsing?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing | null;
+  compaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction | null;
+  handoffCompaction?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction | null;
+  security?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCollapsing {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCollapsing {
   enableErrorRecovery?: boolean | null;
   recoveryHistoryMode?: number | null;
   hideToolHarnessInteractionsWithinTurn?: boolean | null;
   neverCollapseFunctions?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompaction {
-  automatic?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomatic | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompaction {
+  automatic?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomatic | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomatic {
-  trigger: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf2;
-  compaction: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompaction;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomatic {
+  trigger: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2;
+  compaction: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction;
   continuation?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompaction {
-  point: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2;
-  preservation?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 | null;
-  strategy: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompaction {
+  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 | null;
+  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1;
   commitMode?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -24414,7 +24893,7 @@ export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCom
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -24423,25 +24902,25 @@ export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCom
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24449,99 +24928,99 @@ export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCom
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf0 {
   $type?: "turnCount" | null;
   turns: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf1 {
   $type?: "inputTokens" | null;
   inputTokens: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsCompactionAutomaticTriggerAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsCompactionAutomaticTriggerAnyOf2 {
   $type?: "contextPercentage" | null;
   totalInputTokens: number;
   percentage: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsContext {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsContext {
   properties?: unknown;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompaction {
-  point: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf2;
-  preservation?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2 | null;
-  strategy: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompaction {
+  point: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 | null;
+  strategy: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1;
   commitMode?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPointAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -24549,7 +25028,7 @@ export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrat
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -24558,25 +25037,25 @@ export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrat
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24584,131 +25063,131 @@ export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrat
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHandoffCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsHarnessesItem {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsHarnessesItem {
   name?: string | null;
   config?: unknown;
   resets?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecurity {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity {
   approval?: number | null;
-  sandbox?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandbox | null;
-  permissionOverrides?: Array<InlineSubAgentRunConfigDescendantDefaultsSecurityPermissionOverridesItem> | null;
+  sandbox?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox | null;
+  permissionOverrides?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItem> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecurityPermissionOverridesItem {
-  selector: InlineSubAgentRunConfigDescendantDefaultsSecurityPermissionOverridesItemSelector;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItem {
+  selector: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItemSelector;
   requiresPermission: boolean;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecurityPermissionOverridesItemSelector {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurityPermissionOverridesItemSelector {
   functionName?: string | null;
   action?: string | null;
   authority?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandbox {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox {
   mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilities | null;
+  capabilities?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilities | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilities {
-  filesystem?: Array<InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem> | null;
-  network?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetwork | null;
-  interactive?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesInteractive | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilities {
+  filesystem?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem> | null;
+  network?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetwork | null;
+  interactive?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesInteractive | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem {
   access: number;
   path: string;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesInteractive {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesInteractive {
   allowPty?: boolean | null;
   allowStdin?: boolean | null;
   allowLocalBinding?: boolean | null;
   allowedMachLookups?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetwork {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetwork {
   mode: number;
-  allowedDomains?: Array<InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem> | null;
-  parentProxy?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter | null;
+  allowedDomains?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
+  deniedDomains?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem> | null;
+  parentProxy?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy | null;
+  requestFilter?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter | null;
   requireProxyMediation?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
   pattern: string;
   kind?: number | null;
   reason?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem {
   pattern: string;
   kind?: number | null;
   reason?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy {
   proxyUri?: string | null;
-  credential?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
+  credential?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
   allowEnvironmentProxy?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter {
   policyName?: string | null;
-  providerRuleSet?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
+  providerRuleSet?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
+  providerId?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
+  schemaId?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
+  contentType?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
   payload?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsToolOutputs {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
-  retrievalLimits?: InlineSubAgentRunConfigDescendantDefaultsToolOutputsRetrievalLimits | null;
+  retrievalLimits?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits | null;
 }
 
-export interface InlineSubAgentRunConfigDescendantDefaultsToolOutputsRetrievalLimits {
+export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputsRetrievalLimits {
   maxListResultsPerCall?: number | null;
   maxReadBytesPerCall?: number | null;
   maxReadBytesPerTurn?: number | null;
@@ -24716,77 +25195,77 @@ export interface InlineSubAgentRunConfigDescendantDefaultsToolOutputsRetrievalLi
   maxListCallsPerTurn?: number | null;
 }
 
-export interface InlineSubAgentRunConfigGoals {
+export interface InlineSubAgentRunConfigCollectionItemGoals {
   toolAccess?: "all" | "readOnly" | "hidden" | null;
-  policies?: InlineSubAgentRunConfigGoalsPolicies | null;
+  policies?: InlineSubAgentRunConfigCollectionItemGoalsPolicies | null;
 }
 
-export interface InlineSubAgentRunConfigGoalsPolicies {
+export interface InlineSubAgentRunConfigCollectionItemGoalsPolicies {
   completion?: string | null;
   blocker?: string | null;
   continuation?: string | null;
   accounting?: string | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompaction {
-  point: InlineSubAgentRunConfigHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigHandoffCompactionPointAnyOf2;
-  preservation?: InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2 | null;
-  strategy: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1;
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompaction {
+  point: InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf2;
+  preservation?: InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2 | null;
+  strategy: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1;
   commitMode?: number | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPointAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf0 {
   $type?: "currentHead" | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPointAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf1 {
   $type?: "message" | null;
   messageId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPointAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPointAnyOf2 {
   $type?: "turn" | null;
   turnId: string;
   expectedJournalGeneration?: number | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf0 {
   $type?: "none" | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf1 {
   $type?: "previousTurns" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2 {
   $type?: "previousUserMessages" | null;
-  limit: InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2LimitAnyOf1;
+  limit: InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2LimitAnyOf1;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
   $type?: "count" | null;
   count: number;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
   $type?: "tokenBudget" | null;
   tokens: number;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf0 {
   $type?: "removal" | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1 {
   $type?: "summarizing" | null;
-  summarizer?: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Summarizer | null;
+  summarizer?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1Summarizer | null;
   instructions?: string | null;
-  evidence?: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Evidence | null;
+  evidence?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1Evidence | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Evidence {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1Evidence {
   includeToolCalls?: boolean | null;
   includeToolResults?: boolean | null;
   includeErrors?: boolean | null;
@@ -24794,7 +25273,7 @@ export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Evidence 
   maxEvidenceCharacters?: number | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Summarizer {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1Summarizer {
   temperature?: number | null;
   topP?: number | null;
   topK?: number | null;
@@ -24803,25 +25282,25 @@ export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Summarize
   presencePenalty?: number | null;
   seed?: number | null;
   stopSequences?: Array<string> | null;
-  reasoning?: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProvider {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProvider {
   key: string;
   backend?: string | null;
-  authentication?: InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
   type: "api-key";
   secretKey: string;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
   type: "oauth";
   accountId: string;
   scopes?: Array<string> | null;
@@ -24829,121 +25308,195 @@ export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1Summarize
   storeKey?: string | null;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
   type: "external-identity";
   credentialName: string;
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineSubAgentRunConfigHandoffCompactionStrategyAnyOf1SummarizerReasoning {
+export interface InlineSubAgentRunConfigCollectionItemHandoffCompactionStrategyAnyOf1SummarizerReasoning {
   effort?: number | null;
   output?: number | null;
 }
 
-export interface InlineSubAgentRunConfigHarnessesItem {
+export interface InlineSubAgentRunConfigCollectionItemHarnessesItem {
   name?: string | null;
   config?: unknown;
   resets?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigSecurity {
-  approval?: number | null;
-  sandbox?: InlineSubAgentRunConfigSecuritySandbox | null;
-  permissionOverrides?: Array<InlineSubAgentRunConfigSecurityPermissionOverridesItem> | null;
+export interface InlineSubAgentRunConfigCollectionItemMiddlewaresItem {
+  name?: string | null;
+  config?: unknown;
+  resets?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigSecurityPermissionOverridesItem {
-  selector: InlineSubAgentRunConfigSecurityPermissionOverridesItemSelector;
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItem {
+  client: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClient;
+  remaining: InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf0 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf1 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf2;
+  source: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClient {
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  maxOutputTokens?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider | null;
+  modelName?: string | null;
+  endpoint?: string | null;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf0 {
+  kind?: "none" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf1 {
+  kind?: "bounded" | null;
+  remainingDepth: number;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf2 {
+  kind?: "unbounded" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemSecurity {
+  approval?: number | null;
+  sandbox?: InlineSubAgentRunConfigCollectionItemSecuritySandbox | null;
+  permissionOverrides?: Array<InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItem> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItem {
+  selector: InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItemSelector;
   requiresPermission: boolean;
 }
 
-export interface InlineSubAgentRunConfigSecurityPermissionOverridesItemSelector {
+export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverridesItemSelector {
   functionName?: string | null;
   action?: string | null;
   authority?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandbox {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandbox {
   mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineSubAgentRunConfigSecuritySandboxCapabilities | null;
+  capabilities?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilities | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilities {
-  filesystem?: Array<InlineSubAgentRunConfigSecuritySandboxCapabilitiesFilesystemItem> | null;
-  network?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetwork | null;
-  interactive?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesInteractive | null;
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilities {
+  filesystem?: Array<InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesFilesystemItem> | null;
+  network?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetwork | null;
+  interactive?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesInteractive | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesFilesystemItem {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesFilesystemItem {
   access: number;
   path: string;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesInteractive {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesInteractive {
   allowPty?: boolean | null;
   allowStdin?: boolean | null;
   allowLocalBinding?: boolean | null;
   allowedMachLookups?: Array<string> | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetwork {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetwork {
   mode: number;
-  allowedDomains?: Array<InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
+  allowedDomains?: Array<InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
   deniedDomains?: Array<unknown> | null;
-  parentProxy?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilter | null;
+  parentProxy?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxy | null;
+  requestFilter?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilter | null;
   requireProxyMediation?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
   pattern: string;
   kind?: number | null;
   reason?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkParentProxy {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxy {
   proxyUri?: string | null;
-  credential?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
+  credential?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
   allowEnvironmentProxy?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkParentProxyCredential {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxyCredential {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilter {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilter {
   policyName?: string | null;
-  providerRuleSet?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
+  providerRuleSet?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
+  providerId?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
+  schemaId?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
+  contentType?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
   payload?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
+export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
   value?: string | null;
 }
 
-export interface InlineSubAgentRunConfigStreaming {
+export interface InlineSubAgentRunConfigCollectionItemStreaming {
   coalesceDeltas?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigStructuredOutput {
+export interface InlineSubAgentRunConfigCollectionItemStructuredOutput {
   mode?: string | null;
   schema?: unknown;
   schemaName?: string | null;
@@ -24953,20 +25506,35 @@ export interface InlineSubAgentRunConfigStructuredOutput {
   partialDebounceMs?: number | null;
 }
 
-export interface InlineSubAgentRunConfigSystemInstructions {
+export interface InlineSubAgentRunConfigCollectionItemSystemInstructions {
   override?: string | null;
   append?: string | null;
 }
 
-export interface InlineSubAgentRunConfigToolOutputs {
+export interface InlineSubAgentRunConfigCollectionItemTargetAnyOf0 {
+  kind?: "all" | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemTargetAnyOf1 {
+  kind?: "agent" | null;
+  agentId: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemTargetAnyOf2 {
+  kind?: "declared" | null;
+  ownerHarnessIdentity: string;
+  memberName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemToolOutputs {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
   failureMode?: number | null;
   contentRetrievalEnabled?: boolean | null;
-  retrievalLimits?: InlineSubAgentRunConfigToolOutputsRetrievalLimits | null;
+  retrievalLimits?: InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits | null;
 }
 
-export interface InlineSubAgentRunConfigToolOutputsRetrievalLimits {
+export interface InlineSubAgentRunConfigCollectionItemToolOutputsRetrievalLimits {
   maxListResultsPerCall?: number | null;
   maxReadBytesPerCall?: number | null;
   maxReadBytesPerTurn?: number | null;
@@ -24974,63 +25542,63 @@ export interface InlineSubAgentRunConfigToolOutputsRetrievalLimits {
   maxListCallsPerTurn?: number | null;
 }
 
-export interface InlineSubAgentRunConfigTools {
-  clientInput?: InlineSubAgentRunConfigToolsClientInput | null;
+export interface InlineSubAgentRunConfigCollectionItemTools {
+  clientInput?: InlineSubAgentRunConfigCollectionItemToolsClientInput | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInput {
-  clientToolHarnesses?: Array<InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItem> | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInput {
+  clientToolHarnesses?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItem> | null;
   expandedContainers?: Array<string> | null;
   hiddenTools?: Array<string> | null;
-  context?: Array<InlineSubAgentRunConfigToolsClientInputContextItem> | null;
+  context?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputContextItem> | null;
   state?: unknown;
   metadata?: unknown;
   resetClientState?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItem {
   name: string;
   description: string | null;
-  tools: Array<InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItem>;
-  skills?: Array<InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemSkillsItem> | null;
+  tools: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItem>;
+  skills?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItem> | null;
   functionResult?: string | null;
   systemPrompt?: string | null;
   startCollapsed?: boolean | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemSkillsItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItem {
   name: string;
   description: string;
   instructions: string;
   reinforcement?: string | null;
-  references?: Array<InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem> | null;
+  references?: Array<InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem> | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemSkillsItemReferencesItem {
   toolName: string;
   toolsetName?: string | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItem {
   name: string;
   description: string;
   parametersSchema: unknown;
-  defaultPolicy?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy | null;
-  operationContract?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContract | null;
+  defaultPolicy?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy | null;
+  operationContract?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContract | null;
   metadata?: unknown;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy {
-  permission?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicy {
+  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -25038,29 +25606,29 @@ export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemT
   minimumInterval?: string | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemDefaultPolicyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContract {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContract {
   discriminator: string;
-  actions: Record<string, InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
+  actions: Record<string, InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty>;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
-  permission?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalProperty {
+  permission?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission | null;
   mutatesState?: boolean | null;
   requiresFreshContext?: boolean | null;
   destructive?: boolean | null;
   idempotent?: boolean | null;
   invocationModePolicy?: unknown;
-  operationNotification?: InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
+  operationNotification?: InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyOperationNotification {
   includeInputRequired?: boolean | null;
   includeProgress?: boolean | null;
   includeTerminal?: boolean | null;
@@ -25068,14 +25636,14 @@ export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemT
   minimumInterval?: string | null;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputClientToolHarnessesItemToolsItemOperationContractActionsAdditionalPropertyPermission {
   requiresPermission: boolean;
   authority: string;
   policyDescriptorId?: string | null;
   source: number;
 }
 
-export interface InlineSubAgentRunConfigToolsClientInputContextItem {
+export interface InlineSubAgentRunConfigCollectionItemToolsClientInputContextItem {
   description: string;
   value: unknown;
   key?: string | null;
@@ -25083,7 +25651,7 @@ export interface InlineSubAgentRunConfigToolsClientInputContextItem {
   valueText?: string | null;
 }
 
-export interface InlineSubAgentRunConfigWorkspace {
+export interface InlineSubAgentRunConfigCollectionItemWorkspace {
   id: string;
 }
 
@@ -25210,7 +25778,6 @@ export interface InlineToolHarnessReferenceOneOf1 {
   functions?: Array<string> | null;
   config?: Record<string, unknown> | null;
   metadata?: Record<string, unknown> | null;
-  middlewareConfigs?: Record<string, Record<string, unknown>> | null;
 }
 
 export interface InlineToolOutputRunPolicyRetrievalLimits {
@@ -26555,6 +27122,12 @@ export interface McpToolPermissionOverride {
   policy?: string | null;
 }
 
+export interface MiddlewareRunOverride {
+  name?: string | null;
+  config?: unknown;
+  resets?: Array<string> | null;
+}
+
 export interface ModelRetryConfig {
   autoRefreshTokensOn401?: boolean | null;
   maxRetries?: number | null;
@@ -26607,6 +27180,11 @@ export interface PermissionOverrideSelector {
   functionName?: string | null;
   action?: string | null;
   authority?: string | null;
+}
+
+export interface PlanModeConfig {
+  enabled?: boolean | null;
+  customInstructions?: string | null;
 }
 
 export interface PreserveNoPreviousHistory {
@@ -26965,30 +27543,6 @@ export interface SubAgentForkChildOutcome {
 export interface SubAgentForkOptions {
   policy?: number | null;
   descendantPolicy?: number | null;
-}
-
-export interface SubAgentRunConfig {
-  handoffCompaction?: InlineSubAgentRunConfigHandoffCompaction | null;
-  descendantDefaults?: InlineSubAgentRunConfigDescendantDefaults | null;
-  clientPropagation?: InlineSubAgentRunConfigClientPropagationAnyOf0 | InlineSubAgentRunConfigClientPropagationAnyOf1 | InlineSubAgentRunConfigClientPropagationAnyOf2 | null;
-  harnesses?: Array<InlineSubAgentRunConfigHarnessesItem> | null;
-  toolOutputs?: InlineSubAgentRunConfigToolOutputs | null;
-  allowUserQuestions?: boolean | null;
-  enableParentCommunication?: boolean | null;
-  security?: InlineSubAgentRunConfigSecurity | null;
-  clients?: InlineSubAgentRunConfigClients | null;
-  systemInstructions?: InlineSubAgentRunConfigSystemInstructions | null;
-  tools?: InlineSubAgentRunConfigTools | null;
-  context?: InlineSubAgentRunConfigContext | null;
-  workspace?: InlineSubAgentRunConfigWorkspace | null;
-  backgroundResponses?: InlineSubAgentRunConfigBackgroundResponses | null;
-  streaming?: InlineSubAgentRunConfigStreaming | null;
-  uploadStrategy?: number | null;
-  audio?: InlineSubAgentRunConfigAudio | null;
-  compaction?: InlineSubAgentRunConfigCompaction | null;
-  goals?: InlineSubAgentRunConfigGoals | null;
-  collapsing?: InlineSubAgentRunConfigCollapsing | null;
-  structuredOutput?: InlineSubAgentRunConfigStructuredOutput | null;
 }
 
 export interface SummarizingCompaction {
