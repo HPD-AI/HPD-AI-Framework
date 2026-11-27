@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HPD WebRTC Harness</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1b1f; --muted: #6b6b75; --ok: #1a7f37; --bad: #c62828; --card: #f4f4f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16161a; --fg: #ececf1; --muted: #9a9aa6; --card: #222228; } }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; }
+  main { max-width: 720px; margin: 0 auto; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: #3b5bdb; color: #fff; cursor: pointer; }
+  pre { background: var(--card); padding: 12px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>HPD WebRTC harness</h1>
+  <p class="muted">The browser sends a 440 Hz tone to HPD's media session and measures the 600 Hz tone HPD sends back.</p>
+  <button id="start">Start</button>
+  <audio id="remote" autoplay muted></audio>
+  <pre id="status">idle</pre>
+</main>
+<script>
+const state = { phase: 'idle', error: null, connection: null, ice: null, codec: null, packetsReceived: 0, packetsSent: 0, toneRatio: null };
+window.harness = state;
+
+function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
+
+document.getElementById('start').addEventListener('click', start);
+
+async function start() {
+  try {
+    state.phase = 'starting';
+    render();
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 440;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.3;
+    const outgoing = ctx.createMediaStreamDestination();
+    osc.connect(gain).connect(outgoing);
+    osc.start();
+
+    const pc = new RTCPeerConnection();
+    window.pc = pc;
+    outgoing.stream.getTracks().forEach(track => pc.addTrack(track, outgoing.stream));
+    pc.onconnectionstatechange = () => { state.connection = pc.connectionState; render(); };
+    pc.oniceconnectionstatechange = () => { state.ice = pc.iceConnectionState; render(); };
+    pc.ontrack = event => {
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      // Chrome only feeds remote WebRTC audio into Web Audio while a media element plays it.
+      document.getElementById('remote').srcObject = stream;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 8192;
+      source.connect(analyser);
+      const bins = new Float32Array(analyser.frequencyBinCount);
+      const binOf = hz => Math.round(hz / (ctx.sampleRate / analyser.fftSize));
+      setInterval(() => {
+        analyser.getFloatFrequencyData(bins);
+        const tone = bins[binOf(600)];
+        const other = bins[binOf(1500)];
+        state.toneDb = Math.round(tone);
+        state.otherDb = Math.round(other);
+        state.toneRatio = Math.round(tone - other);
+        render();
+      }, 250);
+    };
+
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(resolve => {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
+      setTimeout(resolve, 2000);
+    });
+    state.phase = 'offer sent';
+    render();
+    const response = await fetch('/offer' + location.search, { method: 'POST', body: pc.localDescription.sdp });
+    if (!response.ok) { throw new Error('offer rejected: ' + await response.text()); }
+    await pc.setRemoteDescription({ type: 'answer', sdp: await response.text() });
+    state.phase = 'answer applied';
+    render();
+
+    setInterval(async () => {
+      const stats = await pc.getStats();
+      stats.forEach(report => {
+        if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+          state.packetsReceived = report.packetsReceived;
+          const codec = stats.get(report.codecId);
+          state.codec = codec ? codec.mimeType + '/' + codec.clockRate : null;
+        }
+        if (report.type === 'outbound-rtp' && report.kind === 'audio') { state.packetsSent = report.packetsSent; }
+      });
+      render();
+    }, 500);
+  } catch (error) {
+    state.error = String(error);
+    render();
+  }
+}
+render();
+</script>
+</body>
+</html>

@@ -33,6 +33,7 @@
   </Folder>
   <Folder Name="/Tests/Dtls/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Dtls.BouncyCastle.Tests/HPD.Media.Dtls.BouncyCastle.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/HPD.Media.WebRTC.BrowserHarness.csproj" />
   </Folder>
   <Folder Name="/Tests/Buffers/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Buffers.Tests.Ownership/HPD.Buffers.Tests.Ownership.csproj" />
