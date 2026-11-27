@@ -29,6 +29,18 @@ public class AgentSessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteSessionAsync_RemovesTheSessionsContent()
+    {
+        var session = await _service.CreateSessionAsync(new CreateSessionRequest());
+        var thread = new ThreadKey(session.Id, "main");
+        await _host.Agent.Content.UploadAsync(thread, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
+
+        (await _service.DeleteSessionAsync(session.Id)).Should().BeTrue();
+
+        (await _host.Agent.Content.ListAsync(thread)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task SearchSessionsAsync_FiltersByMetadata_AndOrdersByLastActivity()
     {
         var first = await _service.CreateSessionAsync(new CreateSessionRequest("first",

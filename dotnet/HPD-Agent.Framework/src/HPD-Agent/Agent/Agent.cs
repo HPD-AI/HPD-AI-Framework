@@ -9786,6 +9786,8 @@ public sealed partial class Agent : IAsyncDisposable
                 }
                 await store.DeleteThreadAsync(sessionId, member.Id, cancellationToken).ConfigureAwait(false);
             }
+            await DeleteThreadContentAsync(sessionId, subtree.Select(static member => member.Id), cancellationToken)
+                .ConfigureAwait(false);
 
             if (await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is { } session)
             {
@@ -9794,6 +9796,23 @@ public sealed partial class Agent : IAsyncDisposable
             }
             return true;
         }, cancellationToken);
+    }
+
+    /// <summary>Deletes the content each thread owns; a deleted thread's uploads go with it.</summary>
+    private async Task DeleteThreadContentAsync(
+        string sessionId,
+        IEnumerable<string> threadIds,
+        CancellationToken cancellationToken)
+    {
+        if (_contentStore is not IContentStoreLifecycle lifecycle)
+            return;
+        foreach (var threadId in threadIds)
+        {
+            await lifecycle.DeleteScopeAsync(
+                    ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId)),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 
     private static async Task CollectSubtreeAsync(
@@ -9845,9 +9864,13 @@ public sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
 
+        var threads = await store.CollectThreadDescriptorsAsync(sessionId, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
         await store.DeleteSessionAsync(sessionId, cancellationToken);
         if (_contentStore is IContentStoreLifecycle lifecycle)
         {
+            await DeleteThreadContentAsync(sessionId, threads.Select(static thread => thread.Key.ThreadId), cancellationToken)
+                .ConfigureAwait(false);
             await lifecycle.DeleteScopeAsync(ContentScope.Create(sessionId), cancellationToken).ConfigureAwait(false);
             var cleanupEvent = new ContentScopeCleanedEvent
             {
