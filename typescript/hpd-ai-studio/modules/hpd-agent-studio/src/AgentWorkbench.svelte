@@ -36,7 +36,11 @@
   let loadError = $state("");
   let thread = $state<ThreadState | null>(null);
   let snapshot = $state<ThreadStateSnapshot | null>(null);
-  let panelOpen = $state(true);
+  // The agent panel sits beside the chat when the workbench has room, and opens over it when it does not.
+  let width = $state(0);
+  let panelChoice = $state<boolean | null>(null);
+  const wide = $derived(width >= 896);
+  const panelOpen = $derived(panelChoice ?? wide);
   let expanded: Record<string, boolean> = $state({});
 
   const busy = $derived(Boolean(snapshot?.activeTools.length) || snapshot?.textSubmissionState.canSubmit === false);
@@ -128,7 +132,8 @@
     <p>The host does not expose the agent API to Studio. Map it with <code>MapHPDAgent()</code> and protect it with <code>RequireStudioAuthorization()</code>.</p>
   </StudioNotice>
 {:else}
-  <div class={["grid min-h-[calc(100dvh-8rem)] grid-cols-1 gap-3", panelOpen && "xl:grid-cols-[minmax(0,1fr)_20rem]"]}>
+  <div bind:clientWidth={width}
+    class={["relative grid h-[calc(100dvh-11rem)] min-h-[28rem] grid-cols-1 gap-3", wide && panelOpen && "grid-cols-[minmax(0,1fr)_20rem]"]}>
     <section class="studio-panel grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden !p-0" aria-label="Chat">
       <header class="flex items-center gap-2 border-b border-studio-line px-3.5 py-2.5">
         <div class="flex flex-wrap items-center gap-2">
@@ -141,7 +146,7 @@
           </select>
           <StudioButton size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
         </div>
-        <button class="ml-auto cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-pressed={panelOpen} onclick={() => (panelOpen = !panelOpen)}>
+        <button class="ml-auto cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
           {panelOpen ? "Hide agent" : "Show agent"}
         </button>
       </header>
@@ -189,8 +194,11 @@
     </section>
 
     {#if panelOpen}
-      <aside class="studio-panel self-start overflow-auto !p-0 xl:max-h-[calc(100dvh-8rem)]" aria-label="Agent">
-        <section class={sectionClass}>
+      <aside class={["studio-panel min-h-0 overflow-auto !p-0", !wide && "absolute inset-y-0 right-0 z-10 w-[min(20rem,calc(100%-2rem))] shadow-lg"]} aria-label="Agent">
+        <section class={[sectionClass, "relative"]}>
+          {#if !wide}
+            <button class="absolute top-3 right-3 cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-label="Close agent panel" onclick={() => (panelChoice = false)}>✕</button>
+          {/if}
           <h2 class="text-heading font-bold">{agent?.name ?? agentId}</h2>
           <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
         </section>
