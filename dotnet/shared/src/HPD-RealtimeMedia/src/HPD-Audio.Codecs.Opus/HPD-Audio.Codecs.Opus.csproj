@@ -10,7 +10,12 @@
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Codecs.Opus.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />

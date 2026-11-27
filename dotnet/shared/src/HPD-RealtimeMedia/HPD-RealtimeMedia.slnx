@@ -39,6 +39,7 @@
   </Folder>
   <Folder Name="/Tests/Audio/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Tests.Allocation/HPD.Audio.Codecs.Tests.Allocation.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Opus.Tests/HPD.Audio.Codecs.Opus.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Pump.Tests.Allocation/HPD.Audio.Pump.Tests.Allocation.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.WebRTC.Tests.Pipeline/HPD.Audio.WebRTC.Tests.Pipeline.csproj" />
   </Folder>

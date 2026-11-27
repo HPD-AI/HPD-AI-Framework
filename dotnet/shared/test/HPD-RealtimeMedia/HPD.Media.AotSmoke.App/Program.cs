@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Codecs;
+using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
@@ -57,6 +58,7 @@ SmokeRtcpFeedback();
 SmokeSrtpAndKeySchedule();
 SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
+SmokeLibOpus();
 SmokeWebRtcAudioInboundPump();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
@@ -653,6 +655,47 @@ static void SmokeRtcpFeedback()
         feedbackView.FeedbackMessageType == 15 &&
         feedbackView.FeedbackControlInformation.SequenceEqual(feedbackControlInformation),
         "RTCP generic feedback did not round-trip.");
+}
+
+static void SmokeLibOpus()
+{
+    // Runs only when a libopus build is supplied; no native library is bundled.
+    string? path = Environment.GetEnvironmentVariable("HPD_LIBOPUS_PATH");
+    if (string.IsNullOrEmpty(path))
+    {
+        Console.WriteLine("libopus smoke skipped: HPD_LIBOPUS_PATH is not set.");
+        return;
+    }
+
+    Require(
+        LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = path }, out LibOpusCodecProviderFactory? factory, out string? error),
+        $"libopus did not load: {error}");
+    using (factory)
+    {
+        var format = new EncodedAudioFormat { Encoding = AudioEncoding.Opus, SampleRate = 48000, ChannelCount = 2, RtpClockRate = 48000 };
+        var pcmFormat = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 48000, ChannelCount = 2 };
+        Require(factory!.TryCreateEncoderProvider(pcmFormat, format, new OpusCodecOptions(), out IOpusEncoderProvider encoder), "libopus encoder was not created.");
+        Require(factory.TryCreateDecoderProvider(format, new OpusCodecOptions(), out IOpusDecoderProvider decoder), "libopus decoder was not created.");
+        using (encoder)
+        using (decoder)
+        {
+            byte[] pcm = new byte[960 * 4];
+            for (int i = 0; i < 960; i++)
+            {
+                short value = (short)(Math.Sin(2 * Math.PI * 440 * i / 48000) * 10000);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 4), value);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan((i * 4) + 2), value);
+            }
+
+            byte[] packet = new byte[1500];
+            byte[] decoded = new byte[new OpusCodecOptions().MaxPcmBytes];
+            Require(
+                encoder.Encode(pcm, 960, packet, out int packetLength) == AudioCodecStatus.Success &&
+                decoder.Decode(packet.AsSpan(0, packetLength), DecodeMode.Primary, TimeSpan.FromMilliseconds(20), false, decoded, out int decodedLength) == AudioCodecStatus.Success &&
+                decodedLength == 960 * 4,
+                "libopus did not round-trip a 20 ms stereo frame.");
+        }
+    }
 }
 
 static void SmokeDtlsSrtpHandshake()

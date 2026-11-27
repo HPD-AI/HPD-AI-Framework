@@ -12,8 +12,11 @@ public sealed class OpusCodecOptions
     /// <summary>Gets the maximum encoded Opus packet size accepted by the decoder.</summary>
     public int MaxEncodedBytes { get; init; } = 4096;
 
-    /// <summary>Gets the maximum PCM bytes produced by the decoder.</summary>
-    public int MaxPcmBytes { get; init; } = 8192;
+    /// <summary>
+    /// Gets the maximum PCM bytes produced by the decoder. The default holds the longest Opus
+    /// packet, 120 ms of 48 kHz stereo PCM16 (RFC 6716 section 3.2.5).
+    /// </summary>
+    public int MaxPcmBytes { get; init; } = 23_040;
 }
 
 /// <summary>
