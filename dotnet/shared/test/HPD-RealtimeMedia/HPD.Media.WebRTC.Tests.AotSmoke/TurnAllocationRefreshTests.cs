@@ -44,6 +44,27 @@ public sealed class TurnAllocationRefreshTests
     }
 
     [Fact]
+    public async Task ControlRequests_AcceptSuccessResponsesThatCarryAttributesAndAValidIntegrity()
+    {
+        // coturn adds SOFTWARE, MESSAGE-INTEGRITY, and FINGERPRINT to these responses.
+        await using var server = new FakeTurnServer { Signing = ResponseSigning.Valid };
+        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+
+        Assert.True(await allocation.CreatePermissionAsync(PeerA));
+        Assert.True(await allocation.BindChannelAsync(0x4001, PeerB));
+        Assert.True(await allocation.RefreshAsync(TimeSpan.FromSeconds(600)));
+    }
+
+    [Fact]
+    public async Task ControlRequest_RejectsASuccessResponseWhoseIntegrityDoesNotVerify()
+    {
+        await using var server = new FakeTurnServer { Signing = ResponseSigning.Forged };
+        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+
+        Assert.False(await allocation.CreatePermissionAsync(PeerA));
+    }
+
+    [Fact]
     public async Task ControlRequest_RecomputesTheKeyWhenAnUnauthorizedErrorChangesTheRealm()
     {
         await using var server = new FakeTurnServer();
@@ -204,6 +225,13 @@ public sealed class TurnAllocationRefreshTests
         return allocationEvent.Value.Kind;
     }
 
+    public enum ResponseSigning
+    {
+        None,
+        Valid,
+        Forged
+    }
+
     private sealed class FakeTurnServer : IAsyncDisposable
     {
         public const string Username = "user";
@@ -229,6 +257,9 @@ public sealed class TurnAllocationRefreshTests
         public IPEndPoint EndPoint => (IPEndPoint)socket.LocalEndPoint!;
 
         public uint LifetimeSeconds { get; init; } = 600;
+
+        /// <summary>Gets how control success responses are signed; real servers add SOFTWARE and MESSAGE-INTEGRITY.</summary>
+        public ResponseSigning Signing { get; init; }
 
         public volatile bool Responding = true;
 
@@ -378,7 +409,38 @@ public sealed class TurnAllocationRefreshTests
                 TurnRequestKind.CreatePermission => TurnAllocationMessage.TryWriteCreatePermissionSuccessResponse(response, transactionId, out written),
                 _ => TurnAllocationMessage.TryWriteChannelBindSuccessResponse(response, transactionId, out written)
             };
-            return status == TurnAllocationStatus.Success ? written : 0;
+            if (status != TurnAllocationStatus.Success)
+            {
+                return 0;
+            }
+
+            if (kind != TurnRequestKind.Allocate && Signing != ResponseSigning.None)
+            {
+                byte[] signingKey = Signing == ResponseSigning.Forged
+                    ? TurnAllocationMessage.CreateLongTermCredentialKey(Username, realm, Password + "-forged")
+                    : key;
+                written = AppendSoftwareAndIntegrity(response, written, signingKey);
+            }
+
+            return written;
+        }
+
+        /// <summary>Appends SOFTWARE and MESSAGE-INTEGRITY the way RFC 8489 section 14.5 defines them.</summary>
+        private static int AppendSoftwareAndIntegrity(byte[] message, int length, byte[] key)
+        {
+            byte[] software = Encoding.ASCII.GetBytes("fake-coturn");
+            BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(length), 0x8022);
+            BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(length + 2), (ushort)software.Length);
+            software.CopyTo(message, length + 4);
+            length += 4 + ((software.Length + 3) & ~3);
+
+            int integrityOffset = length;
+            length += 24;
+            BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(2), (ushort)(length - 20));
+            BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(integrityOffset), 0x0008);
+            BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(integrityOffset + 2), 20);
+            System.Security.Cryptography.HMACSHA1.HashData(key, message.AsSpan(0, integrityOffset)).CopyTo(message, integrityOffset + 4);
+            return length;
         }
 
         private static string? ReadNonce(ReadOnlySpan<byte> packet)

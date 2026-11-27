@@ -2805,10 +2805,11 @@ public static class TurnAllocationMessage
             return false;
         }
 
+        // RFC 5389 section 15.4: the HMAC covers the message up to, not including, MESSAGE-INTEGRITY,
+        // with the header length counting through the end of MESSAGE-INTEGRITY.
         int integrityEnd = integrityOffset + 4 + MessageIntegrityValueLength;
-        byte[] copy = packet[..integrityEnd].ToArray();
+        byte[] copy = packet[..integrityOffset].ToArray();
         BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(2), (ushort)(integrityEnd - StunBindingMessage.HeaderLength));
-        copy.AsSpan(integrityOffset + 4, MessageIntegrityValueLength).Clear();
 
         Span<byte> actual = stackalloc byte[MessageIntegrityValueLength];
         if (!HMACSHA1.TryHashData(longTermCredentialKey, copy, actual, out int bytesWritten) ||
@@ -3304,7 +3305,7 @@ public static class TurnAllocationMessage
     public static TurnAllocationStatus TryParseCreatePermissionSuccessResponse(
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId) =>
-        TryParseEmptySuccessResponse(packet, transactionId, CreatePermissionSuccessResponse);
+        TryParseSuccessHeader(packet, transactionId, CreatePermissionSuccessResponse);
 
     /// <summary>Attempts to write an empty TURN Refresh success response.</summary>
     public static TurnAllocationStatus TryWriteRefreshSuccessResponse(
@@ -3317,7 +3318,7 @@ public static class TurnAllocationMessage
     public static TurnAllocationStatus TryParseRefreshSuccessResponse(
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId) =>
-        TryParseEmptySuccessResponse(packet, transactionId, RefreshSuccessResponse);
+        TryParseSuccessHeader(packet, transactionId, RefreshSuccessResponse);
 
     /// <summary>Attempts to write an empty TURN ChannelBind success response.</summary>
     public static TurnAllocationStatus TryWriteChannelBindSuccessResponse(
@@ -3330,7 +3331,7 @@ public static class TurnAllocationMessage
     public static TurnAllocationStatus TryParseChannelBindSuccessResponse(
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId) =>
-        TryParseEmptySuccessResponse(packet, transactionId, ChannelBindSuccessResponse);
+        TryParseSuccessHeader(packet, transactionId, ChannelBindSuccessResponse);
 
     private static ushort GetRequestType(TurnRequestKind request)
     {
@@ -3586,15 +3587,17 @@ public static class TurnAllocationMessage
             return false;
         }
 
+        // RFC 5389 section 15.4: the header length already counts MESSAGE-INTEGRITY, but the HMAC
+        // covers only the bytes before it.
+        int integrityOffset = offset;
         Span<byte> attribute = destination.Slice(offset, 4 + MessageIntegrityValueLength);
         BinaryPrimitives.WriteUInt16BigEndian(attribute, MessageIntegrity);
         BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], MessageIntegrityValueLength);
-        attribute.Slice(4, MessageIntegrityValueLength).Clear();
         offset += 4 + MessageIntegrityValueLength;
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
 
         Span<byte> hash = stackalloc byte[MessageIntegrityValueLength];
-        if (!HMACSHA1.TryHashData(longTermCredentialKey, destination[..offset], hash, out int bytesWritten) ||
+        if (!HMACSHA1.TryHashData(longTermCredentialKey, destination[..integrityOffset], hash, out int bytesWritten) ||
             bytesWritten != MessageIntegrityValueLength)
         {
             return false;
@@ -3711,22 +3714,69 @@ public static class TurnAllocationMessage
         return TurnAllocationStatus.Success;
     }
 
-    private static TurnAllocationStatus TryParseEmptySuccessResponse(
+    /// <summary>
+    /// Parses a success response that needs no attributes. Real servers still add some, such as
+    /// MESSAGE-INTEGRITY, SOFTWARE, LIFETIME, and FINGERPRINT (RFC 8656), so any well-formed
+    /// attributes are accepted; integrity is checked by the caller that holds the key.
+    /// </summary>
+    private static TurnAllocationStatus TryParseSuccessHeader(
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId,
         ushort messageType)
     {
-        if (packet.Length != StunBindingMessage.HeaderLength ||
+        if (packet.Length < StunBindingMessage.HeaderLength ||
             transactionId.Length < StunBindingMessage.TransactionIdLength ||
             BinaryPrimitives.ReadUInt16BigEndian(packet) != messageType ||
-            BinaryPrimitives.ReadUInt16BigEndian(packet[2..]) != 0 ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
             !packet.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId[..StunBindingMessage.TransactionIdLength]))
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
+        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        {
+            return TurnAllocationStatus.InvalidPacket;
+        }
+
+        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
+        while (attributes.Length > 0)
+        {
+            if (!TryReadAttribute(ref attributes, out _, out _))
+            {
+                return TurnAllocationStatus.InvalidPacket;
+            }
+        }
+
         return TurnAllocationStatus.Success;
+    }
+
+    /// <summary>
+    /// Checks a response's MESSAGE-INTEGRITY when it carries one (RFC 8489 section 9.2.4). A response
+    /// without the attribute is accepted, because some servers and test doubles omit it.
+    /// </summary>
+    internal static bool HasValidOrNoMessageIntegrity(ReadOnlySpan<byte> packet, ReadOnlySpan<byte> longTermCredentialKey)
+    {
+        if (packet.Length < StunBindingMessage.HeaderLength)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
+        while (attributes.Length > 0)
+        {
+            if (!TryReadAttribute(ref attributes, out ushort type, out _))
+            {
+                return false;
+            }
+
+            if (type == MessageIntegrity)
+            {
+                return TryVerifyMessageIntegrity(packet, longTermCredentialKey);
+            }
+        }
+
+        return true;
     }
 }
 
@@ -4681,7 +4731,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 ReadOnlySpan<byte> packet = response.AsSpan(0, receivedBytes);
                 if (parseSuccess(packet, transactionId) == TurnAllocationStatus.Success)
                 {
-                    return true;
+                    return TurnAllocationMessage.HasValidOrNoMessageIntegrity(packet, credentials.Key);
                 }
 
                 if (TurnAllocationMessage.TryParseChallengeResponse(packet, transactionId, out TurnAllocationChallenge challenge) is

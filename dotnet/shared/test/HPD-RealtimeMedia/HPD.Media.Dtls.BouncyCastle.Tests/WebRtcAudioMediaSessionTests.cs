@@ -2,6 +2,7 @@
 
 using System.Buffers.Binary;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Audio.Codecs;
@@ -256,6 +257,51 @@ public sealed class WebRtcAudioMediaSessionTests
         }
     }
 
+    [TurnServerFact]
+    public async Task Pcmu_AudioFlowsBothWaysThroughARealTurnRelay()
+    {
+        // The offerer reaches the answerer only through its TURN allocation (ChannelData); the
+        // answerer talks to the relayed address. DTLS, SRTP, and RTP all cross the real server.
+        var codec = Pcmu();
+        UdpTurnRelayAllocation? allocation = null;
+        try
+        {
+            await using Peers peers = await Peers.ConnectAsync(codec, connectPaths: async () =>
+            {
+                allocation = await UdpTurnRelayAllocation.AllocateAsync(TurnServer.Options!, new IPEndPoint(IPAddress.Any, 0));
+                Assert.NotNull(allocation);
+                Socket answererSocket = TurnServer.CreatePeerSocket();
+                IDatagramPath? relayed = await allocation.OpenChannelDataPathAsync(0x4000, (IPEndPoint)answererSocket.LocalEndPoint!);
+                Assert.NotNull(relayed);
+                return [relayed, new UdpDatagramPath(answererSocket, allocation.RelayedEndPoint)];
+            });
+            (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+            await using (offerer)
+            await using (answerer)
+            {
+                const int Frames = 100;
+                Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+                Task backward = StreamTone(answerer.OutboundAudio!, codec, 600, Frames);
+                Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+                Task<short[]> atOfferer = ReceiveSamples(offerer.InboundAudio!, codec, Frames);
+                await Task.WhenAll(forward, backward).WaitAsync(TestTimeout);
+                AssertTone(await atAnswerer, codec.SampleRate, 440, 1300);
+                AssertTone(await atOfferer, codec.SampleRate, 600, 1500);
+                await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
+                await AssertEventually(Frames, () => offerer.ReceivedRtpPackets);
+                Assert.Equal(0, answerer.DroppedRtpPackets);
+                Assert.Equal(0, offerer.DroppedRtpPackets);
+            }
+        }
+        finally
+        {
+            if (allocation is not null)
+            {
+                await allocation.DisposeAsync();
+            }
+        }
+    }
+
     private static async Task AssertAudioFlowsBothWays(Codec codec)
     {
         await using Peers peers = await Peers.ConnectAsync(codec);
@@ -375,7 +421,13 @@ public sealed class WebRtcAudioMediaSessionTests
 
         public WebRtcAudioMediaSessionOptions AnswererOptions { get; private set; } = null!;
 
-        public static async Task<Peers> ConnectAsync(Codec codec, Func<IDatagramPath, IDatagramPath>? wrapAnswererPath = null)
+        /// <param name="connectPaths">
+        /// Produces the offerer's and answerer's paths instead of ICE, for example through a TURN relay.
+        /// </param>
+        public static async Task<Peers> ConnectAsync(
+            Codec codec,
+            Func<IDatagramPath, IDatagramPath>? wrapAnswererPath = null,
+            Func<Task<IDatagramPath[]>>? connectPaths = null)
         {
             var peers = new Peers();
             var offererIce = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
@@ -419,6 +471,32 @@ public sealed class WebRtcAudioMediaSessionTests
                 await offererIce.AddRemoteCandidateAsync(candidate);
             }
 
+            IDatagramPath[] paths;
+            if (connectPaths is not null)
+            {
+                paths = await connectPaths().WaitAsync(TestTimeout);
+            }
+            else
+            {
+                paths = await ConnectIceAsync(offererIce, answererIce);
+            }
+
+            peers.owned.Add(paths[0]);
+            peers.owned.Add(paths[1]);
+
+            // The answer resolved a=setup:actpass to active, so the answerer is the DTLS client.
+            peers.OffererOptions = SessionOptions(
+                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec);
+            IDatagramPath answererPath = wrapAnswererPath?.Invoke(paths[1]) ?? paths[1];
+            peers.AnswererOptions = SessionOptions(
+                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec);
+            return peers;
+        }
+
+        private static async Task<IDatagramPath[]> ConnectIceAsync(
+            PublicHostFullIceDatagramPathFactory offererIce,
+            PublicHostFullIceDatagramPathFactory answererIce)
+        {
             // A selected path answers the peer's checks only while it is read. Real peers start reading at
             // once; here both sides start together later, so whichever side connects first keeps reading
             // until the other has connected too. Otherwise its peer's checks go unanswered and time out.
@@ -444,16 +522,7 @@ public sealed class WebRtcAudioMediaSessionTests
                 await Task.WhenAll(servers);
             }
 
-            peers.owned.Add(paths[0]);
-            peers.owned.Add(paths[1]);
-
-            // The answer resolved a=setup:actpass to active, so the answerer is the DTLS client.
-            peers.OffererOptions = SessionOptions(
-                paths[0], offererCertificate, DtlsRole.Server, offererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, offererMap!, codec);
-            IDatagramPath answererPath = wrapAnswererPath?.Invoke(paths[1]) ?? paths[1];
-            peers.AnswererOptions = SessionOptions(
-                answererPath, answererCertificate, DtlsRole.Client, answererGeneration.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value, answererMap!, codec);
-            return peers;
+            return paths;
         }
 
         private static async Task<IDatagramPath> ConnectAndServeAsync(
@@ -723,5 +792,49 @@ internal static class OpusLibrary
             "/usr/lib/x86_64-linux-gnu/libopus.so.0",
             "/usr/lib/aarch64-linux-gnu/libopus.so.0"
         }.FirstOrDefault(File.Exists);
+    }
+}
+
+/// <summary>Runs only when a real TURN server is configured through HPD_TURN_* variables.</summary>
+public sealed class TurnServerFactAttribute : FactAttribute
+{
+    public TurnServerFactAttribute()
+    {
+        if (TurnServer.Options is null)
+        {
+            Skip = "No TURN server; set HPD_TURN_URL, HPD_TURN_USERNAME, and HPD_TURN_PASSWORD.";
+        }
+    }
+}
+
+internal static class TurnServer
+{
+    public static readonly IceServerOptions? Options = Load();
+
+    /// <summary>A UDP socket bound to the local address that routes to the TURN server.</summary>
+    public static Socket CreatePeerSocket()
+    {
+        string[] hostPort = Options!.Uri.AbsolutePath.Split(':');
+        IPAddress serverAddress = Dns.GetHostAddresses(hostPort[0])[0];
+        using var probe = new Socket(serverAddress.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        probe.Connect(new IPEndPoint(serverAddress, int.Parse(hostPort[1])));
+        IPAddress local = ((IPEndPoint)probe.LocalEndPoint!).Address;
+
+        var socket = new Socket(serverAddress.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        socket.Bind(new IPEndPoint(local, 0));
+        return socket;
+    }
+
+    private static IceServerOptions? Load()
+    {
+        string? url = Environment.GetEnvironmentVariable("HPD_TURN_URL");
+        string? username = Environment.GetEnvironmentVariable("HPD_TURN_USERNAME");
+        string? password = Environment.GetEnvironmentVariable("HPD_TURN_PASSWORD");
+        if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
+        {
+            return null;
+        }
+
+        return new IceServerOptions { Uri = new Uri(url), Username = username, Credential = password };
     }
 }
