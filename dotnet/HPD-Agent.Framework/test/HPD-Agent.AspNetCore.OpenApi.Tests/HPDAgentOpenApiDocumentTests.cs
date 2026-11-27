@@ -328,7 +328,7 @@ public sealed class HPDAgentOpenApiDocumentTests
                 services.AddHPD(hpd =>
                     hpd.UseProviderComposition(ProviderComposition.Create([])));
                 services.AddHPDAgentEvaluations();
-                services.AddHPDAgentHost("full-feature");
+                services.AddHPDAgent("full-feature", new AgentConfig { Name = "full-feature" });
             })
             .Configure(app =>
             {
@@ -336,7 +336,7 @@ public sealed class HPDAgentOpenApiDocumentTests
                 app.UseEndpoints(endpoints =>
                 {
                     endpoints.MapHPDAgentOpenApi();
-                    endpoints.MapGroup("").MapHPDAgentHostApi("full-feature");
+                    endpoints.MapGroup("").MapHPDAgent("full-feature");
                     endpoints.MapHPDAgentEvaluationApi();
                 });
             });

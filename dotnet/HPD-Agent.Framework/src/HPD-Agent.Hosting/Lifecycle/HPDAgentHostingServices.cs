@@ -23,7 +23,7 @@ public sealed record HPDAgentHostingServices(
 /// <remarks>
 /// This provider is the public customization contract for changing behavior behind
 /// built-in HPD Agent routes. Endpoint mapping calls this provider for both
-/// <c>MapHPDAgentHostApi()</c> and <c>MapHPDAgentHostApi(name)</c>.
+/// <c>MapHPDAgent()</c> and <c>MapHPDAgent(name)</c>.
 /// </remarks>
 public interface IHPDAgentHostingServicesProvider
 {

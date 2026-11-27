@@ -6,47 +6,43 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentSessionService : IAgentSessionService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
-    private readonly string _defaultAgentId;
+    private readonly HPDAgentHost _host;
 
-    /// <summary>Creates session lifecycle services with a stable default agent.</summary>
-    public AgentSessionService(
-        SessionManager sessionManager,
-        AgentManager agentManager,
-        string defaultAgentId = "default")
+    public AgentSessionService(HPDAgentHost host)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAgentId);
-        _defaultAgentId = defaultAgentId;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
+
+    private ISessionStore Store => _host.Store;
 
     public async Task<SessionDto> CreateSessionAsync(
         CreateSessionRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var agentId = request?.AgentId ?? _defaultAgentId;
-        if (!await _agentManager.CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+        var agent = _host.Agent;
+        if (request?.AgentId is { Length: > 0 } agentId &&
+            await agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
             throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
 
-        var (sessionId, _) = await _sessionManager.CreateSessionAsync(
-            agentId,
-            request?.SessionId,
-            request?.Metadata,
-            cancellationToken);
-
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken)
-            ?? throw new InvalidOperationException($"Session '{sessionId}' not found after creation.");
-
-        return ToDto(session);
+        var sessionId = string.IsNullOrWhiteSpace(request?.SessionId) ? Guid.NewGuid().ToString() : request!.SessionId!;
+        var created = new Session(sessionId) { Store = Store };
+        var main = created.CreateThread(request?.AgentId is { Length: > 0 } requested ? requested : agent.AgentId, "main");
+        main.Name = "main";
+        if (request?.Metadata is { } metadata)
+        {
+            foreach (var (key, value) in metadata)
+                created.AddMetadata(key, value);
+        }
+        await Store.SaveSessionAsync(created, cancellationToken).ConfigureAwait(false);
+        await Store.SaveInitialThreadAsync(sessionId, main, cancellationToken).ConfigureAwait(false);
+        return ToDto(created);
     }
 
     public async Task<IReadOnlyList<SessionDto>> SearchSessionsAsync(
         SearchSessionsRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await _sessionManager.Store.SearchSessionsAsync(new SessionSearch
+        var sessions = await Store.SearchSessionsAsync(new SessionSearch
         {
             Metadata = request?.Metadata is null
                 ? new(StringComparer.Ordinal)
@@ -63,7 +59,7 @@ public sealed class AgentSessionService : IAgentSessionService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
+        var session = await Store.LoadSessionAsync(sessionId, cancellationToken);
         return session == null ? null : ToDto(session);
     }
 
@@ -75,7 +71,7 @@ public sealed class AgentSessionService : IAgentSessionService
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(request);
 
-        var session = await _sessionManager.Store.UpdateSessionAsync(
+        var session = await Store.UpdateSessionAsync(
             sessionId,
             // JSON "metadata": null binds to null despite the non-nullable contract; treat it as no change.
             request.Metadata ?? new Dictionary<string, object?>(),
@@ -88,13 +84,9 @@ public sealed class AgentSessionService : IAgentSessionService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
-        if (session == null)
+        if (await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
             return false;
-
-        await _sessionManager.Store.DeleteSessionAsync(sessionId, cancellationToken);
-        _sessionManager.RemoveSession(sessionId);
+        await _host.Agent.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
         return true;
     }
 

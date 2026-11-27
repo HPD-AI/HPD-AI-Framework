@@ -15,13 +15,11 @@ public sealed class HostedRuntimeExecutionIntegrationTests
     {
         HostedIsolationMiddleware.Reset();
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        using var sessions = new TestSessionManager(store);
-        await using var agents = new TestAgentManager(new InMemoryAgentStore(), store);
-        var service = new AgentStreamingService(sessions, agents);
-        var definition = await agents.CreateDefinitionAsync(
-            new AgentConfig { Name = "hosted-isolation" });
-        var first = await sessions.CreateSessionAsync(definition.Id, "hosted-first");
-        var second = await sessions.CreateSessionAsync(definition.Id, "hosted-second");
+        await using var host = new HPDAgentHost(await BuildAgentAsync("hosted-isolation", store));
+        var service = new AgentStreamingService(host);
+        var definition = (Id: host.Agent.AgentId, Name: "hosted-isolation");
+        var first = (sessionId: await host.Agent.CreateSessionAsync("hosted-first"), threadId: "main");
+        var second = (sessionId: await host.Agent.CreateSessionAsync("hosted-second"), threadId: "main");
 
         var submissionsTask = Task.WhenAll(
             service.SubmitInputAsync(definition.Id, first.sessionId, first.threadId, Input("first")),
@@ -53,22 +51,15 @@ public sealed class HostedRuntimeExecutionIntegrationTests
             await Task.Delay(10, timeout.Token);
     }
 
-    private sealed class TestSessionManager(ISessionStore store) : SessionManager(store);
+    private static Task<Agent> BuildAgentAsync(string agentId, ISessionStore sessions) =>
+        new AgentBuilder(CreateConfig(agentId, new HostedHarnessClient()))
+            .WithAgentId(agentId)
+            .WithSessionStore(sessions)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .WithToolHarness<HostedIsolationHarness>()
+            .BuildAsync();
 
-    private sealed class TestAgentManager(IAgentStore definitions, ISessionStore sessions)
-        : AgentManager(definitions)
-    {
-        private readonly HostedHarnessClient _client = new();
-
-        protected override Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct) =>
-            new AgentBuilder(CreateConfig(agentId, _client))
-                .WithAgentId(agentId)
-                .WithSessionStore(sessions)
-                .WithEventComposition(CoreAgentEventComposition.Instance)
-                .WithToolHarness<HostedIsolationHarness>()
-                .BuildAsync(ct);
-
-        private static AgentConfig CreateConfig(string agentId, IChatClient client)
+    private static AgentConfig CreateConfig(string agentId, IChatClient client)
         {
             var config = new AgentConfig
             {
@@ -82,9 +73,6 @@ public sealed class HostedRuntimeExecutionIntegrationTests
                 "test.adapter");
             return config;
         }
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(30);
-    }
 
     private sealed class HostedHarnessClient : IChatClient
     {

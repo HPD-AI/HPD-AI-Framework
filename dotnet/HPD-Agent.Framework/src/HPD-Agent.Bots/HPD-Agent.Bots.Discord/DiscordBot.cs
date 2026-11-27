@@ -53,8 +53,7 @@ public record DiscordUserInfo(
 [HpdSocketTransport(typeof(DiscordGatewayService), ConfigProperty = nameof(DiscordBotConfig.GatewayToken))]
 public partial class DiscordBot(
     IOptions<DiscordBotConfig> options,
-    SessionManager? sessionManager = null,
-    AgentManager? agentManager = null,
+    HPDAgentHost? host = null,
     PlatformSessionMapper? sessionMapper = null,
     DiscordApiClient? api = null,
     IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
@@ -332,7 +331,7 @@ public partial class DiscordBot(
         string? sourceMessageId,
         CancellationToken ct)
     {
-        if (sessionManager is null || agentManager is null || api is null)
+        if (host is null || api is null)
             return;
 
         try
@@ -344,7 +343,7 @@ public partial class DiscordBot(
                 InteractionToken: interactionToken,
                 SourceMessageId: sourceMessageId);
 
-            var runner = new BotStreamingRunner(sessionManager, agentManager);
+            var runner = new BotStreamingRunner(host);
             var streaming = ResolveStreamingOptions();
             await runner.RunAsync(
                 new BotStreamingRequest<DiscordStreamContext>(

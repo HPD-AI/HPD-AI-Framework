@@ -26,7 +26,7 @@ public class SlackBotRegistrationTests
     /// Satisfies all mandatory prerequisites:
     ///   • <see cref="IConfiguration"/>   — required by <see cref="ChainedSecretResolver"/>
     ///   • <see cref="IHttpClientFactory"/> — required by <see cref="SlackApiClient"/>
-    ///   • <see cref="SessionManager"/> + <see cref="AgentManager"/> — required by <see cref="SlackBot"/> and <see cref="PlatformSessionMapper"/>
+    ///   • <see cref="HPDAgentHost"/> — required by <see cref="SlackBot"/> and <see cref="PlatformSessionMapper"/>
     /// </summary>
     private static ServiceProvider BuildProvider(
         Action<IServiceCollection>? extra = null,
@@ -48,11 +48,8 @@ public class SlackBotRegistrationTests
         // IHttpClientFactory: SlackApiClient and SlackUserCache depend on named/typed HTTP clients.
         services.AddHttpClient();
 
-        // SessionManager and AgentManager are abstract — register test doubles to satisfy DI.
-        services.AddSingleton<SessionManager>(
-            new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)));
-        services.AddSingleton<AgentManager>(
-            new TestAgentManager(new InMemoryAgentStore()));
+        // Register an unstarted host to satisfy DI.
+        services.AddSingleton(TestHosts.Unstarted());
 
         // Allow individual tests to pre-register services before AddSlackBot runs.
         extra?.Invoke(services);
@@ -236,8 +233,7 @@ public class SlackBotRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddHttpClient();
-        services.AddSingleton<SessionManager>(new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)));
-        services.AddSingleton<AgentManager>(new TestAgentManager(new InMemoryAgentStore()));
+        services.AddSingleton(TestHosts.Unstarted());
 
         services.AddSlackBot(c =>
         {

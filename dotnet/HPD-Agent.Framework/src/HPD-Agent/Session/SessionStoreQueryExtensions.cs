@@ -134,7 +134,7 @@ public static class SessionStoreQueryExtensions
         }, cancellationToken);
     }
 
-    private static async Task<T> WithSessionLockAsync<T>(
+    internal static async Task<T> WithSessionLockAsync<T>(
         ISessionStore store,
         string sessionId,
         Func<Task<T>> action,

@@ -21,6 +21,15 @@ public sealed record AgentDefinitionInfo(
     AgentConfig Config,
     string? Owner = null)
 {
+    /// <summary>When a stored definition was created; null for code definitions.</summary>
+    public DateTime? CreatedAt { get; init; }
+
+    /// <summary>When a stored definition was last saved; null for code definitions.</summary>
+    public DateTime? UpdatedAt { get; init; }
+
+    /// <summary>A stored definition's metadata; null for code definitions.</summary>
+    public Dictionary<string, object>? Metadata { get; init; }
+
     /// <summary>Whether the definition can be updated or deleted through <see cref="AgentDefinitions"/>.</summary>
     public bool IsEditable => Source == AgentDefinitionSource.Stored;
 }
@@ -47,7 +56,7 @@ public sealed class AgentDefinitions
             if (reserved.Contains(id))
                 continue;
             if (await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false) is { } agent)
-                stored.Add(new AgentDefinitionInfo(id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(agent.Config)));
+                stored.Add(Stored(agent));
         }
         return code.Concat(stored.OrderBy(definition => definition.Id, StringComparer.Ordinal)).ToList();
     }
@@ -59,7 +68,7 @@ public sealed class AgentDefinitions
         if (CodeDefinitions().FirstOrDefault(definition => definition.Id == id) is { } code)
             return code;
         return await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false) is { } stored
-            ? new AgentDefinitionInfo(id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(stored.Config))
+            ? Stored(stored)
             : null;
     }
 
@@ -70,6 +79,7 @@ public sealed class AgentDefinitions
     public async Task<AgentDefinitionInfo> CreateAsync(
         string id,
         AgentConfig config,
+        Dictionary<string, object>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -78,25 +88,38 @@ public sealed class AgentDefinitions
         if (await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false) is not null)
             throw new InvalidOperationException($"definition_exists: agent definition '{id}' already exists.");
 
-        var snapshot = AgentConfigSnapshot.Create(config);
         var now = DateTime.UtcNow;
-        await _catalog.Store.SaveAsync(new StoredAgent
+        var created = new StoredAgent
         {
             Id = id,
-            Config = snapshot,
+            Config = AgentConfigSnapshot.Create(config),
             CreatedAt = now,
-            UpdatedAt = now
-        }, cancellationToken).ConfigureAwait(false);
+            UpdatedAt = now,
+            Metadata = metadata is null ? null : new Dictionary<string, object>(metadata)
+        };
+        await _catalog.Store.SaveAsync(created, cancellationToken).ConfigureAwait(false);
         _catalog.Retire(id);
-        return new AgentDefinitionInfo(id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(snapshot));
+        return Stored(created);
     }
 
     /// <summary>Replaces a stored definition. The next run of the id builds from the new definition.</summary>
+    /// <param name="id">The stored definition's id.</param>
+    /// <param name="config">The new definition.</param>
+    /// <param name="metadata">The metadata to store; null keeps the current metadata unless <paramref name="replaceMetadata"/>.</param>
+    /// <param name="replaceMetadata">Store <paramref name="metadata"/> even when it is null.</param>
+    /// <param name="expected">
+    /// The definition as last read. When given, the update applies only if the stored definition is unchanged;
+    /// otherwise <see cref="AgentStoreConcurrencyException"/> is thrown.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the update.</param>
     /// <exception cref="InvalidOperationException"><c>definition_id_reserved</c> for a code-owned id.</exception>
     /// <exception cref="KeyNotFoundException">The store has no definition with this id.</exception>
     public async Task<AgentDefinitionInfo> UpdateAsync(
         string id,
         AgentConfig config,
+        Dictionary<string, object>? metadata = null,
+        bool replaceMetadata = false,
+        AgentDefinitionInfo? expected = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -105,17 +128,35 @@ public sealed class AgentDefinitions
         var existing = await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Agent definition '{id}' was not found.");
 
-        var snapshot = AgentConfigSnapshot.Create(config);
-        await _catalog.Store.SaveAsync(new StoredAgent
+        var updated = new StoredAgent
         {
             Id = id,
-            Config = snapshot,
+            Config = AgentConfigSnapshot.Create(config),
             CreatedAt = existing.CreatedAt,
             UpdatedAt = DateTime.UtcNow,
-            Metadata = existing.Metadata
-        }, cancellationToken).ConfigureAwait(false);
+            Metadata = replaceMetadata || metadata is not null
+                ? metadata is null ? null : new Dictionary<string, object>(metadata)
+                : existing.Metadata
+        };
+        if (expected is null)
+        {
+            await _catalog.Store.SaveAsync(updated, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var expectedStored = new StoredAgent
+            {
+                Id = id,
+                Config = expected.Config,
+                CreatedAt = expected.CreatedAt ?? existing.CreatedAt,
+                UpdatedAt = expected.UpdatedAt ?? existing.UpdatedAt,
+                Metadata = expected.Metadata
+            };
+            if (!await _catalog.Store.SaveIfUnchangedAsync(updated, expectedStored, cancellationToken).ConfigureAwait(false))
+                throw new AgentStoreConcurrencyException(id);
+        }
         _catalog.Retire(id);
-        return new AgentDefinitionInfo(id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(snapshot));
+        return Stored(updated);
     }
 
     /// <summary>Deletes a stored definition. Returns false when the store has no definition with this id.</summary>
@@ -130,6 +171,14 @@ public sealed class AgentDefinitions
         _catalog.Retire(id);
         return true;
     }
+
+    private static AgentDefinitionInfo Stored(StoredAgent agent) =>
+        new(agent.Id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(agent.Config))
+        {
+            CreatedAt = agent.CreatedAt,
+            UpdatedAt = agent.UpdatedAt,
+            Metadata = agent.Metadata is null ? null : new Dictionary<string, object>(agent.Metadata)
+        };
 
     private IEnumerable<AgentDefinitionInfo> CodeDefinitions()
     {

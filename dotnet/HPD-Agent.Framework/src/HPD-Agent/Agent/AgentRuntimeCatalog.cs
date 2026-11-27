@@ -68,6 +68,23 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
 
     internal IAgentStore Store => _store;
 
+    /// <summary>The default agent and every agent built so far, including retired ones still finishing work.</summary>
+    internal IEnumerable<Agent> LiveAgents
+    {
+        get
+        {
+            if (_defaultAgent is { } root)
+                yield return root;
+            List<Lazy<Task<Agent>>> built;
+            lock (_retired) built = [.. _instances.Values, .. _retired];
+            foreach (var lazy in built)
+            {
+                if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully)
+                    yield return lazy.Value.Result;
+            }
+        }
+    }
+
     /// <summary>
     /// Drops the cached instance for <paramref name="agentId"/> so the next run builds from the current
     /// definition. Runs already admitted keep the retired instance; it is disposed with the runtime.

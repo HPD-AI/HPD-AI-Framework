@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using HPD.Agent.AspNetCore;
-using HPD.Agent.Hosting.Configuration;
 
 namespace HPD.Agent.AspNetCore.Tests.Integration;
 
@@ -36,19 +35,18 @@ public class RecursiveDeleteEnabledFactory : IDisposable
             {
                 services.AddRouting();
                 services.AddSingleton(_fakeChatClient);
-                services.AddSingleton<IAgentFactory, TestWebApplicationAgentFactory>();
-                services.AddTestApplicationCompositions().AddHPDAgentHost("test-agent", options =>
-                {
-                    options.SessionStorePath = Path.Combine(Path.GetTempPath(), $"hpd-recursive-{Guid.NewGuid()}");
-                    options.AllowRecursiveThreadDelete = true;
-                });
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                    "test-agent",
+                    TestAgentDefinitions.Create("test-agent"),
+                    agent => agent.WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-recursive-{Guid.NewGuid()}")),
+                    new HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions { AllowRecursiveThreadDelete = true });
             })
             .Configure(app =>
             {
                 app.UseRouting();
                 app.UseEndpoints(endpoints =>
                 {
-                    endpoints.MapGroup("").MapHPDAgentHostApi("test-agent");
+                    endpoints.MapGroup("").MapHPDAgent("test-agent");
                 });
             });
 

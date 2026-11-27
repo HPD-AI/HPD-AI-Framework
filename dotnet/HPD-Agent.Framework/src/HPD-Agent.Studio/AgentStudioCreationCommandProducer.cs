@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using HPD.AI.Platform.Studio;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Serialization;
@@ -104,7 +103,7 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
         string configChecksum = Hash(canonicalConfig);
         string receiptChecksum = Hash(string.Join('\n', AgentStudioCreationContracts.CreateAgent,
             request.RequestIdentity, request.PreviewChecksum, created.Value.Id, configChecksum,
-            created.Value.UpdatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)));
+            created.Value.UpdatedAt.GetValueOrDefault().ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)));
         return Result("execute", request.PreviewChecksum, null, receiptChecksum,
             created.Value.Id, created.Value.Name, configChecksum, true);
     }
@@ -131,8 +130,8 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
             return null;
         }
         if (config is null) return null;
-        HPDAgentHostOptions? host = services.GetService<IOptions<HPDAgentHostOptions>>()?.Value;
-        return AgentConfigValidator.Validate(config, host?.ValidationLimits).Count == 0 ? config : null;
+        HPDAgentHost? host = services.GetService<HPDAgentHost>();
+        return AgentConfigValidator.Validate(config, host?.Options.ValidationLimits).Count == 0 ? config : null;
     }
 
     private static bool TargetMatches(ApplicationTarget target, StudioProducerInvocation invocation) =>

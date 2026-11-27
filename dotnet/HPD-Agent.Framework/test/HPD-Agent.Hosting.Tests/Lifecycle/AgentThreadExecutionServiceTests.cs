@@ -8,22 +8,16 @@ namespace HPD.Agent.Hosting.Tests.Lifecycle;
 public class AgentThreadExecutionServiceTests : IDisposable
 {
     private readonly InMemorySessionStore _store = new(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-    private readonly TestSessionManager _manager;
-    private readonly TestAgentManager _agentManager;
+    private readonly HPDAgentHost _host;
     private readonly AgentThreadExecutionService _service;
 
     public AgentThreadExecutionServiceTests()
     {
-        _manager = new TestSessionManager(_store);
-        _agentManager = new TestAgentManager();
-        _service = new AgentThreadExecutionService(_manager, _agentManager);
+        _host = HPD.Agent.Hosting.Tests.Infrastructure.TestHosting.Create(_store, agentId: "agent-1");
+        _service = new AgentThreadExecutionService(_host);
     }
 
-    public void Dispose()
-    {
-        _manager.Dispose();
-        _agentManager.DisposeAsync().AsTask().GetAwaiter().GetResult();
-    }
+    public void Dispose() => _host.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     [Fact]
     public async Task ListExecutionsAsync_ProjectsExecutionLifecycleAndUnifiedOperations()
@@ -125,19 +119,4 @@ public class AgentThreadExecutionServiceTests : IDisposable
         SessionId = "session-1",
         ThreadId = "main"
     };
-
-    private sealed class TestSessionManager : SessionManager
-    {
-        public TestSessionManager(ISessionStore store) : base(store) { }
-    }
-
-    private sealed class TestAgentManager : AgentManager
-    {
-        public TestAgentManager() : base(new InMemoryAgentStore()) { }
-
-        protected override Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct) =>
-            throw new NotSupportedException("This projection test does not resolve a runtime agent.");
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(30);
-    }
 }

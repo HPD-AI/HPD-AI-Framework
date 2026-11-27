@@ -85,7 +85,20 @@ public sealed partial class Agent : IAsyncDisposable
     private AgentOperationNotificationDispatcher? _runtimeNotificationDispatcher;
     private bool _runtimeStarting;
     private bool _runtimeStopping;
-    private ActiveRuntimeInput? _activeRuntimeInput;
+    // One active input per thread: different threads run concurrently, one thread runs one input at a time.
+    private readonly Dictionary<(string SessionId, string ThreadId), ActiveRuntimeInput> _activeRuntimeInputs = new();
+
+    private static (string SessionId, string ThreadId) RuntimeThreadOf(AgentInputEvent input) =>
+        (input.SessionId ?? string.Empty, input.ThreadId ?? string.Empty);
+
+    // Callers hold _runtimeLock.
+    private ActiveRuntimeInput? ActiveInputFor(string? sessionId, string? threadId) =>
+        _activeRuntimeInputs.GetValueOrDefault((sessionId ?? string.Empty, threadId ?? string.Empty));
+
+    // Callers hold _runtimeLock.
+    private ActiveRuntimeInput? ActiveInputForExecution(string threadExecutionId) =>
+        _activeRuntimeInputs.Values.FirstOrDefault(active =>
+            string.Equals(active.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal));
     private readonly Dictionary<AgentInputEvent, TaskCompletionSource<AgentRuntimeInputOutcome>> _runtimeInputCompletions =
         new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<AgentInputEvent> _cancelledRuntimeInputs =
@@ -194,7 +207,7 @@ public sealed partial class Agent : IAsyncDisposable
 
         lock (_runtimeLock)
         {
-            if (!ReferenceEquals(_activeRuntimeInput, activeInput))
+            if (!ReferenceEquals(ActiveInputFor(activeInput.Input.SessionId, activeInput.Input.ThreadId), activeInput))
                 return true;
 
             activeInput.State = ActiveRuntimeInputState.Finishing;
@@ -222,6 +235,9 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>The catalog of agents this runtime runs; owned by the agent the user built.</summary>
     internal AgentRuntimeCatalog? RuntimeCatalog { get; set; }
     internal bool OwnsRuntimeCatalog { get; set; }
+
+    /// <summary>The content store this runtime uses for uploads, artifacts, and archived event content.</summary>
+    internal IContentStore? ContentStore => _contentStore;
 
     /// <summary>
     /// The agent definitions this runtime can run: code-owned definitions (this agent and harness
@@ -666,6 +682,20 @@ public sealed partial class Agent : IAsyncDisposable
 
     /// <summary>Gets the currently published complete capability epoch.</summary>
     public long CapabilityEpoch => _capabilityCatalog?.CurrentEpoch ?? -1;
+
+    /// <summary>Inspects the capabilities of <paramref name="agentId"/>, any agent this runtime can run.</summary>
+    /// <param name="agentId">A code-owned or stored definition this runtime knows.</param>
+    /// <param name="cancellationToken">Cancels building the agent and projecting its capabilities.</param>
+    public async ValueTask<AgentCapabilityInspectionSnapshot> InspectCapabilitiesAsync(
+        string agentId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        if (string.Equals(agentId, AgentId, StringComparison.Ordinal) || RuntimeCatalog is not { } catalog)
+            return await InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+        var agent = await catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return await agent.InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Projects the exact currently published capability graph without creating another catalog or store.</summary>
     /// <param name="cancellationToken">Cancels deferred source loading and projection.</param>
@@ -1172,7 +1202,15 @@ public sealed partial class Agent : IAsyncDisposable
 
     private AgentEvent EnrichOutputEvent(AgentEvent evt)
     {
-        var threadExecutionId = _activeRuntimeInput?.ThreadExecutionId;
+        string? threadExecutionId = null;
+        if (evt.ThreadExecutionId is null)
+        {
+            lock (_runtimeLock)
+            {
+                threadExecutionId = (ActiveInputFor(evt.SessionId, evt.ThreadId)
+                    ?? (_activeRuntimeInputs.Count == 1 ? _activeRuntimeInputs.Values.First() : null))?.ThreadExecutionId;
+            }
+        }
         return evt with
         {
             Metadata = evt.Metadata ?? AgentMetadata,
@@ -1683,7 +1721,7 @@ public sealed partial class Agent : IAsyncDisposable
         AgentInputResult.Control result;
         lock (_runtimeLock)
         {
-            var activeInput = _activeRuntimeInput;
+            var activeInput = ActiveInputForExecution(threadExecutionId);
             if (activeInput is null)
                 result = new AgentInputResult.Control(AgentInputDisposition.NoActiveExecution, threadExecutionId);
             else if (!string.Equals(activeInput.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
@@ -1716,7 +1754,7 @@ public sealed partial class Agent : IAsyncDisposable
         var startOrdinaryTurn = false;
         lock (_runtimeLock)
         {
-            var activeInput = _activeRuntimeInput;
+            var activeInput = ActiveInputFor(steering.SessionId, steering.ThreadId);
             if (activeInput is null)
             {
                 if (string.IsNullOrWhiteSpace(steering.ThreadExecutionId))
@@ -1762,7 +1800,7 @@ public sealed partial class Agent : IAsyncDisposable
             admitted,
             tryCommitToActiveTurn: () =>
             {
-                var activeInput = _activeRuntimeInput;
+                var activeInput = ActiveInputFor(admitted.SessionId, admitted.ThreadId);
                 if (activeInput is null ||
                     activeInput.State != ActiveRuntimeInputState.Accepting ||
                     activeInput.Input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent) ||
@@ -1787,7 +1825,7 @@ public sealed partial class Agent : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(input.ThreadExecutionId))
             return input;
         lock (_runtimeLock)
-            return input with { ThreadExecutionId = _activeRuntimeInput?.ThreadExecutionId };
+            return input with { ThreadExecutionId = ActiveInputFor(input.SessionId, input.ThreadId)?.ThreadExecutionId };
     }
 
     private async Task<AgentTurnResult> RunMessagesInputAsync(
@@ -2218,6 +2256,9 @@ public sealed partial class Agent : IAsyncDisposable
         HPD.Events.IEventCoordinator eventCoordinator,
         CancellationToken cancellationToken)
     {
+        // Each thread's inputs run in order; different threads run concurrently.
+        var threadTails = new Dictionary<(string SessionId, string ThreadId), Task>();
+        var running = new List<Task>();
         try
         {
             await foreach (var input in reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
@@ -2228,64 +2269,14 @@ public sealed partial class Agent : IAsyncDisposable
                         continue;
                 }
 
-                using var activeInputCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var activeInput = new ActiveRuntimeInput(input, activeInputCts);
-                AgentInputResult result = new AgentInputResult.Completed(
-                    AgentTurnResult.Empty,
-                    input.ThreadExecutionId);
-                Exception? runError = null;
-                var runCancelled = false;
-                lock (_runtimeLock)
-                {
-                    if (_activeRuntimeInput is not null)
-                        throw new InvalidOperationException("The single-reader runtime already has an active input.");
-                    _activeRuntimeInput = activeInput;
-                }
-
-                try
-                {
-                    var registration = _inputDispatcher.GetRegistration(input.GetType());
-                    var inputResult = await ExecuteCoordinatedInputAsync(
-                            input,
-                            registration,
-                            eventCoordinator,
-                            activeInput,
-                            activeInputCts.Token)
-                        .ConfigureAwait(false);
-                    result = inputResult;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    // Runtime shutdown interrupted this input; its caller observes cancellation.
-                    runCancelled = true;
-                    throw;
-                }
-                catch (OperationCanceledException) when (activeInputCts.IsCancellationRequested)
-                {
-                    runCancelled = true;
-                    // The active input was interrupted; keep the runtime loop alive.
-                }
-                catch (Exception ex)
-                {
-                    runError = ex;
-                    _agentLogger?.LogError(ex,
-                        "Agent runtime loop failed processing input event {EventType}",
-                        input.GetType().Name);
-                }
-                finally
-                {
-                    lock (_runtimeLock)
-                    {
-                        activeInput.State = ActiveRuntimeInputState.Finished;
-                        activeInput.Continuations.Writer.TryComplete(runError);
-                        if (ReferenceEquals(_activeRuntimeInput, activeInput))
-                            _activeRuntimeInput = null;
-                        if (_runtimeInputCompletions.Remove(input, out var completion))
-                        {
-                            completion.TrySetResult(new AgentRuntimeInputOutcome(result, runCancelled, runError));
-                        }
-                    }
-                }
+                var thread = RuntimeThreadOf(input);
+                var previous = threadTails.GetValueOrDefault(thread) ?? Task.CompletedTask;
+                var next = RunAfterAsync(previous, input, eventCoordinator, cancellationToken);
+                threadTails[thread] = next;
+                running.RemoveAll(static task => task.IsCompleted);
+                running.Add(next);
+                foreach (var idle in threadTails.Where(static entry => entry.Value.IsCompleted).Select(static entry => entry.Key).ToList())
+                    threadTails.Remove(idle);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -2294,7 +2285,92 @@ public sealed partial class Agent : IAsyncDisposable
         }
         finally
         {
+            try { await Task.WhenAll(running).ConfigureAwait(false); }
+            catch (Exception) { /* Each input reports its own outcome. */ }
             CompleteAbandonedRuntimeInputs();
+        }
+    }
+
+    private async Task RunAfterAsync(
+        Task previous,
+        AgentInputEvent input,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        try { await previous.ConfigureAwait(false); }
+        catch (Exception) { /* The previous input reported its own outcome. */ }
+        if (cancellationToken.IsCancellationRequested)
+            return;
+        lock (_runtimeLock)
+        {
+            if (_cancelledRuntimeInputs.Remove(input))
+                return;
+        }
+        await ProcessRuntimeInputAsync(input, eventCoordinator, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ProcessRuntimeInputAsync(
+        AgentInputEvent input,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        using var activeInputCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var activeInput = new ActiveRuntimeInput(input, activeInputCts);
+        AgentInputResult result = new AgentInputResult.Completed(
+            AgentTurnResult.Empty,
+            input.ThreadExecutionId);
+        Exception? runError = null;
+        var runCancelled = false;
+        lock (_runtimeLock)
+        {
+            if (!_activeRuntimeInputs.TryAdd(RuntimeThreadOf(input), activeInput))
+                throw new InvalidOperationException("The thread already has an active runtime input.");
+        }
+
+        try
+        {
+            var registration = _inputDispatcher.GetRegistration(input.GetType());
+            var inputResult = await ExecuteCoordinatedInputAsync(
+                    input,
+                    registration,
+                    eventCoordinator,
+                    activeInput,
+                    activeInputCts.Token)
+                .ConfigureAwait(false);
+            result = inputResult;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Runtime shutdown interrupted this input; its caller observes cancellation.
+            runCancelled = true;
+            throw;
+        }
+        catch (OperationCanceledException) when (activeInputCts.IsCancellationRequested)
+        {
+            runCancelled = true;
+            // The active input was interrupted; keep the runtime loop alive.
+        }
+        catch (Exception ex)
+        {
+            runError = ex;
+            _agentLogger?.LogError(ex,
+                "Agent runtime loop failed processing input event {EventType}",
+                input.GetType().Name);
+        }
+        finally
+        {
+            lock (_runtimeLock)
+            {
+                activeInput.State = ActiveRuntimeInputState.Finished;
+                activeInput.Continuations.Writer.TryComplete(runError);
+                if (_activeRuntimeInputs.TryGetValue(RuntimeThreadOf(input), out var current) &&
+                    ReferenceEquals(current, activeInput))
+                    _activeRuntimeInputs.Remove(RuntimeThreadOf(input));
+                if (_runtimeInputCompletions.Remove(input, out var completion))
+                {
+                    completion.TrySetResult(new AgentRuntimeInputOutcome(result, runCancelled, runError));
+                }
+            }
         }
     }
 
@@ -2762,22 +2838,23 @@ public sealed partial class Agent : IAsyncDisposable
     private void RecordRuntimeShutdownCancellation()
     {
         lock (_runtimeLock)
-            _activeRuntimeInput?.RecordCancellation(new(AgentInputCancellationCause.RuntimeShutdown, "runtime_stopping", "runtime"));
+            foreach (var active in _activeRuntimeInputs.Values)
+                active.RecordCancellation(new(AgentInputCancellationCause.RuntimeShutdown, "runtime_stopping", "runtime"));
     }
 
     private void CancelActiveRuntimeInputs()
     {
-        CancellationTokenSource? activeInputCts;
+        CancellationTokenSource[] activeInputCts;
         lock (_runtimeLock)
         {
-            activeInputCts = _activeRuntimeInput?.Cancellation;
+            activeInputCts = _activeRuntimeInputs.Values.Select(static active => active.Cancellation).ToArray();
         }
 
-        if (activeInputCts is not null)
+        foreach (var cancellation in activeInputCts)
         {
             try
             {
-                activeInputCts.Cancel();
+                cancellation.Cancel();
             }
             catch (ObjectDisposedException)
             {
@@ -2790,7 +2867,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         lock (_runtimeLock)
         {
-            return _activeRuntimeInput is not null;
+            return _activeRuntimeInputs.Count > 0;
         }
     }
 
@@ -3006,10 +3083,11 @@ public sealed partial class Agent : IAsyncDisposable
                     CancellationTokenSource? activeCancellation = null;
                     lock (_runtimeLock)
                     {
-                        if (ReferenceEquals(_activeRuntimeInput?.Input, input))
+                        if (ActiveInputFor(input.SessionId, input.ThreadId) is { } running &&
+                            ReferenceEquals(running.Input, input))
                         {
-                            _activeRuntimeInput.RecordCancellation(new(AgentInputCancellationCause.Caller, null, "caller_token"));
-                            activeCancellation = _activeRuntimeInput.Cancellation;
+                            running.RecordCancellation(new(AgentInputCancellationCause.Caller, null, "caller_token"));
+                            activeCancellation = running.Cancellation;
                         }
                         else if (_runtimeInputCompletions.Remove(input, out var queuedCompletion))
                         {
@@ -3079,7 +3157,27 @@ public sealed partial class Agent : IAsyncDisposable
         if (input.Response is not IAgentResponseEvent response)
             throw new ArgumentException(
                 $"'{input.Response.GetType().Name}' is not a response event.", nameof(input));
-        return await CompleteRequestResponseAsync(response, input.Response, cancellationToken).ConfigureAwait(false);
+        // The waiter lives on the agent that raised the request, which may be another agent in this runtime.
+        // Choose it before anything is committed, so the response is committed once, by its owner.
+        // A coordinator's pending requests include its children's, so the runtime's default agent sees every
+        // request; the most specific agent that holds it is the one whose turn raised it.
+        var owner = this;
+        if (RuntimeCatalog is { } catalog)
+        {
+            var holders = catalog.LiveAgents.Where(agent => agent.HasPendingRequest(response.RequestId)).ToList();
+            owner = holders.LastOrDefault(agent => !ReferenceEquals(agent, catalog.DefaultAgent))
+                ?? holders.FirstOrDefault()
+                ?? this;
+        }
+        return await owner.CompleteRequestResponseAsync(response, input.Response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool HasPendingRequest(string requestId)
+    {
+        bool Pending(HPD.Events.IEventCoordinator coordinator) => coordinator.GetPendingRequests().Any(pending =>
+            pending.Request is IAgentRequestEvent request && request.RequestId == requestId);
+        var active = GetActiveEventCoordinator();
+        return Pending(active) || (!ReferenceEquals(active, _eventCoordinator) && Pending(_eventCoordinator));
     }
 
     private async ValueTask<AgentInputDisposition> CancelTargetAsync(
@@ -9441,63 +9539,89 @@ public sealed partial class Agent : IAsyncDisposable
     }
 
     /// <summary>
-    /// Delete a specific thread (string-based API).
+    /// Deletes a thread. With <paramref name="recursive"/>, its forked descendants are deleted too;
+    /// without it, a thread that has children is not deleted.
     /// </summary>
-    /// <param name="sessionId">Session identifier</param>
-    /// <param name="threadId">Thread identifier to delete</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    public async Task DeleteThreadAsync(
+    /// <exception cref="KeyNotFoundException">The thread does not exist.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <c>thread_has_children</c> when the thread has children and <paramref name="recursive"/> is false;
+    /// <c>thread_execution_active</c> when the thread or a descendant has a live execution.
+    /// </exception>
+    public Task DeleteThreadAsync(
         string sessionId,
         string threadId,
+        bool recursive = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-
-        var store = Runtime.SessionStore
-            ?? throw new InvalidOperationException(
-                "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
-
-        // Load the thread to delete
-        var thread = await store.ProjectThreadAsync(
-            sessionId,
-            threadId,
-            ThreadProjectionPurpose.ThreadHistory,
-            cancellationToken);
-        if (thread == null)
+        var store = SessionStore;
+        return SessionStoreQueryExtensions.WithSessionLockAsync(store, sessionId, async () =>
         {
-            throw new InvalidOperationException($"Thread '{threadId}' not found in session '{sessionId}'.");
-        }
-
-        //  Prevent deletion if thread has children (referential integrity)
-        if (thread.ChildThreads.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Cannot delete thread with {thread.ChildThreads.Count} child threads. " +
-                $"Delete children first: {string.Join(", ", thread.ChildThreads)}");
-        }
-
-        //  Perform deletion. Fork group ordering is graph-derived after deletion.
-        // Note: No session locking at Agent level - locking should be done by the caller (e.g., ThreadEndpoints)
-
-        // Remove from parent's ChildThreads list
-        if (thread.ForkedFrom != null)
-        {
-            var parent = await store.ProjectThreadAsync(
-                sessionId,
-                thread.ForkedFrom,
-                ThreadProjectionPurpose.ThreadHistory,
-                cancellationToken);
-            if (parent != null && parent.ChildThreads.Contains(threadId))
+            var thread = await store.ProjectThreadAsync(
+                    sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new KeyNotFoundException($"Thread '{threadId}' not found in session '{sessionId}'.");
+            if (thread.ChildThreads.Count > 0 && !recursive)
             {
-                parent.ChildThreads.Remove(threadId);
-                parent.LastActivity = DateTime.UtcNow;
-                await store.AppendThreadUpdatedAsync(parent, cancellationToken);
+                throw new InvalidOperationException(
+                    $"thread_has_children: thread '{threadId}' has {thread.ChildThreads.Count} child threads " +
+                    $"({string.Join(", ", thread.ChildThreads)}). Delete them first or delete recursively.");
             }
-        }
 
-        // Delete the thread (after all updates complete)
-        await store.DeleteThreadAsync(sessionId, threadId, cancellationToken);
+            var subtree = new List<Thread>();
+            await CollectSubtreeAsync(store, sessionId, thread, subtree, cancellationToken).ConfigureAwait(false);
+            var controller = ThreadExecutionControllerRegistry.For(store);
+            foreach (var member in subtree)
+            {
+                var active = await controller.FindActiveAsync(new ThreadKey(sessionId, member.Id), cancellationToken)
+                    .ConfigureAwait(false);
+                if (active.IsActive)
+                    throw new InvalidOperationException(
+                        $"thread_execution_active: thread '{member.Id}' has the live execution '{active.ThreadExecutionId}'.");
+            }
+
+            // Descendants first, so each parent still exists while its child list is updated.
+            for (var index = subtree.Count - 1; index >= 0; index--)
+            {
+                var member = subtree[index];
+                if (member.ForkedFrom is { } parentId)
+                {
+                    var parent = await store.ProjectThreadAsync(
+                            sessionId, parentId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (parent is not null && parent.ChildThreads.Remove(member.Id))
+                    {
+                        parent.LastActivity = DateTime.UtcNow;
+                        await store.AppendThreadUpdatedAsync(parent, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                await store.DeleteThreadAsync(sessionId, member.Id, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is { } session)
+            {
+                session.LastActivity = DateTime.UtcNow;
+                await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
+            }
+            return true;
+        }, cancellationToken);
+    }
+
+    private static async Task CollectSubtreeAsync(
+        ISessionStore store,
+        string sessionId,
+        Thread thread,
+        List<Thread> subtree,
+        CancellationToken cancellationToken)
+    {
+        subtree.Add(thread);
+        foreach (var childId in thread.ChildThreads.ToList())
+        {
+            if (await store.ProjectThreadAsync(sessionId, childId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                    .ConfigureAwait(false) is { } child)
+                await CollectSubtreeAsync(store, sessionId, child, subtree, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

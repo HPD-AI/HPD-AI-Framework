@@ -25,8 +25,7 @@ public partial class WhatsAppBot
 {
     private const int MessageLimit = 4096;
     private readonly WhatsAppBotConfig _config;
-    private readonly SessionManager? _sessionManager;
-    private readonly AgentManager? _agentManager;
+    private readonly HPDAgentHost? _host;
     private readonly PlatformSessionMapper? _sessionMapper;
     private readonly WhatsAppApiClient? _api;
     private readonly WhatsAppFormatConverter _formatter;
@@ -37,15 +36,13 @@ public partial class WhatsAppBot
 
     public WhatsAppBot(
         IOptions<WhatsAppBotConfig> options,
-        SessionManager? sessionManager = null,
-        AgentManager? agentManager = null,
+        HPDAgentHost? host = null,
         PlatformSessionMapper? sessionMapper = null,
         WhatsAppApiClient? api = null,
         ILogger<WhatsAppBot>? logger = null)
     {
         _config = options.Value;
-        _sessionManager = sessionManager;
-        _agentManager = agentManager;
+        _host = host;
         _sessionMapper = sessionMapper;
         _api = api;
         _formatter = new WhatsAppFormatConverter();
@@ -180,7 +177,7 @@ public partial class WhatsAppBot
         if (_api is not null)
             await _api.MarkReadAsync(inbound.Id, showTypingIndicator: true, ctx.CancellationToken);
 
-        if (_sessionMapper is not null && _sessionManager is not null && _agentManager is not null)
+        if (_sessionMapper is not null && _host is not null)
         {
             var (sessionId, threadId) = await _sessionMapper.ResolveAsync(platformThreadId, ctx.CancellationToken);
             _ = StreamToWhatsAppAsync(sessionId, threadId, parsed, CancellationToken.None);
@@ -511,12 +508,12 @@ public partial class WhatsAppBot
         WhatsAppParsedMessage message,
         CancellationToken ct)
     {
-        if (_sessionManager is null || _agentManager is null)
+        if (_host is null)
             return;
 
         try
         {
-            var runner = new BotStreamingRunner(_sessionManager, _agentManager);
+            var runner = new BotStreamingRunner(_host);
             var context = new WhatsAppStreamContext(message.ThreadId);
             await runner.RunAsync(
                 new BotStreamingRequest<WhatsAppStreamContext>(

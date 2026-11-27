@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Hosting;
 using HPD.Agent.AspNetCore;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Providers;
 
 namespace HPD.Agent.AspNetCore.Tests.TestInfrastructure;
@@ -30,6 +29,13 @@ public class TestWebApplicationFactory : IDisposable
         ArgumentNullException.ThrowIfNull(configureServices);
         _configureServices = configureServices;
     }
+
+    internal TestWebApplicationFactory(HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions transport)
+    {
+        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+    }
+
+    private readonly HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions? _transport;
 
     /// <summary>
     /// Gets the shared FakeChatClient used by all agents in tests.
@@ -77,14 +83,16 @@ public class TestWebApplicationFactory : IDisposable
             .ConfigureServices(services =>
             {
                 services.AddRouting();
-                // Register shared FakeChatClient so factory can use it
                 services.AddSingleton(_fakeChatClient);
-                // Register IAgentFactory to create test agents
-                services.AddSingleton<IAgentFactory, TestWebApplicationAgentFactory>();
-                services.AddTestApplicationCompositions().AddHPDAgentHost("test-agent", options =>
-                {
-                    options.SessionStorePath = Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}");
-                });
+                // Every agent in the runtime, including ones created over HTTP, resolves the "test"
+                // provider to the shared FakeChatClient.
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                    "test-agent",
+                    TestAgentDefinitions.Create("test-agent"),
+                    agent => agent
+                        .WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}"))
+                        .WithCircuitBreaker(5),
+                    _transport);
                 _configureServices?.Invoke(services);
             })
             .Configure(app =>
@@ -94,7 +102,7 @@ public class TestWebApplicationFactory : IDisposable
                 app.UseEndpoints(endpoints =>
                 {
                     // Map at root level (no prefix) for integration tests
-                    endpoints.MapGroup("").MapHPDAgentHostApi("test-agent");
+                    endpoints.MapGroup("").MapHPDAgent("test-agent");
                     endpoints.MapAuthorizedHPDClientToolProviderConnection(
                         "/authorized-client-tool-providers/connect");
                 });
@@ -110,48 +118,13 @@ public class TestWebApplicationFactory : IDisposable
     }
 }
 
-/// <summary>
-/// Agent factory for integration tests that creates agents with test provider registry.
-/// Uses the shared FakeChatClient from DI.
-/// </summary>
-internal class TestWebApplicationAgentFactory : IAgentFactory
+/// <summary>The default agent every integration test host runs.</summary>
+internal static class TestAgentDefinitions
 {
-    private readonly FakeChatClient _fakeChatClient;
-
-    public TestWebApplicationAgentFactory(FakeChatClient fakeChatClient)
+    public static AgentConfig Create(string name) => new()
     {
-        _fakeChatClient = fakeChatClient ?? throw new ArgumentNullException(nameof(fakeChatClient));
-    }
-
-    public async Task<HPD.Agent.Agent> CreateAgentAsync(
-        string sessionId,
-        ISessionStore store,
-        CancellationToken ct = default)
-    {
-        var config = new AgentConfig
-        {
-            Name = sessionId,
-            MaxAgenticIterations = 50,
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
-                Override = ClientOverride<IChatClient>.Borrow(
-                    _fakeChatClient,
-                    providerKey: "test",
-                    backendKey: "local",
-                    operationAdapterKey: "test/chat"),
-                Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
-                ModelName = "test-model"
-            } }
-        };
-
-        var providerRegistry = new TestProviderRegistry(_fakeChatClient);
-
-        return await new AgentBuilder(config, providerRegistry)
-            .WithEventComposition(HPD.Agent.AspNetCore.Tests.TestEventApplication.Composition)
-            .WithSessionStore(store, options =>
-            {
-                options.PersistAfterTurn = true;
-            })
-            .WithCircuitBreaker(5)
-            .BuildAsync(ct);
-    }
+        Name = name,
+        MaxAgenticIterations = 50,
+        Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+    };
 }

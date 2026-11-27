@@ -36,6 +36,8 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         const string threadId = "subagent/explore/workspace/invocation-1";
         var encodedAgentId = Uri.EscapeDataString(agentId);
         var encodedThreadId = Uri.EscapeDataString(threadId);
+        (await _client.PostAsJsonAsync("/agents", new CreateAgentRequest(agentId, TestAgentDefinitions.Create(agentId))))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
 
         var create = await _client.PostAsJsonAsync(
             $"/agents/{encodedAgentId}/sessions/{sessionId}/threads",

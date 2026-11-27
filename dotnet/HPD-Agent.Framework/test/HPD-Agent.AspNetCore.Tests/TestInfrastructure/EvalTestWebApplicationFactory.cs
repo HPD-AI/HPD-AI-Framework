@@ -5,7 +5,6 @@ using HPD.Agent.AspNetCore;
 using HPD.Agent.AspNetCore.Evaluations;
 using HPD.Agent.Evaluations.Storage;
 using HPD.Agent;
-using HPD.Agent.Hosting.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -69,7 +68,6 @@ public class EvalTestWebApplicationFactory : IDisposable
             {
                 services.AddRouting();
                 services.AddSingleton(_fakeChatClient);
-                services.AddSingleton<IAgentFactory, TestWebApplicationAgentFactory>();
                 if (_registerStores)
                 {
                     // Register the shared stores so non-guard evaluation tests can resolve them.
@@ -77,17 +75,19 @@ public class EvalTestWebApplicationFactory : IDisposable
                     services.AddSingleton<IDatasetStore>(DatasetStore);
                 }
                 services.AddHPDAgentEvaluations();
-                services.AddTestApplicationCompositions().AddHPDAgentHost("test-agent", options =>
-                {
-                    options.SessionStore = new FileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-eval-tests-{Guid.NewGuid()}"), HPD.Agent.AspNetCore.Tests.TestEventApplication.Codec);
-                });
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                    "test-agent",
+                    TestAgentDefinitions.Create("test-agent"),
+                    agent => agent.WithSessionStore(new FileSessionStore(
+                        Path.Combine(Path.GetTempPath(), $"hpd-eval-tests-{Guid.NewGuid()}"),
+                        HPD.Agent.AspNetCore.Tests.TestEventApplication.Codec)));
             })
             .Configure(app =>
             {
                 app.UseRouting();
                 app.UseEndpoints(endpoints =>
                 {
-                    endpoints.MapGroup("").MapHPDAgentHostApi("test-agent");
+                    endpoints.MapGroup("").MapHPDAgent("test-agent");
                     endpoints.MapHPDAgentEvaluationApi();
                 });
             });

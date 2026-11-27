@@ -81,7 +81,7 @@ public class TeamsBotInteractionTests
         await using var agent = await CreateAgentBuilder()
             .WithChatClient(new NoOpChatClient())
             .BuildAsync();
-        var bot = CreateBot(new StaticAgentManager(agent));
+        var bot = CreateBot(TestHosts.For(agent));
         var cardActionRaised = false;
         bot.OnCardAction += _ => cardActionRaised = true;
 
@@ -130,12 +130,11 @@ public class TeamsBotInteractionTests
     }
 
     private static HPD.Agent.Bots.Teams.TeamsBot CreateBot()
-        => CreateBot(new TestAgentManager(new InMemoryAgentStore()));
+        => CreateBot(TestHosts.Unstarted());
 
-    private static HPD.Agent.Bots.Teams.TeamsBot CreateBot(AgentManager agentManager)
+    private static HPD.Agent.Bots.Teams.TeamsBot CreateBot(HPDAgentHost host)
     {
-        var sessionManager = new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec));
-        var mapper = new PlatformSessionMapper(sessionManager, "teams-test-agent");
+        var mapper = new PlatformSessionMapper(host);
         var options = Options.Create(new TeamsBotConfig
         {
             AppId = "app-id",
@@ -143,7 +142,7 @@ public class TeamsBotInteractionTests
             AgentId = "teams-test-agent"
         });
 
-        return new HPD.Agent.Bots.Teams.TeamsBot(options, sessionManager, agentManager, mapper);
+        return new HPD.Agent.Bots.Teams.TeamsBot(options, host, mapper);
     }
 
     private static AgentBuilder CreateAgentBuilder()
@@ -175,17 +174,6 @@ public class TeamsBotInteractionTests
         })
         .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
         .WithSessionStore(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec));
-
-    private sealed class StaticAgentManager(HpdAgent agent) : AgentManager(new InMemoryAgentStore())
-    {
-        public override Task<HpdAgent> GetOrBuildAgentAsync(string agentId, CancellationToken ct = default)
-            => Task.FromResult(agent);
-
-        protected override Task<HpdAgent> BuildAgentAsync(string agentId, CancellationToken ct)
-            => Task.FromResult(agent);
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(5);
-    }
 
     private sealed class NoOpChatClient : IChatClient
     {

@@ -36,29 +36,16 @@ public sealed class AgentStudioObservabilityTests
         services.AddSingleton(agent);
         services.AddSingleton<IAgentStudioTelemetryStore>(telemetryStore);
         services.AddSingleton<IAgentStudioEventPayloadAuthority, AllowPayloadAuthority>();
-        services.AddSingleton<AgentManager>(provider =>
-            new PrebuiltAgentManager(agentStore, provider.GetRequiredService<Agent>()));
-        services.AddSingleton<SessionManager>(_ => new PrebuiltSessionManager(sessionStore));
+        services.AddSingleton(new HPDAgentHost(agent));
         services.AddSingleton<IAgentDefinitionService>(provider =>
-            new AgentDefinitionService(provider.GetRequiredService<AgentManager>()));
+            new AgentDefinitionService(provider.GetRequiredService<HPDAgentHost>()));
         services.AddSingleton<IAgentSessionService>(provider =>
-            new AgentSessionService(
-                provider.GetRequiredService<SessionManager>(),
-                provider.GetRequiredService<AgentManager>(),
-                "agent"));
+            new AgentSessionService(provider.GetRequiredService<HPDAgentHost>()));
         services.AddSingleton<IAgentThreadService>(provider =>
-            new AgentThreadService(
-                provider.GetRequiredService<SessionManager>(),
-                provider.GetRequiredService<AgentManager>()));
+            new AgentThreadService(provider.GetRequiredService<HPDAgentHost>()));
         services.AddSingleton<IAgentThreadExecutionService>(provider =>
-            new AgentThreadExecutionService(
-                provider.GetRequiredService<SessionManager>(),
-                provider.GetRequiredService<AgentManager>()));
+            new AgentThreadExecutionService(provider.GetRequiredService<HPDAgentHost>()));
         await using ServiceProvider provider = services.BuildServiceProvider();
-        AgentServiceResult<StoredAgentDto> created =
-            await provider.GetRequiredService<IAgentDefinitionService>().CreateAgentAsync(
-                new CreateAgentRequest("agent", new AgentConfig { Name = "observability" }));
-        Assert.Equal(AgentServiceStatus.Success, created.Status);
 
         var authority = new DefaultAgentStudioInspectionAuthority(provider);
         JsonElement list = await ObserveAsync(authority, "trace.list", "traces");
@@ -214,15 +201,7 @@ public sealed class AgentStudioObservabilityTests
             ValueTask.FromResult(true);
     }
 
-    private sealed class PrebuiltAgentManager(IAgentStore store, Agent agent) : AgentManager(store)
-    {
-        protected override Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct) =>
-            Task.FromResult(agent);
 
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromHours(1);
-    }
-
-    private sealed class PrebuiltSessionManager(ISessionStore store) : SessionManager(store);
 
     private sealed class StaticChatClient : IChatClient
     {

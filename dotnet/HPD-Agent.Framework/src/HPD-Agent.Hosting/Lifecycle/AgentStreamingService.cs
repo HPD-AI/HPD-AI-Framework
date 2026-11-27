@@ -8,22 +8,19 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentStreamingService : IAgentStreamingService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
+    private readonly HPDAgentHost _host;
     private readonly ILogger<AgentStreamingService>? _logger;
     private readonly IAgentEventContentArchiver _eventContentArchiver;
     private readonly AgentInputComposition _inputComposition;
 
     public AgentStreamingService(
-        SessionManager sessionManager,
-        AgentManager agentManager,
+        HPDAgentHost host,
         ILogger<AgentStreamingService>? logger = null,
         IContentStore? contentStore = null,
         IStructEventHub? structEvents = null,
         AgentInputComposition? inputComposition = null)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger;
         _inputComposition = inputComposition ?? AgentInputCompositionHost.ResolveDefault();
         _eventContentArchiver = new AgentEventContentArchiver(contentStore, diagnostic =>
@@ -54,20 +51,20 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 "InvalidEventHierarchy",
                 $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
 
-        if (await _sessionManager.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadEventObservationLease>.NotFound;
 
-        if (await _sessionManager.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
+        if (await _host.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
             return AgentServiceResult<ThreadEventObservationLease>.NotFound;
 
-        var liveEvents = _agentManager.CreateRuntimeEventInbox(
-            agentId,
-            anchor.SessionId,
-            anchor.ThreadId,
+        // Every agent in the runtime publishes under the default agent's coordinator.
+        var liveEvents = AgentEventRoutes.CreateDeliveryInbox(
+            (HPD.Events.Core.EventCoordinator)_host.Agent.EventCoordinator,
+            anchor,
             hierarchy,
             HPD.Events.EventInboxOptions.Deterministic());
         return AgentServiceResult<ThreadEventObservationLease>.Success(
-            new ThreadEventObservationLease(_sessionManager.Store, anchor, hierarchy, liveEvents));
+            new ThreadEventObservationLease(_host.Store, anchor, hierarchy, liveEvents));
     }
 
     public async Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
@@ -98,13 +95,11 @@ public sealed class AgentStreamingService : IAgentStreamingService
             return new AgentServiceResult<InputSubmissionDto>(lease.Status, default, lease.ErrorCode, lease.ErrorMessage, lease.ErrorMessages);
 
         var agent = lease.Value!;
-        var runtimePin = _agentManager.PinRuntime(agentId, sessionId, threadId);
         var (reservation, execution, activeExecutionId) = await HostedThreadExecutions.TryAdmitAsync(
-                _sessionManager.Store, agent, agentId, sessionId, threadId, cancellationToken)
+                _host.Store, agent, agentId, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (reservation is null || execution is null)
         {
-            runtimePin.Dispose();
             return AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
                 $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{activeExecutionId}'.");
@@ -116,13 +111,12 @@ public sealed class AgentStreamingService : IAgentStreamingService
         try
         {
             var submission = await agent.SubmitRuntimeInputAsync(input, CancellationToken.None).ConfigureAwait(false);
-            _ = ObserveExecutionAsync(submission, runtimePin);
+            _ = ObserveExecutionAsync(submission);
         }
         catch (Exception exception)
         {
-            await HostedThreadExecutions.ReleaseUnstartedAsync(_sessionManager.Store, reservation, exception)
+            await HostedThreadExecutions.ReleaseUnstartedAsync(_host.Store, reservation, exception)
                 .ConfigureAwait(false);
-            runtimePin.Dispose();
             throw;
         }
 
@@ -160,7 +154,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         try
         {
             var controllerThread = new ThreadKey(controllerSessionId, controllerThreadId);
-            var controllerDescriptor = await _sessionManager.Store
+            var controllerDescriptor = await _host.Store
                 .GetThreadAsync(controllerThread, cancellationToken)
                 .ConfigureAwait(false);
             if (controllerDescriptor is null || !string.Equals(
@@ -172,8 +166,8 @@ public sealed class AgentStreamingService : IAgentStreamingService
                     "The claimed controller agent does not own the controller thread.");
 
             var submission = await SubAgentRuntime.SubmitControlledInputAsync(
-                _sessionManager.Store,
-                new HostedAgentRuntimeResolver(_agentManager),
+                _host.Store,
+                _host.Agent.RuntimeCatalog!.Resolver,
                 controllerThread,
                 localId,
                 childAgentId,
@@ -201,7 +195,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         CancellationToken cancellationToken)
     {
         var activeExecution = await HostedThreadExecutions.FindActiveAsync(
-                _sessionManager.Store, sessionId, threadId, cancellationToken)
+                _host.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (activeExecution is null)
         {
@@ -268,28 +262,17 @@ public sealed class AgentStreamingService : IAgentStreamingService
             return new AgentServiceResult<InputSubmissionDto>(
                 lease.Status, default, lease.ErrorCode, lease.ErrorMessage, lease.ErrorMessages);
 
-        var runtimePin = _agentManager.PinRuntime(agentId, sessionId, threadId);
-        try
-        {
-            var agent = lease.Value!;
-            var scoped = ApplyRouteScope(input, agentId, sessionId, threadId);
-            await agent.StartAsync(scoped.RunConfig, CancellationToken.None).ConfigureAwait(false);
-            var result = await agent.RunAsync(scoped, cancellationToken).ConfigureAwait(false);
-            return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
-                "completed",
-                Result: result));
-        }
-        finally
-        {
-            runtimePin.Dispose();
-        }
+        var agent = lease.Value!;
+        var scoped = ApplyRouteScope(input, agentId, sessionId, threadId);
+        var result = await agent.RunAsync(scoped, cancellationToken).ConfigureAwait(false);
+        return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
+            "completed",
+            Result: result));
     }
 
-    private async Task ObserveExecutionAsync(
-        RuntimeInputReceipt submission,
-        IDisposable runtimePin)
+    private async Task ObserveExecutionAsync(RuntimeInputReceipt submission)
     {
-        // The execution's lease commits its finish; this only releases the runtime pin.
+        // The execution's lease commits its finish; this only releases the submission.
         try
         {
             _ = await submission.Completion.ConfigureAwait(false);
@@ -300,7 +283,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
         }
         finally
         {
-            runtimePin.Dispose();
             submission.Dispose();
         }
     }
@@ -324,13 +306,13 @@ public sealed class AgentStreamingService : IAgentStreamingService
         CancellationToken cancellationToken = default)
     {
         var key = new ThreadKey(sessionId, threadId);
-        var journal = await _sessionManager.Store.CollectThreadEventsAsync(key, cancellationToken)
+        var journal = await _host.Store.CollectThreadEventsAsync(key, cancellationToken)
             .ConfigureAwait(false);
         if (journal is null)
             return AgentServiceResult<ThreadRuntimeStateDto>.NotFound;
 
         var activeState = await HostedThreadExecutions.FindActiveAsync(
-                _sessionManager.Store, sessionId, threadId, cancellationToken)
+                _host.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         var liveExecutionId = activeState?.ThreadExecutionId;
         journal = await ReconcileInterruptedExecutionsAsync(
@@ -339,7 +321,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
             journal,
             liveExecutionId,
             cancellationToken).ConfigureAwait(false);
-        var head = await _sessionManager.Store.GetThreadEventHeadAsync(key, cancellationToken)
+        var head = await _host.Store.GetThreadEventHeadAsync(key, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{sessionId}/{threadId}' lost its journal during state reconciliation.");
         ThreadExecutionDto? activeExecution = activeState is not null && activeState.AgentId == agentId
@@ -366,14 +348,14 @@ public sealed class AgentStreamingService : IAgentStreamingService
     {
         while (true)
         {
-            var head = await _sessionManager.Store.GetThreadEventHeadAsync(thread, cancellationToken)
+            var head = await _host.Store.GetThreadEventHeadAsync(thread, cancellationToken)
                 .ConfigureAwait(false);
             if (head is null)
                 return journal;
 
-            journal = await _sessionManager.Store.CollectThreadEventsAsync(thread, cancellationToken)
+            journal = await _host.Store.CollectThreadEventsAsync(thread, cancellationToken)
                 .ConfigureAwait(false) ?? journal;
-            var verifiedHead = await _sessionManager.Store.GetThreadEventHeadAsync(thread, cancellationToken)
+            var verifiedHead = await _host.Store.GetThreadEventHeadAsync(thread, cancellationToken)
                 .ConfigureAwait(false);
             if (verifiedHead?.Cursor != head.Cursor)
                 continue;
@@ -420,14 +402,11 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 });
             }
 
-            var runtimeAgent = _agentManager.GetRuntimeAgent(
-                agentId, thread.SessionId, thread.ThreadId);
-            var coordinator = runtimeAgent?.EventCoordinator ??
-                new global::HPD.Events.Core.EventCoordinator();
-            var ownsCoordinator = runtimeAgent is null;
+            var coordinator = _host.Agent.EventCoordinator;
+            var ownsCoordinator = false;
             try
             {
-                await new AgentEventPublisher(_sessionManager.Store, coordinator, _eventContentArchiver)
+                await new AgentEventPublisher(_host.Store, coordinator, _eventContentArchiver)
                     .CommitAndPublishAsync(
                         thread,
                         terminalEvents,
@@ -445,7 +424,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
                     ((IDisposable)coordinator).Dispose();
             }
 
-            return await _sessionManager.Store.CollectThreadEventsAsync(thread, cancellationToken)
+            return await _host.Store.CollectThreadEventsAsync(thread, cancellationToken)
                 .ConfigureAwait(false) ?? journal;
         }
     }
@@ -457,10 +436,10 @@ public sealed class AgentStreamingService : IAgentStreamingService
         AgentRunConfig? runConfig,
         CancellationToken cancellationToken = default)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadContextUsage>.NotFound;
 
-        var thread = await _sessionManager.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
             .ConfigureAwait(false);
         if (thread == null)
             return AgentServiceResult<ThreadContextUsage>.NotFound;
@@ -504,14 +483,14 @@ public sealed class AgentStreamingService : IAgentStreamingService
         string threadId,
         CancellationToken cancellationToken)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) == null)
             return AgentServiceResult<Agent>.NotFound;
-        if (await _sessionManager.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken)
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken)
                 .ConfigureAwait(false) == null)
             return AgentServiceResult<Agent>.NotFound;
-        if (!await _agentManager.CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+        if (await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult<Agent>.NotFound;
-        var agent = await _agentManager.GetOrBuildAgentRuntimeAsync(agentId, sessionId, threadId, cancellationToken)
+        var agent = await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(agentId, cancellationToken)
             .ConfigureAwait(false);
         return AgentServiceResult<Agent>.Success(agent);
     }

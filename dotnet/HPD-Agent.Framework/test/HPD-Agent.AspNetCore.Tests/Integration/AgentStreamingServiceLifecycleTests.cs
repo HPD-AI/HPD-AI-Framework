@@ -37,17 +37,15 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
     private readonly TestWebApplicationFactory _factory;
     private readonly HttpClient _client;
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
+    private readonly HPDAgentHost _host;
     private readonly ISessionStore _store;
 
     public AgentStreamingServiceLifecycleTests(TestWebApplicationFactory factory)
     {
         _factory = factory;
         _client = factory.CreateClient();
-        _sessionManager = factory.Server.Services.GetRequiredService<SessionManager>();
-        _agentManager = factory.Server.Services.GetRequiredService<AgentManager>();
-        _store = _sessionManager.Store;
+        _host = factory.Server.Services.GetRequiredService<HPDAgentHost>();
+        _store = _host.Store;
     }
 
     [Fact]
@@ -57,6 +55,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.EnqueueTextResponse("done");
         const string threadDefaultAgent = "default-owner";
         const string selectedAgent = "selected-executor";
+        await _host.Agent.Definitions.CreateAsync(threadDefaultAgent, TestAgentDefinitions.Create(threadDefaultAgent));
+        await _host.Agent.Definitions.CreateAsync(selectedAgent, TestAgentDefinitions.Create(selectedAgent));
         var sessionId = await CreateSessionAsync(threadDefaultAgent, "sc1-session");
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
@@ -196,9 +196,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.EnqueueStreamingResponse(marker);
         var sessionId = await CreateSessionAsync(agentId, "live-pre-runtime-session");
 
-        // Precondition: no runtime agent exists for this scope yet. The session/thread exist but the
-        // DI AgentManager has not been asked to build (GetOrBuildAgentRuntimeAsync) any runtime.
-        _agentManager.GetRuntimeAgent(agentId, sessionId, Thread).Should().BeNull();
+        // Precondition: the thread has no execution yet.
+        (await IsExecutionActiveAsync(sessionId)).Should().BeFalse();
 
         // Establish the live subscription BEFORE the runtime is constructed. Opening the SSE stream
         // installs the observed-event inbox (ObserveThreadEventsAsync -> CreateRuntimeEventInbox) but
@@ -305,15 +304,15 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
     private async Task<ThreadExecutionLease> AcquireExecutionAsync(string agentId, string sessionId)
     {
-        var agent = await _agentManager.GetOrBuildAgentRuntimeAsync(agentId, sessionId, Thread);
-        var acquired = await ThreadExecutionControllerRegistry.For(_sessionManager.Store).TryAcquireAsync(
+        var agent = _host.Agent;
+        var acquired = await ThreadExecutionControllerRegistry.For(_host.Store).TryAcquireAsync(
             new ThreadExecutionStartRequest(new ThreadKey(sessionId, Thread), Guid.NewGuid().ToString("N"), agent));
         acquired.Acquired.Should().BeTrue();
         return acquired.Lease!;
     }
 
     private async Task<bool> IsExecutionActiveAsync(string sessionId) =>
-        (await ThreadExecutionControllerRegistry.For(_sessionManager.Store)
+        (await ThreadExecutionControllerRegistry.For(_host.Store)
             .FindActiveAsync(new ThreadKey(sessionId, Thread))).IsActive;
 
     private async Task<bool> WaitForInactiveExecutionAsync(string sessionId)

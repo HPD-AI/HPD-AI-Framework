@@ -12,24 +12,19 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 {
     private readonly InMemorySessionStore _sessionStore = new(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
     private readonly InMemoryAgentStore _agentStore = new();
-    private readonly TestSessionManager _sessionManager;
-    private readonly TestAgentManager _agentManager;
+    private readonly FakeChatClient _chatClient = new();
+    private readonly HPDAgentHost _sessionManager;
     private readonly AgentStreamingService _service;
 
     public AgentStreamingServiceTests()
     {
-        _sessionManager = new TestSessionManager(_sessionStore);
-        _agentManager = new TestAgentManager(_agentStore, _sessionStore);
-        _service = new AgentStreamingService(_sessionManager, _agentManager);
+        _sessionManager = TestHosting.Create(_sessionStore, _agentStore, "agent-1", _chatClient);
+        _service = new AgentStreamingService(_sessionManager);
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
-    {
-        _sessionManager.Dispose();
-        await _agentManager.DisposeAsync();
-    }
+    public async Task DisposeAsync() => await _sessionManager.DisposeAsync();
 
     private Agent CreateExecutionAgent(string agentId) => new(
         new AgentConfig { Name = agentId },
@@ -53,7 +48,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     [Fact]
     public async Task RebaseSeedProvider_ReencodesAuthoritativeActiveExecution()
     {
-        await _sessionManager.CreateSessionAsync("agent", "session");
+        await _sessionManager.CreateSessionAsync("session");
         await using var agent = CreateExecutionAgent("agent");
         var reserved = await AcquireExecutionAsync(agent, "session", "main");
         var provider = new HostedThreadJournalRebaseSeedProvider(_sessionManager);
@@ -177,7 +172,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     [Fact]
     public async Task EstimateContextUsageAsync_ReturnsThreadUsageForScopedThread()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-usage");
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-usage");
         await _sessionStore.AppendThreadEventAsync(
             sessionId,
             threadId,
@@ -204,7 +199,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     [Fact]
     public async Task GetThreadStateAsync_DoesNotReviveAnUnownedHistoricalRun()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-orphaned-run");
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-orphaned-run");
         await _sessionStore.AppendThreadEventAsync(
             sessionId,
             threadId,
@@ -229,9 +224,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     [Fact]
     public async Task GetThreadStateAsync_DoesNotFinalizeALiveControlledChildExecution()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync(
-            "child-agent",
-            "session-live-child");
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-live-child");
         var route = new ThreadKey(sessionId, threadId);
         await using var childAgent = new Agent(
             new AgentConfig
@@ -273,8 +266,8 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     [Fact]
     public async Task GetThreadStateAsync_ProjectsPendingRequestsFromDurableJournal()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-pending-request");
-        var stored = await _agentManager.CreateDefinitionAsync(
+        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-pending-request");
+        var stored = await _sessionManager.CreateDefinitionAsync(
             new AgentConfig
             {
                 Name = "agent-1",
@@ -348,36 +341,5 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
         result.Status.Should().Be(AgentServiceStatus.ValidationError);
         result.ErrorCode.Should().Be("InvalidThreadKey");
-    }
-
-    private sealed class TestSessionManager(ISessionStore store) : SessionManager(store);
-
-    private sealed class TestAgentManager(IAgentStore store, ISessionStore sessionStore) : AgentManager(store)
-    {
-        public FakeChatClient ChatClient { get; } = new();
-
-        protected override Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct)
-        {
-            var registry = new TestProviderRegistry(ChatClient);
-            return new AgentBuilder(new AgentConfig
-                {
-                    Name = agentId,
-                    MaxAgenticIterations = 1,
-                    Clients = new AgentClientsConfig
-                    {
-                        Chat = new ChatClientConfig
-                        {
-                            Provider = TestAgentFactory.TestSelection(),
-                            ModelName = "test-model"
-                        }
-                    }
-                }, registry)
-                .WithAgentId(agentId)
-                .WithEventComposition(CoreAgentEventComposition.Instance)
-                .WithSessionStore(sessionStore)
-                .BuildAsync(ct);
-        }
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(30);
     }
 }

@@ -1,31 +1,29 @@
 using System.Collections.Concurrent;
-using HPD.Agent;
-using HPD.Agent.AspNetCore.Lifecycle;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using HostingAgentFactory = HPD.Agent.Hosting.Configuration.IAgentFactory;
 using HPD.Agent.Serialization;
+using HPD.Agent.Validation;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.AspNetCore.DependencyInjection;
 
-/// <summary>
-/// Registry for managing multiple named agent pairs (AgentManager + SessionManager).
-/// Replaces the old <c>AgentSessionManagerRegistry</c>.
-/// </summary>
-internal sealed class HPDAgentRegistry
+/// <summary>The hosted agent profiles: one <see cref="HPDAgentHost"/> and its services per name.</summary>
+internal sealed class HPDAgentRegistry : IAsyncDisposable
 {
-    private readonly ConcurrentDictionary<string, HPDAgentPair> _pairs = new();
+    private readonly ConcurrentDictionary<string, HPDAgentPair> _pairs = new(StringComparer.Ordinal);
     private readonly IServiceProvider _serviceProvider;
+    private readonly IReadOnlyDictionary<string, HPDAgentHostRegistration> _registrations;
 
-    public HPDAgentRegistry(IServiceProvider serviceProvider)
+    public HPDAgentRegistry(IServiceProvider serviceProvider, IEnumerable<HPDAgentHostRegistration> registrations)
     {
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+        _registrations = registrations
+            .GroupBy(static registration => registration.Name, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
     }
 
-    /// <summary>Get or create the agent/session manager pair for the given name.</summary>
+    public IEnumerable<string> Names => _registrations.Keys;
+
     public HPDAgentPair Get(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -34,83 +32,72 @@ internal sealed class HPDAgentRegistry
 
     private HPDAgentPair CreatePair(string name)
     {
-        var optionsMonitor = _serviceProvider.GetRequiredService<IOptionsMonitor<HPDAgentHostOptions>>();
-        var options = optionsMonitor.Get(name);
-        var applicationComposition = _serviceProvider.GetRequiredService<HPDApplicationComposition>();
-        var eventComposition = options.EventComposition ?? applicationComposition.Events;
-        var inputComposition = options.InputComposition ?? applicationComposition.Inputs;
+        if (!_registrations.TryGetValue(name, out var registration))
+            throw new InvalidOperationException($"No HPD agent is registered under the name '{name}'. Call AddHPDAgent first.");
+        var composition = _serviceProvider.GetRequiredService<HPDApplicationComposition>();
+        var host = new HPDAgentHost(name, ct => BuildAsync(registration, composition, ct), registration.Transport);
+        var services = new HPDAgentHostingServices(
+            new AgentSessionService(host),
+            new AgentThreadService(host),
+            new AgentThreadExecutionService(host),
+            new AgentContentService(host),
+            new AgentDefinitionService(host),
+            new AgentMiddlewareResponseService(host),
+            new AgentStreamingService(host, inputComposition: composition.Inputs));
+        return new HPDAgentPair(host, services, composition.Events, composition.Inputs);
+    }
 
-        var sessionConfigured = options.SessionStore is not null || options.SessionStorePath is not null;
-        var agentConfigured = options.AgentStore is not null;
-        var contentConfigured = options.ContentStore is not null;
+    private async Task<Agent> BuildAsync(
+        HPDAgentHostRegistration registration,
+        HPDApplicationComposition composition,
+        CancellationToken cancellationToken)
+    {
+        var definition = AgentConfigSnapshot.Create(
+            await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false));
+        var agentId = string.IsNullOrWhiteSpace(registration.Name) ? "default" : registration.Name;
+        if (definition.Name == new AgentConfig().Name)
+            definition.Name = agentId;
+        AgentConfigValidator.ValidateAndThrow(definition, registration.Transport.ValidationLimits);
 
-        ISessionStore sessionStore = options.SessionStore
-            ?? (options.SessionStorePath != null
-                ? new FileSessionStore(options.SessionStorePath, eventComposition.Codec)
-                : new InMemorySessionStore(eventComposition.Codec));
-        if (!ReferenceEquals(sessionStore.EventCodec, eventComposition.Codec))
-            throw new InvalidOperationException(
-                $"Hosted store codec '{sessionStore.EventCodec.Digest}' differs from application codec '{eventComposition.Digest}'.");
-        IAgentStore agentStore = options.AgentStore ?? new InMemoryAgentStore();
-        IContentStore contentStore = options.ContentStore ??= new InMemoryContentStore();
-        var storage = new HPDAgentStorageInfo(
-            new HPDAgentStoreInfo(
-                sessionStore.PersistenceCapability,
-                sessionConfigured,
-                UsingDefaultFallback: !sessionConfigured),
-            new HPDAgentStoreInfo(
-                agentStore.PersistenceCapability,
-                agentConfigured,
-                UsingDefaultFallback: !agentConfigured),
-            new HPDAgentStoreInfo(
-                contentStore.PersistenceCapability == ContentStorePersistenceCapability.RestartDurable
-                    ? StorePersistenceCapability.RestartDurable
-                    : StorePersistenceCapability.Ephemeral,
-                contentConfigured,
-                UsingDefaultFallback: !contentConfigured));
+        var builder = new AgentBuilder(definition, composition.Providers)
+            .WithEventComposition(composition.Events)
+            .WithServiceProvider(_serviceProvider)
+            .WithAgentId(agentId);
+        registration.Configure?.Invoke(builder);
+        return await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
+    }
 
-        var agentFactory = _serviceProvider.GetService<HostingAgentFactory>();
-
-        var sessionManager = new AspNetCoreSessionManager(sessionStore, optionsMonitor, name);
-        var agentManager = new AspNetCoreAgentManager(
-            agentStore,
-            sessionManager,
-            optionsMonitor,
-            _serviceProvider,
-            name,
-            contentStore,
-            agentFactory,
-            eventComposition);
-
-        var hostingServices = new HPDAgentHostingServices(
-            new AgentSessionService(
-                sessionManager,
-                agentManager,
-                string.IsNullOrWhiteSpace(options.DefaultAgentId)
-                    ? string.IsNullOrWhiteSpace(name) ? "default" : name
-                    : options.DefaultAgentId),
-            new AgentThreadService(sessionManager, agentManager),
-            new AgentThreadExecutionService(sessionManager, agentManager),
-            new AgentContentService(sessionManager, contentStore),
-            new AgentDefinitionService(agentManager, options.ValidationLimits),
-            new AgentMiddlewareResponseService(sessionManager, agentManager),
-            new AgentStreamingService(sessionManager, agentManager, inputComposition: inputComposition));
-
-        return new HPDAgentPair(
-            agentManager,
-            sessionManager,
-            hostingServices,
-            eventComposition,
-            inputComposition,
-            storage);
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var pair in _pairs.Values)
+            await pair.Host.DisposeAsync().ConfigureAwait(false);
     }
 }
 
-/// <summary>Holds the paired managers for one named agent registration.</summary>
-internal record HPDAgentPair(
-    AspNetCoreAgentManager AgentManager,
-    AspNetCoreSessionManager SessionManager,
+/// <summary>One hosted profile: the host handle and the services endpoints call.</summary>
+internal sealed record HPDAgentPair(
+    HPDAgentHost Host,
     HPDAgentHostingServices HostingServices,
     AgentEventComposition EventComposition,
-    AgentInputComposition InputComposition,
-    HPDAgentStorageInfo Storage);
+    AgentInputComposition InputComposition)
+{
+    /// <summary>The running agent's stores and whether they survive a restart.</summary>
+    public HPDAgentStorageInfo GetStorage()
+    {
+        var agent = Host.Agent;
+        var session = agent.SessionStore;
+        var agents = agent.Runtime.AgentStore;
+        var content = agent.ContentStore;
+        return new HPDAgentStorageInfo(
+            Describe(session.PersistenceCapability, session is InMemorySessionStore),
+            Describe(agents?.PersistenceCapability ?? StorePersistenceCapability.Ephemeral, agents is null or InMemoryAgentStore),
+            Describe(
+                content?.PersistenceCapability == ContentStorePersistenceCapability.RestartDurable
+                    ? StorePersistenceCapability.RestartDurable
+                    : StorePersistenceCapability.Ephemeral,
+                content is null or InMemoryContentStore));
+
+        static HPDAgentStoreInfo Describe(StorePersistenceCapability capability, bool isDefault) =>
+            new(capability, Configured: !isDefault, UsingDefaultFallback: isDefault);
+    }
+}

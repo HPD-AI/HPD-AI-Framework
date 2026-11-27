@@ -1,3 +1,4 @@
+using HPD.Agent.Bots.Streaming;
 using System.Runtime.CompilerServices;
 using FluentAssertions;
 using HPD.Agent;
@@ -31,7 +32,7 @@ public class TeamsBotMessageTests
     [Fact]
     public async Task ProcessMessageAsync_WhenThreadOperationLockHeld_ReturnsFalseWithoutStartingStream()
     {
-        var (bot, sessionManager) = CreateBot();
+        var (bot, host) = CreateBot();
         var turn = new FakeTeamsTurn
         {
             Text = "hello",
@@ -40,7 +41,7 @@ public class TeamsBotMessageTests
         };
         var platformKey = TeamsThreadId.FormatRaw(turn.ConversationId, turn.ServiceUrl);
         var (sessionId, threadId) = await bot.SessionMapper.ResolveAsync(platformKey);
-        sessionManager.TryAcquireThreadOperationLock(sessionId, threadId).Should().BeTrue();
+        BotThreadGate.TryEnter(host, sessionId, threadId).Should().BeTrue();
 
         try
         {
@@ -52,14 +53,14 @@ public class TeamsBotMessageTests
         }
         finally
         {
-            sessionManager.ReleaseThreadOperationLock(sessionId, threadId);
+            BotThreadGate.Exit(host, sessionId, threadId);
         }
     }
 
     [Fact]
     public async Task ProcessMessageAsync_WhenThreadOperationLockHeld_CreatesOrFindsPlatformSession()
     {
-        var (bot, sessionManager) = CreateBot();
+        var (bot, host) = CreateBot();
         var turn = new FakeTeamsTurn
         {
             Text = "hello",
@@ -68,25 +69,25 @@ public class TeamsBotMessageTests
         };
         var platformKey = TeamsThreadId.FormatRaw(turn.ConversationId, turn.ServiceUrl);
         var (sessionId, threadId) = await bot.SessionMapper.ResolveAsync(platformKey);
-        sessionManager.TryAcquireThreadOperationLock(sessionId, threadId).Should().BeTrue();
+        BotThreadGate.TryEnter(host, sessionId, threadId).Should().BeTrue();
 
         try
         {
             await bot.ProcessMessageAsync(turn, CancellationToken.None);
 
-            var session = await sessionManager.Store.LoadSessionAsync(sessionId);
+            var session = await host.Store.LoadSessionAsync(sessionId);
             session!.Metadata["platformKey"].Should().Be(platformKey);
         }
         finally
         {
-            sessionManager.ReleaseThreadOperationLock(sessionId, threadId);
+            BotThreadGate.Exit(host, sessionId, threadId);
         }
     }
 
     [Fact]
     public async Task ProcessMessageAsync_PersistsTeamsMetadata()
     {
-        var (bot, sessionManager) = CreateBot();
+        var (bot, host) = CreateBot();
         var turn = new FakeTeamsTurn
         {
             Text = "hello",
@@ -101,13 +102,13 @@ public class TeamsBotMessageTests
         };
         var platformKey = TeamsThreadId.FormatRaw(turn.ConversationId, turn.ServiceUrl);
         var (sessionId, threadId) = await bot.SessionMapper.ResolveAsync(platformKey);
-        sessionManager.TryAcquireThreadOperationLock(sessionId, threadId).Should().BeTrue();
+        BotThreadGate.TryEnter(host, sessionId, threadId).Should().BeTrue();
 
         try
         {
             await bot.ProcessMessageAsync(turn, CancellationToken.None);
 
-            var session = await sessionManager.Store.LoadSessionAsync(sessionId);
+            var session = await host.Store.LoadSessionAsync(sessionId);
             session!.Metadata["teams.serviceUrl"].Should().Be(turn.ServiceUrl);
             session.Metadata["teams.conversationId"].Should().Be(turn.ConversationId);
             session.Metadata["teams.tenantId"].Should().Be("tenant-1");
@@ -120,7 +121,7 @@ public class TeamsBotMessageTests
         }
         finally
         {
-            sessionManager.ReleaseThreadOperationLock(sessionId, threadId);
+            BotThreadGate.Exit(host, sessionId, threadId);
         }
     }
 
@@ -128,12 +129,11 @@ public class TeamsBotMessageTests
     public async Task ProcessMessageAsync_WithInputFiles_PassesAttachmentsToAgentMessage()
     {
         var sessionStore = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-        var sessionManager = new TestSessionManager(sessionStore);
         var chatClient = new CapturingChatClient("done");
         await using var agent = await CreateAgentBuilder(sessionStore)
             .WithChatClient(chatClient)
             .BuildAsync();
-        var bot = CreateBot(sessionManager, new StaticAgentManager(agent)).Bot;
+        var bot = CreateBot(TestHosts.For(agent)).Bot;
         var fileBytes = new byte[] { 0x01, 0x02, 0x03 };
         var turn = new FakeTeamsTurn
         {
@@ -163,18 +163,14 @@ public class TeamsBotMessageTests
         data.Data.ToArray().Should().Equal(fileBytes);
     }
 
-    private static (HPD.Agent.Bots.Teams.TeamsBot Bot, SessionManager SessionManager) CreateBot()
-    {
-        var sessionManager = new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec));
-        var agentManager = new TestAgentManager(new InMemoryAgentStore());
-        return CreateBot(sessionManager, agentManager);
-    }
+    private static (HPD.Agent.Bots.Teams.TeamsBot Bot, HPDAgentHost Host) CreateBot() =>
+        CreateBot(TestHosts.OverStoreAsync(
+            new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec),
+            "teams-test-agent").GetAwaiter().GetResult());
 
-    private static (HPD.Agent.Bots.Teams.TeamsBot Bot, SessionManager SessionManager) CreateBot(
-        SessionManager sessionManager,
-        AgentManager agentManager)
+    private static (HPD.Agent.Bots.Teams.TeamsBot Bot, HPDAgentHost Host) CreateBot(HPDAgentHost host)
     {
-        var mapper = new PlatformSessionMapper(sessionManager, "teams-test-agent");
+        var mapper = new PlatformSessionMapper(host);
         var options = Options.Create(new TeamsBotConfig
         {
             AppId = "app-id",
@@ -182,7 +178,7 @@ public class TeamsBotMessageTests
             AgentId = "teams-test-agent"
         });
 
-        return (new HPD.Agent.Bots.Teams.TeamsBot(options, sessionManager, agentManager, mapper), sessionManager);
+        return (new HPD.Agent.Bots.Teams.TeamsBot(options, host, mapper), host);
     }
 
     private static AgentBuilder CreateAgentBuilder(ISessionStore sessionStore)
@@ -213,18 +209,8 @@ public class TeamsBotMessageTests
             },
         })
         .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+        .WithAgentId("teams-test-agent")
         .WithSessionStore(sessionStore, options => options.PersistAfterTurn = true);
-
-    private sealed class StaticAgentManager(HpdAgent agent) : AgentManager(new InMemoryAgentStore())
-    {
-        public override Task<HpdAgent> GetOrBuildAgentAsync(string agentId, CancellationToken ct = default)
-            => Task.FromResult(agent);
-
-        protected override Task<HpdAgent> BuildAgentAsync(string agentId, CancellationToken ct)
-            => Task.FromResult(agent);
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(5);
-    }
 
     private sealed class CapturingChatClient(string responseText) : IChatClient
     {

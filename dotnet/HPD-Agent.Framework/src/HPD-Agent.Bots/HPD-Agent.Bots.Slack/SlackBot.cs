@@ -78,8 +78,7 @@ public record SlackAppHomeOpenedReceivedEvent(
 
 /// <summary>
 /// Connects an HPD agent to Slack via the Events API and Block Kit.
-/// Receives inbound webhooks, routes them to the agent via <see cref="SessionManager"/> and
-/// <see cref="AgentManager"/>, consumes the <see cref="AgentEvent"/> stream, and posts
+/// Receives inbound webhooks, routes them to the agent via <see cref="HPDAgentHost"/>, consumes the <see cref="AgentEvent"/> stream, and posts
 /// responses back via <see cref="SlackApiClient"/>.
 /// </summary>
 [HpdSocketTransport(typeof(SlackSocketModeService), ConfigProperty = nameof(SlackBotConfig.AppToken))]
@@ -87,8 +86,7 @@ public record SlackAppHomeOpenedReceivedEvent(
 [HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 500)]
 public partial class SlackBot(
     IOptions<SlackBotConfig> options,
-    SessionManager sessionManager,
-    AgentManager agentManager,
+    HPDAgentHost host,
     PlatformSessionMapper sessionMapper,
     SlackApiClient api,
     IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
@@ -315,7 +313,7 @@ public partial class SlackBot(
             // block_id carries the sessionId set when BuildPermissionBlocks posted the message.
             if (IsPermissionAction(action.ActionId))
             {
-                var agent = agentManager.GetAgent(_config.ResolveAgentId());
+                var agent = host.Agent;
                 if (agent is not null)
                 {
                     await AnswerPermissionAsync(agent, action.ActionId, action.Value);
@@ -392,7 +390,7 @@ public partial class SlackBot(
                 Channel: channel,
                 ThreadTs: threadTs);
 
-            var runner = new BotStreamingRunner(sessionManager, agentManager);
+            var runner = new BotStreamingRunner(host);
             var streaming = ResolveStreamingOptions();
             var agentId = _config.ResolveAgentId();
             var started = await runner.RunAsync(
@@ -737,7 +735,7 @@ public partial class SlackBot(
                     {
                         if (IsPermissionAction(action.ActionId))
                         {
-                            var agent = agentManager.GetAgent(_config.ResolveAgentId());
+                            var agent = host.Agent;
                             if (agent is not null)
                             {
                                 await AnswerPermissionAsync(agent, action.ActionId, action.Value);

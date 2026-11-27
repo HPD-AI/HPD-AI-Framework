@@ -54,9 +54,7 @@ public sealed class BotStreamingCallbacks<TContext>
 /// Runs the shared adapter streaming loop while platform adapters supply the
 /// transport-specific message operations.
 /// </summary>
-public sealed class BotStreamingRunner(
-    SessionManager sessionManager,
-    AgentManager agentManager)
+public sealed class BotStreamingRunner(HPDAgentHost host)
 {
     /// <summary>
     /// Runs the agent stream and returns <c>false</c> when another exclusive thread
@@ -70,7 +68,7 @@ public sealed class BotStreamingRunner(
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(callbacks);
 
-        if (!sessionManager.TryAcquireThreadOperationLock(request.SessionId, request.ThreadId))
+        if (!BotThreadGate.TryEnter(host, request.SessionId, request.ThreadId))
             return false;
 
         try
@@ -78,13 +76,13 @@ public sealed class BotStreamingRunner(
             if (callbacks.InitializeAsync is not null)
                 await callbacks.InitializeAsync(request.Context, ct);
 
-            var agent = await agentManager.GetOrBuildAgentAsync(request.AgentId, ct);
+            var agent = host.Agent;
             var buffer = new StringBuilder();
             var assistantMessageIds = new HashSet<string>(StringComparer.Ordinal);
             var lastUpdatedText = string.Empty;
             using var debounce = new BotDebounceTimer(request.DebounceMs);
 
-            await using var subscription = agent.Subscribe<AgentEvent>();
+            await using var subscription = agent.Subscribe<AgentEvent>(new ThreadKey(request.SessionId, request.ThreadId));
 
             async Task FlushTextUpdateAsync()
             {
@@ -145,7 +143,7 @@ public sealed class BotStreamingRunner(
         }
         finally
         {
-            sessionManager.ReleaseThreadOperationLock(request.SessionId, request.ThreadId);
+            BotThreadGate.Exit(host, request.SessionId, request.ThreadId);
         }
     }
 
@@ -162,6 +160,7 @@ public sealed class BotStreamingRunner(
             contents.AddRange(request.Attachments);
 
             await agent.RunAsync(new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, contents)],
+                AgentId = request.AgentId,
                 SessionId = request.SessionId,
                 ThreadId = request.ThreadId,
                 RunConfig = request.RunConfig,
@@ -172,6 +171,7 @@ public sealed class BotStreamingRunner(
             await agent.RunAsync(new UserMessagesInputEvent { Messages = [
                 new ChatMessage(ChatRole.User, request.Text)
             ],
+                AgentId = request.AgentId,
                 SessionId = request.SessionId,
                 ThreadId = request.ThreadId,
                 RunConfig = request.RunConfig,

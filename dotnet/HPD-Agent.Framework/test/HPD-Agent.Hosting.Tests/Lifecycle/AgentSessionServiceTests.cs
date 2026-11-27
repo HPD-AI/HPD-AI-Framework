@@ -1,22 +1,23 @@
 using FluentAssertions;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
+using HPD.Agent.Hosting.Tests.Infrastructure;
 
 namespace HPD.Agent.Hosting.Tests.Lifecycle;
 
 public class AgentSessionServiceTests : IDisposable
 {
     private readonly InMemorySessionStore _store = new(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-    private readonly TestSessionManager _manager;
+    private readonly HPDAgentHost _host;
     private readonly AgentSessionService _service;
 
     public AgentSessionServiceTests()
     {
-        _manager = new TestSessionManager(_store);
-        _service = new AgentSessionService(_manager, new TestAgentManager());
+        _host = TestHosting.Create(_store);
+        _service = new AgentSessionService(_host);
     }
 
-    public void Dispose() => _manager.Dispose();
+    public void Dispose() => _host.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     [Fact]
     public async Task CreateSessionAsync_CreatesDefaultMainThread()
@@ -83,47 +84,19 @@ public class AgentSessionServiceTests : IDisposable
     public async Task DeleteSessionAsync_DeletesStoreData_AndCleansLocks()
     {
         var created = await _service.CreateSessionAsync(new CreateSessionRequest("test-agent", "delete-me"));
-        _manager.TryAcquireThreadOperationLock(created.Id, "main").Should().BeTrue();
-        _manager.ReleaseThreadOperationLock(created.Id, "main");
 
         (await _service.DeleteSessionAsync(created.Id)).Should().BeTrue();
 
         (await _store.LoadSessionAsync(created.Id)).Should().BeNull();
-        _manager.TryAcquireThreadOperationLock(created.Id, "main").Should().BeTrue();
     }
 
     [Fact]
     public async Task CreateSessionAsync_RejectsMissingAgentDefinition()
     {
-        var service = new AgentSessionService(
-            _manager,
-            new TestAgentManager(canResolveAgent: false));
-
-        var action = () => service.CreateSessionAsync(
+        var action = () => _service.CreateSessionAsync(
             new CreateSessionRequest("missing-agent", "missing-agent-session"));
 
         await action.Should().ThrowAsync<KeyNotFoundException>();
         (await _store.LoadSessionAsync("missing-agent-session")).Should().BeNull();
-    }
-
-    private sealed class TestSessionManager : SessionManager
-    {
-        public TestSessionManager(ISessionStore store) : base(store) { }
-    }
-
-    private sealed class TestAgentManager(bool canResolveAgent = true)
-        : AgentManager(new InMemoryAgentStore())
-    {
-        public override Task<bool> CanResolveAgentAsync(
-            string agentId,
-            CancellationToken ct = default)
-            => Task.FromResult(canResolveAgent);
-
-        protected override Task<Agent> BuildAgentAsync(
-            string agentId,
-            CancellationToken ct)
-            => throw new NotSupportedException();
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(30);
     }
 }

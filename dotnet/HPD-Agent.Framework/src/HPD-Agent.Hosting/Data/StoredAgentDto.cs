@@ -9,9 +9,16 @@ namespace HPD.Agent.Hosting.Data;
 public record AgentSummaryDto(
     string Id,
     string Name,
-    DateTime CreatedAt,
-    DateTime UpdatedAt,
-    Dictionary<string, object>? Metadata);
+    DateTime? CreatedAt,
+    DateTime? UpdatedAt,
+    Dictionary<string, object>? Metadata)
+{
+    /// <summary>Where the definition comes from: code (read-only) or the agent store.</summary>
+    public AgentDefinitionSource Source { get; init; } = AgentDefinitionSource.Stored;
+
+    /// <summary>Whether the definition can be updated or deleted.</summary>
+    public bool IsEditable => Source == AgentDefinitionSource.Stored;
+}
 
 /// <summary>
 /// Data transfer object for a stored agent definition.
@@ -20,9 +27,16 @@ public record StoredAgentDto(
     string Id,
     string Name,
     AgentConfig Config,
-    DateTime CreatedAt,
-    DateTime UpdatedAt,
-    Dictionary<string, object>? Metadata);
+    DateTime? CreatedAt,
+    DateTime? UpdatedAt,
+    Dictionary<string, object>? Metadata)
+{
+    /// <summary>Where the definition comes from: code (read-only) or the agent store.</summary>
+    public AgentDefinitionSource Source { get; init; } = AgentDefinitionSource.Stored;
+
+    /// <summary>Whether the definition can be updated or deleted.</summary>
+    public bool IsEditable => Source == AgentDefinitionSource.Stored;
+}
 
 /// <summary>Request body for explicitly creating a new agent definition.</summary>
 public record CreateAgentRequest(

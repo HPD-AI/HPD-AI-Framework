@@ -15,12 +15,9 @@ public sealed class AgentStudioCapabilityInspectionTests
         Agent agent = await new AgentBuilder(new AgentConfig { Name = "studio-projection" }).BuildAsync();
         var services = new ServiceCollection();
         services.AddSingleton(agent);
-        services.AddSingleton<AgentManager>(provider =>
-            new PrebuiltAgentManager(
-                new InMemoryAgentStore(),
-                provider.GetRequiredService<Agent>()));
+        services.AddSingleton(new HPDAgentHost(agent));
         services.AddSingleton<IAgentDefinitionService>(provider =>
-            new AgentDefinitionService(provider.GetRequiredService<AgentManager>()));
+            new AgentDefinitionService(provider.GetRequiredService<HPDAgentHost>()));
         await using ServiceProvider provider = services.BuildServiceProvider();
         IAgentDefinitionService definitions = provider.GetRequiredService<IAgentDefinitionService>();
         AgentServiceResult<StoredAgentDto> created = await definitions.CreateAgentAsync(
@@ -64,11 +61,4 @@ public sealed class AgentStudioCapabilityInspectionTests
         return document.RootElement.Clone();
     }
 
-    private sealed class PrebuiltAgentManager(IAgentStore store, Agent agent) : AgentManager(store)
-    {
-        protected override Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct) =>
-            Task.FromResult(agent);
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromHours(1);
-    }
 }

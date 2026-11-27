@@ -491,7 +491,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             throw new NotSupportedException("Recursive thread deletion is not supported by the in-memory TUI runtime.");
         }
 
-        await _agent.DeleteThreadAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false);
+        await _agent.DeleteThreadAsync(sessionId, threadId, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static AgentTuiSessionInfo ToSessionInfo(Session session)

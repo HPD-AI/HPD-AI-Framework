@@ -1,3 +1,4 @@
+using HPD.Agent.Hosting.Lifecycle;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -5,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using HPD.AI.Platform.Studio;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Serialization;
 using HPD.Agent.Validation;
 using Microsoft.AspNetCore.Authorization;
@@ -50,8 +50,8 @@ internal sealed class ConfigurationUpdateProducer(IServiceProvider services) : I
             return null;
         }
         if (draft is null) return null;
-        HPDAgentHostOptions? host = scope.ServiceProvider.GetService<IOptions<HPDAgentHostOptions>>()?.Value;
-        IReadOnlyList<string> errors = AgentConfigValidator.Validate(draft, host?.ValidationLimits);
+        HPDAgentHost? host = scope.ServiceProvider.GetService<HPDAgentHost>();
+        IReadOnlyList<string> errors = AgentConfigValidator.Validate(draft, host?.Options.ValidationLimits);
         if (errors.Count > 0) return null;
 
         string currentJson = HpdAgentConfigSerializer.Serialize(stored.Config);

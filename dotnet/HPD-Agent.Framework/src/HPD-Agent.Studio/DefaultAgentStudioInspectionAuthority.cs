@@ -5,7 +5,6 @@ using HPD.AI.Platform.Studio;
 using HPD.Agent;
 using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Permissions;
 using HPD.Agent.Serialization;
@@ -100,8 +99,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         }
         if (config is not null)
         {
-            HPDAgentHostOptions? host = services.GetService<IOptions<HPDAgentHostOptions>>()?.Value;
-            errors.AddRange(AgentConfigValidator.Validate(config, host?.ValidationLimits));
+            HPDAgentHost? host = services.GetService<HPDAgentHost>();
+            errors.AddRange(AgentConfigValidator.Validate(config, host?.Options.ValidationLimits));
         }
         bool valid = config is not null && errors.Count == 0;
         string? normalized = valid ? HpdAgentConfigSerializer.Serialize(config!) : null;
@@ -174,8 +173,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 writer.WriteStartObject();
                 writer.WriteString("id", value.Id);
                 writer.WriteString("name", value.Name);
-                writer.WriteString("createdAt", value.CreatedAt);
-                writer.WriteString("updatedAt", value.UpdatedAt);
+                WriteTimestamp(writer, "createdAt", value.CreatedAt);
+                WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
                 writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
                 writer.WriteEndObject();
             }
@@ -197,8 +196,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteString("state", "current");
             writer.WriteString("id", value.Id);
             writer.WriteString("name", value.Name);
-            writer.WriteString("createdAt", value.CreatedAt);
-            writer.WriteString("updatedAt", value.UpdatedAt);
+            WriteTimestamp(writer, "createdAt", value.CreatedAt);
+            WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
             writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
             writer.WritePropertyName("config");
             writer.WriteRawValue(config, skipInputValidation: false);
@@ -220,7 +219,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             {
                 writer.WriteStartObject();
                 writer.WriteString("id", value.Id);
-                writer.WriteString("createdAt", value.CreatedAt);
+                WriteTimestamp(writer, "createdAt", value.CreatedAt);
                 writer.WriteString("lastActivity", value.LastActivity);
                 writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentSessionResource(applicationId, value.Id)));
                 writer.WriteEndObject();
@@ -277,7 +276,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     private async ValueTask<StudioFrameworkSurfaceResponse?> ThreadActivityAsync(
         string agentId, string sessionId, string threadId, CancellationToken cancellationToken)
     {
-        if (services.GetService<SessionManager>() is not { Store: var store } ||
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true, Store: var store } ||
             services.GetService<IAgentThreadService>() is not { } threadService ||
             services.GetService<IAgentThreadExecutionService>() is not { } executionService)
             return null;
@@ -401,6 +400,13 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         });
     }
 
+    private static void WriteTimestamp(Utf8JsonWriter writer, string name, DateTime? value)
+    {
+        // Code-owned definitions have no stored timestamps.
+        if (value is { } timestamp) writer.WriteString(name, timestamp);
+        else writer.WriteNull(name);
+    }
+
     private static void WritePendingRequest(Utf8JsonWriter writer, AgentEvent request)
     {
         writer.WriteStartObject();
@@ -486,8 +492,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
         StoredAgentDto? value = await agents.GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (value is null) return null;
-        HPDAgentHostOptions? host = services.GetService<IOptions<HPDAgentHostOptions>>()?.Value;
-        IReadOnlyList<string> errors = AgentConfigValidator.Validate(value.Config, host?.ValidationLimits);
+        HPDAgentHost? host = services.GetService<HPDAgentHost>();
+        IReadOnlyList<string> errors = AgentConfigValidator.Validate(value.Config, host?.Options.ValidationLimits);
         string config = HpdAgentConfigSerializer.Serialize(value.Config);
         return Json(writer =>
         {
@@ -499,10 +505,10 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 "Portable fields without a stored value inherit the host's construction defaults.");
             WriteLayer(writer, "stored", "Stored AgentConfig", "authoritative",
                 "Immutable snapshot currently resolved from the Agent definition store.");
-            WriteLayer(writer, "host", "Host construction customization", host?.ConfigureEachAgentBuilder is null ? "none" : "configured",
-                host?.ConfigureEachAgentBuilder is null
-                    ? "This host does not register a per-agent construction customization callback."
-                    : "The host applies runtime-only construction customization after the stored definition.");
+            WriteLayer(writer, "host", "Runtime composition", host is null ? "none" : "configured",
+                host is null
+                    ? "No hosted runtime is registered."
+                    : "The runtime adds its stores, providers, services, and builder middleware to every agent it builds."); 
             WriteLayer(writer, "runOverride", "AgentRunConfig override", "none",
                 "No invocation override is active in this configuration inspection.");
             writer.WriteEndArray();
@@ -563,7 +569,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteStartObject();
             writer.WriteString("state", "current");
             writer.WriteString("id", value.Id);
-            writer.WriteString("createdAt", value.CreatedAt);
+            WriteTimestamp(writer, "createdAt", value.CreatedAt);
             writer.WriteString("lastActivity", value.LastActivity);
             writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentSessionResource(applicationId, value.Id)));
             writer.WriteEndObject();
@@ -728,7 +734,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         IAgentDefinitionService? agents = services.GetService<IAgentDefinitionService>();
         if (agents is null) return catalog;
 
-        AgentManager? manager = services.GetService<AgentManager>();
+        HPDAgentHost? manager = services.GetService<HPDAgentHost>() is { IsStarted: true } started ? started : null;
         IReadOnlyList<AgentSummaryDto> summaries =
             await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
         foreach (AgentSummaryDto summary in summaries)
@@ -738,12 +744,12 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 .ConfigureAwait(false);
             if (stored is null) continue;
 
-            Agent? runtime = null;
+            AgentCapabilityInspectionSnapshot? inspected = null;
             if (manager is not null)
             {
                 try
                 {
-                    runtime = await manager.GetOrBuildAgentAsync(summary.Id, cancellationToken)
+                    inspected = await manager.Agent.InspectCapabilitiesAsync(summary.Id, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -753,7 +759,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 }
             }
 
-            AgentConfig config = runtime?.Config ?? stored.Config;
+            AgentConfig config = stored.Config;
             foreach (ToolHarnessReference reference in config.ToolHarnesses)
             {
                 HarnessProjection projection = ResolveOrAddConfiguredHarness(
@@ -764,11 +770,10 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                         projection.ConfiguredFunctions.Add(function);
             }
 
-            if (runtime is null) continue;
+            if (inspected is null) continue;
             try
             {
-                AgentCapabilityInspectionSnapshot snapshot =
-                    await runtime.InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+                AgentCapabilityInspectionSnapshot snapshot = inspected;
                 foreach (AgentCapabilityInspection capability in snapshot.Functions)
                 {
                     HarnessProjection? projection = capability.OwnerHarnessIdentity is { Length: > 0 } owner
@@ -1565,9 +1570,9 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
 
     private async Task<JournalQueryResult?> QueryJournalAsync(CancellationToken cancellationToken)
     {
-        SessionManager? manager = services.GetService<SessionManager>();
-        if (manager is null) return null;
-        ISessionStore store = manager.Store;
+        HPDAgentHost? host = services.GetService<HPDAgentHost>();
+        if (host is not { IsStarted: true }) return null;
+        ISessionStore store = host.Store;
         IAgentThreadExecutionService? executionService =
             services.GetService<IAgentThreadExecutionService>();
         var projected = new Dictionary<string, List<TraceEventProjection>>(StringComparer.Ordinal);
@@ -2562,7 +2567,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("name", value.Name);
         writer.WriteString("kind", value.Kind.ToString());
         writer.WriteString("visibility", value.Visibility.ToString());
-        writer.WriteString("createdAt", value.CreatedAt);
+        WriteTimestamp(writer, "createdAt", value.CreatedAt);
         writer.WriteString("lastActivity", value.LastActivity);
         writer.WriteNumber("messageCount", value.MessageCount);
         writer.WriteNumber("totalForks", value.TotalForks);

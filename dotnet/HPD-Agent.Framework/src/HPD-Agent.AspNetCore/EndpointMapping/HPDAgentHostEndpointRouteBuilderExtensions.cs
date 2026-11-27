@@ -26,14 +26,14 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
     /// Endpoint behavior is resolved through <see cref="IHPDAgentHostingServicesProvider"/>.
     /// Replace that provider to customize behavior behind built-in routes.
     /// </remarks>
-    public static RouteGroupBuilder MapHPDAgentHostApi(
+    public static RouteGroupBuilder MapHPDAgent(
         this IEndpointRouteBuilder endpoints)
-        => endpoints.MapHPDAgentHostApi(Options.DefaultName);
+        => endpoints.MapHPDAgent(Options.DefaultName);
 
-    public static RouteGroupBuilder MapHPDAgentHostApi(
+    public static RouteGroupBuilder MapHPDAgent(
         this IEndpointRouteBuilder endpoints,
         Action<HPDAgentEndpointOptions>? configure)
-        => endpoints.MapHPDAgentHostApi(Options.DefaultName, configure);
+        => endpoints.MapHPDAgent(Options.DefaultName, configure);
 
     /// <summary>
     /// Maps all HPD agent-host API endpoints for a named host profile.
@@ -53,12 +53,12 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
     /// Endpoint behavior is resolved through <see cref="IHPDAgentHostingServicesProvider"/>
     /// for both default and named host profiles.
     /// </remarks>
-    public static RouteGroupBuilder MapHPDAgentHostApi(
+    public static RouteGroupBuilder MapHPDAgent(
         this IEndpointRouteBuilder endpoints,
         string name)
-        => endpoints.MapHPDAgentHostApi(name, null);
+        => endpoints.MapHPDAgent(name, null);
 
-    public static RouteGroupBuilder MapHPDAgentHostApi(
+    public static RouteGroupBuilder MapHPDAgent(
         this IEndpointRouteBuilder endpoints,
         string name,
         Action<HPDAgentEndpointOptions>? configure)
@@ -177,7 +177,7 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
             .WithName($"{endpointName}.GetAgentInputCatalog")
             .WithSummary("Get the immutable public and internal agent input compatibility catalog");
         routeGroup.MapGet("/storage", () => Results.Json(
-            pair.Storage,
+            pair.GetStorage(),
             HPDAgentApiJsonSerializerContext.Default.HPDAgentStorageInfo))
             .WithName($"{endpointName}.GetAgentStorageInfo")
             .WithSummary("Get hosting storage configuration and restart durability capabilities");

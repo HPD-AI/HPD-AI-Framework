@@ -19,13 +19,11 @@ var builder = WebApplication.CreateBuilder(args);
 var agentId = builder.Configuration["Agent:Id"] ?? "dev-agent";
 
 builder.Services.AddHPD();
-builder.Services.AddHPDAgentHost(cfg =>
-{
-    cfg.ConfigureEachAgentBuilder = ab => ab
-        .WithAnthropic(
-            model: builder.Configuration["Agent:Model"] ?? "claude-sonnet-4-5-20250929",
-            apiKey: builder.Configuration["Anthropic:ApiKey"]);
-});
+builder.Services.AddHPDAgent(new AgentConfig { Name = agentId }, agent => agent
+    .WithAgentId(agentId)
+    .WithAnthropic(
+        model: builder.Configuration["Agent:Model"] ?? "claude-sonnet-4-5-20250929",
+        apiKey: builder.Configuration["Anthropic:ApiKey"]));
 
 builder.Services.AddHttpClient();
 

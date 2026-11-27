@@ -11,31 +11,25 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
 {
     private readonly InMemorySessionStore _sessionStore = new(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
     private readonly InMemoryAgentStore _agentStore = new();
-    private readonly TestSessionManager _sessionManager;
-    private readonly TestAgentManager _agentManager;
+    private readonly HPDAgentHost _host;
     private readonly AgentMiddlewareResponseService _service;
 
     public AgentMiddlewareResponseServiceTests()
     {
-        _sessionManager = new TestSessionManager(_sessionStore);
-        _agentManager = new TestAgentManager(_agentStore);
-        _service = new AgentMiddlewareResponseService(_sessionManager, _agentManager);
+        _host = TestHosting.Create(_sessionStore, _agentStore, "agent-1");
+        _service = new AgentMiddlewareResponseService(_host);
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
-    {
-        _sessionManager.Dispose();
-        await _agentManager.DisposeAsync();
-    }
+    public async Task DisposeAsync() => await _host.DisposeAsync();
 
     [Fact]
     public async Task AnswerRequestAsync_WithoutDurableRequest_ReturnsTypedNotFound()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-1");
-        var stored = await _agentManager.CreateDefinitionAsync(MakeConfig("agent-1"));
-        await _agentManager.GetOrBuildAgentAsync(stored.Id);
+        var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
+        var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
+        await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
             stored.Id,
@@ -50,9 +44,9 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     [Fact]
     public async Task AnswerRequestAsync_TargetsThreadRuntime_WhenBuilt()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-1");
-        var stored = await _agentManager.CreateDefinitionAsync(MakeConfig("agent-1"));
-        await _agentManager.GetOrBuildAgentRuntimeAsync(stored.Id, sessionId, threadId);
+        var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
+        var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
+        await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
             stored.Id,
@@ -67,9 +61,9 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     [Fact]
     public async Task AnswerRequestAsync_CommitsCanonicalResponseBeforeReleasingWaiter()
     {
-        var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("agent-1", "session-1");
-        var stored = await _agentManager.CreateDefinitionAsync(MakeConfig("agent-1"));
-        var runtime = await _agentManager.GetOrBuildAgentRuntimeAsync(stored.Id, sessionId, threadId);
+        var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
+        var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
+        var runtime = await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
         var request = new PermissionRequestEvent(
             "permission-1",
             "call-1",
@@ -90,6 +84,8 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
             SessionId = sessionId,
             ThreadId = threadId
         };
+        var key = new ThreadKey(sessionId, threadId);
+        var before = (await _sessionStore.CollectThreadEventsAsync(key))!.Count;
         var handle = runtime.EventCoordinator.RegisterRequest<PermissionRequestEvent, PermissionResponseEvent>(request);
 
         var result = await _service.AnswerRequestAsync(
@@ -101,14 +97,13 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
         result.Status.Should().Be(AgentServiceStatus.Success);
         result.Value!.Status.Should().Be(AgentRespondStatus.Accepted);
         var completed = (PermissionResponseEvent)await handle.Response;
-        completed.ThreadSequenceNumber.Should().Be(1);
+        completed.ThreadSequenceNumber.Should().Be(before + 1);
         completed.SessionId.Should().Be(sessionId);
         completed.ThreadId.Should().Be(threadId);
 
-        var key = new ThreadKey(sessionId, threadId);
         var replay = await runtime.Runtime.SessionStore!.CollectThreadEventsAsync(key);
-        replay.Should().ContainSingle();
-        replay![0].Should().Be(completed);
+        replay.Should().HaveCount(before + 1);
+        replay![^1].Should().Be(completed);
     }
 
     private static AgentConfig MakeConfig(string name) => new()
@@ -124,37 +119,4 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
             }
         }
     };
-
-    private sealed class TestSessionManager : SessionManager
-    {
-        public TestSessionManager(ISessionStore store) : base(store)
-        {
-        }
-    }
-
-    private sealed class TestAgentManager : AgentManager
-    {
-        public TestAgentManager(IAgentStore store) : base(store)
-        {
-        }
-
-        protected override async Task<Agent> BuildAgentAsync(string agentId, CancellationToken ct)
-        {
-            var stored = await AgentStore.LoadAsync(agentId, ct)
-                ?? new StoredAgent
-                {
-                    Id = agentId,
-                    Config = MakeConfig(agentId)
-                };
-
-            var registry = new TestProviderRegistry(new FakeChatClient());
-            return await new AgentBuilder(stored.Config, registry)
-                .WithAgentId(stored.Id)
-                .WithEventComposition(TestEventApplication.Composition)
-                .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))
-                .BuildAsync(ct);
-        }
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(30);
-    }
 }

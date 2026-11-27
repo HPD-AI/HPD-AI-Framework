@@ -6,23 +6,24 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentThreadService : IAgentThreadService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
+    private readonly HPDAgentHost _host;
 
-    public AgentThreadService(SessionManager sessionManager, AgentManager agentManager)
+    public AgentThreadService(HPDAgentHost host)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
+
+    private async Task<bool> CanResolveAgentAsync(string agentId, CancellationToken cancellationToken) =>
+        await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is not null;
 
     public async Task<AgentServiceResult<IReadOnlyList<ThreadDto>>> ListThreadsAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<IReadOnlyList<ThreadDto>>.NotFound;
 
-        var threads = await _sessionManager.Store.CollectThreadDescriptorsAsync(
+        var threads = await _host.Store.CollectThreadDescriptorsAsync(
             sessionId,
             cancellationToken: cancellationToken);
         var childCounts = CountDirectForks(threads);
@@ -37,10 +38,10 @@ public sealed class AgentThreadService : IAgentThreadService
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadGraphDto>.NotFound;
 
-        var threads = await _sessionManager.Store.CollectThreadDescriptorsAsync(
+        var threads = await _host.Store.CollectThreadDescriptorsAsync(
             sessionId,
             cancellationToken: cancellationToken);
         var childCounts = CountDirectForks(threads);
@@ -59,21 +60,21 @@ public sealed class AgentThreadService : IAgentThreadService
         CancellationToken cancellationToken = default)
     {
         var parent = new ThreadKey(sessionId, threadId);
-        if (await _sessionManager.Store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
+        if (await _host.Store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
-        var registry = await new SubAgentChildRegistry(_sessionManager.Store)
+        var registry = await new SubAgentChildRegistry(_host.Store)
             .ProjectAsync(parent, cancellationToken: cancellationToken).ConfigureAwait(false);
         var results = new List<SubAgentDto>();
         foreach (var entry in registry.Entries.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
         {
             var child = (entry as SubAgentAvailableChild)?.Child;
             var descriptor = child?.ChildThread is { } route
-                ? await _sessionManager.Store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
+                ? await _host.Store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
                 : null;
             results.Add(new SubAgentDto(
                 entry.LocalId.Value, entry.RoleName, entry.Availability, child?.ChildAgentId,
                 child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
-                child is null ? null : (await SubAgentActivityReader.ReadAsync(_sessionManager.Store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
+                child is null ? null : (await SubAgentActivityReader.ReadAsync(_host.Store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
                 (entry as SubAgentChildTombstone)?.Reason,
                 child?.ExecutionPolicy.LockedClients.Chat?.Provider?.Key,
                 child?.ExecutionPolicy.LockedClients.Chat?.ModelName));
@@ -86,12 +87,12 @@ public sealed class AgentThreadService : IAgentThreadService
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var thread = await _sessionManager.Store.GetThreadAsync(
+        var thread = await _host.Store.GetThreadAsync(
             new ThreadKey(sessionId, threadId), cancellationToken);
         if (thread is null)
             return AgentServiceResult<ThreadDto>.NotFound;
 
-        var descriptors = await _sessionManager.Store.CollectThreadDescriptorsAsync(
+        var descriptors = await _host.Store.CollectThreadDescriptorsAsync(
             sessionId,
             cancellationToken: cancellationToken);
         var totalForks = descriptors.Count(candidate =>
@@ -105,31 +106,31 @@ public sealed class AgentThreadService : IAgentThreadService
         CreateThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadDto>.NotFound;
-        if (!await _agentManager.CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
             return AgentServiceResult<ThreadDto>.NotFound;
 
         var threadId = string.IsNullOrWhiteSpace(request.ThreadId)
             ? Guid.NewGuid().ToString()
             : request.ThreadId;
 
-        if (await _sessionManager.Store.GetThreadAsync(
+        if (await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) != null)
             return AgentServiceResult<ThreadDto>.Conflict;
 
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken)
+        var session = await _host.Store.LoadSessionAsync(sessionId, cancellationToken)
             ?? throw new InvalidOperationException($"Session '{sessionId}' not found after existence check.");
-        session.Store = _sessionManager.Store;
+        session.Store = _host.Store;
 
         var thread = session.CreateThread(agentId, threadId);
         thread.Name = request.Name ?? threadId;
         thread.Description = request.Description;
         thread.Tags = request.Tags;
         MergeThreadMetadata(thread, request.Metadata);
-        await _sessionManager.Store.SaveInitialThreadAsync(sessionId, thread, cancellationToken);
+        await _host.Store.SaveInitialThreadAsync(sessionId, thread, cancellationToken);
 
-        var descriptor = await _sessionManager.Store.GetThreadAsync(
+        var descriptor = await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{threadId}' not found after creation.");
@@ -144,7 +145,8 @@ public sealed class AgentThreadService : IAgentThreadService
         ForkThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        return _sessionManager.WithSessionLockAsync(
+        return SessionStoreQueryExtensions.WithSessionLockAsync(
+            _host.Store,
             sessionId,
             () => ForkThreadCoreAsync(agentId, sessionId, threadId, request, cancellationToken),
             cancellationToken);
@@ -156,7 +158,7 @@ public sealed class AgentThreadService : IAgentThreadService
         UpdateThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        var thread = await _sessionManager.Store.UpdateThreadAsync(
+        var thread = await _host.Store.UpdateThreadAsync(
             sessionId,
             threadId,
             request.Name,
@@ -175,7 +177,8 @@ public sealed class AgentThreadService : IAgentThreadService
         bool recursive = false,
         CancellationToken cancellationToken = default)
     {
-        var thread = await _sessionManager.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken);
+        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+            .ConfigureAwait(false);
         if (thread == null)
             return AgentServiceResult.NotFound;
 
@@ -190,29 +193,27 @@ public sealed class AgentThreadService : IAgentThreadService
                     $"{string.Join(", ", thread.ChildThreads)}");
             }
 
-            if (!_sessionManager.AllowRecursiveThreadDelete)
+            if (!_host.Options.AllowRecursiveThreadDelete)
             {
                 return AgentServiceResult.Validation(
                     "RecursiveDeleteDisabled",
                     "Recursive thread deletion is not enabled on this server. " +
-                    "Set AllowRecursiveThreadDelete = true in HPDAgentHostOptions to enable it.");
+                    "Set AllowRecursiveThreadDelete = true in the host's transport options to enable it.");
             }
         }
 
-        if (!_sessionManager.TryAcquireThreadOperationLock(sessionId, threadId))
-            return AgentServiceResult.Conflict;
-
         try
         {
-            return await _sessionManager.WithSessionLockAsync(
-                sessionId,
-                () => DeleteThreadCoreAsync(sessionId, threadId, thread, recursive, cancellationToken),
-                cancellationToken);
+            await _host.Agent.DeleteThreadAsync(sessionId, threadId, recursive, cancellationToken).ConfigureAwait(false);
+            return AgentServiceResult.Success;
         }
-        finally
+        catch (KeyNotFoundException)
         {
-            _sessionManager.ReleaseThreadOperationLock(sessionId, threadId);
-            _sessionManager.RemoveThreadOperationLock(sessionId, threadId);
+            return AgentServiceResult.NotFound;
+        }
+        catch (InvalidOperationException exception) when (exception.Message.StartsWith("thread_execution_active", StringComparison.Ordinal))
+        {
+            return AgentServiceResult.Conflict;
         }
     }
 
@@ -223,12 +224,12 @@ public sealed class AgentThreadService : IAgentThreadService
         ForkThreadRequest request,
         CancellationToken cancellationToken)
     {
-        if (await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadForkResultDto>.NotFound;
-        if (!await _agentManager.CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
             return AgentServiceResult<ThreadForkResultDto>.NotFound;
 
-        if (await _sessionManager.Store.GetThreadAsync(
+        if (await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) == null)
             return AgentServiceResult<ThreadForkResultDto>.NotFound;
 
@@ -236,7 +237,7 @@ public sealed class AgentThreadService : IAgentThreadService
             ? Guid.NewGuid().ToString()
             : request.NewThreadId;
 
-        var agent = await _agentManager.GetOrBuildAgentAsync(agentId, cancellationToken);
+        var agent = await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
         ThreadForkResult forkResult;
         try
         {
@@ -261,11 +262,11 @@ public sealed class AgentThreadService : IAgentThreadService
                 ex.Message);
         }
 
-        var newThread = await _sessionManager.Store.ProjectThreadAsync(sessionId, newThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+        var newThread = await _host.Store.ProjectThreadAsync(sessionId, newThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
             ?? throw new InvalidOperationException($"Thread '{newThreadId}' not found after fork.");
 
         ApplyThreadMetadata(newThread, request.Name, request.Description, request.Tags, metadata: null);
-        await _sessionManager.Store.AppendThreadUpdatedAsync(newThread, cancellationToken);
+        await _host.Store.AppendThreadUpdatedAsync(newThread, cancellationToken);
 
         return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
             forkResult.OperationId,
@@ -275,66 +276,6 @@ public sealed class AgentThreadService : IAgentThreadService
             forkResult.SubAgentPolicy,
             forkResult.Status,
             forkResult.Children));
-    }
-
-    private async Task<AgentServiceResult> DeleteThreadCoreAsync(
-        string sessionId,
-        string threadId,
-        Thread thread,
-        bool recursive,
-        CancellationToken cancellationToken)
-    {
-        if (recursive)
-        {
-            foreach (var childId in thread.ChildThreads.ToList())
-                await DeleteSubtreeAsync(sessionId, childId, cancellationToken);
-        }
-
-        await RemoveDeletedThreadFromDirectParentAsync(sessionId, threadId, thread, cancellationToken);
-
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
-        if (session != null)
-        {
-            session.LastActivity = DateTime.UtcNow;
-            await _sessionManager.Store.SaveSessionAsync(session, cancellationToken);
-        }
-
-        await _sessionManager.Store.DeleteThreadAsync(sessionId, threadId, cancellationToken);
-        return AgentServiceResult.Success;
-    }
-
-    private async Task DeleteSubtreeAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken)
-    {
-        var thread = await _sessionManager.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken);
-        if (thread == null)
-            return;
-
-        foreach (var childId in thread.ChildThreads.ToList())
-            await DeleteSubtreeAsync(sessionId, childId, cancellationToken);
-
-        await RemoveDeletedThreadFromDirectParentAsync(sessionId, threadId, thread, cancellationToken);
-        await _sessionManager.Store.DeleteThreadAsync(sessionId, threadId, cancellationToken);
-    }
-
-    private async Task RemoveDeletedThreadFromDirectParentAsync(
-        string sessionId,
-        string threadId,
-        Thread thread,
-        CancellationToken cancellationToken)
-    {
-        if (thread.ForkedFrom != null)
-        {
-            var parent = await _sessionManager.Store.ProjectThreadAsync(sessionId, thread.ForkedFrom, ThreadProjectionPurpose.ThreadHistory, cancellationToken);
-            if (parent != null && parent.ChildThreads.Contains(threadId))
-            {
-                parent.ChildThreads.Remove(threadId);
-                parent.LastActivity = DateTime.UtcNow;
-                await _sessionManager.Store.AppendThreadUpdatedAsync(parent, cancellationToken);
-            }
-        }
     }
 
     private static void ApplyThreadMetadata(

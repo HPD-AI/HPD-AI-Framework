@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Validation;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,12 +15,10 @@ public sealed class AgentConfigValidationLimitTests : IDisposable
 
     public AgentConfigValidationLimitTests()
     {
-        _factory = new TestWebApplicationFactory(services =>
-            services.Configure<HPDAgentHostOptions>("test-agent", options =>
-                options.ValidationLimits = new AgentConfigValidationLimits
-                {
-                    MaximumAgenticIterations = 50
-                }));
+        _factory = new TestWebApplicationFactory(new HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions
+        {
+            ValidationLimits = new AgentConfigValidationLimits { MaximumAgenticIterations = 50 }
+        });
         _client = _factory.CreateClient();
     }
 

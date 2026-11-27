@@ -119,7 +119,7 @@ public static class TeamsBotServiceCollectionExtensions
         services.TryAddSingleton<TeamsModalConverter>();
         services.TryAddSingleton<ITeamsHistoryService, NoopTeamsHistoryService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotRegistryProvider, TeamsBotRegistryProvider>());
-        services.TryAddPlatformSessionMapper<TeamsBotConfig>(config => config.AgentId ?? "teams");
+        services.TryAddPlatformSessionMapper();
         services.Configure<BotStreamingOptions>("teams", options =>
         {
             options.Strategy = StreamingStrategy.Native;

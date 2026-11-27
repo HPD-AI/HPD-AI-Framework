@@ -4,16 +4,16 @@ namespace HPD.Agent.Bots.Session;
 
 /// <summary>
 /// Resolves an inbound platform message to an HPD <c>sessionId</c> + <c>threadId</c>.
-/// Operates in-process against <see cref="SessionManager"/> — no external store, no HTTP.
+/// Operates in-process against <see cref="HPDAgentHost"/> — no external store, no HTTP.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <see cref="ResolveAsync"/> searches the session store by <c>metadata["platformKey"]</c>.
-/// On a miss it delegates to <see cref="SessionManager.CreateSessionAsync"/> — the same
+/// On a miss it delegates to <see cref="Agent.CreateSessionAsync"/> — the same
 /// method that creates the session, the default "main" thread, and persists both atomically.
 /// </para>
 /// <para>
-/// The mapper never bypasses <see cref="SessionManager"/>. All session creation goes
+/// The mapper never bypasses <see cref="HPDAgentHost"/>. All session creation goes
 /// through the manager so that concurrency locks remain consistent.
 /// </para>
 /// <para>
@@ -28,19 +28,13 @@ public sealed class PlatformSessionMapper
     private const string PlatformKeyMetadataField = "platformKey";
     private const string PlatformKeyAliasesMetadataField = "platformKeyAliases";
 
-    private readonly SessionManager _manager;
-    private readonly string _defaultAgentId;
+    private readonly HPDAgentHost _host;
 
-    /// <summary>
-    /// Initialises the mapper with the session manager for the target agent.
-    /// </summary>
-    /// <param name="manager">The session manager used to resolve and create conversations.</param>
-    /// <param name="defaultAgentId">Agent identity selected by default for newly created platform threads.</param>
-    public PlatformSessionMapper(SessionManager manager, string defaultAgentId)
+    /// <summary>Initialises the mapper over the hosted agent runtime.</summary>
+    /// <param name="host">The hosted runtime whose sessions back platform conversations.</param>
+    public PlatformSessionMapper(HPDAgentHost host)
     {
-        _manager = manager ?? throw new ArgumentNullException(nameof(manager));
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAgentId);
-        _defaultAgentId = defaultAgentId;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
     /// <summary>
@@ -62,30 +56,17 @@ public sealed class PlatformSessionMapper
         ArgumentException.ThrowIfNullOrWhiteSpace(platformKey);
 
         // Search existing sessions for a matching platformKey in metadata
-        var sessionIds = await _manager.Store.ListSessionIdsAsync(ct);
+        var sessionIds = await _host.Store.ListSessionIdsAsync(ct);
         foreach (var sessionId in sessionIds)
         {
-            var session = await _manager.Store.LoadSessionAsync(sessionId, ct);
+            var session = await _host.Store.LoadSessionAsync(sessionId, ct);
             if (session?.Metadata != null && MetadataContainsPlatformKey(session.Metadata, platformKey))
             {
-                var threadId = await _manager.WithSessionLockAsync(
-                    sessionId,
-                    async () =>
-                    {
-                        var threads = await _manager.Store.CollectThreadDescriptorsAsync(
-                            sessionId,
-                            cancellationToken: ct);
-                        if (threads.Count > 0)
-                            return threads[0].Key.ThreadId;
-
-                        var thread = await _manager.Store.CreateThreadAsync(
-                            sessionId,
-                            _defaultAgentId,
-                            "main",
-                            cancellationToken: ct);
-                        return thread.Id;
-                    },
-                    ct);
+                var threads = await _host.Store.CollectThreadDescriptorsAsync(sessionId, cancellationToken: ct)
+                    .ConfigureAwait(false);
+                var threadId = threads.Count > 0
+                    ? threads[0].Key.ThreadId
+                    : await _host.Agent.CreateThreadAsync(sessionId, "main", cancellationToken: ct).ConfigureAwait(false);
                 return (sessionId, threadId);
             }
         }
@@ -96,7 +77,8 @@ public sealed class PlatformSessionMapper
             [PlatformKeyMetadataField] = platformKey,
         };
 
-        return await _manager.CreateSessionAsync(_defaultAgentId, metadata: metadata, ct: ct);
+        var createdSessionId = await _host.Agent.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
+        return (createdSessionId, "main");
     }
 
     /// <summary>
@@ -117,7 +99,7 @@ public sealed class PlatformSessionMapper
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
-        var session = await _manager.Store.LoadSessionAsync(sessionId, ct)
+        var session = await _host.Store.LoadSessionAsync(sessionId, ct)
             ?? throw new InvalidOperationException($"Session '{sessionId}' was not found.");
 
         if (MetadataContainsPlatformKey(session.Metadata, platformKey))
@@ -127,7 +109,7 @@ public sealed class PlatformSessionMapper
         aliases.Add(platformKey);
         session.Metadata[PlatformKeyAliasesMetadataField] = aliases.Distinct(StringComparer.Ordinal).ToArray();
 
-        await _manager.Store.SaveSessionAsync(session, ct);
+        await _host.Store.SaveSessionAsync(session, ct);
     }
 
     /// <summary>
@@ -144,14 +126,13 @@ public sealed class PlatformSessionMapper
         ArgumentException.ThrowIfNullOrWhiteSpace(platformKey);
 
         // Find and delete existing session
-        var sessionIds = await _manager.Store.ListSessionIdsAsync(ct);
+        var sessionIds = await _host.Store.ListSessionIdsAsync(ct);
         foreach (var sessionId in sessionIds)
         {
-            var session = await _manager.Store.LoadSessionAsync(sessionId, ct);
+            var session = await _host.Store.LoadSessionAsync(sessionId, ct);
             if (session?.Metadata != null && MetadataContainsPlatformKey(session.Metadata, platformKey))
             {
-                await _manager.Store.DeleteSessionAsync(sessionId, ct);
-                _manager.RemoveSession(sessionId);
+                await _host.Agent.DeleteSessionAsync(sessionId, ct).ConfigureAwait(false);
                 break;
             }
         }
@@ -162,7 +143,8 @@ public sealed class PlatformSessionMapper
             [PlatformKeyMetadataField] = platformKey,
         };
 
-        return await _manager.CreateSessionAsync(_defaultAgentId, metadata: metadata, ct: ct);
+        var createdSessionId = await _host.Agent.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
+        return (createdSessionId, "main");
     }
 
     private static bool MetadataContainsPlatformKey(

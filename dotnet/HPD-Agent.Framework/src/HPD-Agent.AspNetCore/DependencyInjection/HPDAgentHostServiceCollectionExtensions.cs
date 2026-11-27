@@ -1,6 +1,5 @@
 using HPD.Agent.AspNetCore.Serialization;
 using HPD.Agent.ClientTools;
-using HPD.Agent.Hosting.Configuration;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Hosting.Serialization;
 using HPD.Agent.Serialization;
@@ -21,154 +20,125 @@ namespace HPD.Agent.AspNetCore;
 public static class HPDAgentHostServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the default HPD agent host profile.
+    /// Hosts one agent runtime. <paramref name="definition"/> is the default agent; <paramref name="configure"/>
+    /// is the builder recipe (stores, providers, permissions, sandbox, harnesses, middleware) that the
+    /// runtime applies, exactly as a console app's <see cref="AgentBuilder"/> chain does.
     /// </summary>
-    public static IServiceCollection AddHPDAgentHost(
+    public static IServiceCollection AddHPDAgent(
         this IServiceCollection services,
-        Action<HPDAgentHostOptions>? configure = null)
-        => services.AddHPDAgentHost(Options.DefaultName, configure);
+        AgentConfig definition,
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
+        => services.AddHPDAgent(Options.DefaultName, definition, configure, transport);
 
-    /// <summary>
-    /// Registers the default HPD agent host using a JSON or YAML agent config file.
-    /// </summary>
-    public static IServiceCollection AddHPDAgentHostFromConfigFile(
+    /// <summary>Hosts one named agent runtime. Each name is an independent runtime at its own route prefix.</summary>
+    public static IServiceCollection AddHPDAgent(
+        this IServiceCollection services,
+        string name,
+        AgentConfig definition,
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var snapshot = AgentConfigSnapshot.Create(definition);
+        return services.AddHPDAgent(name, (_, _) => Task.FromResult(snapshot), configure, transport);
+    }
+
+    /// <summary>Hosts one agent runtime whose default agent is read from a JSON or YAML file at startup.</summary>
+    public static IServiceCollection AddHPDAgentFromFile(
         this IServiceCollection services,
         string configPath,
-        Action<HPDAgentHostOptions>? configure = null)
-        => services.AddHPDAgentHostFromConfigFile(Options.DefaultName, configPath, configure);
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
+        => services.AddHPDAgentFromFile(Options.DefaultName, configPath, configure, transport);
 
-    /// <summary>
-    /// Registers a named HPD agent host using a JSON or YAML agent config file.
-    /// </summary>
-    public static IServiceCollection AddHPDAgentHostFromConfigFile(
+    /// <summary>Hosts one named agent runtime whose default agent is read from a JSON or YAML file at startup.</summary>
+    public static IServiceCollection AddHPDAgentFromFile(
         this IServiceCollection services,
         string name,
         string configPath,
-        Action<HPDAgentHostOptions>? configure = null)
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
-
-        return services.AddHPDAgentHost(name, options =>
-        {
-            options.DefaultAgentPath = configPath;
-            configure?.Invoke(options);
-        });
+        return services.AddHPDAgent(
+            name,
+            async (provider, ct) => await HpdAgentConfigSerializer.ReadFileAsync(
+                    configPath,
+                    provider.GetRequiredService<HPDApplicationComposition>().Providers,
+                    ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException($"Agent configuration file '{configPath}' is empty."),
+            configure,
+            transport);
     }
 
-    /// <summary>
-    /// Registers the default HPD agent host using a configuration section containing agent definition data.
-    /// </summary>
-    public static IServiceCollection AddHPDAgentHostFromConfiguration(
+    /// <summary>Hosts one agent runtime whose default agent is bound from configuration.</summary>
+    public static IServiceCollection AddHPDAgentFromConfiguration(
         this IServiceCollection services,
         IConfiguration configuration,
-        Action<HPDAgentHostOptions>? configure = null)
-        => services.AddHPDAgentHostFromConfiguration(Options.DefaultName, configuration, configure);
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
+        => services.AddHPDAgentFromConfiguration(Options.DefaultName, configuration, configure, transport);
 
-    /// <summary>
-    /// Registers a named HPD agent host using a configuration section containing agent definition data.
-    /// </summary>
-    public static IServiceCollection AddHPDAgentHostFromConfiguration(
+    /// <summary>Hosts one named agent runtime whose default agent is bound from configuration.</summary>
+    public static IServiceCollection AddHPDAgentFromConfiguration(
         this IServiceCollection services,
         string name,
         IConfiguration configuration,
-        Action<HPDAgentHostOptions>? configure = null)
+        Action<AgentBuilder>? configure = null,
+        HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-
-        return services.AddHPDAgentHost(name, options =>
-        {
-            options.DefaultAgentDocument = ConfigurationToJson(configuration);
-            configure?.Invoke(options);
-        });
+        var document = ConfigurationToJson(configuration);
+        return services.AddHPDAgent(
+            name,
+            (provider, _) => Task.FromResult(
+                HpdAgentConfigSerializer.Deserialize(
+                    document,
+                    provider.GetRequiredService<HPDApplicationComposition>().Providers)
+                ?? throw new InvalidOperationException("The agent configuration section is empty.")),
+            configure,
+            transport);
     }
 
-    /// <summary>
-    /// Registers a named HPD agent host profile. Call multiple times with different names
-    /// to host independent profiles at different route prefixes.
-    /// </summary>
-    /// <remarks>
-    /// Registration initializes the application-wide provider, output-event, and input-event
-    /// composition. Generated package manifests are included automatically. Call
-    /// <see cref="HPDApplicationServiceCollectionExtensions.AddHPD"/> separately only to add or
-    /// override explicit application capabilities.
-    /// </remarks>
-    public static IServiceCollection AddHPDAgentHost(
+    private static IServiceCollection AddHPDAgent(
         this IServiceCollection services,
         string name,
-        Action<HPDAgentHostOptions>? configure = null)
+        Func<IServiceProvider, CancellationToken, Task<AgentConfig>> definition,
+        Action<AgentBuilder>? configure,
+        HPDAgentHostTransportOptions? transport)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(name);
-        // Allow empty string for Options.DefaultName
 
-        // Generated provider/event/input composition is application-wide. Host profiles extend
-        // that baseline without requiring consumers to repeat provider registration.
+        // Generated provider/event/input composition is application-wide.
         services.AddHPD();
-        services.AddSingleton(new DependencyInjection.HPDAgentHostRegistration(name));
+        services.AddSingleton(new DependencyInjection.HPDAgentHostRegistration(
+            name, definition, configure, transport ?? new HPDAgentHostTransportOptions()));
 
-        // Register named options (each host profile gets its own HPDAgentHostOptions)
-        if (configure != null)
-            services.Configure(name, configure);
-
-        // Register the host registry (one per app, manages all named host pairs)
         services.TryAddSingleton<DependencyInjection.HPDAgentRegistry>();
         services.TryAddSingleton<IHPDAgentHostingServicesProvider, DependencyInjection.HPDAgentHostingServicesProvider>();
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IHostedService, Lifecycle.HPDAgentDefinitionBootstrapHostedService>());
+            ServiceDescriptor.Singleton<IHostedService, Lifecycle.HPDAgentRuntimeHostedService>());
         services.TryAddSingleton<IClientToolProviderRegistry, InMemoryClientToolProviderRegistry>();
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<HPDApplicationComposition>().Providers);
 
-        // Register AgentManager and SessionManager so tests and adapters can inject them directly.
-        services.TryAddSingleton<HPD.Agent.Hosting.Lifecycle.AgentManager>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).AgentManager);
-        services.TryAddSingleton<HPD.Agent.Hosting.Lifecycle.SessionManager>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).SessionManager);
-        services.TryAddKeyedSingleton<HPD.Agent.Hosting.Lifecycle.AgentManager>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).AgentManager);
-        services.TryAddKeyedSingleton<HPD.Agent.Hosting.Lifecycle.SessionManager>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).SessionManager);
-        services.TryAddSingleton<IAgentRuntimeResolver>(sp =>
-            new HostedAgentRuntimeResolver(sp.GetRequiredService<HPD.Agent.Hosting.Lifecycle.AgentManager>()));
-        services.TryAddKeyedSingleton<IAgentRuntimeResolver>(name, (sp, _) =>
-            new HostedAgentRuntimeResolver(
-                sp.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.AgentManager>(name)));
-        services.TryAddSingleton<IAgentSessionService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Sessions);
-        services.TryAddSingleton<IAgentThreadService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Threads);
-        services.TryAddSingleton<IAgentThreadExecutionService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.ThreadExecutions);
-        services.TryAddSingleton<IAgentContentService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Content);
-        services.TryAddSingleton<IAgentDefinitionService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Agents);
-        services.TryAddSingleton<IAgentMiddlewareResponseService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.MiddlewareResponses);
-        services.TryAddSingleton<IAgentStreamingService>(sp =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Streaming);
+        // The first registered profile is also the unkeyed default.
+        services.TryAddSingleton(sp => sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).Host);
+        services.TryAddKeyedSingleton(name, (sp, _) => sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).Host);
+        Register<IAgentSessionService>(services, name, static s => s.Sessions);
+        Register<IAgentThreadService>(services, name, static s => s.Threads);
+        Register<IAgentThreadExecutionService>(services, name, static s => s.ThreadExecutions);
+        Register<IAgentContentService>(services, name, static s => s.Content);
+        Register<IAgentDefinitionService>(services, name, static s => s.Agents);
+        Register<IAgentMiddlewareResponseService>(services, name, static s => s.MiddlewareResponses);
+        Register<IAgentStreamingService>(services, name, static s => s.Streaming);
         services.TryAddSingleton<IThreadJournalRebaseSeedProvider>(sp =>
-            new HostedThreadJournalRebaseSeedProvider(
-                sp.GetRequiredService<HPD.Agent.Hosting.Lifecycle.SessionManager>()));
+            new HostedThreadJournalRebaseSeedProvider(sp.GetRequiredService<HPDAgentHost>()));
         services.TryAddKeyedSingleton<IThreadJournalRebaseSeedProvider>(name, (sp, _) =>
-            new HostedThreadJournalRebaseSeedProvider(
-                sp.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.SessionManager>(name)));
-        services.TryAddKeyedSingleton<IAgentSessionService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Sessions);
-        services.TryAddKeyedSingleton<IAgentThreadService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Threads);
-        services.TryAddKeyedSingleton<IAgentThreadExecutionService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.ThreadExecutions);
-        services.TryAddKeyedSingleton<IAgentContentService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Content);
-        services.TryAddKeyedSingleton<IAgentDefinitionService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Agents);
-        services.TryAddKeyedSingleton<IAgentMiddlewareResponseService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.MiddlewareResponses);
-        services.TryAddKeyedSingleton<IAgentStreamingService>(name, (sp, _) =>
-            sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices.Streaming);
+            new HostedThreadJournalRebaseSeedProvider(sp.GetRequiredKeyedService<HPDAgentHost>(name)));
 
-        // Register JSON serialization context for AOT (once)
         services.AddOptions<JsonOptions>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IConfigureOptions<JsonOptions>,
@@ -178,6 +148,18 @@ public static class HPDAgentHostServiceCollectionExtensions
                 HPDJsonOptionsReadOnlyPostConfigure>());
 
         return services;
+    }
+
+    private static void Register<TService>(
+        IServiceCollection services,
+        string name,
+        Func<HPDAgentHostingServices, TService> select)
+        where TService : class
+    {
+        services.TryAddSingleton(sp =>
+            select(sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices));
+        services.TryAddKeyedSingleton(name, (sp, _) =>
+            select(sp.GetRequiredService<DependencyInjection.HPDAgentRegistry>().Get(name).HostingServices));
     }
 
     private static string ConfigurationToJson(IConfiguration configuration)

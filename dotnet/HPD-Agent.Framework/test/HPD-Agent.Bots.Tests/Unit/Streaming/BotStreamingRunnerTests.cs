@@ -20,9 +20,7 @@ public class BotStreamingRunnerTests
             .WithChatClient(chatClient)
             .BuildAsync();
         await agent.CreateSessionAsync("session-1");
-        var runner = new BotStreamingRunner(
-            new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)),
-            new StaticAgentManager(agent));
+        var runner = new BotStreamingRunner(TestHosts.For(agent));
 
         var updates = new List<string>();
         var completes = new List<string>();
@@ -65,9 +63,7 @@ public class BotStreamingRunnerTests
             .WithChatClient(chatClient)
             .BuildAsync();
         await agent.CreateSessionAsync("session-1");
-        var runner = new BotStreamingRunner(
-            new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)),
-            new StaticAgentManager(agent));
+        var runner = new BotStreamingRunner(TestHosts.For(agent));
 
         var updates = new List<string>();
         var completes = new List<string>();
@@ -130,20 +126,10 @@ public class BotStreamingRunnerTests
             },
         })
         .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+        .WithAgentId("test-agent")
         .WithSessionStore(
             new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec),
             options => options.PersistAfterTurn = true);
-
-    private sealed class StaticAgentManager(HpdAgent agent) : AgentManager(new InMemoryAgentStore())
-    {
-        public override Task<HpdAgent> GetOrBuildAgentAsync(string agentId, CancellationToken ct = default)
-            => Task.FromResult(agent);
-
-        protected override Task<HpdAgent> BuildAgentAsync(string agentId, CancellationToken ct)
-            => Task.FromResult(agent);
-
-        protected override TimeSpan GetIdleTimeout() => TimeSpan.FromMinutes(5);
-    }
 
     private sealed class StreamingChatClient(
         IReadOnlyList<string> chunks,

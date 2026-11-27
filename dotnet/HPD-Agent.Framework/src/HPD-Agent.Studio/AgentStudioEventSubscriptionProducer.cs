@@ -29,9 +29,10 @@ internal sealed class AgentStudioEventSubscriptionProducer(IServiceProvider serv
             yield break;
 
         await using AsyncServiceScope scope = services.CreateAsyncScope();
-        if (scope.ServiceProvider.GetService<AgentManager>() is not { } manager)
+        if (scope.ServiceProvider.GetService<HPDAgentHost>() is not { IsStarted: true } host)
             yield break;
-        var inbox = manager.CreateGlobalEventInbox(EventInboxOptions.LossyTelemetry(4096));
+        // Every agent in the runtime publishes under the default agent, so one inbox sees them all.
+        var inbox = host.Agent.Subscribe<AgentEvent>(EventInboxOptions.LossyTelemetry(4096));
         await using (inbox.ConfigureAwait(false))
         {
             var retained = new Queue<string>();

@@ -15,5 +15,5 @@ lifecycle, deduplicated input submission, content upload/download, execution
 control, runtime state, and committed resumable SSE through ASP.NET Core.
 
 Register the host with `AddHPDAgentHost(...)` and map its endpoints with
-`MapHPDAgentHostApi(...)`. Add `HPD-Agent.AspNetCore.OpenApi` when consumers need
+`MapHPDAgent(...)`. Add `HPD-Agent.AspNetCore.OpenApi` when consumers need
 the generated OpenAPI 3.1 contract or the deterministic HPD C# client.

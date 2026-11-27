@@ -22,10 +22,7 @@ public class TeamsBotRegistrationTests
     private static ServiceProvider BuildProvider(Action<IServiceCollection>? extra = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<SessionManager>(
-            new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)));
-        services.AddSingleton<AgentManager>(
-            new TestAgentManager(new InMemoryAgentStore()));
+        services.AddSingleton(TestHosts.Unstarted());
 
         extra?.Invoke(services);
 
@@ -134,10 +131,7 @@ public class TeamsBotRegistrationTests
     public void AddTeamsBot_AgentIdConfigApplied()
     {
         var services = new ServiceCollection();
-        services.AddSingleton<SessionManager>(
-            new TestSessionManager(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec)));
-        services.AddSingleton<AgentManager>(
-            new TestAgentManager(new InMemoryAgentStore()));
+        services.AddSingleton(TestHosts.Unstarted());
 
         services.AddTeamsBot(config =>
         {

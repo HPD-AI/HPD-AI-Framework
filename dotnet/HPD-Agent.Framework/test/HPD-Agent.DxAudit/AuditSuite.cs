@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using HPD.Agent;
 using HPD.Agent.AspNetCore;
-using HPD.Agent.Hosting.Configuration;
+using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
 using HPD.Agent.Providers;
@@ -508,8 +508,8 @@ internal static class AuditSuite
                 $"Fork returned target '{fork.Target.ThreadId}'.");
 
             await agent.RestoreThreadAsync("thread-lifecycle", "fork", cancellationToken);
-            await agent.DeleteThreadAsync("thread-lifecycle", "fork", cancellationToken);
-            await agent.DeleteThreadAsync("thread-lifecycle", "branch", cancellationToken);
+            await agent.DeleteThreadAsync("thread-lifecycle", "fork", cancellationToken: cancellationToken);
+            await agent.DeleteThreadAsync("thread-lifecycle", "branch", cancellationToken: cancellationToken);
             return Pass(
                 id,
                 area,
@@ -604,10 +604,10 @@ internal static class AuditSuite
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
             builder.Logging.ClearProviders();
-            builder.Services.AddHPD().AddHPDAgentHost("dx-host-auto");
+            builder.Services.AddHPD().AddHPDAgent("dx-host-auto", new AgentConfig { Name = "dx-host-auto" });
 
             await using var app = builder.Build();
-            app.MapHPDAgentHostApi("dx-host-auto", options =>
+            app.MapHPDAgent("dx-host-auto", options =>
             {
                 options.RoutePrefix = "/api/agent";
             });
@@ -616,7 +616,7 @@ internal static class AuditSuite
             return Pass(
                 id,
                 area,
-                "AddHPDAgentHost and MapHPDAgentHostApi start from the explicit AddHPD composition.");
+                "AddHPDAgent and MapHPDAgent start from the explicit AddHPD composition.");
         }
         catch (Exception exception)
         {
@@ -710,25 +710,28 @@ internal static class AuditSuite
                 .GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Select(method => method.Name)
                 .ToArray();
-            var hostingTypeNames = typeof(HPDAgentHostOptions).Assembly.GetExportedTypes()
+            var hostingTypeNames = typeof(HPDAgentHost).Assembly.GetExportedTypes()
                 .Select(type => type.Name)
                 .ToHashSet(StringComparer.Ordinal);
 
             Require(
-                serviceMethods.Contains("AddHPDAgentHost", StringComparer.Ordinal),
-                "AddHPDAgentHost is missing.");
+                serviceMethods.Contains("AddHPDAgent", StringComparer.Ordinal),
+                "AddHPDAgent is missing.");
             Require(
-                !serviceMethods.Contains("AddHPDAgent", StringComparer.Ordinal),
-                "The ambiguous AddHPDAgent name is still exported.");
+                !serviceMethods.Contains("AddHPDAgentHost", StringComparer.Ordinal),
+                "The removed AddHPDAgentHost registration is still exported.");
             Require(
-                endpointMethods.Contains("MapHPDAgentHostApi", StringComparer.Ordinal),
-                "MapHPDAgentHostApi is missing.");
+                endpointMethods.Contains("MapHPDAgent", StringComparer.Ordinal),
+                "MapHPDAgent is missing.");
             Require(
                 !endpointMethods.Contains("MapHPDAgentApi", StringComparer.Ordinal),
                 "The ambiguous MapHPDAgentApi name is still exported.");
             Require(
-                hostingTypeNames.Contains(nameof(HPDAgentHostOptions)),
-                "HPDAgentHostOptions is missing.");
+                hostingTypeNames.Contains(nameof(HPDAgentHost)),
+                "HPDAgentHost is missing.");
+            Require(
+                !hostingTypeNames.Contains("HPDAgentHostOptions") && !hostingTypeNames.Contains("AgentManager") && !hostingTypeNames.Contains("SessionManager"),
+                "A removed hosting manager or options type is still exported.");
             Require(
                 !hostingTypeNames.Contains("HPDAgentConfig"),
                 "The overloaded HPDAgentConfig type is still exported.");
@@ -867,10 +870,10 @@ internal static class AuditSuite
             builder.Logging.ClearProviders();
             builder.Services.AddHPD(hpd =>
                 hpd.UseProviderComposition(ProviderComposition.Create([])));
-            builder.Services.AddHPDAgentHost("dx-host-endpoints");
+            builder.Services.AddHPDAgent("dx-host-endpoints", new AgentConfig { Name = "dx-host-endpoints" });
 
             await using var app = builder.Build();
-            app.MapHPDAgentHostApi("dx-host-endpoints", options =>
+            app.MapHPDAgent("dx-host-endpoints", options =>
             {
                 options.RoutePrefix = "/api/agent";
             });

@@ -5,21 +5,14 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentDefinitionService : IAgentDefinitionService
 {
-    private readonly AgentManager _agentManager;
-    private readonly AgentConfigValidationLimits? _validationLimits;
+    private readonly HPDAgentHost _host;
 
-    public AgentDefinitionService(AgentManager agentManager)
-        : this(agentManager, validationLimits: null)
+    public AgentDefinitionService(HPDAgentHost host)
     {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
-    public AgentDefinitionService(
-        AgentManager agentManager,
-        AgentConfigValidationLimits? validationLimits)
-    {
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
-        _validationLimits = validationLimits;
-    }
+    private AgentDefinitions Definitions => _host.Agent.Definitions;
 
     public async Task<AgentServiceResult<StoredAgentDto>> CreateAgentAsync(
         CreateAgentRequest request,
@@ -28,45 +21,39 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.AgentId);
 
-        var errors = AgentConfigValidator.Validate(request.Config, _validationLimits);
+        var errors = AgentConfigValidator.Validate(request.Config, _host.Options.ValidationLimits);
         if (errors.Count > 0)
             return AgentServiceResult<StoredAgentDto>.Validation("config", errors);
 
-        if (await _agentManager.GetDefinitionAsync(request.AgentId, cancellationToken).ConfigureAwait(false) is not null)
+        if (await Definitions.GetAsync(request.AgentId, cancellationToken).ConfigureAwait(false) is not null)
         {
             return AgentServiceResult<StoredAgentDto>.ConflictWith(
                 "AgentAlreadyExists",
                 $"Agent definition '{request.AgentId}' already exists.");
         }
 
-        StoredAgent stored;
         try
         {
-            stored = await _agentManager.CreateDefinitionAsync(
-                request.Config,
-                request.Metadata,
-                request.AgentId,
-                cancellationToken);
+            var created = await Definitions.CreateAsync(
+                    request.AgentId, request.Config, request.Metadata, cancellationToken)
+                .ConfigureAwait(false);
+            return AgentServiceResult<StoredAgentDto>.Success(ToDto(created));
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException exception) when (
+            exception.Message.StartsWith("definition_exists", StringComparison.Ordinal) ||
+            exception.Message.StartsWith("definition_id_reserved", StringComparison.Ordinal))
         {
-            if (await _agentManager.GetDefinitionAsync(request.AgentId, cancellationToken)
-                    .ConfigureAwait(false) is null)
-                throw;
-
             return AgentServiceResult<StoredAgentDto>.ConflictWith(
                 "AgentAlreadyExists",
                 $"Agent definition '{request.AgentId}' already exists.");
         }
-
-        return AgentServiceResult<StoredAgentDto>.Success(ToDto(stored));
     }
 
     public async Task<IReadOnlyList<AgentSummaryDto>> ListAgentsAsync(
         CancellationToken cancellationToken = default)
     {
-        var agents = await _agentManager.ListDefinitionsAsync(cancellationToken);
-        return agents.Select(ToSummaryDto).ToList();
+        var definitions = await Definitions.ListAsync(cancellationToken).ConfigureAwait(false);
+        return definitions.Select(ToSummaryDto).ToList();
     }
 
     public async Task<StoredAgentDto?> GetAgentAsync(
@@ -74,9 +61,8 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
-
-        var stored = await _agentManager.GetDefinitionAsync(agentId, cancellationToken);
-        return stored == null ? null : ToDto(stored);
+        var definition = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return definition is null ? null : ToDto(definition);
     }
 
     public async Task<AgentServiceResult<StoredAgentDto>> UpdateAgentAsync(
@@ -100,16 +86,18 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                 ["metadata and clearMetadata cannot be supplied together."]);
         }
 
-        var existing = await _agentManager.GetDefinitionAsync(agentId, cancellationToken);
-        if (existing == null)
+        var existing = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
+        if (existing is null)
             return AgentServiceResult<StoredAgentDto>.NotFound;
+        if (!existing.IsEditable)
+            return ReadOnly<StoredAgentDto>(agentId);
 
         var patchErrors = new List<string>();
         var config = request.Config is null
             ? AgentConfigSnapshot.Create(existing.Config)
             : request.Config.ApplyTo(existing.Config, patchErrors);
         var errors = patchErrors
-            .Concat(AgentConfigValidator.Validate(config, _validationLimits))
+            .Concat(AgentConfigValidator.Validate(config, _host.Options.ValidationLimits))
             .ToList();
         if (errors.Count > 0)
             return AgentServiceResult<StoredAgentDto>.Validation("config", errors);
@@ -120,14 +108,10 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
 
         try
         {
-            var stored = await _agentManager.UpdateDefinitionIfUnchangedAsync(
-                agentId,
-                existing,
-                config,
-                metadata,
-                replaceMetadata: true,
-                cancellationToken);
-            return AgentServiceResult<StoredAgentDto>.Success(ToDto(stored));
+            var updated = await Definitions.UpdateAsync(
+                    agentId, config, metadata, replaceMetadata: true, expected: existing, cancellationToken)
+                .ConfigureAwait(false);
+            return AgentServiceResult<StoredAgentDto>.Success(ToDto(updated));
         }
         catch (AgentStoreConcurrencyException)
         {
@@ -143,26 +127,43 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
 
-        var existing = await _agentManager.GetDefinitionAsync(agentId, cancellationToken);
-        if (existing == null)
+        var existing = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
+        if (existing is null)
             return AgentServiceResult.NotFound;
+        if (!existing.IsEditable)
+        {
+            return AgentServiceResult.ConflictWith(
+                "AgentDefinitionReadOnly",
+                $"Agent definition '{agentId}' is declared in code and cannot be deleted.");
+        }
 
-        await _agentManager.DeleteDefinitionAsync(agentId, cancellationToken);
+        await Definitions.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false);
         return AgentServiceResult.Success;
     }
 
-    private static StoredAgentDto ToDto(StoredAgent stored) => new(
-        stored.Id,
-        stored.Config.Name,
-        stored.Config,
-        stored.CreatedAt,
-        stored.UpdatedAt,
-        stored.Metadata);
+    private static AgentServiceResult<T> ReadOnly<T>(string agentId) =>
+        AgentServiceResult<T>.ConflictWith(
+            "AgentDefinitionReadOnly",
+            $"Agent definition '{agentId}' is declared in code and cannot be changed.");
 
-    private static AgentSummaryDto ToSummaryDto(StoredAgent stored) => new(
-        stored.Id,
-        stored.Config.Name,
-        stored.CreatedAt,
-        stored.UpdatedAt,
-        stored.Metadata);
+    private static StoredAgentDto ToDto(AgentDefinitionInfo definition) => new(
+        definition.Id,
+        definition.Config.Name,
+        definition.Config,
+        definition.CreatedAt,
+        definition.UpdatedAt,
+        definition.Metadata)
+    {
+        Source = definition.Source
+    };
+
+    private static AgentSummaryDto ToSummaryDto(AgentDefinitionInfo definition) => new(
+        definition.Id,
+        definition.Config.Name,
+        definition.CreatedAt,
+        definition.UpdatedAt,
+        definition.Metadata)
+    {
+        Source = definition.Source
+    };
 }

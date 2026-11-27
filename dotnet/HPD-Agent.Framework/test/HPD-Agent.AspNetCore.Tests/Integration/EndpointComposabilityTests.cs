@@ -23,8 +23,8 @@ public class EndpointComposabilityTests
     public async Task EventCatalog_ExposesTheAuthoritativeApplicationDigest()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgentHost(),
-            endpoints => endpoints.MapHPDAgentHostApi());
+            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            endpoints => endpoints.MapHPDAgent());
         using var client = CreateClient(server);
 
         var catalog = await client.GetFromJsonAsync<AgentEventCatalog>("/event-catalog");
@@ -38,8 +38,8 @@ public class EndpointComposabilityTests
     public async Task MapSessionsFalse_DoesNotMapBuiltInSessionRoutes_ButKeepsOtherGroups()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgentHost(),
-            endpoints => endpoints.MapHPDAgentHostApi(options => options.MapSessions = false));
+            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            endpoints => endpoints.MapHPDAgent(options => options.MapSessions = false));
         using var client = CreateClient(server);
 
         var sessions = await client.GetAsync("/sessions");
@@ -53,8 +53,8 @@ public class EndpointComposabilityTests
     public async Task ConfigureRoutes_AddsCustomRouteInsideAgentGroup()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgentHost(),
-            endpoints => endpoints.MapHPDAgentHostApi(options =>
+            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            endpoints => endpoints.MapHPDAgent(options =>
             {
                 options.RoutePrefix = "/agent";
                 options.MapSessions = false;
@@ -78,9 +78,9 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IHPDAgentHostingServicesProvider, CustomHostingServicesProvider>();
-                services.AddTestApplicationCompositions().AddHPDAgentHost();
+                services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" });
             },
-            endpoints => endpoints.MapHPDAgentHostApi(options =>
+            endpoints => endpoints.MapHPDAgent(options =>
             {
                 options.MapThreads = false;
                 options.MapContent = false;
@@ -104,9 +104,9 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IAgentSessionService, CustomSessionService>();
-                services.AddTestApplicationCompositions().AddHPDAgentHost();
+                services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" });
             },
-            endpoints => endpoints.MapHPDAgentHostApi(options =>
+            endpoints => endpoints.MapHPDAgent(options =>
             {
                 options.MapThreads = false;
                 options.MapContent = false;
@@ -130,9 +130,9 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IHPDAgentHostingServicesProvider, CustomHostingServicesProvider>();
-                services.AddTestApplicationCompositions().AddHPDAgentHost("named-agent");
+                services.AddTestApplicationCompositions().AddHPDAgent("named-agent", new AgentConfig { Name = "named-agent" });
             },
-            endpoints => endpoints.MapHPDAgentHostApi("named-agent", options =>
+            endpoints => endpoints.MapHPDAgent("named-agent", options =>
             {
                 options.MapThreads = false;
                 options.MapContent = false;
@@ -155,15 +155,15 @@ public class EndpointComposabilityTests
         using var server = CreateServer(
             services => services
                 .AddTestApplicationCompositions()
-                .AddHPDAgentHost("host-a")
-                .AddHPDAgentHost("host-b"),
+                .AddHPDAgent("host-a", new AgentConfig { Name = "host-a" })
+                .AddHPDAgent("host-b", new AgentConfig { Name = "host-b" }),
             endpoints =>
             {
-                endpoints.MapHPDAgentHostApi("host-a", options =>
+                endpoints.MapHPDAgent("host-a", options =>
                 {
                     options.RoutePrefix = "/host-a";
                 });
-                endpoints.MapHPDAgentHostApi("host-b", options =>
+                endpoints.MapHPDAgent("host-b", options =>
                 {
                     options.RoutePrefix = "/host-b";
                 });
@@ -180,8 +180,8 @@ public class EndpointComposabilityTests
         hostASessions.Should().ContainSingle(session => session.Id == created!.Id);
         hostBSessions.Should().BeEmpty();
 
-        var hostASessionManager = server.Services.GetRequiredKeyedService<SessionManager>("host-a");
-        var hostBSessionManager = server.Services.GetRequiredKeyedService<SessionManager>("host-b");
+        var hostASessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-a").Agent;
+        var hostBSessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-b").Agent;
         hostASessionManager.Should().NotBeSameAs(hostBSessionManager);
     }
 

@@ -150,7 +150,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 !TryInputText(input, "name", out string? name) || name!.Length > 256)
                 return false;
             if (string.IsNullOrEmpty(fromMessageId)) return true;
-            if (scopedServices.GetService<SessionManager>() is not { Store: var store }) return false;
+            if (scopedServices.GetService<HPDAgentHost>() is not { IsStarted: true, Store: var store }) return false;
             HPD.Agent.Thread? projection = await store.ProjectThreadAsync(
                 sessionId!, threadId!, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false);
             return projection?.Messages.Any(message =>

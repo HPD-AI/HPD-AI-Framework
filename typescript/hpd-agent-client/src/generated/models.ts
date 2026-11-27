@@ -484,9 +484,11 @@ export interface AgentShutdownOptions {
 export interface AgentSummaryDto {
   id: string;
   name: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   metadata: unknown;
+  source?: number | null;
+  isEditable?: boolean | null;
 }
 
 export interface AgentToolsRunConfig {
@@ -27492,9 +27494,11 @@ export interface StoredAgentDto {
   id: string;
   name: string;
   config: AgentConfig;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   metadata: unknown;
+  source?: number | null;
+  isEditable?: boolean | null;
 }
 
 export interface StreamingRunConfig {

@@ -1,11 +1,11 @@
 {
   "TypeCount": 1619,
-  "MethodCount": 6275,
+  "MethodCount": 6276,
   "ConstructorCount": 1054,
-  "PropertyCount": 5644,
+  "PropertyCount": 5647,
   "FieldCount": 1188,
   "EventCount": 1,
-  "Fingerprint": "efb66b184e5b39ef03dbd1759d7eda5e568d0592e0673d155fe1af86ac2aaaa1",
+  "Fingerprint": "99f7c8622b090697c1dd50d8e1388895f3dc56891b9c746b17539923ee5e02c3",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -781,7 +781,7 @@
         "System.String[]System.String[]System.IDisposable SubscribeStruct\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]System.Action\u003CTEvent\u003E handler)",
         "System.String[]System.String[]System.IDisposable SubscribeStruct\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]System.Func\u003CTEvent,System.Threading.Tasks.ValueTask\u003E handler)",
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Boolean recursive = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task RestoreThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -797,6 +797,7 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RunAsync\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]TEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SupplyOperationInputAsync(System.String[]System.String operationId,System.String[]HPD.Agent.AgentOperationInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E RefreshCapabilitiesAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
@@ -1581,6 +1582,9 @@
         "System.String[]HPD.Agent.AgentConfig Config { get; init; }",
         "System.String[]HPD.Agent.AgentDefinitionSource Source { get; init; }",
         "System.String[]System.Boolean IsEditable { get; }",
+        "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? CreatedAt { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? UpdatedAt { get; init; }",
         "System.String[]System.String Id { get; init; }",
         "System.String[]System.String? Owner { get; init; }"
       ],
@@ -1627,9 +1631,9 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E GetAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Boolean replaceMetadata = false,System.String[]HPD.Agent.AgentDefinitionInfo? expected = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentDefinitionInfo\u003E\u003E ListAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],

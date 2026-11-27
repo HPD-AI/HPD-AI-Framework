@@ -34,7 +34,7 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
             yield break;
 
         await using AsyncServiceScope scope = services.CreateAsyncScope();
-        if (scope.ServiceProvider.GetService<SessionManager>() is not { Store: var store } ||
+        if (scope.ServiceProvider.GetService<HPDAgentHost>() is not { IsStarted: true, Store: var store } ||
             scope.ServiceProvider.GetService<IAgentThreadService>() is not { } threads ||
             scope.ServiceProvider.GetService<IAgentStreamingService>() is not { } streaming)
             yield break;

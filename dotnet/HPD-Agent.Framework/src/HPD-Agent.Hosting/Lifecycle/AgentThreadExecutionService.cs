@@ -4,16 +4,15 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
+    private readonly HPDAgentHost _host;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ThreadExecutionProjectionCache> _projections = new();
 
     // Threads whose last execution was cancelled through this service; reported until queued work is started.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ThreadKey, string> _pausedAfterCancellation = new();
 
-    public AgentThreadExecutionService(SessionManager sessionManager, AgentManager agentManager)
+    public AgentThreadExecutionService(HPDAgentHost host)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
     public async Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> ListExecutionsAsync(
@@ -75,7 +74,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         }
 
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _sessionManager.Store, sessionId, threadId, cancellationToken)
+                _host.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (active is null ||
             !string.Equals(active.AgentId, agentId, StringComparison.Ordinal) ||
@@ -87,7 +86,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         }
 
         _pausedAfterCancellation[new ThreadKey(sessionId, threadId)] = threadExecutionId;
-        var control = await ThreadExecutionControllerRegistry.For(_sessionManager.Store)
+        var control = await ThreadExecutionControllerRegistry.For(_host.Store)
             .CancelAsync(new ThreadKey(sessionId, threadId), threadExecutionId, reason: null, cancellationToken)
             .ConfigureAwait(false);
         if (control.Disposition != AgentInputDisposition.Accepted)
@@ -149,13 +148,13 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadId,
         CancellationToken cancellationToken)
     {
-        var events = await _sessionManager.GetThreadExecutionProjectionEventsAsync(sessionId, threadId, cancellationToken)
+        var events = await GetThreadExecutionProjectionEventsAsync(sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (events is null)
             return null;
 
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _sessionManager.Store, sessionId, threadId, cancellationToken)
+                _host.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         var activeThreadExecutionId = active?.AgentId == agentId
             ? active.ThreadExecutionId
@@ -218,4 +217,62 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 operation.Failure?.Code,
                 operation.Failure?.Message,
                 operation.Metadata)).ToList());
+
+    private async ValueTask<IReadOnlyList<AgentEvent>?> GetThreadExecutionProjectionEventsAsync(
+        string sessionId,
+        string threadId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
+
+        var key = new ThreadKey(sessionId, threadId);
+        var cacheKey = $"{sessionId}:{threadId}";
+        var cache = _projections.GetOrAdd(cacheKey, static _ => new ThreadExecutionProjectionCache());
+        await cache.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var head = await _host.Store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false);
+            if (head is null)
+            {
+                cache.Events.Clear();
+                cache.AppliedCursor = default;
+                return null;
+            }
+
+            if (cache.AppliedCursor.Generation != head.Generation)
+            {
+                cache.Events.Clear();
+                cache.AppliedCursor = ThreadJournalCursor.Start(head.Generation);
+            }
+
+            if (head.ThreadSequenceNumber > cache.AppliedCursor.SequenceNumber)
+            {
+                await foreach (var batch in _host.Store.ReadThreadEventsAsync(
+                    key,
+                    new ThreadEventReadRequest(cache.AppliedCursor, head.ThreadSequenceNumber),
+                    cancellationToken).ConfigureAwait(false))
+                {
+                    cache.Events.AddRange(batch.Events.Where(ThreadExecutionProjector.IsProjectionEvent));
+                    cache.AppliedCursor = new ThreadJournalCursor(batch.Generation, batch.LastThreadSequenceNumber);
+                }
+            }
+
+            return cache.Events.ToArray();
+        }
+        finally
+        {
+            cache.Gate.Release();
+        }
+    }
+
+}
+
+internal sealed class ThreadExecutionProjectionCache : IDisposable
+{
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+    public List<AgentEvent> Events { get; } = [];
+    public ThreadJournalCursor AppliedCursor { get; set; }
+
+    public void Dispose() => Gate.Dispose();
 }

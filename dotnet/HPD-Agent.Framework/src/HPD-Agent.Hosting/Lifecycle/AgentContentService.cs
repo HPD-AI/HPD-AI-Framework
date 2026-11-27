@@ -4,14 +4,15 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentContentService : IAgentContentService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly IContentStore _contentStore;
+    private readonly HPDAgentHost _host;
 
-    public AgentContentService(SessionManager sessionManager, IContentStore? contentStore = null)
+    public AgentContentService(HPDAgentHost host)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _contentStore = contentStore ?? new InMemoryContentStore();
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
+
+    private IContentStore _contentStore => _host.Agent.ContentStore
+        ?? throw new InvalidOperationException("The hosted agent has no content store.");
 
     public async Task<AgentServiceResult<ContentDto>> UploadContentAsync(
         string sessionId,
@@ -25,7 +26,7 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentNullException.ThrowIfNull(content);
 
-        if (await _sessionManager.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
             return AgentServiceResult<ContentDto>.NotFound;
 
         var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));
@@ -63,7 +64,7 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
-        if (await _sessionManager.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
             return AgentServiceResult<IReadOnlyList<ContentDto>>.NotFound;
 
         var content = await _contentStore.QueryAsync(
@@ -91,7 +92,7 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentId);
 
-        if (await _sessionManager.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
             return AgentServiceResult<AgentContentDownload>.NotFound;
 
         var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));
@@ -118,7 +119,7 @@ public sealed class AgentContentService : IAgentContentService
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentId);
 
-        if (await _sessionManager.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
+        if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken) == null)
             return AgentServiceResult.NotFound;
 
         var scope = ContentScope.Create(ContentStoreScopes.ForThread(sessionId, threadId));

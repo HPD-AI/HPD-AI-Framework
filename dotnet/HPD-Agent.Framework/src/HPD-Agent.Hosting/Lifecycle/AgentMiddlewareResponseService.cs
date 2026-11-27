@@ -2,13 +2,11 @@ namespace HPD.Agent.Hosting.Lifecycle;
 
 public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseService
 {
-    private readonly SessionManager _sessionManager;
-    private readonly AgentManager _agentManager;
+    private readonly HPDAgentHost _host;
 
-    public AgentMiddlewareResponseService(SessionManager sessionManager, AgentManager agentManager)
+    public AgentMiddlewareResponseService(HPDAgentHost host)
     {
-        _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
-        _agentManager = agentManager ?? throw new ArgumentNullException(nameof(agentManager));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
     public async Task<AgentServiceResult<AgentRespondResult>> AnswerRequestAsync(
@@ -21,14 +19,6 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
         if (!await RouteScopeExistsAsync(sessionId, threadId, cancellationToken))
             return AgentServiceResult<AgentRespondResult>.NotFound;
 
-        var agent = _agentManager.GetRuntimeAgent(agentId, sessionId, threadId);
-        if (agent == null)
-        {
-            return AgentServiceResult<AgentRespondResult>.Success(
-                await ClassifyUnavailableResponseAsync(
-                    sessionId, threadId, response.RequestId, cancellationToken).ConfigureAwait(false));
-        }
-
         if (response is not AgentEvent agentResponse)
             throw new ArgumentException("Hosted request responses must be AgentEvents.", nameof(response));
 
@@ -37,8 +27,10 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
             SessionId = string.IsNullOrWhiteSpace(agentResponse.SessionId) ? sessionId : agentResponse.SessionId,
             ThreadId = string.IsNullOrWhiteSpace(agentResponse.ThreadId) ? threadId : agentResponse.ThreadId
         });
-        var result = await agent.TryAnswerRequestAsync(scopedResponse, cancellationToken)
+        // The runtime finds the waiter on whichever of its agents raised the request.
+        var answered = await _host.Agent.RunAsync(new RespondInputEvent { Response = (AgentEvent)scopedResponse }, cancellationToken)
             .ConfigureAwait(false);
+        var result = ((AgentInputResult.Responded)answered).Result;
 
         if (result.Status == AgentRespondStatus.NotFound)
         {
@@ -56,10 +48,10 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
         string requestId,
         CancellationToken cancellationToken)
     {
-        var journal = await _sessionManager.Store.CollectThreadEventsAsync(
+        var journal = await _host.Store.CollectThreadEventsAsync(
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) ?? [];
         var activeExecutionId = (await HostedThreadExecutions.FindActiveAsync(
-                _sessionManager.Store, sessionId, threadId, cancellationToken)
+                _host.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false))?.ThreadExecutionId;
         return AgentRequestProjector.ClassifyResponseAttempt(
             journal,
@@ -72,11 +64,11 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
         string threadId,
         CancellationToken cancellationToken)
     {
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, cancellationToken);
+        var session = await _host.Store.LoadSessionAsync(sessionId, cancellationToken);
         if (session == null)
             return false;
 
-        return await _sessionManager.Store.GetThreadAsync(
+        return await _host.Store.GetThreadAsync(
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) != null;
     }
 }

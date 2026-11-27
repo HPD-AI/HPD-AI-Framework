@@ -15,7 +15,7 @@ builder.Services.AddHPDAgentOpenApi();
 
 var app = builder.Build();
 app.MapHPDAgentOpenApiDocuments();
-app.MapHPDAgentHostApi("assistant");
+app.MapHPDAgent("assistant");
 ```
 
 Documents are available at:

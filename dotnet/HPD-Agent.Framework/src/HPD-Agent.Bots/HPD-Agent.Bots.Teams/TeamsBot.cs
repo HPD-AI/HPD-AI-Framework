@@ -1,3 +1,4 @@
+using HPD.Agent.Bots.Streaming;
 using HPD.Agent;
 using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Contracts;
@@ -18,24 +19,20 @@ namespace HPD.Agent.Bots.Teams;
 /// </summary>
 public sealed class TeamsBot(
     IOptions<TeamsBotConfig> options,
-    SessionManager sessionManager,
-    AgentManager agentManager,
+    HPDAgentHost host,
     PlatformSessionMapper sessionMapper)
 {
     private const string PermissionChoiceActionId = "hpd.permission.select";
 
     private readonly TeamsBotConfig _config = options.Value;
-    private readonly SessionManager _sessionManager = sessionManager;
-    private readonly AgentManager _agentManager = agentManager;
+    private readonly HPDAgentHost _host = host;
     private readonly PlatformSessionMapper _sessionMapper = sessionMapper;
     private readonly TeamsCardRenderer _cardRenderer = new();
     private readonly TeamsFormatConverter _formatter = new();
 
     internal TeamsBotConfig Config => _config;
 
-    internal SessionManager SessionManager => _sessionManager;
-
-    internal AgentManager AgentManager => _agentManager;
+    internal HPDAgentHost Host => _host;
 
     internal PlatformSessionMapper SessionMapper => _sessionMapper;
 
@@ -133,8 +130,7 @@ public sealed class TeamsBot(
         var choiceId = ReadValue("choiceId");
         var sourceName = ReadValue("sourceName");
         if (string.IsNullOrWhiteSpace(choiceId) || string.IsNullOrWhiteSpace(sourceName)) return;
-        var agent = await _agentManager.GetOrBuildAgentAsync(_config.ResolveAgentId(), ct);
-        await agent.RunAsync(new RespondInputEvent { Response = new PermissionResponseEvent(permissionId, sourceName, choiceId) }, ct);
+        await _host.Agent.RunAsync(new RespondInputEvent { Response = new PermissionResponseEvent(permissionId, sourceName, choiceId) }, ct);
 
         string? ReadValue(string name) => values.GetValueOrDefault(name)
             ?? values.GetValueOrDefault("action.data." + name) ?? values.GetValueOrDefault("data." + name);
@@ -161,7 +157,7 @@ public sealed class TeamsBot(
         string text,
         CancellationToken ct)
     {
-        if (!_sessionManager.TryAcquireThreadOperationLock(sessionId, threadId))
+        if (!BotThreadGate.TryEnter(_host, sessionId, threadId))
             return false;
 
         var streamStarted = false;
@@ -171,9 +167,9 @@ public sealed class TeamsBot(
             streamStarted = true;
 
             var agentId = _config.ResolveAgentId();
-            var agent = await _agentManager.GetOrBuildAgentAsync(agentId, ct);
+            var agent = _host.Agent;
             var assistantMessageIds = new HashSet<string>(StringComparer.Ordinal);
-            await using var subscription = agent.Subscribe<AgentEvent>();
+            await using var subscription = agent.Subscribe<AgentEvent>(new ThreadKey(sessionId, threadId));
 
             async Task HandleEventAsync(AgentEvent evt)
             {
@@ -209,6 +205,7 @@ public sealed class TeamsBot(
             contents.AddRange(attachments);
 
             var runTask = agent.RunAsync(new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, contents)],
+                AgentId = agentId,
                 SessionId = sessionId,
                 ThreadId = threadId,
                 RunConfig = null,
@@ -222,7 +219,7 @@ public sealed class TeamsBot(
         {
             if (streamStarted)
                 await turn.EndStreamAsync(ct);
-            _sessionManager.ReleaseThreadOperationLock(sessionId, threadId);
+            BotThreadGate.Exit(_host, sessionId, threadId);
         }
     }
 
@@ -338,7 +335,7 @@ public sealed class TeamsBot(
         ITeamsTurn turn,
         CancellationToken ct)
     {
-        var session = await _sessionManager.Store.LoadSessionAsync(sessionId, ct);
+        var session = await _host.Store.LoadSessionAsync(sessionId, ct);
         if (session is null)
             return;
 
@@ -352,7 +349,7 @@ public sealed class TeamsBot(
         if (TryBuildChannelContext(turn.Values) is { } channelContext)
             session.Metadata["teams.channelContext"] = channelContext;
 
-        await _sessionManager.Store.SaveSessionAsync(session, ct);
+        await _host.Store.SaveSessionAsync(session, ct);
     }
 
     private static Dictionary<string, string>? TryBuildChannelContext(IReadOnlyDictionary<string, string> values)

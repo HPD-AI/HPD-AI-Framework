@@ -32,8 +32,7 @@ namespace HPD.Agent.Bots.Telegram;
 public partial class TelegramBot
 {
     private readonly TelegramBotConfig _config;
-    private readonly SessionManager? _sessionManager;
-    private readonly AgentManager? _agentManager;
+    private readonly HPDAgentHost? _host;
     private readonly PlatformSessionMapper? _sessionMapper;
     private readonly ITelegramBotClient _bot;
     private readonly TelegramFormatConverter _formatter;
@@ -46,8 +45,7 @@ public partial class TelegramBot
 
     public TelegramBot(
         IOptions<TelegramBotConfig> options,
-        SessionManager? sessionManager = null,
-        AgentManager? agentManager = null,
+        HPDAgentHost? host = null,
         PlatformSessionMapper? sessionMapper = null,
         ITelegramBotClient? bot = null,
         IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
@@ -55,8 +53,7 @@ public partial class TelegramBot
         ILogger<TelegramBot>? logger = null)
     {
         _config = options.Value;
-        _sessionManager = sessionManager;
-        _agentManager = agentManager;
+        _host = host;
         _sessionMapper = sessionMapper;
         _formatter = new TelegramFormatConverter();
         _streamingOptions = streamingOptions;
@@ -594,7 +591,7 @@ public partial class TelegramBot
         if (!runAgent || !ShouldProcessMessage(message, parsed.Text))
             return;
 
-        if (_sessionMapper is null || _sessionManager is null || _agentManager is null)
+        if (_sessionMapper is null || _host is null)
             return;
 
         var (sessionId, threadId) = await _sessionMapper.ResolveAsync(platformThreadId, ct);
@@ -657,13 +654,13 @@ public partial class TelegramBot
         TelegramParsedMessage message,
         CancellationToken ct)
     {
-        if (_sessionManager is null || _agentManager is null)
+        if (_host is null)
             return;
 
         try
         {
             var context = new TelegramStreamContext(message.ThreadId);
-            var runner = new BotStreamingRunner(_sessionManager, _agentManager);
+            var runner = new BotStreamingRunner(_host);
             var streaming = ResolveStreamingOptions();
             var attachments = await DownloadAttachmentsAsync(message.Attachments, ct);
             await runner.RunAsync(

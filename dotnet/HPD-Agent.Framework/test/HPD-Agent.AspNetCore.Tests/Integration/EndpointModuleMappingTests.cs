@@ -113,7 +113,7 @@ public sealed class EndpointModuleMappingTests
             .ConfigureServices(services =>
             {
                 services.AddRouting();
-                services.AddTestApplicationCompositions().AddHPDAgentHost("test-agent");
+                services.AddTestApplicationCompositions().AddHPDAgent("test-agent", new AgentConfig { Name = "test-agent" });
             })
             .Configure(app =>
             {

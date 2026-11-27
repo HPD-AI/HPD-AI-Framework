@@ -181,7 +181,7 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
         dto.Name.Should().Be("After Update");
         dto.Config.SystemInstructions.Should().Be(created.Config.SystemInstructions);
         dto.Config.Clients.Chat!.ModelName.Should().Be("test-model");
-        dto.UpdatedAt.Should().BeOnOrAfter(created.CreatedAt);
+        dto.UpdatedAt.Should().BeOnOrAfter(created.CreatedAt!.Value);
     }
 
     [Fact]

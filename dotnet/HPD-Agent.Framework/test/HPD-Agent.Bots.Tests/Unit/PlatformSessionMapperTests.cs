@@ -7,32 +7,32 @@ namespace HPD.Agent.Bots.Tests.Unit;
 
 /// <summary>
 /// Tests for <see cref="PlatformSessionMapper"/>.
-/// Uses <see cref="InMemorySessionStore"/> and <see cref="TestSessionManager"/>
+/// Uses <see cref="InMemorySessionStore"/> and a hosted agent
 /// to exercise session resolution and reset without external dependencies.
 /// </summary>
 public class PlatformSessionMapperTests : IDisposable
 {
     private readonly InMemorySessionStore _store;
-    private readonly TestSessionManager   _manager;
+    private readonly HPD.Agent.Hosting.Lifecycle.HPDAgentHost _host;
     private readonly PlatformSessionMapper _mapper;
 
     public PlatformSessionMapperTests()
     {
-        _store   = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-        _manager = new TestSessionManager(_store);
-        _mapper  = new PlatformSessionMapper(_manager, "test-agent");
+        _store  = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
+        _host   = TestHosts.OverStoreAsync(_store).GetAwaiter().GetResult();
+        _mapper = new PlatformSessionMapper(_host);
     }
 
-    public void Dispose() => _manager.Dispose();
+    public void Dispose() => _host.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     // ── Constructor guards ─────────────────────────────────────────────
 
     [Fact]
     public void Constructor_NullManager_ThrowsArgumentNullException()
     {
-        var act = () => new PlatformSessionMapper(null!, "test-agent");
+        var act = () => new PlatformSessionMapper(null!);
 
-        act.Should().Throw<ArgumentNullException>().WithParameterName("manager");
+        act.Should().Throw<ArgumentNullException>().WithParameterName("host");
     }
 
     // ── ResolveAsync argument validation ──────────────────────────────
@@ -141,7 +141,7 @@ public class PlatformSessionMapperTests : IDisposable
     public async Task ResolveAsync_SessionWithMissingPlatformKey_NotMatchedCreatesNew()
     {
         // Create a session without any platformKey metadata
-        await _manager.CreateSessionAsync("test-agent");
+        await _host.Agent.CreateSessionAsync();
         var sessionCount = (await _store.ListSessionIdsAsync()).Count;
 
         // Resolve with a key that no session has

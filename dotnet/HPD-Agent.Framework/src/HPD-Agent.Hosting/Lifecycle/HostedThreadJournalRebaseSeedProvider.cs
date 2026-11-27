@@ -5,11 +5,11 @@ namespace HPD.Agent.Hosting.Lifecycle;
 /// </summary>
 public sealed class HostedThreadJournalRebaseSeedProvider : IThreadJournalRebaseSeedProvider
 {
-    private readonly SessionManager _sessions;
+    private readonly HPDAgentHost _host;
 
-    public HostedThreadJournalRebaseSeedProvider(SessionManager sessions)
+    public HostedThreadJournalRebaseSeedProvider(HPDAgentHost host)
     {
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
     public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
@@ -18,7 +18,7 @@ public sealed class HostedThreadJournalRebaseSeedProvider : IThreadJournalRebase
     {
         cancellationToken.ThrowIfCancellationRequested();
         var active = await HostedThreadExecutions.FindActiveAsync(
-                _sessions.Store, thread.SessionId, thread.ThreadId, cancellationToken)
+                _host.Store, thread.SessionId, thread.ThreadId, cancellationToken)
             .ConfigureAwait(false);
         if (active is null)
             return [];
@@ -32,7 +32,7 @@ public sealed class HostedThreadJournalRebaseSeedProvider : IThreadJournalRebase
             }
         };
 
-        var journal = await _sessions.Store.CollectThreadEventsAsync(thread, cancellationToken)
+        var journal = await _host.Store.CollectThreadEventsAsync(thread, cancellationToken)
             .ConfigureAwait(false) ?? [];
         events.AddRange(AgentRequestProjector
             .ProjectPending(journal, active.ThreadExecutionId)
