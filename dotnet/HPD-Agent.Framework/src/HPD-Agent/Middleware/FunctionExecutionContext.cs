@@ -566,9 +566,8 @@ public sealed class FunctionExecutionContext : IHarnessConfigurationContext
     public IAgentStore? GetParentAgentStore()
         => _parentAgentStore;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public AgentConfig? GetParentAgentConfigSnapshot()
-        => _parentConfig is null ? null : AgentConfigSnapshot.Create(_parentConfig);
+    /// <summary>The parent's maximum subagent depth, read without snapshotting runtime-only configuration.</summary>
+    internal int? ParentMaxSubAgentDepth => _parentConfig?.MaxSubAgentDepth;
 
     private TEvent WithInvocationScope<TEvent>(TEvent evt)
         where TEvent : AgentEvent

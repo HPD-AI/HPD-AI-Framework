@@ -19646,7 +19646,6 @@
       ],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.AgentConfig? GetParentAgentConfigSnapshot()",
         "System.String[]System.String[]HPD.Agent.AgentMetadata? GetParentAgentMetadata()",
         "System.String[]System.String[]HPD.Agent.IAgentStore? GetParentAgentStore()",
         "System.String[]System.String[]HPD.Agent.ISessionStore? GetParentSessionStore()",

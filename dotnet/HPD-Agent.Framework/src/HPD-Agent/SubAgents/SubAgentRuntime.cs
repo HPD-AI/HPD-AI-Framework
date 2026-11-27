@@ -617,7 +617,7 @@ internal static class SubAgentRuntime
     {
         var definition = request.Definition;
         var parentDepth = request.ParentContext?.GetParentAgentMetadata()?.Depth ?? 0;
-        var maxDepth = request.ParentContext?.GetParentAgentConfigSnapshot()?.MaxSubAgentDepth ?? 4;
+        var maxDepth = request.ParentContext?.ParentMaxSubAgentDepth ?? 4;
         if (!definition.Availability.AllowsInvocationFrom(parentDepth))
         {
             var maximumDepth = definition.Availability.MaximumChildDepth;

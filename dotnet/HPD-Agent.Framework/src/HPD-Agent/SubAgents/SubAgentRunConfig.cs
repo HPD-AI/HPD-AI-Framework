@@ -354,7 +354,10 @@ public sealed record SubAgentExecutionPolicy
             if (config is null)
                 continue;
             if (config.Provider?.Authentication is ExplicitApiKeyProviderAuthentication)
-                throw new InvalidOperationException("subagent_credential_reference_not_portable");
+                throw new InvalidOperationException(
+                    $"subagent_credential_reference_not_portable:{family}: the {family} client uses a literal API key " +
+                    "(for example WithOpenAI(model, apiKey)), which is runtime-only and cannot be captured for a subagent. " +
+                    "Use a secret reference such as WithOpenAI(model) with OPENAI_API_KEY, or give the subagent its own portable selection.");
             if (config.CustomHeaders is { Count: > 0 } headers)
                 foreach (var header in headers)
                 {
