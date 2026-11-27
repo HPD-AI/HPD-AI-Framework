@@ -50,12 +50,10 @@ using var subscription = agent.Subscribe<GoalCompletedEvent>(evt =>
     completion.TrySetResult(evt);
     return ValueTask.CompletedTask;
 });
-await agent.StartAsync();
 var codec = new AgentInputCodec(ProviderComposition.Create([]));
 var input = new CreateGoalInputEvent { Objective = "Verify native Goal continuation", SessionId = "smoke", ThreadId = "main" };
 await agent.RunAsync(codec.Deserialize(codec.Serialize(input)));
 var completed = await completion.Task.WaitAsync(TimeSpan.FromSeconds(20));
-await agent.StopAsync();
 if (completed.Goal.Status != GoalStatus.Completed || completed.Goal.Accounting.ExecutionCount != 2 || client.Calls != 4 || completed.Goal.Accounting.TokensUsed != 20 || completed.AcceptedProposal is null)
     throw new InvalidOperationException("Goal continuation smoke result is invalid.");
 await agent.CreateSessionAsync("readonly");

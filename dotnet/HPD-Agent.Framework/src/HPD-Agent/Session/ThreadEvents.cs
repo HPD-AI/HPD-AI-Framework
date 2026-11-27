@@ -537,11 +537,13 @@ internal static class ThreadEventFactory
                 IsResume = isResume
             }),
 
+            // The turn's own terminal values come from the final loop state, after the
+            // after-turn hooks; the caller's tracked values only fill in when they are absent.
             MessageTurnFinishedEvent finished => Scope(sessionId, threadId, finished with
             {
-                Iteration = iteration,
-                TerminationReason = terminationReason,
-                TurnMessageCount = turnMessageCount
+                Iteration = finished.Iteration ?? iteration,
+                TerminationReason = finished.TerminationReason ?? terminationReason,
+                TurnMessageCount = finished.TurnMessageCount ?? turnMessageCount
             }),
 
             TextMessageStartEvent textStarted when messageTurnId != null =>

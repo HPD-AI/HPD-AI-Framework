@@ -142,7 +142,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             if (threadExecutionId is not null && evt.ThreadExecutionId is null)
                 evt = evt with { ThreadExecutionId = threadExecutionId };
             if (threadEvents is not null && sessionId is not null && threadId is not null)
-                return await threadEvents.CommitAndPublishAsync(new ThreadKey(sessionId, threadId), evt, ct).ConfigureAwait(false);
+                return await threadEvents.PublishAsync(new ThreadKey(sessionId, threadId), evt, ct).ConfigureAwait(false);
             await events.EmitAsync(evt, ct).ConfigureAwait(false);
             return evt;
         }

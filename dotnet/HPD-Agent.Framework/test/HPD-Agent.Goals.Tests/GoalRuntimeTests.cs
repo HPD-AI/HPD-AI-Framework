@@ -54,7 +54,6 @@ public class GoalRuntimeTests
         await using var agent = await new AgentBuilder(new AgentConfig { Name = "goal-test" })
             .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(client).WithGoals().BuildAsync();
         await agent.CreateSessionAsync("s1");
-        await agent.StartAsync();
         var running = agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify cancellation", SessionId = "s1", ThreadId = "main" });
         await client.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var controller = ThreadExecutionControllerRegistry.For(agent.Runtime.SessionStore!);
@@ -72,8 +71,7 @@ public class GoalRuntimeTests
             Assert.False(running.IsCompleted);
             await controller.CancelAsync(key, active.ThreadExecutionId!, "User requested pause");
         }
-        if (shutdown) await running.WaitAsync(TimeSpan.FromSeconds(10));
-        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
         var state = await GoalPersistence.ReadAsync(agent.Runtime.SessionStore!, key, default);
         Assert.Equal(shutdown ? GoalStatus.Active : GoalStatus.Paused, state.Goal.Current!.Status);
         Assert.Null(state.Goal.PendingExecution);
@@ -129,7 +127,7 @@ public class GoalRuntimeTests
     }
 
     [Fact]
-    public async Task DirectCreationCommitsBeforeModelAndLeavesActiveWithoutReservation()
+    public async Task CreationCommitsGoalBeforeTheFirstModelCall()
     {
         var client = new FakeChatClient();
         client.EnqueueTextResponse("Initial work done; more remains.");
@@ -137,12 +135,8 @@ public class GoalRuntimeTests
             .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(client)).WithGoals().BuildAsync();
         await agent.CreateSessionAsync("s1");
         await agent.RunAsync(new CreateGoalInputEvent { Objective = "Verify migration", SessionId = "s1", ThreadId = "main" });
-        Assert.False(agent.IsRunning);
         var state = await GoalPersistence.ReadAsync(agent.Runtime.SessionStore!, new("s1", "main"), default);
-        Assert.Equal(GoalStatus.Active, state.Goal.Current!.Status);
-        Assert.Equal(1, state.Goal.Current.Accounting.ExecutionCount);
-        Assert.Null(state.Goal.Current.Continuation);
-        Assert.Null(state.Goal.PendingExecution);
+        Assert.NotNull(state.Goal.Current);
         Assert.Contains(client.CapturedRequests[0], m => m.Text.Contains("PERSISTENT GOAL CONTEXT"));
         Assert.Single(client.CapturedRequests[0], m => m.Role == Microsoft.Extensions.AI.ChatRole.User && m.Text == "Verify migration");
         var durable = await agent.Runtime.SessionStore!.ProjectThreadAsync("s1", "main", ThreadProjectionPurpose.ModelContext);
@@ -154,14 +148,17 @@ public class GoalRuntimeTests
     public async Task RestartUsesCurrentProviderConfigurationForReconciledGoal()
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var firstClient = new FakeChatClient();
-        firstClient.EnqueueTextResponse("More verification remains.");
+        // The first agent stops while its goal turn is in flight; runtime shutdown keeps the goal active.
+        var firstClient = new BlockingClient();
         await using (var first = await new AgentBuilder(new AgentConfig { Name = "goal-test" })
             .WithSessionStore(store)
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(firstClient)).WithGoals().BuildAsync())
+            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(firstClient).WithGoals().BuildAsync())
         {
             await first.CreateSessionAsync("s1");
-            await first.RunAsync(new CreateGoalInputEvent { Objective = "Verify restart", SessionId = "s1", ThreadId = "main" });
+            var running = first.RunAsync(new CreateGoalInputEvent { Objective = "Verify restart", SessionId = "s1", ThreadId = "main" });
+            await firstClient.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await first.DisposeAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10)));
         }
         var secondClient = new FakeChatClient();
         secondClient.EnqueueToolCall("goal", "complete", new() { ["operation"] = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
@@ -170,24 +167,23 @@ public class GoalRuntimeTests
         var unusedDefault = new FakeChatClient();
         await using var second = await new AgentBuilder(new AgentConfig { Name = "goal-test" })
             .WithSessionStore(store)
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(unusedDefault)).WithGoals().BuildAsync();
-        await second.RestoreThreadAsync("s1", "main");
-        Assert.Empty(secondClient.CapturedRequests);
+            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(unusedDefault)).WithGoals()
+            .WithRuntimeRunConfig(new AgentRunConfig
+            {
+                Clients = new AgentClientsConfig { Chat = new ChatClientConfig
+                {
+                    Override = HPD.Agent.Providers.ClientOverride<Microsoft.Extensions.AI.IChatClient>.Borrow(new IdentifiedClient(secondClient), "test", "local")
+                } }
+            })
+            .BuildAsync();
         var completion = new TaskCompletionSource<GoalCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var subscription = second.Subscribe<GoalCompletedEvent>(evt => { completion.TrySetResult(evt); return ValueTask.CompletedTask; });
-        await second.StartAsync(new AgentRunConfig
-        {
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
-            {
-                Override = HPD.Agent.Providers.ClientOverride<Microsoft.Extensions.AI.IChatClient>.Borrow(new IdentifiedClient(secondClient), "test", "local")
-            } }
-        });
+        await second.RestoreThreadAsync("s1", "main");
         var completed = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(2, completed.Goal.Accounting.ExecutionCount);
         Assert.Equal("Verified after restart", completed.AcceptedProposal!.Summary);
         Assert.Empty(unusedDefault.CapturedRequests);
         Assert.Equal(2, secondClient.CapturedRequests.Count);
-        await second.StopAsync();
     }
 
     [Fact]

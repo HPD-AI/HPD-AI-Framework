@@ -90,7 +90,9 @@ public sealed class AgentAsyncDisposalTests
             new CancellationTokenSource(TimeSpan.FromMilliseconds(10));
         await agent.StopAsync(stopCancellation.Token);
 
-        await turn;
+        // The stop interrupted the turn unless the non-cooperative client finished first.
+        try { await turn; }
+        catch (OperationCanceledException) { }
         Assert.False(agent.IsRunning);
         Assert.True(lifecycle.Resource.Disposed);
         Assert.Equal(1, lifecycle.AfterStoppedCount);

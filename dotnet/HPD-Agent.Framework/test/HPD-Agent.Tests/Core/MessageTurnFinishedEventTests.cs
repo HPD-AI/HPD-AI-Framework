@@ -250,12 +250,15 @@ public class MessageTurnFinishedEventTests : AgentTestBase
     }
 
     [Fact]
-    public async Task Unsessioned_accounted_turn_uses_the_agent_owned_ephemeral_journal()
+    public async Task Unsessioned_accounted_turn_runs_in_a_created_session()
     {
         var fakeClient = new FakeChatClientWithUsage();
         fakeClient.EnqueueResponse("Hello!", inputTokens: 10, outputTokens: 5);
         var agent = CreateAgent(client: fakeClient);
         var result = await agent.RunAsync("hi", cancellationToken: TestCancellationToken);
+
+        result.SessionId.Should().NotBeNullOrWhiteSpace();
+        result.ThreadId.Should().Be("main");
 
         var attempt = result.Events.OfType<AgentTurnFinishedEvent>().Should().ContainSingle().Subject;
         attempt.ThreadSequenceNumber.Should().BeGreaterThan(0);

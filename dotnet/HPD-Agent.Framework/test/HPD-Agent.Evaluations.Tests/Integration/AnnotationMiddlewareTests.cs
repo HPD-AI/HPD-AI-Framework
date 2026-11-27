@@ -1,3 +1,4 @@
+using HPD.Agent.Serialization;
 // Copyright 2026 Einstein Essibu
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
@@ -22,7 +23,8 @@ public sealed class AnnotationMiddlewareTests
             LockTimeout = TimeSpan.FromSeconds(5),
         });
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client);
+        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .AddEvaluator(new StubDeterministicEvaluator("Flagged", pass: false), policy: EvalPolicy.TrackTrend)
             .AddAnnotationQueue(queue);

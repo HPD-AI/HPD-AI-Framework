@@ -57,12 +57,11 @@ public sealed class MiddlewareErrorRoutingTests
     public async Task RuntimeFailure_ReachesOnErrorExactlyOnce()
     {
         var probe = new ErrorRoutingProbe { ThrowFromStart = true };
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "runtime-error" })
+        var builder = new AgentBuilder(new AgentConfig { Name = "runtime-error" })
             .WithChatClient(new FakeChatClient())
-            .WithMiddleware(probe)
-            .BuildAsync();
+            .WithMiddleware(probe);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => agent.StartAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
 
         var observation = Assert.Single(probe.Errors);
         Assert.Equal(ErrorSource.Runtime, observation.Source);

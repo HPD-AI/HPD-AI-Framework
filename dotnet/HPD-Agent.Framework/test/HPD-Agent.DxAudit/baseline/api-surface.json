@@ -1,11 +1,11 @@
 {
   "TypeCount": 1611,
-  "MethodCount": 6242,
+  "MethodCount": 6241,
   "ConstructorCount": 1049,
-  "PropertyCount": 5625,
+  "PropertyCount": 5626,
   "FieldCount": 1185,
   "EventCount": 1,
-  "Fingerprint": "a0532d30a5e2d93edf1154edb6b6a44e17f95906059c31553893cab385061922",
+  "Fingerprint": "ac0702d893a1806660a3f782def298bff65ff7f50811535e33cf2b409c24816b",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -783,8 +783,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task RestoreThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task StartAsync(System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task StopAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentRespondResult\u003E AnswerRequestAsync(System.String[]HPD.Agent.IAgentResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentRespondResult\u003E TryAnswerRequestAsync(System.String[]HPD.Agent.IAgentResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -811,7 +809,6 @@
         "System.String[]Microsoft.Extensions.AI.ChatClientMetadata Metadata { get; }",
         "System.String[]Microsoft.Extensions.AI.ChatOptions? DefaultOptions { get; }",
         "System.String[]Microsoft.Extensions.AI.IChatClient BaseClient { get; }",
-        "System.String[]System.Boolean IsRunning { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Middleware.IAgentMiddleware\u003E Middlewares { get; }",
         "System.String[]System.Int64 CapabilityEpoch { get; }",
         "System.String[]System.String AgentId { get; }",
@@ -896,6 +893,7 @@
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithProviderRegistry(System.String[]HPD.Agent.Providers.IProviderRegistry registry)",
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithReasoning(System.String[]HPD.Agent.ReasoningEffort effort = Medium,System.String[]HPD.Agent.ReasoningOutput output = Full)",
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithReasoningInModelHistory(System.String[]System.Boolean include = true)",
+        "System.String[]System.String[]HPD.Agent.AgentBuilder WithRuntimeRunConfig(System.String[]HPD.Agent.AgentRunConfig runConfig)",
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithSecretResolver(System.String[]HPD.Agent.Secrets.ISecretResolver resolver)",
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithServiceProvider(System.String[]System.IServiceProvider serviceProvider)",
         "System.String[]System.String[]HPD.Agent.AgentBuilder WithSkillStore(System.String[]HPD.Agent.ISkillStore store)",
@@ -3852,6 +3850,8 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentToolCallResult\u003E ToolCalls { get; init; }",
         "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? Duration { get; }",
         "System.String[]System.String Text { get; init; }",
+        "System.String[]System.String? SessionId { get; }",
+        "System.String[]System.String? ThreadId { get; }",
         "System.String[]static HPD.Agent.AgentTurnResult Empty { get; }"
       ],
       "Fields": [],

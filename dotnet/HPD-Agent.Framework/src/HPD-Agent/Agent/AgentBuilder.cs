@@ -2118,6 +2118,21 @@ public partial class AgentBuilder
     /// <summary>
     /// Sets the agent name
     /// </summary>
+    /// <summary>
+    /// Sets the run configuration the runtime uses for work it starts itself, such as goal
+    /// continuations and background operation notifications.
+    /// </summary>
+    /// <param name="runConfig">The runtime run configuration.</param>
+    /// <returns>The same builder.</returns>
+    public AgentBuilder WithRuntimeRunConfig(AgentRunConfig runConfig)
+    {
+        ArgumentNullException.ThrowIfNull(runConfig);
+        _runtimeRunConfig = runConfig;
+        return this;
+    }
+
+    private AgentRunConfig? _runtimeRunConfig;
+
     public AgentBuilder WithName(string name)
     {
         _config.Name = name ?? throw new ArgumentNullException(nameof(name));
@@ -2147,6 +2162,22 @@ public partial class AgentBuilder
     /// </summary>
     /// <param name="cancellationToken">Cancellation token for async operations</param>
     public async Task<Agent> BuildAsync(CancellationToken cancellationToken = default)
+    {
+        var agent = await BuildStoppedAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The runtime's lifetime is the object's lifetime: building starts it and disposal stops it.
+            await agent.StartAsync(_runtimeRunConfig, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await agent.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        return agent;
+    }
+
+    private async Task<Agent> BuildStoppedAsync(CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _buildState, 1) != 0)
             throw new InvalidOperationException("An AgentBuilder instance can build only one Agent.");

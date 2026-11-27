@@ -1,8 +1,8 @@
 # Persistent Goals
 
 Goals preserve an explicitly requested outcome on a thread. Configure the capability with
-`WithGoals()` or `AgentConfig.Goals`, and start the ordinary agent runtime with `StartAsync()`
-when automatic continuation is wanted.
+`WithGoals()` or `AgentConfig.Goals`. The agent's runtime runs from `BuildAsync()` until disposal,
+so automatic continuation is available for the agent's whole lifetime.
 
 ```csharp
 using HPD.Agent;
@@ -16,7 +16,6 @@ using var subscription = agent.Subscribe<GoalCompletedEvent>(completed =>
     Console.WriteLine(completed.AcceptedProposal?.Summary);
     return ValueTask.CompletedTask;
 });
-await agent.StartAsync();
 await agent.RunAsync(new CreateGoalInputEvent
 {
     SessionId = "work",
@@ -24,12 +23,12 @@ await agent.RunAsync(new CreateGoalInputEvent
     Objective = "Implement the requested change and verify the acceptance checks."
 });
 // RunAsync covers this submitted input. Observe Goal events for overall completion.
-// Keep the application/runtime alive for automatic continuation, then StopAsync on exit.
+// Keep the agent alive for automatic continuation; disposing it stops the runtime.
 ```
 
-Without `StartAsync`, a successful unfinished direct turn leaves the Goal active with no
-reserved continuation. No Goal API starts the runtime implicitly. Call `await agent.RestoreThreadAsync(sessionId, threadId)` to load an existing thread into
-an agent for reconciliation when that runtime starts or is already running;
+Continuation runs only while the agent is alive: disposing it before a successful unfinished turn
+continues leaves the Goal active with no reserved continuation. Call `await agent.RestoreThreadAsync(sessionId, threadId)` to load an existing thread into
+an agent for reconciliation;
 recovery does not scan unrelated threads.
 
 The single `goal` tool exposes `create`, `get`, `proposeCompletion`, `reportBlocker`, `pause`,

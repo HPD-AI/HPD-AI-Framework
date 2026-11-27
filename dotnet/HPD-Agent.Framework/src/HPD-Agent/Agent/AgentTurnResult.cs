@@ -38,6 +38,12 @@ public sealed record AgentTurnResult
     /// </summary>
     public MessageTurnFinishedEvent? Finished { get; init; }
 
+    /// <summary>Gets the session the turn ran in. A run without a session reports the session it created.</summary>
+    public string? SessionId => Started?.SessionId;
+
+    /// <summary>Gets the thread the turn ran on.</summary>
+    public string? ThreadId => Started?.ThreadId;
+
     /// <summary>
     /// Gets the heterogeneous usage summary for every provider operation in the message turn.
     /// </summary>

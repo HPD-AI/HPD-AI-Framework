@@ -47,7 +47,6 @@ public sealed partial class Agent : IAsyncDisposable
     private readonly ProviderClientManager<IImageGenerator> _imageGeneratorManager = new();
     private readonly ProviderClientManager<IEmbeddingGenerator> _embeddingGeneratorManager = new();
     private readonly ProviderClientManager<IHostedFileClient> _hostedFileClientManager = new();
-    private readonly InMemorySessionStore _ephemeralEventJournal;
     private readonly AgentClientSet? _clientSet;
     private readonly IAsyncDisposable? _providerRuntimeOwner;
     private readonly string _name;
@@ -98,7 +97,7 @@ public sealed partial class Agent : IAsyncDisposable
 
     // Store and generated-policy archiver used for event content retention.
     private readonly IContentStore? _contentStore;
-    private readonly bool _ownsSessionStore;
+    private bool _ownsSessionStore;
     private readonly bool _ownsContentStore;
     private readonly IAgentEventContentArchiver _eventContentArchiver;
 
@@ -356,9 +355,14 @@ public sealed partial class Agent : IAsyncDisposable
         _ownedHttpClients = ownedHttpClients;
         Config = config ?? throw new ArgumentNullException(nameof(config));
         Runtime = runtimeOptions ?? new AgentRuntimeOptions();
-        _ephemeralEventJournal = new InMemorySessionStore(
-            Runtime.EventComposition?.Codec
-            ?? throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction."));
+        if (Runtime.EventComposition?.Codec is null)
+            throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction.");
+        if (Runtime.SessionStore is null)
+        {
+            // Every agent has a session store; without one it owns an in-memory store.
+            Runtime.SessionStore = new InMemorySessionStore(Runtime.EventComposition.Codec);
+            _ownsSessionStore = true;
+        }
         _clientSet = clientSet;
         _providerRuntimeOwner = providerRuntimeOwner;
         _agentResources = agentResourceOwner as AgentResourceRegistry ?? new AgentResourceRegistry([]);
@@ -821,7 +825,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Gets whether this agent currently has a continuous runtime input loop.
     /// </summary>
-    public bool IsRunning
+    internal bool IsRunning
     {
         get
         {
@@ -1382,18 +1386,12 @@ public sealed partial class Agent : IAsyncDisposable
     {
         evt = EnrichOutputEvent(evt);
         if (thread == null)
-        {
-            return await CreateEventPublisher(_ephemeralEventJournal, eventCoordinator)
-                .PublishAsync(new ThreadKey($"ephemeral:{AgentId}", "main"), evt, cancellationToken)
-                .ConfigureAwait(false);
-        }
+            throw new InvalidOperationException("Turn events are committed to a thread, and this turn has none. Work always runs in a session.");
 
         var store = Runtime.SessionStore;
         if (store == null)
         {
-            return await CreateEventPublisher(_ephemeralEventJournal, eventCoordinator)
-                .PublishAsync(new ThreadKey(thread.SessionId, thread.Id), evt, cancellationToken)
-                .ConfigureAwait(false);
+            throw new InvalidOperationException("Turn events require the agent's session store.");
         }
 
         var publisher = CreateEventPublisher(store, eventCoordinator);
@@ -1517,11 +1515,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         evt = EnrichOutputEvent(evt);
         if (thread == null)
-        {
-            return await CreateEventPublisher(_ephemeralEventJournal, eventCoordinator)
-                .PublishAsync(new ThreadKey($"ephemeral:{AgentId}", "main"), evt, cancellationToken)
-                .ConfigureAwait(false);
-        }
+            throw new InvalidOperationException("Turn events are committed to a thread, and this turn has none. Work always runs in a session.");
 
         var threadEvent = ThreadEventFactory.FromAgentEvent(
             thread.SessionId,
@@ -1939,67 +1933,8 @@ public sealed partial class Agent : IAsyncDisposable
                         input, registration, eventCoordinator, activeInput, cancellationToken)
                     .ConfigureAwait(false);
 
-            var executionId = input.ThreadExecutionId
-                ?? throw new InvalidOperationException("Admitted unscoped work requires an execution identity.");
-            await PublishScopedRuntimeEventAsync(new ThreadExecutionStartedEvent(
-                executionId,
-                input.AgentId ?? _name,
-                DateTimeOffset.UtcNow)
-            {
-                SessionId = input.SessionId,
-                ThreadId = input.ThreadId,
-                ThreadExecutionId = executionId
-            }, eventCoordinator, cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var unscopedResult = await RunInputDirectAsync(
-                        input, registration, eventCoordinator, activeInput, cancellationToken)
-                    .ConfigureAwait(false);
-                await PublishScopedRuntimeEventAsync(new ThreadExecutionFinishedEvent(
-                    executionId,
-                    input.AgentId ?? _name,
-                    ThreadExecutionOutcome.Succeeded,
-                    DateTimeOffset.UtcNow)
-                {
-                    SessionId = input.SessionId,
-                    ThreadId = input.ThreadId,
-                    ThreadExecutionId = executionId
-                }, eventCoordinator, CancellationToken.None).ConfigureAwait(false);
-                if (input is AgentOperationNotificationInputEvent unscopedNotification)
-                {
-                    await PublishAgentOperationNotificationDeliveredAsync(
-                            unscopedNotification, eventCoordinator, CancellationToken.None)
-                        .ConfigureAwait(false);
-                }
-                return unscopedResult;
-            }
-            catch (Exception exception)
-            {
-                try
-                {
-                    await PublishScopedRuntimeEventAsync(new ThreadExecutionFinishedEvent(
-                        executionId,
-                        input.AgentId ?? _name,
-                        exception is OperationCanceledException
-                            ? ThreadExecutionOutcome.Cancelled
-                            : ThreadExecutionOutcome.Failed,
-                        DateTimeOffset.UtcNow,
-                        exception is OperationCanceledException
-                            ? null
-                            : new ThreadExecutionError(exception.GetType().Name, exception.Message))
-                    {
-                        SessionId = input.SessionId,
-                        ThreadId = input.ThreadId,
-                        ThreadExecutionId = executionId
-                    }, eventCoordinator, CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception publicationFailure) when (publicationFailure is ObjectDisposedException or OperationCanceledException)
-                {
-                    // Shutdown may dispose the runtime publication path before an in-flight
-                    // turn observes cancellation. Preserve the original turn outcome.
-                }
-                throw;
-            }
+            throw new InvalidOperationException(
+                "Work runs in a session on a thread. Admission assigns a session to work that has none.");
         }
 
         if (string.IsNullOrWhiteSpace(input.ThreadExecutionId))
@@ -2282,6 +2217,8 @@ public sealed partial class Agent : IAsyncDisposable
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    // Runtime shutdown interrupted this input; its caller observes cancellation.
+                    runCancelled = true;
                     throw;
                 }
                 catch (OperationCanceledException) when (activeInputCts.IsCancellationRequested)
@@ -2400,7 +2337,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Starts the agent's continuous runtime input loop.
     /// </summary>
-    public async Task StartAsync(AgentRunConfig? runConfig = null, CancellationToken cancellationToken = default)
+    internal async Task StartAsync(AgentRunConfig? runConfig = null, CancellationToken cancellationToken = default)
     {
         ThrowIfShutdownStarted();
         cancellationToken.ThrowIfCancellationRequested();
@@ -2556,7 +2493,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Stops accepting new runtime inputs and drains queued work.
     /// </summary>
-    public async Task StopAsync(CancellationToken cancellationToken = default)
+    internal async Task StopAsync(CancellationToken cancellationToken = default)
     {
         Middleware.AgentRuntimeContext? runtimeContext;
         HPD.Events.IEventCoordinator? runtimeCoordinator;
@@ -2861,6 +2798,9 @@ public sealed partial class Agent : IAsyncDisposable
 
             if (input is UserMessagesInputEvent { Delivery: AgentInputDelivery.Steer } steering)
                 return await TrySteerAsync(steering, cancellationToken).ConfigureAwait(false);
+
+            if (registration.RoutingClass == AgentInputRoutingClass.Work)
+                input = await AdmitWorkScopeAsync(input, cancellationToken).ConfigureAwait(false);
 
             input = AuthorizeWorkIdentity(input, registration);
 
@@ -5404,7 +5344,13 @@ public sealed partial class Agent : IAsyncDisposable
             catch (Exception ex) { failures.Add(ex); }
         }
 
-        await AttemptAsync(async () => await StopAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        // The runtime processes accepted work, so disposal bounds its graceful drain by the
+        // configured shutdown policy; once that expires, stopping cancels the work in flight.
+        await AttemptAsync(async () =>
+        {
+            using var gracefulDrain = new CancellationTokenSource(config.Shutdown.GracefulDrainTimeout);
+            await StopAsync(gracefulDrain.Token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
 
         _skillWatchCancellation?.Cancel();
         if (_skillWatchTasks.Count > 0)
@@ -5771,6 +5717,15 @@ public sealed partial class Agent : IAsyncDisposable
         AgentRunConfig? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        // Every turn runs on a thread. A direct stream without one gets an ordinary session.
+        if (thread is null)
+        {
+            var sessionId = session?.Id
+                ?? await CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            (session, thread) = await LoadSessionAndThreadAsync(sessionId, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         await foreach (var evt in RunTurnStreamAsync(
             messages,
             session,
@@ -7404,6 +7359,58 @@ public sealed partial class Agent : IAsyncDisposable
     /// <exception cref="InvalidOperationException">Thrown if no session store is configured</exception>
     /// <exception cref="SessionNotFoundException">Thrown if the session or thread does not exist in the store</exception>
     /// <exception cref="AmbiguousThreadException">Thrown if threadId is omitted and the session has multiple threads</exception>
+    /// <summary>Gives admitted work a complete session and thread scope.</summary>
+    /// <remarks>
+    /// Work always runs in a session on a thread, owned by the thread's execution controller.
+    /// A run without a session starts an ordinary session with its main thread, so it is visible
+    /// and continuable. A run that names a session but no thread uses the session's only thread,
+    /// or its main thread when it has none, and fails when the choice is ambiguous.
+    /// </remarks>
+    private async ValueTask<AgentInputEvent> AdmitWorkScopeAsync(
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        var store = Runtime.SessionStore
+            ?? throw new InvalidOperationException("Work requires the agent's session store.");
+
+        // A run on attached Session/Thread objects uses them for the turn; admission makes sure
+        // the store holds them so the run is owned and visible like any other.
+        if (input is UserMessagesInputEvent { Session: { } attachedSession, Thread: { } attachedThread })
+        {
+            attachedSession.Store ??= store;
+            if (await store.LoadSessionAsync(attachedSession.Id, cancellationToken).ConfigureAwait(false) is null)
+                await store.TryCreateSessionAsync(attachedSession, cancellationToken).ConfigureAwait(false);
+            if (await store.GetThreadAsync(new ThreadKey(attachedSession.Id, attachedThread.Id), cancellationToken)
+                    .ConfigureAwait(false) is null)
+            {
+                try
+                {
+                    await store.SaveInitialThreadAsync(attachedSession.Id, attachedThread, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (ThreadAppendConflictException)
+                {
+                    // Another writer created the thread first.
+                }
+            }
+            return input with { SessionId = attachedSession.Id, ThreadId = attachedThread.Id };
+        }
+
+        if (string.IsNullOrWhiteSpace(input.SessionId))
+        {
+            var sessionId = await CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            return input with { SessionId = sessionId, ThreadId = "main" };
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.ThreadId))
+            return input;
+
+        // A named session with no thread runs on its only thread, or a created main thread.
+        var (_, thread) = await LoadSessionAndThreadAsync(input.SessionId!, null, cancellationToken)
+            .ConfigureAwait(false);
+        return input with { ThreadId = thread.Id };
+    }
+
     internal async Task<(Session session, Thread thread)> LoadSessionAndThreadAsync(
         string sessionId,
         string? threadId = null,

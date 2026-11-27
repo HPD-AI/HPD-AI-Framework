@@ -104,8 +104,6 @@ public sealed class LiveKitManagedSessionContractsTests
             .WithManagedLiveKitAudio(Options())
             .BuildAsync();
 
-        await agent.StartAsync();
-
         Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
 
