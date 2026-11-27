@@ -13,7 +13,8 @@ public static class AppleVirtualizationSandbox
             Isolation = ProcessIsolationPolicy.Default with
             {
                 Mode = ProcessIsolationMode.Isolated,
-                Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted },
+                // The guest reaches the network directly; this backend has no host proxy to mediate it.
+                Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted, RequireProxyMediation = false },
                 Filesystem = FilesystemAccessPolicy.Default with
                 {
                     DangerousPaths = DangerousPathPolicy.Default with { ProtectSensitiveDefaults = false },
