@@ -26,6 +26,11 @@ public readonly struct EventInbox<TEvent> : IAsyncDisposable
     /// </summary>
     public ChannelReader<TEvent> Reader { get; }
 
+    /// <summary>Reads events in delivery order until the inbox is disposed or <paramref name="cancellationToken"/> is cancelled.</summary>
+    /// <remarks>Supports <c>await foreach</c> directly. Enumeration reads from <see cref="Reader"/>; it does not dispose the inbox.</remarks>
+    public IAsyncEnumerator<TEvent> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+        Reader.ReadAllAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {

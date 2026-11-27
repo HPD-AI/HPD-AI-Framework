@@ -32,7 +32,7 @@ public class SyncMessageAPIIntegrationTests : AgentTestBase
 
         // Run agent (async for LLM)
         var events = new List<AgentEvent>();
-        using (var subscription = agent.SubscribeAny(evt =>
+        using (var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Add(evt);
             return ValueTask.CompletedTask;

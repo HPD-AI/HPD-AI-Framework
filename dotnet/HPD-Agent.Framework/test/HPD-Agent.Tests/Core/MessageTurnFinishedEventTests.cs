@@ -67,7 +67,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         // Act
         var events = new List<AgentEvent>();
         var gate = new object();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             lock (gate)
                 events.Add(evt);
@@ -110,7 +110,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var fakeClient = new FakeChatClientWithUsage();
         fakeClient.EnqueueResponse("done", 3, 2);
         var agent = CreateAgentWithMiddlewares(client: fakeClient, middlewares: [new FinalizationOrderMiddleware(order)]);
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             if (evt is MessageTurnFinishedEvent) order.Enqueue("finished");
             if (evt is AgentCompletionEvent) order.Enqueue("completion");
@@ -132,7 +132,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var fakeClient = new FakeChatClientWithUsage();
         fakeClient.EnqueueResponse("done", 3, 2);
         var agent = CreateAgentWithMiddlewares(client: fakeClient, middlewares: [new FailingFinalizationMiddleware()]);
-        using var subscription = agent.SubscribeAny(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
+        using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync("hi", cancellationToken: TestCancellationToken));
 
@@ -162,7 +162,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueResponse("done", 3, 2);
         fakeClient.EnqueueResponse("finalized", 5, 4);
         var agent = CreateAgentWithMiddlewares(client: fakeClient, middlewares: [new ProviderCallingFinalizer(true)]);
-        using var subscription = agent.SubscribeAny(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
+        using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAnyAsync<Exception>(() => agent.RunAsync("hi", cancellationToken: TestCancellationToken));
 
@@ -208,7 +208,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var agent = CreateAgentWithMiddlewaresAndSessionStore(
             config, store, fakeClient, [new InvalidHistoryFinalizer(reorder)]);
         await agent.CreateSessionAsync("session-invalid-history", cancellationToken: TestCancellationToken);
-        using var subscription = agent.SubscribeAny(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
+        using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => agent.RunAsync("hi", "session-invalid-history", "main", cancellationToken: TestCancellationToken));
@@ -228,7 +228,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         var agent = CreateAgentWithMiddlewaresAndSessionStore(
             config, store, fakeClient, [new DuplicateIdentityFinalizer()]);
         await agent.CreateSessionAsync("session-reconcile-failure", cancellationToken: TestCancellationToken);
-        using var subscription = agent.SubscribeAny(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
+        using var subscription = agent.Subscribe<AgentEvent>(evt => { events.Enqueue(evt); return ValueTask.CompletedTask; });
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => agent.RunAsync(
             "hi", "session-reconcile-failure", "main", cancellationToken: TestCancellationToken));
@@ -328,7 +328,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         // Act
         var events = new List<AgentEvent>();
         var gate = new object();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             lock (gate)
                 events.Add(evt);
@@ -362,7 +362,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueFailure(new HttpRequestException("provider failed"));
         var agent = CreatePersistentAgent(fakeClient);
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(events.Enqueue);
+        using var subscription = agent.Subscribe<AgentEvent>(events.Enqueue);
 
         Func<Task> action = async () => await RunPersistedAsync(agent, "hi");
 
@@ -385,7 +385,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
         fakeClient.EnqueueFailure(new OperationCanceledException("provider cancelled"), repeat: 4);
         var agent = CreatePersistentAgent(fakeClient);
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(events.Enqueue);
+        using var subscription = agent.Subscribe<AgentEvent>(events.Enqueue);
 
         Func<Task> action = async () => await RunPersistedAsync(agent, "hi");
 

@@ -99,7 +99,7 @@ try
             : externalHttp)
         .BuildAsync())
     {
-        using var interaction = agent.EventCoordinator.Subscribe<PermissionRequestEvent>(async request =>
+        using var interaction = agent.Subscribe<PermissionRequestEvent>(async request =>
         {
             handler.RecordInteraction();
             await agent.AnswerRequestAsync(new PermissionResponseEvent(

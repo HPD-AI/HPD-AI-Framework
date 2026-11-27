@@ -318,7 +318,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
             .AddEvaluator(new StubDeterministicEvaluator("Persisted"));
         var agent = await builder.BuildAsync(CancellationToken.None);
 
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             if (evt is EvalPersistenceFailedEvent failure)
                 persistenceFailure.TrySetResult(failure);

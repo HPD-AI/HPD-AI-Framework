@@ -716,7 +716,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         if (store is null)
         {
             var signals = Channel.CreateUnbounded<AgentEvent>();
-            using var subscription = _agent.SubscribeAny(
+            using var subscription = _agent.Subscribe<AgentEvent>(
                 new ThreadKey(scope.SessionId, scope.ThreadId),
                 AgentEventHierarchy.ThreadAndDescendants,
                 evt =>
@@ -733,7 +733,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         }
 
         var liveSignals = Channel.CreateUnbounded<AgentEvent>();
-        using var liveSubscription = _agent.SubscribeAny(
+        using var liveSubscription = _agent.Subscribe<AgentEvent>(
             new ThreadKey(scope.SessionId, scope.ThreadId),
             AgentEventHierarchy.ThreadAndDescendants,
             evt =>

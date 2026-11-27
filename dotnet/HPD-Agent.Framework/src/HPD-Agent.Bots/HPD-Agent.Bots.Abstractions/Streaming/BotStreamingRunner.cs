@@ -84,7 +84,7 @@ public sealed class BotStreamingRunner(
             var lastUpdatedText = string.Empty;
             using var debounce = new BotDebounceTimer(request.DebounceMs);
 
-            await using var subscription = ((IEventInboxSource)agent.EventCoordinator).CreateInbox<AgentEvent>();
+            await using var subscription = agent.Subscribe<AgentEvent>();
 
             async Task FlushTextUpdateAsync()
             {

@@ -19,7 +19,7 @@ public sealed class SkillHotReloadTests
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
         var rejectedObserved = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        using var subscription = agent.SubscribeAny(@event =>
+        using var subscription = agent.Subscribe<AgentEvent>(@event =>
         {
             events.Enqueue(@event);
             if (@event is AgentCapabilityRefreshRejectedEvent)
@@ -311,7 +311,7 @@ public sealed class SkillHotReloadTests
             .WithHostAutoApproval()
             .BuildAsync();
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(@event =>
+        using var subscription = agent.Subscribe<AgentEvent>(@event =>
         {
             events.Enqueue(@event);
             return ValueTask.CompletedTask;
@@ -370,7 +370,7 @@ public sealed class SkillHotReloadTests
             .WithHostAutoApproval()
             .BuildAsync();
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(@event =>
+        using var subscription = agent.Subscribe<AgentEvent>(@event =>
         {
             events.Enqueue(@event);
             return ValueTask.CompletedTask;

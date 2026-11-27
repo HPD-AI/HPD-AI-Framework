@@ -161,7 +161,7 @@ using var toolEndSubscription = agent.Subscribe<ToolCallEndEvent>(evt =>
 {
     CliConsole.WriteErrorLine(ConsoleColor.Magenta, $"[tool:end] call_id={evt.CallId}");
 });
-using var errorSubscription = agent.SubscribeAny(evt =>
+using var errorSubscription = agent.Subscribe<AgentEvent>(evt =>
 {
     if (evt is not IErrorEvent error)
         return;
@@ -178,19 +178,19 @@ using var errorSubscription = agent.SubscribeAny(evt =>
     }
 });
 
-using var permissionSubscription = agent.Subscribe<PermissionRequestEvent>(request =>
+using var permissionSubscription = agent.Subscribe<PermissionRequestEvent>(async request =>
 {
     var allow = request.Choices.FirstOrDefault(choice => choice.Id == "allow_once");
     var deny = request.Choices.FirstOrDefault(choice => choice.Id == "deny_once");
     if (deny is null)
-        return Task.CompletedTask;
+        return;
 
     var label = request.FunctionName ?? request.Authority ?? request.PermissionDomain;
     CliConsole.WriteErrorLine(ConsoleColor.Yellow,
         $"[permission] {label} {request.Action} {request.Reason} Allow once? [y/N]");
     var approved = !Console.IsInputRedirected &&
         string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
-    return agent.AnswerRequestAsync(new PermissionResponseEvent(
+    await agent.AnswerRequestAsync(new PermissionResponseEvent(
         request.PermissionId, request.SourceName, (approved ? allow ?? deny : deny).Id));
 });
 

@@ -53,7 +53,7 @@ public class MinimalContentUploadTest
 
             // Run agent and collect events
             var events = new List<AgentEvent>();
-            using (var subscription = agent.SubscribeAny(evt =>
+            using (var subscription = agent.Subscribe<AgentEvent>(evt =>
             {
                 events.Add(evt);
                 if (evt is ContentUploadedEvent upload)

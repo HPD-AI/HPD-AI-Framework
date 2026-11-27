@@ -22,7 +22,7 @@ Request hierarchy explicitly to supervise an entire branch at every depth. Sibli
 excluded, and each delivery retains its root-to-origin route:
 
 ```csharp
-using var subtree = agent.SubscribeAny(
+using var subtree = agent.Subscribe<AgentEvent>(
     child,
     AgentEventHierarchy.ThreadAndDescendants,
     evt => Observe(evt));

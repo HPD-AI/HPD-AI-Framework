@@ -279,12 +279,12 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Internal access to event coordinator for context setup and nested agent configuration.
     /// </summary>
-    public HPD.Events.IEventCoordinator EventCoordinator => _eventCoordinator;
+    internal HPD.Events.IEventCoordinator EventCoordinator => _eventCoordinator;
 
     /// <summary>
     /// Process-local realtime struct event hub owned by this agent.
     /// </summary>
-    public IStructEventHub StructEvents => _structEvents;
+    internal IStructEventHub StructEvents => _structEvents;
 
     /// <summary>
     /// Internal access to event coordinator for middleware event emission.
@@ -904,15 +904,12 @@ public sealed partial class Agent : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Registers a removable ordered subscriber for this agent owner's events.
-    /// </summary>
-    /// <remarks>
-    /// Same-agent runtime events remain visible after bubbling, while events originating from
-    /// independently owned subagents are excluded. Threadless same-owner events are included.
-    /// The callback runs on a subscriber pump; publication does not await callback completion.
-    /// Disposal stops observation without stopping execution or bubbling.
-    /// </remarks>
+    // Observation has one verb. Passing a handler pushes events to it; omitting the handler
+    // returns an eagerly subscribed, bounded inbox the caller reads. Both shapes take the same
+    // scope: all same-owner events, one exact thread, or a thread hierarchy.
+
+    /// <summary>Pushes same-owner events to <paramref name="handler"/>, including threadless events but excluding independently owned descendants.</summary>
+    /// <remarks>The callback runs on a subscriber pump in delivery order; publication does not await it. Disposal stops observation without stopping execution or bubbling.</remarks>
     public IDisposable Subscribe<TEvent>(Func<TEvent, ValueTask> handler)
         where TEvent : AgentEvent
     {
@@ -920,13 +917,13 @@ public sealed partial class Agent : IAsyncDisposable
         return _eventCoordinator.Subscribe(handler);
     }
 
-    /// <summary>Subscribes to events whose complete session/thread key equals <paramref name="thread"/>.</summary>
-    /// <remarks>Threadless and descendant events are excluded. Callback execution is asynchronous to publication; disposal affects observation only.</remarks>
+    /// <summary>Pushes events whose complete session/thread key equals <paramref name="thread"/> to <paramref name="handler"/>.</summary>
+    /// <remarks>Threadless and descendant events are excluded. Disposal affects observation only.</remarks>
     public IDisposable Subscribe<TEvent>(ThreadKey thread, Func<TEvent, ValueTask> handler)
         where TEvent : AgentEvent =>
         Subscribe(thread, AgentEventHierarchy.ExactThread, handler);
 
-    /// <summary>Subscribes to events in an explicitly selected hierarchy rooted at <paramref name="anchor"/>.</summary>
+    /// <summary>Pushes events in the selected hierarchy rooted at <paramref name="anchor"/> to <paramref name="handler"/>.</summary>
     /// <remarks>Matching uses the complete session/thread key, is transitive where selected, and excludes sibling branches. Live child events keep their own journal identity. Disposal affects observation only.</remarks>
     public IDisposable Subscribe<TEvent>(ThreadKey anchor, AgentEventHierarchy hierarchy, Func<TEvent, ValueTask> handler)
         where TEvent : AgentEvent
@@ -936,31 +933,8 @@ public sealed partial class Agent : IAsyncDisposable
         return _eventCoordinator.Subscribe(handler, CreateHierarchyOptions(anchor, hierarchy));
     }
 
-    /// <summary>
-    /// Registers a removable ordered task subscriber for same-owner events, including threadless events but excluding independently owned descendants.
-    /// </summary>
-    /// <remarks>The callback runs on the subscription pump in delivery order; publication does not await it. Disposal stops observation without stopping execution or bubbling.</remarks>
-    public IDisposable Subscribe<TEvent>(Func<TEvent, Task> handler)
-        where TEvent : AgentEvent
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return Subscribe<TEvent>(evt => new ValueTask(handler(evt)));
-    }
-
-    /// <summary>Subscribes a task callback to events originating from exactly <paramref name="thread"/>.</summary>
-    /// <remarks>Matching uses the complete thread key; threadless and descendant events are excluded. The callback runs on a pump, and disposal stops observation only.</remarks>
-    public IDisposable Subscribe<TEvent>(ThreadKey thread, Func<TEvent, Task> handler)
-        where TEvent : AgentEvent => Subscribe<TEvent>(thread, AgentEventHierarchy.ExactThread, evt => new ValueTask(handler(evt)));
-
-    /// <summary>Subscribes a task callback to an explicitly selected thread hierarchy.</summary>
-    /// <remarks>Transitive scopes exclude sibling branches and retain each origin's journal identity. The callback runs on a pump; disposal does not stop execution or bubbling.</remarks>
-    public IDisposable Subscribe<TEvent>(ThreadKey anchor, AgentEventHierarchy hierarchy, Func<TEvent, Task> handler)
-        where TEvent : AgentEvent => Subscribe<TEvent>(anchor, hierarchy, evt => new ValueTask(handler(evt)));
-
-    /// <summary>
-    /// Registers a removable ordered action subscriber for same-owner events, including threadless events but excluding independently owned descendants.
-    /// </summary>
-    /// <remarks>The action runs on the subscription pump in delivery order; publication does not await it. Disposal stops observation without stopping execution or bubbling.</remarks>
+    /// <summary>Pushes same-owner events to a synchronous <paramref name="handler"/>.</summary>
+    /// <remarks>Threadless same-owner events are included and independently owned descendants are excluded. Publication does not await the action.</remarks>
     public IDisposable Subscribe<TEvent>(Action<TEvent> handler)
         where TEvent : AgentEvent
     {
@@ -972,99 +946,42 @@ public sealed partial class Agent : IAsyncDisposable
         });
     }
 
-    /// <summary>Subscribes an action to events originating from exactly <paramref name="thread"/>.</summary>
-    /// <remarks>Matching uses the complete thread key; threadless and descendant events are excluded. Publication does not wait for the action, and disposal stops observation only.</remarks>
+    /// <summary>Pushes events from exactly <paramref name="thread"/> to a synchronous <paramref name="handler"/>.</summary>
+    /// <remarks>Threadless and descendant events are excluded. Publication does not await the action.</remarks>
     public IDisposable Subscribe<TEvent>(ThreadKey thread, Action<TEvent> handler)
-        where TEvent : AgentEvent => Subscribe<TEvent>(thread, AgentEventHierarchy.ExactThread, evt => handler(evt));
+        where TEvent : AgentEvent =>
+        Subscribe(thread, AgentEventHierarchy.ExactThread, handler);
 
-    /// <summary>Subscribes an action to an explicitly selected thread hierarchy.</summary>
-    /// <remarks>Transitive scopes exclude sibling branches and retain each origin's journal identity. Publication does not wait for the action; disposal affects observation only.</remarks>
+    /// <summary>Pushes events in the selected hierarchy to a synchronous <paramref name="handler"/>.</summary>
+    /// <remarks>Transitive scopes exclude sibling branches and retain each origin's journal identity. Publication does not await the action.</remarks>
     public IDisposable Subscribe<TEvent>(ThreadKey anchor, AgentEventHierarchy hierarchy, Action<TEvent> handler)
-        where TEvent : AgentEvent => Subscribe<TEvent>(anchor, hierarchy, evt =>
-        {
-            handler(evt);
-            return ValueTask.CompletedTask;
-        });
-
-    /// <summary>
-    /// Registers a removable ordered catch-all subscriber for same-owner events.
-    /// </summary>
-    /// <remarks>Threadless same-owner events are included; independently owned descendant events require a keyed hierarchy or explicit infrastructure scope. Callbacks run on a pump and disposal affects observation only.</remarks>
-    public IDisposable SubscribeAny(Func<AgentEvent, ValueTask> handler)
+        where TEvent : AgentEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return _eventCoordinator.Subscribe<AgentEvent>(handler);
-    }
-
-    /// <summary>Subscribes to every agent event originating from exactly <paramref name="thread"/>.</summary>
-    /// <remarks>Threadless and descendant events are excluded. Callbacks run on a pump, and disposal stops observation without stopping execution.</remarks>
-    public IDisposable SubscribeAny(ThreadKey thread, Func<AgentEvent, ValueTask> handler) =>
-        SubscribeAny(thread, AgentEventHierarchy.ExactThread, handler);
-
-    /// <summary>Subscribes to every agent event in an explicitly selected thread hierarchy.</summary>
-    /// <remarks>Transitive scopes exclude sibling branches and do not merge child journal cursors. Callbacks run on a pump; disposal affects observation only.</remarks>
-    public IDisposable SubscribeAny(ThreadKey anchor, AgentEventHierarchy hierarchy, Func<AgentEvent, ValueTask> handler) =>
-        Subscribe(anchor, hierarchy, handler);
-
-    /// <summary>
-    /// Registers a removable ordered catch-all task subscriber for same-owner events.
-    /// </summary>
-    /// <remarks>Threadless same-owner events are included and independently owned descendants are excluded. The callback runs on the ordered pump; disposal affects observation only.</remarks>
-    public IDisposable SubscribeAny(Func<AgentEvent, Task> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return SubscribeAny(evt => new ValueTask(handler(evt)));
-    }
-
-    /// <summary>Subscribes a task callback to every event from exactly one thread.</summary>
-    /// <remarks>Complete-key matching excludes threadless events and descendants. Disposal stops observation only.</remarks>
-    public IDisposable SubscribeAny(ThreadKey thread, Func<AgentEvent, Task> handler) =>
-        SubscribeAny(thread, AgentEventHierarchy.ExactThread, evt => new ValueTask(handler(evt)));
-
-    /// <summary>Subscribes a task callback to every event in a selected hierarchy.</summary>
-    /// <remarks>Transitive scopes exclude siblings and preserve per-origin ordering/cursors. Disposal stops observation only.</remarks>
-    public IDisposable SubscribeAny(ThreadKey anchor, AgentEventHierarchy hierarchy, Func<AgentEvent, Task> handler) =>
-        SubscribeAny(anchor, hierarchy, evt => new ValueTask(handler(evt)));
-
-    /// <summary>
-    /// Registers a removable ordered catch-all action subscriber for same-owner events.
-    /// </summary>
-    /// <remarks>Threadless same-owner events are included and independently owned descendants are excluded. The action runs on the ordered pump; disposal affects observation only.</remarks>
-    public IDisposable SubscribeAny(Action<AgentEvent> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return SubscribeAny(evt =>
+        return Subscribe<TEvent>(anchor, hierarchy, evt =>
         {
             handler(evt);
             return ValueTask.CompletedTask;
         });
     }
 
-    /// <summary>Subscribes an action to every event from exactly one thread.</summary>
-    /// <remarks>Complete-key matching excludes threadless events and descendants. Publication does not await the action.</remarks>
-    public IDisposable SubscribeAny(ThreadKey thread, Action<AgentEvent> handler) =>
-        SubscribeAny(thread, AgentEventHierarchy.ExactThread, handler);
+    /// <summary>Returns a bounded inbox of same-owner events that the caller reads.</summary>
+    /// <remarks>The inbox is subscribed when this method returns, so events emitted before the first read are retained within the inbox policy. Dispose it to stop observation; disposal never affects execution.</remarks>
+    public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(HPD.Events.EventInboxOptions? options = null)
+        where TEvent : AgentEvent =>
+        _eventCoordinator.CreateInbox<TEvent>(options);
 
-    /// <summary>Subscribes an action to every event in a selected hierarchy.</summary>
-    /// <remarks>Transitive scopes exclude siblings and preserve per-origin ordering/cursors. Publication does not await the action.</remarks>
-    public IDisposable SubscribeAny(ThreadKey anchor, AgentEventHierarchy hierarchy, Action<AgentEvent> handler) =>
-        SubscribeAny(anchor, hierarchy, evt =>
-        {
-            handler(evt);
-            return ValueTask.CompletedTask;
-        });
-
-    /// <summary>Creates a caller-owned inbox for one complete session/thread key.</summary>
-    /// <remarks>Threadless events and descendants are excluded. Disposal completes observation without affecting execution or bubbling.</remarks>
-    public HPD.Events.EventInbox<TEvent> CreateEventInbox<TEvent>(
+    /// <summary>Returns a bounded inbox of events from exactly <paramref name="thread"/>.</summary>
+    /// <remarks>Threadless events and descendants are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation.</remarks>
+    public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
         ThreadKey thread,
         HPD.Events.EventInboxOptions? options = null)
         where TEvent : AgentEvent =>
-        CreateEventInbox<TEvent>(thread, AgentEventHierarchy.ExactThread, options);
+        Subscribe<TEvent>(thread, AgentEventHierarchy.ExactThread, options);
 
-    /// <summary>Creates a caller-owned inbox for a selected thread hierarchy.</summary>
-    /// <remarks>Transitive selections retain branch isolation and each event's own thread journal identity. Source order is retained per origin; no global sibling ordering is promised.</remarks>
-    public HPD.Events.EventInbox<TEvent> CreateEventInbox<TEvent>(
+    /// <summary>Returns a bounded inbox of events in the selected hierarchy rooted at <paramref name="anchor"/>.</summary>
+    /// <remarks>Transitive selections retain branch isolation and each event's own thread journal identity. Source order is retained per origin; no global sibling ordering is promised. The inbox is subscribed when this method returns.</remarks>
+    public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy,
         HPD.Events.EventInboxOptions? options = null)
@@ -1139,7 +1056,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// Registers a removable handler for a process-local struct event type.
     /// Agent owns the subscription pump; callers do not need to run the event coordinator.
     /// </summary>
-    public IDisposable ObserveStruct<TEvent>(Func<TEvent, ValueTask> handler)
+    public IDisposable SubscribeStruct<TEvent>(Func<TEvent, ValueTask> handler)
         where TEvent : struct, AgentStructEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
@@ -1189,11 +1106,11 @@ public sealed partial class Agent : IAsyncDisposable
     /// Registers a removable handler for a process-local struct event type.
     /// Agent owns the subscription pump; callers do not need to run the event coordinator.
     /// </summary>
-    public IDisposable ObserveStruct<TEvent>(Action<TEvent> handler)
+    public IDisposable SubscribeStruct<TEvent>(Action<TEvent> handler)
         where TEvent : struct, AgentStructEvent
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return ObserveStruct<TEvent>(evt =>
+        return SubscribeStruct<TEvent>(evt =>
         {
             handler(evt);
             return ValueTask.CompletedTask;

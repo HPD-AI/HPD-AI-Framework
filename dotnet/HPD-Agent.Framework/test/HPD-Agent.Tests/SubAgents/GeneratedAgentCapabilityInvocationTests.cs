@@ -32,7 +32,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
             .BuildAsync(CancellationToken.None);
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
 
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;

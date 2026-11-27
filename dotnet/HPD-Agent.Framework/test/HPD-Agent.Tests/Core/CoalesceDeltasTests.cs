@@ -34,7 +34,7 @@ public class CoalesceDeltasTests : AgentTestBase
 
         // Act: Collect all events
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;
@@ -71,7 +71,7 @@ public class CoalesceDeltasTests : AgentTestBase
 
         // Act: Collect all events
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;
@@ -100,7 +100,7 @@ public class CoalesceDeltasTests : AgentTestBase
 
         // Act
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;
@@ -138,7 +138,7 @@ public class CoalesceDeltasTests : AgentTestBase
 
         // Act: No run options specified, should use config default
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;
@@ -173,7 +173,7 @@ public class CoalesceDeltasTests : AgentTestBase
 
         // Act
         var events = new ConcurrentQueue<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Enqueue(evt);
             return ValueTask.CompletedTask;

@@ -173,7 +173,7 @@ public sealed class TeamsBot(
             var agentId = _config.ResolveAgentId();
             var agent = await _agentManager.GetOrBuildAgentAsync(agentId, ct);
             var assistantMessageIds = new HashSet<string>(StringComparer.Ordinal);
-            await using var subscription = ((IEventInboxSource)agent.EventCoordinator).CreateInbox<AgentEvent>();
+            await using var subscription = agent.Subscribe<AgentEvent>();
 
             async Task HandleEventAsync(AgentEvent evt)
             {

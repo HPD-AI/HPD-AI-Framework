@@ -64,7 +64,7 @@ public sealed class AgentEventSubscriptionTests
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, childA, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, childB, root);
         AgentEventRoutes.RegisterChild(agent.EventCoordinator, grandchild, childA);
-        await using var inbox = agent.CreateEventInbox<TextDeltaEvent>(root, hierarchy);
+        await using var inbox = agent.Subscribe<TextDeltaEvent>(root, hierarchy);
 
         Emit(agent, root, "root");
         Emit(agent, childA, "child-a");
@@ -121,7 +121,7 @@ public sealed class AgentEventSubscriptionTests
     {
         await using var agent = await BuildAgentAsync();
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            agent.SubscribeAny(new ThreadKey("session", "main"), (AgentEventHierarchy)99, _ => { }));
+            agent.Subscribe<AgentEvent>(new ThreadKey("session", "main"), (AgentEventHierarchy)99, _ => { }));
     }
 
     [Fact]

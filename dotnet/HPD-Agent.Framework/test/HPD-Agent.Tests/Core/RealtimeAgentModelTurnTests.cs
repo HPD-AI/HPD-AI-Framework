@@ -1043,7 +1043,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         public EventCapture(Agent agent)
         {
-            _subscription = agent.SubscribeAny(evt =>
+            _subscription = agent.Subscribe<AgentEvent>(evt =>
             {
                 lock (_gate)
                 {

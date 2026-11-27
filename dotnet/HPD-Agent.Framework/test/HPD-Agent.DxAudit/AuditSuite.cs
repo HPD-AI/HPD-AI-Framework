@@ -1151,7 +1151,7 @@ internal static class AuditSuite
                 .WithPermissions()
                 .BuildAsync(cancellationToken);
             using var subscription = agent.Subscribe<PermissionRequestEvent>(
-                (Func<PermissionRequestEvent, Task>)(async request =>
+                (Func<PermissionRequestEvent, ValueTask>)(async request =>
                 {
                     Interlocked.Increment(ref requests);
                     _ = await agent.AnswerRequestAsync(

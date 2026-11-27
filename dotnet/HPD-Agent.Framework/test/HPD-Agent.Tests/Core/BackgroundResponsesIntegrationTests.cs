@@ -312,7 +312,7 @@ public class BackgroundResponsesIntegrationTests : AgentTestBase
         AgentRunConfig? options = null)
     {
         var events = new List<AgentEvent>();
-        using var subscription = agent.SubscribeAny(evt =>
+        using var subscription = agent.Subscribe<AgentEvent>(evt =>
         {
             events.Add(evt);
             return ValueTask.CompletedTask;

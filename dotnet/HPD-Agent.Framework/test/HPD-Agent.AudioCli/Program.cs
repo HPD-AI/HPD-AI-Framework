@@ -579,7 +579,7 @@ using var segmentFailedSubscription = agent.Subscribe<AssistantAudioOutputSegmen
     benchmark.RecordError(evt.Error?.Code ?? evt.Disposition);
     return ValueTask.CompletedTask;
 });
-using var anySubscription = agent.SubscribeAny(evt =>
+using var anySubscription = agent.Subscribe<AgentEvent>(evt =>
 {
     if (options.PrintEvents)
     {

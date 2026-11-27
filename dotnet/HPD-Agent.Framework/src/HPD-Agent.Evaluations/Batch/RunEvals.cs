@@ -411,7 +411,7 @@ public static class RunEvals
         runConfig.Ensure().ExecutionState.CaptureRequestId = requestId;
         runConfig.RuntimeMiddleware = PrependRuntimeMiddleware(runConfig.RuntimeMiddleware, capture);
 
-        using var subscription = agent.SubscribeAny(capture.HandleAsync);
+        using var subscription = agent.Subscribe<HPD.Agent.AgentEvent>(capture.HandleAsync);
 
         await agent.RunAsync(new HPD.Agent.UserMessagesInputEvent
         {
