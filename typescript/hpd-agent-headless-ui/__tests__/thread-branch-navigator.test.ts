@@ -9,7 +9,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
   return {
     id,
     sessionId: 's1',
-    defaultAgentId: 'main-agent',
     name: id,
     createdAt: stamp,
     lastActivity: stamp,
@@ -62,7 +61,7 @@ function graph(): ThreadGraph {
       {
         threadId: 'runtime-child',
         sessionId: 's1',
-        defaultAgentId: 'reviewer-agent',
+        subAgentId: 'reviewer-agent',
         parentSessionId: 's1',
         parentThreadId: 'main',
         name: 'Reviewer',

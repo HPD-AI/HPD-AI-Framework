@@ -135,8 +135,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         });
         await store.AppendThreadEventsAsync(
             reserved.Record.ChildThread,
-            [new ThreadCreatedEvent(
-                "worker-agent", null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 parent.SessionId, "tampered-parent", "worker",
                 InvocationId: reserved.Record.InvocationId,
@@ -237,7 +236,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var session = new Session(parent.SessionId);
         await store.SaveSessionAsync(session);
         await store.AppendThreadEventsAsync(parent,
-            [new ThreadCreatedEvent("parent-agent", null, null, null, null, DateTime.UtcNow)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow)
             {
                 SessionId = parent.SessionId,
                 ThreadId = parent.ThreadId
@@ -253,8 +252,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
     private static async Task AppendExactChildAsync(ISessionStore store, SubAgentCreationRecord creation) =>
         _ = await store.AppendThreadEventsAsync(
             creation.ChildThread,
-            [new ThreadCreatedEvent(
-                creation.Request.ChildAgentId, null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 creation.Key.Parent.SessionId, creation.Key.Parent.ThreadId, creation.Request.RoleName,
                 InvocationId: creation.InvocationId,

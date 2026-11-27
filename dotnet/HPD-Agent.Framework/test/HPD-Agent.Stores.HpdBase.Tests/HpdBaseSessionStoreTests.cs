@@ -211,7 +211,6 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     private static ThreadCreatedEvent Created(ThreadKey thread) => new(
-        "test-agent",
         "Main",
         "Session store test",
         ["test"],

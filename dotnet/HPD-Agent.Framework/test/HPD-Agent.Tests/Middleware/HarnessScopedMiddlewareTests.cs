@@ -516,7 +516,7 @@ public sealed class HarnessScopedMiddlewareTests
                 "HPD.Agent.ContainerMiddlewareState",
                 new ContainerMiddlewareState().WithExpandedContainer("Harness"));
             var session = new global::HPD.Agent.Session("checkpoint-session");
-            var thread = session.CreateThread("test-agent", "main");
+            var thread = session.CreateThread("main");
             state.SaveToThread(thread, factories);
 
             var store = new FileSessionStore(

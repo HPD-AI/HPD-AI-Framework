@@ -245,7 +245,7 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
 
         var session = new Session(_sessionId) { Store = _store };
         ApplySessionMetadata(session);
-        var main = session.CreateThread("MultiAgentConversationBootstrap", "main");
+        var main = session.CreateThread("main");
         await _store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
         await _store.SaveInitialThreadAsync(_sessionId, main, cancellationToken).ConfigureAwait(false);
     }
@@ -261,7 +261,7 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
             var session = await _store.LoadSessionAsync(_sessionId, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"Session '{_sessionId}' was not initialized.");
             session.Store = _store;
-            var root = session.CreateThread("MultiAgentConversationBootstrap", rootThreadId);
+            var root = session.CreateThread(rootThreadId);
             root.Metadata["name"] = "Workflow";
             await _store.SaveInitialThreadAsync(_sessionId, root, cancellationToken).ConfigureAwait(false);
             thread = await _store.ProjectThreadAsync(_sessionId, rootThreadId, ThreadProjectionPurpose.ModelContext, cancellationToken).ConfigureAwait(false);

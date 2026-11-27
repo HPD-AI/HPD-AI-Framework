@@ -105,7 +105,7 @@ public class AgentThreadExecutionServiceTests : IDisposable
     private async Task CreateThreadAsync(string sessionId, string threadId)
     {
         var session = new HPD.Agent.Session(sessionId);
-        var thread = session.CreateThread("test-agent", threadId);
+        var thread = session.CreateThread(threadId);
 
         await _store.SaveSessionAsync(session);
         await _store.SaveInitialThreadAsync(session.Id, thread);

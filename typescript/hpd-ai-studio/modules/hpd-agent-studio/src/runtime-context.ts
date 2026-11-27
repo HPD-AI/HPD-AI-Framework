@@ -10,8 +10,8 @@ export interface AgentStudioClient {
   getSession(sessionId: string, signal?: AbortSignal): Promise<unknown>;
   listThreads(sessionId: string, signal?: AbortSignal): Promise<unknown>;
   getThread(sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
-  listExecutions(agentId: string, sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
-  getExecution(agentId: string, sessionId: string, threadId: string, executionId: string, signal?: AbortSignal): Promise<unknown>;
+  listExecutions(sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
+  getExecution(sessionId: string, threadId: string, executionId: string, signal?: AbortSignal): Promise<unknown>;
   getFunction(harnessId: string, functionId: string, signal?: AbortSignal): Promise<unknown>;
   getFunctionAction(harnessId: string, functionId: string, actionId: string, signal?: AbortSignal): Promise<unknown>;
   listHarnesses(signal?: AbortSignal): Promise<unknown>;

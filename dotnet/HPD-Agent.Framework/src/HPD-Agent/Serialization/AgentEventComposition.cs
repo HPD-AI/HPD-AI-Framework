@@ -441,6 +441,10 @@ public sealed class AgentEventCodec
                     continue;
                 if (knownProperties.Contains(property.Name))
                     property.WriteTo(writer);
+                else if (typeInfo.UnmappedMemberHandling == System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)
+                    throw new JsonException(
+                        $"Agent event '{typeInfo.Type.Name}' does not accept the field '{property.Name}'; " +
+                        "it was written by an earlier, incompatible event contract.");
             }
             writer.WriteEndObject();
         }

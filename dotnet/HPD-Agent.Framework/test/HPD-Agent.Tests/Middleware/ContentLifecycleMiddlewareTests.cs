@@ -302,7 +302,7 @@ public class ContentLifecycleMiddlewareTests
             state,
             coordinator,
             session,
-            new Thread(session.Id, "main", "test-agent"),
+            new Thread(session.Id, "main"),
             CancellationToken.None,
             clientSet: clientSet);
     }
@@ -618,7 +618,7 @@ public class ContentLifecycleMaterializationTests
             session.Id,
             "TestAgent");
 
-        var thread = new Thread(session.Id, threadId, "test-agent") { ForkedFrom = forkedFrom };
+        var thread = new Thread(session.Id, threadId) { ForkedFrom = forkedFrom };
         var context = new AgentContext(
             "TestAgent",
             session.Id,
@@ -654,7 +654,7 @@ public class ContentLifecycleMaterializationTests
             state,
             coordinator,
             session,
-            new Thread(session.Id, threadId, "test-agent"),
+            new Thread(session.Id, threadId),
             CancellationToken.None);
 
         return context.AsBeforeMessageTurn([userMessage], new List<ChatMessage>(), runConfig ?? new AgentRunConfig());

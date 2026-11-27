@@ -38,7 +38,7 @@ public sealed class LoggingRuntimeDiagnosticsTests
             state,
             new HPD.Events.Core.EventCoordinator(),
             new Session("session"),
-            new Thread("session", "agent"),
+            new Thread("session"),
             CancellationToken.None).AsAfterFunction(
                 function, "call", "expanded", null, new AgentRunConfig());
 

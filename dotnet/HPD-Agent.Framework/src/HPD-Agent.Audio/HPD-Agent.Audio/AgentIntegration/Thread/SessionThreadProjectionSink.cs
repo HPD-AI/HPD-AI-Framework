@@ -93,7 +93,6 @@ public sealed class SessionThreadProjectionSink : IThreadProjectionSink
             return;
 
         var created = new ThreadCreatedEvent(
-            thread.AgentId,
             Name: null,
             Description: null,
             Tags: null,

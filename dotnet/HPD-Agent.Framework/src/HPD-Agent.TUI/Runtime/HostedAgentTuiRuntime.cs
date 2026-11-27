@@ -1347,7 +1347,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         => new(
             GetRequiredString(element, "id"),
             GetRequiredString(element, "sessionId"),
-            GetRequiredString(element, "defaultAgentId"),
             GetRequiredString(element, "name"),
             GetOptionalString(element, "description"),
             GetRequiredDateTimeOffset(element, "createdAt"),
@@ -1401,7 +1400,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         new(
             GetRequiredString(element, "threadId"),
             GetRequiredString(element, "sessionId"),
-            GetRequiredString(element, "defaultAgentId"),
             GetRequiredString(element, "parentSessionId"),
             GetRequiredString(element, "parentThreadId"),
             GetRequiredString(element, "name"),

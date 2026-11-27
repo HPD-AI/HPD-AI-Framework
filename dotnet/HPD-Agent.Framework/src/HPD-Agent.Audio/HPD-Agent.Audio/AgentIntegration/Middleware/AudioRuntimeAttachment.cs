@@ -154,7 +154,7 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
             ?? $"audio-session-{Guid.NewGuid():N}");
 
         var threadRef = new ThreadRef(
-            context.Thread?.DefaultAgentId ?? context.AgentName,
+            context.AgentId ?? context.AgentName,
             context.SessionId ?? context.ConversationId ?? "session",
             context.ThreadId ?? "main");
 
@@ -276,7 +276,7 @@ internal sealed class AudioRuntimeAttachment : IAgentMiddleware
             ?? context.TraceId
             ?? $"audio-session-{Guid.NewGuid():N}");
         var threadRef = new ThreadRef(
-            context.Thread?.DefaultAgentId ?? context.AgentName,
+            context.AgentId ?? context.AgentName,
             context.SessionId ?? context.ConversationId ?? "session",
             context.ThreadId ?? "main");
         var responseId = new ResponseId(

@@ -43,10 +43,10 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 await ThreadsAsync(applicationId, sessionId, cancellationToken).ConfigureAwait(false),
             "thread.get" when segments is ["sessions", var sessionId, "threads", var threadId] =>
                 await ThreadAsync(applicationId, sessionId, threadId, cancellationToken).ConfigureAwait(false),
-            "execution.list" when segments is ["agents", var agentId, "sessions", var sessionId, "threads", var threadId, "executions"] =>
-                await ExecutionsAsync(applicationId, agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false),
-            "execution.get" when segments is ["agents", var agentId, "sessions", var sessionId, "threads", var threadId, "executions", var executionId] =>
-                await ExecutionAsync(applicationId, agentId, sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false),
+            "execution.list" when segments is ["sessions", var sessionId, "threads", var threadId, "executions"] =>
+                await ExecutionsAsync(applicationId, sessionId, threadId, cancellationToken).ConfigureAwait(false),
+            "execution.get" when segments is ["sessions", var sessionId, "threads", var threadId, "executions", var executionId] =>
+                await ExecutionAsync(applicationId, sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false),
             "harness.list" when segments is ["harnesses"] => await HarnessesAsync(applicationId, null, cancellationToken).ConfigureAwait(false),
             "harness.get" when segments is ["harnesses", var harnessId] => await HarnessesAsync(applicationId, harnessId, cancellationToken).ConfigureAwait(false),
             "function.get" when segments is ["harnesses", var harnessId, "functions", var functionId] =>
@@ -242,8 +242,13 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             AgentServiceResult<IReadOnlyList<ThreadDto>> result =
                 await threads.ListThreadsAsync(session.Id, cancellationToken).ConfigureAwait(false);
             if (result.Status != AgentServiceStatus.Success || result.Value is null) continue;
-            ThreadDto[] owned = result.Value
-                .Where(thread => StringComparer.Ordinal.Equals(thread.DefaultAgentId, agentId))
+            var ran = new List<ThreadDto>();
+            foreach (ThreadDto thread in result.Value)
+            {
+                if (await AgentRanOnAsync(session.Id, thread.Id, agentId, cancellationToken).ConfigureAwait(false))
+                    ran.Add(thread);
+            }
+            ThreadDto[] owned = ran
                 .OrderBy(thread => thread.CreatedAt)
                 .ThenBy(thread => thread.Id, StringComparer.Ordinal)
                 .ToArray();
@@ -288,21 +293,11 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         IReadOnlyList<AgentEvent>? events =
             await store.CollectThreadEventsAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false);
         if (events is null) return null;
-        bool owned = StringComparer.Ordinal.Equals(descriptor.Value.DefaultAgentId, agentId);
+        // Agents are independent of threads: an agent's threads are the ones it ran on.
+        bool owned = events.OfType<ThreadExecutionStartedEvent>().Any(value =>
+            StringComparer.Ordinal.Equals(value.AgentId, agentId));
         if (!owned && descriptor.Value.ForkedFrom is { } sourceThreadId)
-        {
-            AgentServiceResult<ThreadDto> source =
-                await threadService.GetThreadAsync(sessionId, sourceThreadId, cancellationToken).ConfigureAwait(false);
-            owned = source.Status == AgentServiceStatus.Success && source.Value is not null &&
-                StringComparer.Ordinal.Equals(source.Value.DefaultAgentId, agentId);
-        }
-        if (!owned)
-        {
-            owned = events.OfType<ThreadCreatedEvent>().Any(value =>
-                    StringComparer.Ordinal.Equals(value.DefaultAgentId, agentId)) ||
-                events.OfType<ThreadExecutionStartedEvent>().Any(value =>
-                    StringComparer.Ordinal.Equals(value.AgentId, agentId));
-        }
+            owned = await AgentRanOnAsync(sessionId, sourceThreadId, agentId, cancellationToken).ConfigureAwait(false);
         if (!owned) return null;
         ThreadEventHead? head = await store.GetThreadEventHeadAsync(
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
@@ -398,6 +393,16 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteNumber("pendingRequestCount", pendingRequestCount);
             writer.WriteEndObject();
         });
+    }
+
+    private async ValueTask<bool> AgentRanOnAsync(
+        string sessionId, string threadId, string agentId, CancellationToken cancellationToken)
+    {
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } host) return false;
+        IReadOnlyList<AgentEvent>? events = await host.Store.CollectThreadEventsAsync(
+            new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        return events?.OfType<ThreadExecutionStartedEvent>().Any(started =>
+            StringComparer.Ordinal.Equals(started.AgentId, agentId)) == true;
     }
 
     private static void WriteTimestamp(Utf8JsonWriter writer, string name, DateTime? value)
@@ -614,18 +619,24 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     }
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> ExecutionsAsync(
-        string applicationId, string agentId, string sessionId, string threadId, CancellationToken cancellationToken)
+        string applicationId, string sessionId, string threadId, CancellationToken cancellationToken)
     {
         if (services.GetService<IAgentThreadExecutionService>() is not { } executions) return null;
-        AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> result =
-            await executions.ListExecutionsAsync(agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false);
-        if (result.Status != AgentServiceStatus.Success || result.Value is null) return null;
+        // A thread is not bound to an agent: list the executions of every agent that ran on it.
+        var listed = new List<ThreadExecutionDto>();
+        foreach (string agentId in (await ExecutionStartsAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false))
+                     .Select(static started => started.AgentId).Distinct(StringComparer.Ordinal))
+        {
+            AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> result =
+                await executions.ListExecutionsAsync(agentId, sessionId, threadId, cancellationToken).ConfigureAwait(false);
+            if (result.Status == AgentServiceStatus.Success && result.Value is not null) listed.AddRange(result.Value);
+        }
         return Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteString("state", "current");
             writer.WriteStartArray("items");
-            foreach (ThreadExecutionDto value in result.Value.OrderByDescending(static item => item.StartedAt).ThenBy(static item => item.ThreadExecutionId, StringComparer.Ordinal))
+            foreach (ThreadExecutionDto value in listed.OrderByDescending(static item => item.StartedAt).ThenBy(static item => item.ThreadExecutionId, StringComparer.Ordinal))
             {
                 writer.WriteStartObject();
                 WriteExecution(writer, applicationId, sessionId, threadId, value);
@@ -637,9 +648,11 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     }
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> ExecutionAsync(
-        string applicationId, string agentId, string sessionId, string threadId, string executionId, CancellationToken cancellationToken)
+        string applicationId, string sessionId, string threadId, string executionId, CancellationToken cancellationToken)
     {
         if (services.GetService<IAgentThreadExecutionService>() is not { } executions) return null;
+        if ((await ExecutionStartsAsync(sessionId, threadId, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(started => started.ThreadExecutionId == executionId)?.AgentId is not { } agentId) return null;
         AgentServiceResult<ThreadExecutionDto> result =
             await executions.GetExecutionAsync(agentId, sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false);
         if (result.Status != AgentServiceStatus.Success || result.Value is null) return null;
@@ -1589,11 +1602,15 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                                cancellationToken).ConfigureAwait(false))
             {
                 if (threadBudget-- <= 0 || eventBudget <= 0) break;
-                if (executionService is not null)
+                IReadOnlyList<AgentEvent> threadEvents =
+                    await store.CollectThreadEventsAsync(descriptor.Key, cancellationToken).ConfigureAwait(false) ?? [];
+                string[] executingAgents = threadEvents.OfType<ThreadExecutionStartedEvent>()
+                    .Select(static started => started.AgentId).Distinct(StringComparer.Ordinal).ToArray();
+                foreach (string executingAgent in executionService is null ? [] : executingAgents)
                 {
                     AgentServiceResult<IReadOnlyList<ThreadExecutionDto>> executions =
-                        await executionService.ListExecutionsAsync(
-                            descriptor.DefaultAgent.AgentId,
+                        await executionService!.ListExecutionsAsync(
+                            executingAgent,
                             descriptor.Key.SessionId,
                             descriptor.Key.ThreadId,
                             cancellationToken).ConfigureAwait(false);
@@ -1612,6 +1629,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                         }
                     }
                 }
+                string currentAgentId = string.Empty;
                 await foreach (ThreadEventBatch batch in store.ReadThreadEventsAsync(
                                    descriptor.Key,
                                    new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
@@ -1619,6 +1637,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 {
                     foreach (AgentEvent evt in batch.Events)
                     {
+                        if (evt is ThreadExecutionStartedEvent startedBy)
+                            currentAgentId = startedBy.AgentId;
                         if (evt is ThreadExecutionStartedEvent executionStarted &&
                             executionStarted.ThreadExecutionId is { Length: > 0 } startedId)
                             executionTimes[startedId] = new ExecutionTimeProjection(
@@ -1640,7 +1660,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                             evt,
                             descriptor.Key.SessionId,
                             descriptor.Key.ThreadId,
-                            descriptor.DefaultAgent.AgentId,
+                            currentAgentId,
                             descriptor.Generation,
                             evt.ThreadSequenceNumber);
                         allEvents.Add(projectedEvent);
@@ -2102,9 +2122,22 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             services.GetService<IAgentThreadExecutionService>() is not { } executions) return false;
         AgentServiceResult<ThreadDto> thread = await threads.GetThreadAsync(execution.SessionId, execution.ThreadId, cancellationToken).ConfigureAwait(false);
         if (thread.Status != AgentServiceStatus.Success || thread.Value is null) return false;
-        AgentServiceResult<ThreadExecutionDto> value = await executions.GetExecutionAsync(thread.Value.DefaultAgentId,
+        string? executingAgent = (await ExecutionStartsAsync(execution.SessionId, execution.ThreadId, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(started => started.ThreadExecutionId == execution.ThreadExecutionId)?.AgentId;
+        if (executingAgent is null) return false;
+        AgentServiceResult<ThreadExecutionDto> value = await executions.GetExecutionAsync(executingAgent,
             execution.SessionId, execution.ThreadId, execution.ThreadExecutionId, cancellationToken).ConfigureAwait(false);
         return value.Status == AgentServiceStatus.Success && value.Value is not null;
+    }
+
+    /// <summary>The thread's execution starts, which record the agent each execution ran.</summary>
+    private async ValueTask<IReadOnlyList<ThreadExecutionStartedEvent>> ExecutionStartsAsync(
+        string sessionId, string threadId, CancellationToken cancellationToken)
+    {
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } host) return [];
+        IReadOnlyList<AgentEvent>? events = await host.Store.CollectThreadEventsAsync(
+            new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        return events?.OfType<ThreadExecutionStartedEvent>().ToList() ?? [];
     }
 
     private async ValueTask<bool> HarnessExistsAsync(string harnessId, CancellationToken cancellationToken)
@@ -2563,7 +2596,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     {
         writer.WriteString("id", value.Id);
         writer.WriteString("sessionId", value.SessionId);
-        writer.WriteString("defaultAgentId", value.DefaultAgentId);
         writer.WriteString("name", value.Name);
         writer.WriteString("kind", value.Kind.ToString());
         writer.WriteString("visibility", value.Visibility.ToString());
@@ -2580,6 +2612,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         Utf8JsonWriter writer, string applicationId, string sessionId, string threadId, ThreadExecutionDto value)
     {
         writer.WriteString("id", value.ThreadExecutionId);
+        writer.WriteString("agentId", value.AgentId);
         writer.WriteString("state", value.Status);
         writer.WriteString("startedAt", value.StartedAt);
         if (value.FinishedAt is not null) writer.WriteString("finishedAt", value.FinishedAt.Value);

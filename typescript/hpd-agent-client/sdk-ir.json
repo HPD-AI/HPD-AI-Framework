@@ -1,12 +1,12 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:0887db1cac2ddb3b761beab222e49703bf255fa66f2117ef241f0277a9a528da",
-  "eventDigest": "48786ede225270fa42219d0ec79fce5db398faf890ead5feb0d8d5e501175297",
+  "sourceOpenApiSha256": "sha256:ebcbc56361ee2e71c0656904b5301fa04be21decfac4d71db8e4525e4e195b27",
+  "eventDigest": "0fc1f6d82f2fc179c21151fa1ead0afdc87900c2d40403172dd03d7c9d13ac94",
   "inputDigest": "sha256:41292e02a0614679d4b691af31788fa0cd61b4cbe44cd4aaeaaefa9d9a113d16",
   "api": {
     "title": "HPD Agent API",
-    "apiVersion": "0.9.7\u002B6915351ed6b442a6c260c864adb9a0ffc3e32d23",
+    "apiVersion": "0.9.7\u002Bf00fb3dfe233689875c9fa33a4a970a0cbfc04c4",
     "openApiVersion": "3.1.2"
   },
   "types": [
@@ -3058,9 +3058,12 @@
     {
       "componentId": "AgentDefinitionSource",
       "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "Code",
+          "Stored"
+        ]
       }
     },
     {
@@ -4048,6 +4051,15 @@
           },
           {
             "name": "isEditable",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "isDefault",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -7636,15 +7648,6 @@
         "kind": "object",
         "nullable": false,
         "properties": [
-          {
-            "name": "agentId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
           {
             "name": "sessionId",
             "required": false,
@@ -30351,10 +30354,10 @@
           },
           {
             "name": "payload",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -30524,7 +30527,6 @@
         ],
         "requiredProperties": [
           "extensionNamespace",
-          "payload",
           "schemaDigest",
           "schemaName",
           "schemaVersion",
@@ -30728,10 +30730,10 @@
           },
           {
             "name": "payload",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -30901,7 +30903,6 @@
         ],
         "requiredProperties": [
           "extensionNamespace",
-          "payload",
           "schemaDigest",
           "schemaName",
           "schemaVersion",
@@ -38556,15 +38557,6 @@
         "nullable": false,
         "properties": [
           {
-            "name": "defaultAgentId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
             "name": "name",
             "required": false,
             "type": {
@@ -38935,12 +38927,11 @@
         ],
         "requiredProperties": [
           "createdAt",
-          "defaultAgentId",
           "type"
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "f25cd04b54e19f21e43c2babb5dd19f26a18bd1b9f7ca3f6dce41391c5a1bbb3",
+          "x-hpd-event-contract-digest": "869af7fff6e7d774c87f4ceee9407130c85e6065969d9df683017ac12d00a020",
           "x-hpd-event-discriminator": "THREAD_CREATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -40321,15 +40312,6 @@
         "nullable": false,
         "properties": [
           {
-            "name": "defaultAgentId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
             "name": "name",
             "required": false,
             "type": {
@@ -40680,12 +40662,11 @@
           }
         ],
         "requiredProperties": [
-          "defaultAgentId",
           "type"
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "51866e4f1996f3316fda3978dd1319e86424c566b43b3beeb70ce22cd3a47079",
+          "x-hpd-event-contract-digest": "2e8c2808acbfe817459194091a90fb87134b7c1ee498491be69c7f211f060a99",
           "x-hpd-event-discriminator": "THREAD_UPDATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -56898,10 +56879,10 @@
           },
           {
             "name": "value",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -56933,8 +56914,7 @@
           }
         ],
         "requiredProperties": [
-          "description",
-          "value"
+          "description"
         ],
         "objectModel": true
       }
@@ -57148,10 +57128,10 @@
           },
           {
             "name": "parametersSchema",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -57184,8 +57164,7 @@
         ],
         "requiredProperties": [
           "description",
-          "name",
-          "parametersSchema"
+          "name"
         ],
         "objectModel": true
       }
@@ -63145,10 +63124,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -63184,8 +63163,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -64318,10 +64296,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -64352,8 +64330,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -64685,10 +64662,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -64709,8 +64686,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -65981,10 +65957,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -66020,8 +65996,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -67154,10 +67129,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -67188,8 +67163,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -67521,10 +67495,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -67545,8 +67519,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -68577,10 +68550,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -68616,8 +68589,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -69750,10 +69722,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -69784,8 +69756,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -70117,10 +70088,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -70141,8 +70112,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -70889,10 +70859,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -70928,8 +70898,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -72062,10 +72031,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -72096,8 +72065,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -72429,10 +72397,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -72453,8 +72421,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -73084,10 +73051,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -73123,8 +73090,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -74257,10 +74223,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -74291,8 +74257,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -74624,10 +74589,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -74648,8 +74613,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -75341,10 +75305,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -75380,8 +75344,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -76514,10 +76477,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -76548,8 +76511,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -76881,10 +76843,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -76905,8 +76867,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -77666,10 +77627,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -77705,8 +77666,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -78839,10 +78799,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -78873,8 +78833,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -79206,10 +79165,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -79230,8 +79189,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -79431,10 +79389,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -79470,8 +79428,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -81600,10 +81557,10 @@
           },
           {
             "name": "toolCall",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -81639,8 +81596,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "requestId",
-          "toolCall"
+          "requestId"
         ],
         "objectModel": true
       }
@@ -82773,10 +82729,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -82807,8 +82763,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -83140,10 +83095,10 @@
           },
           {
             "name": "details",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -83164,8 +83119,7 @@
           }
         ],
         "requiredProperties": [
-          "$type",
-          "details"
+          "$type"
         ],
         "objectModel": true
       }
@@ -83553,10 +83507,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -83606,8 +83560,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -85149,10 +85102,10 @@
           },
           {
             "name": "policy",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -85179,7 +85132,6 @@
           "functionName",
           "handling",
           "ingressProvenance",
-          "policy",
           "resolvedMode"
         ],
         "objectModel": true
@@ -96572,18 +96524,18 @@
           },
           {
             "name": "before",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
             "name": "after",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -96606,8 +96558,6 @@
           }
         ],
         "requiredProperties": [
-          "after",
-          "before",
           "changeType",
           "key",
           "persistent",
@@ -96686,10 +96636,10 @@
           },
           {
             "name": "json",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -96712,7 +96662,6 @@
           }
         ],
         "requiredProperties": [
-          "json",
           "key",
           "persistent",
           "propertyName",
@@ -96949,16 +96898,15 @@
           },
           {
             "name": "payload",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           }
         ],
         "requiredProperties": [
           "kind",
-          "payload",
           "schemaVersion"
         ],
         "objectModel": true
@@ -135943,10 +135891,10 @@
         "properties": [
           {
             "name": "point",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false,
+              "nullable": true,
               "annotations": {
                 "discriminator": {
                   "propertyName": "$type",
@@ -135979,10 +135927,10 @@
           },
           {
             "name": "strategy",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false,
+              "nullable": true,
               "annotations": {
                 "discriminator": {
                   "propertyName": "$type",
@@ -136003,10 +135951,6 @@
               "nullable": true
             }
           }
-        ],
-        "requiredProperties": [
-          "point",
-          "strategy"
         ],
         "objectModel": true
       }
@@ -136163,10 +136107,10 @@
         "properties": [
           {
             "name": "point",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false,
+              "nullable": true,
               "annotations": {
                 "discriminator": {
                   "propertyName": "$type",
@@ -136199,10 +136143,10 @@
           },
           {
             "name": "strategy",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false,
+              "nullable": true,
               "annotations": {
                 "discriminator": {
                   "propertyName": "$type",
@@ -136223,10 +136167,6 @@
               "nullable": true
             }
           }
-        ],
-        "requiredProperties": [
-          "point",
-          "strategy"
         ],
         "objectModel": true
       }
@@ -145164,10 +145104,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -145203,8 +145143,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -149138,10 +149077,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -149177,8 +149116,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -152167,10 +152105,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -152206,8 +152144,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -155436,10 +155373,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -155475,8 +155412,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -158478,10 +158414,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -158517,8 +158453,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -159330,10 +159265,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -159383,8 +159318,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -165535,10 +165469,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -165574,8 +165508,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -169509,10 +169442,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -169548,8 +169481,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -172538,10 +172470,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -172577,8 +172509,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -175807,10 +175738,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -175846,8 +175777,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -178849,10 +178779,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -178888,8 +178818,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -179701,10 +179630,10 @@
           },
           {
             "name": "result",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -179754,8 +179683,7 @@
         ],
         "requiredProperties": [
           "$type",
-          "callId",
-          "result"
+          "callId"
         ],
         "objectModel": true
       }
@@ -181536,10 +181464,10 @@
           },
           {
             "name": "policy",
-            "required": true,
+            "required": false,
             "type": {
               "kind": "any-json",
-              "nullable": false
+              "nullable": true
             }
           },
           {
@@ -181566,7 +181494,6 @@
           "functionName",
           "handling",
           "ingressProvenance",
-          "policy",
           "resolvedMode"
         ],
         "objectModel": true
@@ -231083,6 +231010,15 @@
               "primitive": "boolean",
               "nullable": true
             }
+          },
+          {
+            "name": "isDefault",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
           }
         ],
         "requiredProperties": [
@@ -232363,15 +232299,6 @@
             }
           },
           {
-            "name": "defaultAgentId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
             "name": "name",
             "required": true,
             "type": {
@@ -232587,7 +232514,6 @@
         "requiredProperties": [
           "ancestors",
           "createdAt",
-          "defaultAgentId",
           "description",
           "forkedAtMessageId",
           "forkedAtMessageIndex",
@@ -233587,15 +233513,6 @@
             }
           },
           {
-            "name": "defaultAgentId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
             "name": "parentSessionId",
             "required": true,
             "type": {
@@ -233642,6 +233559,15 @@
           },
           {
             "name": "subAgentName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "subAgentId",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -233731,7 +233657,6 @@
         "requiredProperties": [
           "contextPolicy",
           "createdAt",
-          "defaultAgentId",
           "invocationId",
           "kind",
           "lastActivity",
@@ -233742,6 +233667,7 @@
           "parentToolCallId",
           "sessionId",
           "status",
+          "subAgentId",
           "subAgentName",
           "subAgentSourceKind",
           "threadId",

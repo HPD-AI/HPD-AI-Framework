@@ -103,7 +103,6 @@ public class DtoSerializationTests
         var original = new ThreadDto(
             Id: "thread-1",
             SessionId: "session-123",
-            DefaultAgentId: "agent-1",
             Name: "Main Thread",
             Description: "Primary conversation thread",
             ForkedFrom: "parent-thread",
@@ -145,7 +144,6 @@ public class DtoSerializationTests
         var original = new ThreadDto(
             Id: "thread-1",
             SessionId: "session-123",
-            DefaultAgentId: "agent-1",
             Name: "Main",
             Description: null,
             ForkedFrom: null,
@@ -197,9 +195,7 @@ public class DtoSerializationTests
     public void CreateSessionRequest_SerializesAndDeserializes_Correctly()
     {
         // Arrange
-        var original = new CreateSessionRequest(
-            "test-agent",
-            "custom-session-id",
+        var original = new CreateSessionRequest("custom-session-id",
             new Dictionary<string, object> { ["project"] = "test" });
 
         // Act

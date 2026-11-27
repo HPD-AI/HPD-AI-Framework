@@ -18,6 +18,9 @@ public record AgentSummaryDto(
 
     /// <summary>Whether the definition can be updated or deleted.</summary>
     public bool IsEditable => Source == AgentDefinitionSource.Stored;
+
+    /// <summary>Whether this is the runtime's default agent, which runs inputs that name no agent.</summary>
+    public bool IsDefault { get; init; }
 }
 
 /// <summary>
@@ -36,6 +39,9 @@ public record StoredAgentDto(
 
     /// <summary>Whether the definition can be updated or deleted.</summary>
     public bool IsEditable => Source == AgentDefinitionSource.Stored;
+
+    /// <summary>Whether this is the runtime's default agent, which runs inputs that name no agent.</summary>
+    public bool IsDefault { get; init; }
 }
 
 /// <summary>Request body for explicitly creating a new agent definition.</summary>

@@ -140,7 +140,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
   return {
     id,
     sessionId: 's1',
-    defaultAgentId: 'agent-1',
     name: id,
     createdAt: '2026-01-01T00:00:00.000Z',
     lastActivity: '2026-01-01T00:00:00.000Z',
@@ -532,7 +531,7 @@ describe('thread selectors', () => {
     const visibleChild = {
       threadId: 'child-visible',
       sessionId: 's1',
-      defaultAgentId: 'main-agent',
+      subAgentId: 'main-agent',
       parentSessionId: 's1',
       parentThreadId: 'main',
       name: 'child-visible',
@@ -545,7 +544,7 @@ describe('thread selectors', () => {
     const subAgentChild = {
       threadId: 'subagent/reviewer/run-1',
       sessionId: 's1',
-      defaultAgentId: 'reviewer-agent',
+      subAgentId: 'reviewer-agent',
       parentSessionId: 's1',
       parentThreadId: 'main',
       name: 'Reviewer',

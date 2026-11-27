@@ -122,7 +122,7 @@ public sealed class EvalTurnCaptureTests
             state,
             new EventCoordinator(),
             new Session("session"),
-            new Thread("session", "Agent"),
+            new Thread("session"),
             CancellationToken.None,
             traceId: traceId,
             config: new AgentConfig { Name = "Agent" });

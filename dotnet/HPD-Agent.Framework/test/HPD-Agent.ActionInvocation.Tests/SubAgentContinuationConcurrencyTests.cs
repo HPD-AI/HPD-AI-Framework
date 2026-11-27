@@ -73,7 +73,7 @@ public sealed class SubAgentContinuationConcurrencyTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var session = new Session("session");
         await store.SaveSessionAsync(session);
-        var parentThread = session.CreateThread("parent-agent", "parent");
+        var parentThread = session.CreateThread("parent");
         await store.SaveInitialThreadAsync(session.Id, parentThread);
         parentThread.Session = session;
         session.Store = store;
@@ -81,8 +81,7 @@ public sealed class SubAgentContinuationConcurrencyTests
         var child = new ThreadKey(session.Id, "child");
         await store.AppendThreadEventsAsync(
             child,
-            [new ThreadCreatedEvent(
-                "worker-agent", null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 parent.SessionId, parent.ThreadId, "worker",
                 ParentToolCallId: "call-worker")

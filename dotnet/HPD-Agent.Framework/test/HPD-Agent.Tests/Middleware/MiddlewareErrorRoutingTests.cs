@@ -73,7 +73,7 @@ public sealed class MiddlewareErrorRoutingTests
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new global::HPD.Agent.Session("fork-error");
         await store.SaveSessionAsync(session);
-        var source = session.CreateThread("fork-agent", "main");
+        var source = session.CreateThread("main");
         source.AddMessage(new ChatMessage(ChatRole.User, "hello")
         {
             MessageId = "message-1"

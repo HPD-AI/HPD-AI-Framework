@@ -256,7 +256,7 @@ public sealed class ContentToolTests
         string? forkedFrom = null)
     {
         var session = new global::HPD.Agent.Session("session");
-        var thread = new global::HPD.Agent.Thread("session", threadId, "TestAgent") { ForkedFrom = forkedFrom };
+        var thread = new global::HPD.Agent.Thread("session", threadId) { ForkedFrom = forkedFrom };
         return new AgentContext(
             "TestAgent",
             "session",

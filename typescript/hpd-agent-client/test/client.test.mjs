@@ -40,7 +40,7 @@ test('session input and observation resume from the last applied anchor event', 
       assert.fail(`Unexpected request ${url}`);
     },
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const controller = new AbortController();
   const observation = await thread.observe({
     hierarchy: 'threadAndDescendants',
@@ -69,7 +69,7 @@ test('a failed handler leaves the event unapplied and stops observation', async 
       ? Response.json({ id: 's' })
       : new Response(delta('one', '1:1')),
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
     after: { generation: 1, sequence: 0 },
     onEvent: () => { throw new Error('projection failed'); },
@@ -85,7 +85,7 @@ test('the hosted execution conflict maps to a busy result', async () => {
       ? Response.json({ id: 's' })
       : Response.json({ ThreadExecutionActive: ['Thread is busy'] }, { status: 409 }),
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   assert.deepEqual(await thread.send('Hello'), { status: 'busy' });
 });
 
@@ -106,7 +106,7 @@ test('journal rebase resets the projection before replay and delivers unknown ev
       }) + '\n\n');
     },
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
     after: { generation: 1, sequence: 8 },
     signal: controller.signal,
@@ -135,7 +135,7 @@ test('multipart upload delegates boundary creation to fetch and uses the file fi
       return Response.json({ id: 'uploaded' }, { status: 201 });
     },
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   assert.equal((await thread.content.upload(new Blob(['Hello']), 'hello.txt')).id, 'uploaded');
 });
 
@@ -193,7 +193,7 @@ test('history projects committed messages through the observed journal head', as
       throw new Error(`Unexpected request ${url}`);
     },
   });
-  const { thread } = await client.sessions.create({ agentId: 'assistant' });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
 
   const history = await thread.history();
 
@@ -238,7 +238,6 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
         return Response.json({
           id: 'main',
           sessionId: 's',
-          defaultAgentId: 'a',
           name: 'main',
           description: null,
           forkedFrom: null,
@@ -259,20 +258,27 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
       if (url.pathname.endsWith('/executions')) return Response.json([]);
       if (url.pathname.endsWith('/context-usage')) return Response.json({ inputTokenCount: 1 });
       if (url.pathname === '/evals/evaluators/catalog') return Response.json([]);
-      if (url.pathname === '/agents') return Response.json([]);
+      if (url.pathname === '/agents') {
+        return Response.json([
+          { id: 'helper', name: 'Helper', isDefault: false },
+          { id: 'a', name: 'Agent', isDefault: true },
+        ]);
+      }
       throw new Error(`Unexpected request ${url}`);
     },
   });
 
   const session = await client.sessions.get('s');
   const thread = await session.threads.get('main');
+  assert.equal(thread.agentId, undefined);
   assert.equal((await client.agents.get('a')).id, 'a');
-  assert.deepEqual(await client.agents.list(), []);
+  assert.equal((await client.agents.list()).length, 2);
   await thread.graph();
   await thread.subagents();
   await thread.content.list();
   await thread.executions.list();
   await thread.contextUsage();
+  await thread.withAgent('helper').executions.list();
   await client.evaluations.catalog();
 
   assert.deepEqual(paths, [
@@ -283,8 +289,10 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
     '/sessions/s/thread-graph',
     '/sessions/s/threads/main/subagents',
     '/sessions/s/threads/main/content',
+    '/agents',
     '/agents/a/sessions/s/threads/main/executions',
     '/agents/a/sessions/s/threads/main/context-usage',
+    '/agents/helper/sessions/s/threads/main/executions',
     '/evals/evaluators/catalog',
   ]);
 });

@@ -157,13 +157,11 @@ public sealed class AgentStreamingService : IAgentStreamingService
             var controllerDescriptor = await _host.Store
                 .GetThreadAsync(controllerThread, cancellationToken)
                 .ConfigureAwait(false);
-            if (controllerDescriptor is null || !string.Equals(
-                    controllerDescriptor.DefaultAgent.AgentId,
-                    controllerAgentId,
-                    StringComparison.Ordinal))
+            // The subagent registry's controller grant decides who may control the child.
+            if (controllerDescriptor is null)
                 return AgentServiceResult<InputSubmissionDto>.Validation(
                     "subagent_controller_route_mismatch",
-                    "The claimed controller agent does not own the controller thread.");
+                    "The controller thread does not exist.");
 
             var submission = await SubAgentRuntime.SubmitControlledInputAsync(
                 _host.Store,

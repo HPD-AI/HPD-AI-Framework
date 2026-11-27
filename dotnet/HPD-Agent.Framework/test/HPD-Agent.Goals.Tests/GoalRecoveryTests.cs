@@ -14,7 +14,7 @@ public class GoalRecoveryTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         using var coordinator = new EventCoordinator();
         var publisher = new AgentEventPublisher(store, coordinator);
-        var thread = new Thread("s", "t", "agent");
+        var thread = new Thread("s", "t");
         var key = new ThreadKey("s", "t");
         await publisher.CommitAndPublishAsync(key, new ThreadMiddlewareStateCommittedEvent(new Dictionary<string, string>()));
         var initial = await GoalPersistence.ReadAsync(store, key, default);
@@ -53,7 +53,7 @@ public class GoalRecoveryTests
         await GoalPersistence.CommitAsync(publisher, key, initial, state, new GoalStartedEvent(state.Current!, "created"), default);
         await publisher.CommitAndPublishAsync(key, new MessageTurnErrorEvent("m", "External quota exhausted", MessageTurnUsageSummary.Empty)
             { ThreadExecutionId = "e", Category = ErrorHandling.ErrorCategory.RateLimitTerminal });
-        await new GoalMiddleware(new(), null).ReconcileAsync(store, publisher, new Thread("s", "t", "agent"), null,
+        await new GoalMiddleware(new(), null).ReconcileAsync(store, publisher, new Thread("s", "t"), null,
             _ => throw new Exception("Quota-limited Goal must not resume"));
         var restored = (await GoalPersistence.ReadAsync(store, key, default)).Goal;
         Assert.Equal(GoalStatus.UsageLimited, restored.Current!.Status);
@@ -67,7 +67,7 @@ public class GoalRecoveryTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         using var coordinator = new EventCoordinator();
         var publisher = new AgentEventPublisher(store, coordinator);
-        var thread = new Thread("s", "t", "agent");
+        var thread = new Thread("s", "t");
         var key = new ThreadKey("s", "t");
         await publisher.CommitAndPublishAsync(key, new ThreadMiddlewareStateCommittedEvent(new Dictionary<string, string>()));
         var initial = await GoalPersistence.ReadAsync(store, key, default);
@@ -93,7 +93,7 @@ public class GoalRecoveryTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         using var coordinator = new EventCoordinator();
         var publisher = new AgentEventPublisher(store, coordinator);
-        var thread = new Thread("s", "t", "agent");
+        var thread = new Thread("s", "t");
         var key = new ThreadKey("s", "t");
         await publisher.CommitAndPublishAsync(key, new ThreadMiddlewareStateCommittedEvent(new Dictionary<string, string>()));
         var initial = await GoalPersistence.ReadAsync(store, key, default);
@@ -113,7 +113,7 @@ public class GoalRecoveryTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         using var coordinator = new EventCoordinator();
         var publisher = new AgentEventPublisher(store, coordinator);
-        var thread = new Thread("s", "t", "agent");
+        var thread = new Thread("s", "t");
         var key = new ThreadKey("s", "t");
         await publisher.CommitAndPublishAsync(key, new ThreadMiddlewareStateCommittedEvent(new Dictionary<string, string>()));
         var initial = await GoalPersistence.ReadAsync(store, key, default);

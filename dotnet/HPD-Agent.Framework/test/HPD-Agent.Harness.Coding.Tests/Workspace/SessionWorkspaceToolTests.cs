@@ -241,9 +241,7 @@ public sealed class SessionWorkspaceToolTests
             state,
             new EventCoordinator(),
             new Session("test-session"),
-            new HPD.Agent.Thread(
-                "test-session",
-                "test-thread"),
+            new HPD.Agent.Thread("test-session"),
             CancellationToken.None,
             config: new AgentConfig(),
             runtimeOptions: new AgentRuntimeOptions

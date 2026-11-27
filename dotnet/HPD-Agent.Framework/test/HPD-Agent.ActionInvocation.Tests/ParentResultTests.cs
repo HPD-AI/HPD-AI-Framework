@@ -132,7 +132,7 @@ public sealed class ParentResultTests
         await store.SaveSessionAsync(new Session(Child.SessionId));
         await store.AppendThreadEventsAsync(Child,
         [
-            new ThreadCreatedEvent("worker", null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
+            new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
                 ThreadVisibility.Hidden, "session", "original-creator", "worker"),
             new ThreadExecutionStartedEvent("run", "worker", DateTimeOffset.UtcNow),
             new SubAgentExecutionControllerEvent("run", Controller) { ThreadExecutionId = "run" }

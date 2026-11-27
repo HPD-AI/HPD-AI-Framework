@@ -58,8 +58,8 @@ class ThreadBranchNavigatorImpl implements ThreadBranchNavigator {
 
   getRuntimeChildScope(threadId: string) {
     const child = this.snapshot.graph.runtimeChildren.find((candidate) => candidate.threadId === threadId);
-    return child ? {
-      agentId: child.defaultAgentId,
+    return child?.subAgentId ? {
+      agentId: child.subAgentId,
       sessionId: child.sessionId,
       threadId: child.threadId,
     } : null;

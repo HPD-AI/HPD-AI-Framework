@@ -381,7 +381,6 @@ internal static class SubAgentControllerAuthority
             if (created is not null) break;
         }
         if (created is null || created.ThreadKind != ThreadKind.FrameworkInternal ||
-            !string.Equals(created.DefaultAgentId, "hpd.subagent-controller-authority", StringComparison.Ordinal) ||
             created.ThreadMetadata is null ||
             !created.ThreadMetadata.TryGetValue("childSessionId", out var sessionValue) ||
             !created.ThreadMetadata.TryGetValue("childThreadId", out var threadValue) ||
@@ -400,7 +399,7 @@ internal static class SubAgentControllerAuthority
         return
         [
             new ThreadCreatedEvent(
-                "hpd.subagent-controller-authority", null, null, null,
+                null, null, null,
                 new Dictionary<string, object>(StringComparer.Ordinal)
                 {
                     ["childSessionId"] = child.SessionId,

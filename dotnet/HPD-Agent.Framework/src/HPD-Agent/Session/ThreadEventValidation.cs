@@ -46,14 +46,6 @@ internal static class ThreadEventValidation
                 $"Thread event thread scope '{evt.ThreadId ?? "<null>"}' does not match target thread '{threadId}'.");
         }
 
-        var defaultAgentId = evt switch
-        {
-            ThreadCreatedEvent created => created.DefaultAgentId,
-            ThreadUpdatedEvent updated => updated.DefaultAgentId,
-            _ => null
-        };
-        if (defaultAgentId is not null && string.IsNullOrWhiteSpace(defaultAgentId))
-            throw new InvalidOperationException("Thread create/update events require a stable default AgentId.");
     }
 
 }

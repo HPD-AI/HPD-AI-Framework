@@ -37,7 +37,6 @@ public sealed class SubAgentForkPolicyMatrixTests
                 await fixture.Store.GetThreadAsync(copied.ChildThread));
             Assert.Equal(fork.Id, descriptor.RuntimeChild!.ParentThreadId);
             Assert.Equal(sourceChild.RoleName, descriptor.RuntimeChild.SubAgentName);
-            Assert.Equal(sourceChild.ChildAgentId, descriptor.DefaultAgent.AgentId);
         }
 
         var operation = Assert.IsType<ThreadForkOperationRecord>(
@@ -215,7 +214,7 @@ public sealed class SubAgentForkPolicyMatrixTests
             });
         var session = new Session("subagent-fork-matrix");
         await store.SaveSessionAsync(session);
-        var source = session.CreateThread("test-agent", "main");
+        var source = session.CreateThread("main");
         await store.SaveInitialThreadAsync(session.Id, source);
         source.Session = session;
         var sourceKey = new ThreadKey(session.Id, source.Id);
@@ -257,8 +256,7 @@ public sealed class SubAgentForkPolicyMatrixTests
         string toolCallId) =>
         _ = await store.AppendThreadEventsAsync(
             child,
-            [new ThreadCreatedEvent(
-                agentId, null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 parent.SessionId, parent.ThreadId, role,
                 InvocationId: invocationId,

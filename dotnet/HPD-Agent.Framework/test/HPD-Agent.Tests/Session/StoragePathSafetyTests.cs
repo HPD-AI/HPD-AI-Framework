@@ -51,7 +51,6 @@ public sealed class StoragePathSafetyTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(
             () => store.CreateThreadAsync(
                 session.Id,
-                "agent",
                 threadId).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(
             () => store.DeleteThreadAsync(session.Id, threadId));
@@ -89,7 +88,6 @@ public sealed class StoragePathSafetyTests : IDisposable
 
         var thread = await store.CreateThreadAsync(
             session.Id,
-            "agent",
             "subagent/explore/invocation-1");
 
         Assert.Equal("subagent/explore/invocation-1", thread.Id);

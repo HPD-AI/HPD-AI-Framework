@@ -22,7 +22,7 @@ public class AgentSessionServiceTests : IDisposable
     [Fact]
     public async Task CreateSessionAsync_CreatesDefaultMainThread()
     {
-        var session = await _service.CreateSessionAsync(new CreateSessionRequest("test-agent"));
+        var session = await _service.CreateSessionAsync(new CreateSessionRequest());
 
         session.Id.Should().NotBeNullOrWhiteSpace();
         (await _store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory)).Should().NotBeNull();
@@ -31,18 +31,12 @@ public class AgentSessionServiceTests : IDisposable
     [Fact]
     public async Task SearchSessionsAsync_FiltersByMetadata_AndOrdersByLastActivity()
     {
-        var first = await _service.CreateSessionAsync(new CreateSessionRequest(
-            "test-agent",
-            "first",
+        var first = await _service.CreateSessionAsync(new CreateSessionRequest("first",
             new Dictionary<string, object> { ["workspace"] = "a" }));
         await Task.Delay(20);
-        var second = await _service.CreateSessionAsync(new CreateSessionRequest(
-            "test-agent",
-            "second",
+        var second = await _service.CreateSessionAsync(new CreateSessionRequest("second",
             new Dictionary<string, object> { ["workspace"] = "a" }));
-        await _service.CreateSessionAsync(new CreateSessionRequest(
-            "test-agent",
-            "third",
+        await _service.CreateSessionAsync(new CreateSessionRequest("third",
             new Dictionary<string, object> { ["workspace"] = "b" }));
 
         var sessions = await _service.SearchSessionsAsync(new SearchSessionsRequest(
@@ -56,9 +50,7 @@ public class AgentSessionServiceTests : IDisposable
     [Fact]
     public async Task UpdateSessionAsync_MergesMetadata_AndRemovesNullKeys()
     {
-        var created = await _service.CreateSessionAsync(new CreateSessionRequest(
-            "test-agent",
-            "s1",
+        var created = await _service.CreateSessionAsync(new CreateSessionRequest("s1",
             new Dictionary<string, object>
             {
                 ["keep"] = "yes",
@@ -83,20 +75,11 @@ public class AgentSessionServiceTests : IDisposable
     [Fact]
     public async Task DeleteSessionAsync_DeletesStoreData_AndCleansLocks()
     {
-        var created = await _service.CreateSessionAsync(new CreateSessionRequest("test-agent", "delete-me"));
+        var created = await _service.CreateSessionAsync(new CreateSessionRequest("delete-me"));
 
         (await _service.DeleteSessionAsync(created.Id)).Should().BeTrue();
 
         (await _store.LoadSessionAsync(created.Id)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task CreateSessionAsync_RejectsMissingAgentDefinition()
-    {
-        var action = () => _service.CreateSessionAsync(
-            new CreateSessionRequest("missing-agent", "missing-agent-session"));
-
-        await action.Should().ThrowAsync<KeyNotFoundException>();
-        (await _store.LoadSessionAsync("missing-agent-session")).Should().BeNull();
-    }
 }

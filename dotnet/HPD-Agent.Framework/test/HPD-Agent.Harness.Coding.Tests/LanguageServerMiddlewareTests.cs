@@ -1527,7 +1527,7 @@ public sealed class LanguageServerMiddlewareTests
             state,
             eventCoordinator ?? new EventCoordinator(),
             new Session("test-session"),
-            new Thread("test-session", "test-agent"),
+            new Thread("test-session"),
             CancellationToken.None,
             config: new AgentConfig(),
             runtimeOptions: new AgentRuntimeOptions

@@ -129,7 +129,7 @@ internal sealed class TestCodingHarness(IConfig<CodingHarnessConfig> config) : C
             state,
             new EventCoordinator(),
             new Session("test-session"),
-            new Thread("test-session", "test-agent"),
+            new Thread("test-session"),
             CancellationToken.None);
         agentContext.RuntimeCapabilities.Set(
             TestRuntimeWorkspace.FromRunConfig(runConfig));

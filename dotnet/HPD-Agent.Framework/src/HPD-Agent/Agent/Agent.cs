@@ -5772,7 +5772,7 @@ public sealed partial class Agent : IAsyncDisposable
     internal (Session Session, Thread Thread) CreateSession(string? sessionId = null, string? threadId = null)
     {
         var session = sessionId is null ? new Session() : new Session(sessionId);
-        var thread = session.CreateThread(AgentId, threadId);
+        var thread = session.CreateThread(threadId);
         return (session, thread);
     }
 
@@ -7638,7 +7638,7 @@ public sealed partial class Agent : IAsyncDisposable
             else
             {
                 threadId = "main";
-                var defaultThread = session.CreateThread(AgentId, threadId);
+                var defaultThread = session.CreateThread(threadId);
                 try
                 {
                     await store.SaveInitialThreadAsync(sessionId, defaultThread, cancellationToken)
@@ -7739,7 +7739,6 @@ public sealed partial class Agent : IAsyncDisposable
             .ConfigureAwait(false);
         await store.CreateThreadAsync(
                 session.Id,
-                AgentId,
                 "main",
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -7769,7 +7768,6 @@ public sealed partial class Agent : IAsyncDisposable
 
         var thread = await store.CreateThreadAsync(
                 sessionId,
-                AgentId,
                 threadId,
                 name,
                 cancellationToken)
@@ -7905,7 +7903,7 @@ public sealed partial class Agent : IAsyncDisposable
         // Create the fork thread metadata and projected read model.
         // The durable copied history is written later by cloning the source event prefix.
         var now = DateTime.UtcNow;
-        var newThread = new Thread(sourceThread.SessionId, newThreadId, AgentId)
+        var newThread = new Thread(sourceThread.SessionId, newThreadId)
         {
             ForkedFrom = sourceThread.Id,
             ForkedAtMessageId = string.IsNullOrWhiteSpace(fromMessageId) ? null : fromMessageId,
@@ -9088,7 +9086,6 @@ public sealed partial class Agent : IAsyncDisposable
         childMetadata["forkSourceThreadId"] = admittedOperation.Source.ThreadId;
         childMetadata["forkRequestFingerprint"] = requestFingerprint;
         var created = new ThreadCreatedEvent(
-            descriptor.DefaultAgent.AgentId,
             descriptor.Name,
             descriptor.Description,
             descriptor.Tags.ToList(),

@@ -48,8 +48,8 @@ const operations: readonly StudioOperation[] = Object.freeze([
   operation("agent.thread.activity", "agents/{agentId}/sessions/{sessionId}/threads/{threadId}/activity"),
   operation("event.get", "events/{eventId}"),
   operation("events.list", "events"),
-  operation("execution.get", "agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),
-  operation("execution.list", "agents/{agentId}/sessions/{sessionId}/threads/{threadId}/executions"),
+  operation("execution.get", "sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),
+  operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
   operation("function.action.get", "harnesses/{harnessId}/functions/{functionId}/actions/{actionId}"),
   operation("function.get", "harnesses/{harnessId}/functions/{functionId}"),
   operation("harness.get", "harnesses/{harnessId}"),
@@ -218,10 +218,10 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
       listThreads: (sessionId: string, signal?: AbortSignal) => read("thread.list", `sessions/${encodeURIComponent(sessionId)}/threads`, signal),
       getThread: (sessionId: string, threadId: string, signal?: AbortSignal) =>
         read("thread.get", `sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}`, signal),
-      listExecutions: (agentId: string, sessionId: string, threadId: string, signal?: AbortSignal) =>
-        read("execution.list", `agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions`, signal),
-      getExecution: (agentId: string, sessionId: string, threadId: string, executionId: string, signal?: AbortSignal) =>
-        read("execution.get", `agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`, signal),
+      listExecutions: (sessionId: string, threadId: string, signal?: AbortSignal) =>
+        read("execution.list", `sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions`, signal),
+      getExecution: (sessionId: string, threadId: string, executionId: string, signal?: AbortSignal) =>
+        read("execution.get", `sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`, signal),
       getFunction: (harnessId: string, functionId: string, signal?: AbortSignal) =>
         read("function.get", `harnesses/${encodeURIComponent(harnessId)}/functions/${encodeURIComponent(functionId)}`, signal),
       getFunctionAction: (harnessId: string, functionId: string, actionId: string, signal?: AbortSignal) =>

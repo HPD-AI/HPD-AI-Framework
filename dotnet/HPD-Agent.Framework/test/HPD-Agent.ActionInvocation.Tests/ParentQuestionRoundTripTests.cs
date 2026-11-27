@@ -104,7 +104,7 @@ public sealed class ParentQuestionRoundTripTests
         if (!initial)
         {
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent("worker", null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
                 ThreadVisibility.Hidden, "session", "main", "worker", ParentToolCallId: "seed")]);
         await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
         {
@@ -194,7 +194,7 @@ public sealed class ParentQuestionRoundTripTests
 
         async Task Register(ThreadKey controller, ThreadKey child, string agentId)
         {
-            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(agentId, null, null, null, null, DateTime.UtcNow,
+            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden, controller.SessionId, controller.ThreadId, agentId, ParentToolCallId: "seed")]);
             await new SubAgentChildRegistry(store).RegisterAsync(controller, new SubAgentChildReference
             {

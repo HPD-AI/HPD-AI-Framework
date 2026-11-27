@@ -25,6 +25,9 @@ export interface AgentClientOptions extends ClientOptions {
   baseUrl: string;
 }
 
+/** Resolves the agent that runs inputs naming no agent. */
+type DefaultAgentResolver = (options: RequestOptions) => Promise<string>;
+
 export class AgentClient {
   readonly api: EndpointClient;
   readonly agents: Agents;
@@ -35,8 +38,22 @@ export class AgentClient {
     this.api = new EndpointClient(baseUrl, options);
     this.agents = new Agents(this.api);
     this.evaluations = new Evaluations(this.api);
-    this.sessions = new Sessions(this.api);
+    this.sessions = new Sessions(this.api, defaultAgentResolver(this.agents));
   }
+}
+
+function defaultAgentResolver(agents: Agents): DefaultAgentResolver {
+  let pending: Promise<string> | undefined;
+  return options => {
+    pending ??= agents.list(options).then(list => {
+      const agent = list.find(definition => definition.isDefault);
+      if (!agent) throw new HpdApiError(404, 'no_default_agent', 'The runtime reports no default agent.');
+      return agent.id;
+    });
+    // A failed lookup is not cached.
+    pending.catch(() => { pending = undefined; });
+    return pending;
+  };
 }
 
 export class Agents {
@@ -68,18 +85,26 @@ export class Agents {
 }
 
 export class Sessions {
-  constructor(private readonly api: EndpointClient) {}
+  constructor(
+    private readonly api: EndpointClient,
+    private readonly defaultAgent: DefaultAgentResolver,
+  ) {}
 
-  async create(input: CreateSessionRequest = {}, options: RequestOptions = {}) {
-    const dto = await this.api.sessions.createSession({ input }, options);
+  /**
+   * Creates a session and its `main` thread. `agentId` selects the agent the returned thread handle
+   * runs; without it the handle uses the runtime's default agent.
+   */
+  async create(input: CreateSessionRequest = {}, options: ScopeOptions = {}) {
+    const { agentId, ...requestOptions } = options;
+    const dto = await this.api.sessions.createSession({ input }, requestOptions);
     return {
-      session: new Session(this.api, dto),
-      thread: new Thread(this.api, dto.id, 'main', input.agentId ?? undefined),
+      session: new Session(this.api, dto, this.defaultAgent),
+      thread: new Thread(this.api, dto.id, 'main', this.defaultAgent, agentId),
     };
   }
 
   async get(sessionId: string, options: RequestOptions = {}): Promise<Session> {
-    return new Session(this.api, await this.api.sessions.getSession({ sessionId }, options));
+    return new Session(this.api, await this.api.sessions.getSession({ sessionId }, options), this.defaultAgent);
   }
 
   async search(
@@ -89,7 +114,7 @@ export class Sessions {
     const sessions = await this.api.sessions.searchSessions({
       input: { metadata: null, ...input },
     }, options);
-    return sessions.map(dto => new Session(this.api, dto));
+    return sessions.map(dto => new Session(this.api, dto, this.defaultAgent));
   }
 
   async update(
@@ -99,7 +124,8 @@ export class Sessions {
   ): Promise<Session> {
     return new Session(
       this.api,
-      await this.api.sessions.updateSession({ sessionId, input }, options));
+      await this.api.sessions.updateSession({ sessionId, input }, options),
+      this.defaultAgent);
   }
 
   async delete(sessionId: string, options: RequestOptions = {}): Promise<void> {
@@ -110,8 +136,12 @@ export class Sessions {
 export class Session {
   readonly threads: Threads;
 
-  constructor(private readonly api: EndpointClient, readonly descriptor: SessionDto) {
-    this.threads = new Threads(api, descriptor.id);
+  constructor(
+    private readonly api: EndpointClient,
+    readonly descriptor: SessionDto,
+    private readonly defaultAgent: DefaultAgentResolver,
+  ) {
+    this.threads = new Threads(api, descriptor.id, defaultAgent);
   }
 
   get id(): string { return this.descriptor.id; }
@@ -119,7 +149,8 @@ export class Session {
   async update(input: UpdateSessionRequest, options: RequestOptions = {}): Promise<Session> {
     return new Session(
       this.api,
-      await this.api.sessions.updateSession({ sessionId: this.id, input }, options));
+      await this.api.sessions.updateSession({ sessionId: this.id, input }, options),
+      this.defaultAgent);
   }
 
   async delete(options: RequestOptions = {}): Promise<void> {
@@ -128,7 +159,11 @@ export class Session {
 }
 
 export class Threads {
-  constructor(private readonly api: EndpointClient, private readonly sessionId: string) {}
+  constructor(
+    private readonly api: EndpointClient,
+    private readonly sessionId: string,
+    private readonly defaultAgent: DefaultAgentResolver,
+  ) {}
 
   async list(options: RequestOptions = {}): Promise<Thread[]> {
     const threads = await this.api.threads.listThreads({ sessionId: this.sessionId }, options);
@@ -146,15 +181,16 @@ export class Threads {
     input: Pick<CreateThreadRequest, 'threadId'> & Partial<CreateThreadRequest>,
     options: RequestOptions = {},
   ): Promise<Thread> {
-    return this.fromDescriptor(await this.api.threads.createThread({
+    const dto = await this.api.threads.createThread({
       agentId,
       sessionId: this.sessionId,
       input: { name: null, description: null, tags: null, ...input },
-    }, options));
+    }, options);
+    return new Thread(this.api, dto.sessionId, dto.id, this.defaultAgent, agentId);
   }
 
   private fromDescriptor(dto: ThreadDto): Thread {
-    return new Thread(this.api, dto.sessionId, dto.id, dto.defaultAgentId);
+    return new Thread(this.api, dto.sessionId, dto.id, this.defaultAgent);
   }
 }
 
@@ -254,12 +290,19 @@ export class Thread {
     private readonly api: EndpointClient,
     readonly sessionId: string,
     readonly id: string,
-    private readonly defaultAgentId?: string,
+    private readonly defaultAgent: DefaultAgentResolver,
+    /** The agent this handle runs; undefined uses the runtime's default agent. */
+    readonly agentId?: string,
   ) {
     this.content = new ThreadContent(api, sessionId, id);
     this.executions = new ThreadExecutions(
       api,
       options => this.scope(options.agentId, options));
+  }
+
+  /** A handle to this thread that runs `agentId` when a call names no agent. */
+  withAgent(agentId: string): Thread {
+    return new Thread(this.api, this.sessionId, this.id, this.defaultAgent, agentId);
   }
 
   get(options: RequestOptions = {}): Promise<ThreadDto> {
@@ -382,7 +425,7 @@ export class Thread {
     const descriptor = await this.api.threads.updateThread(
       { sessionId: this.sessionId, threadId: this.id, input },
       options);
-    return new Thread(this.api, descriptor.sessionId, descriptor.id, descriptor.defaultAgentId);
+    return new Thread(this.api, descriptor.sessionId, descriptor.id, this.defaultAgent, this.agentId);
   }
 
   async delete(options: ThreadDeleteOptions = {}): Promise<void> {
@@ -461,11 +504,11 @@ export class Thread {
         input: { newThreadId: null, name: null, description: null, tags: null, ...input, fromMessageId },
       },
       requestOptions);
-    return new Thread(this.api, target.sessionId, target.id, target.defaultAgentId);
+    return new Thread(this.api, target.sessionId, target.id, this.defaultAgent, this.agentId);
   }
 
   private async scope(agentId?: string, options: RequestOptions = {}): Promise<RuntimeScope> {
-    const selectedAgent = agentId ?? this.defaultAgentId ?? (await this.get(options)).defaultAgentId;
+    const selectedAgent = agentId ?? this.agentId ?? await this.defaultAgent(options);
     return { agentId: selectedAgent, sessionId: this.sessionId, threadId: this.id };
   }
 }

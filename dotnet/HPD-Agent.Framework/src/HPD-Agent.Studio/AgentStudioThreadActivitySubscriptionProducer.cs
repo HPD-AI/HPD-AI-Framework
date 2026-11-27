@@ -42,14 +42,10 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
             sessionId, threadId, cancellationToken).ConfigureAwait(false);
         if (descriptor.Status != AgentServiceStatus.Success || descriptor.Value is null)
             yield break;
-        bool owned = StringComparer.Ordinal.Equals(descriptor.Value.DefaultAgentId, agentId);
+        // Agents are independent of threads: an agent's threads are the ones it ran on.
+        bool owned = await AgentRanOnAsync(store, sessionId, threadId, agentId, cancellationToken).ConfigureAwait(false);
         if (!owned && descriptor.Value.ForkedFrom is { } sourceThreadId)
-        {
-            AgentServiceResult<ThreadDto> source = await threads.GetThreadAsync(
-                sessionId, sourceThreadId, cancellationToken).ConfigureAwait(false);
-            owned = source.Status == AgentServiceStatus.Success && source.Value is not null &&
-                StringComparer.Ordinal.Equals(source.Value.DefaultAgentId, agentId);
-        }
+            owned = await AgentRanOnAsync(store, sessionId, sourceThreadId, agentId, cancellationToken).ConfigureAwait(false);
         if (!owned) yield break;
 
         AgentServiceResult<ThreadEventObservationLease> observed = await streaming.ObserveThreadEventsAsync(
@@ -146,5 +142,14 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
             writer.WriteEndObject();
         }
         return StudioCanonicalJson.Create(buffer.WrittenSpan, 16_384);
+    }
+
+    private static async ValueTask<bool> AgentRanOnAsync(
+        ISessionStore store, string sessionId, string threadId, string agentId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AgentEvent>? events = await store.CollectThreadEventsAsync(
+            new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        return events?.OfType<ThreadExecutionStartedEvent>().Any(started =>
+            StringComparer.Ordinal.Equals(started.AgentId, agentId)) == true;
     }
 }

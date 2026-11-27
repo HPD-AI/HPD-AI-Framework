@@ -573,10 +573,9 @@
       const response = await client.getThread(sessionId, threadId, signal) as Record<string, unknown>;
       const thread = (response.thread !== null && typeof response.thread === "object"
         ? response.thread : response) as Record<string, unknown>;
-      const agentId = text(thread.defaultAgentId);
       const [threads, executions] = await Promise.all([
         client.listThreads(sessionId, signal),
-        agentId ? client.listExecutions(agentId, sessionId, threadId, signal) : Promise.resolve({ items: [] })
+        client.listExecutions(sessionId, threadId, signal)
       ]);
       return {
         ...thread,
@@ -588,11 +587,8 @@
       const sessionId = requiredText(resource, "sessionId");
       const threadId = requiredText(resource, "threadId");
       const executionId = requiredText(resource, "threadExecutionId");
-      const response = await client.getThread(sessionId, threadId, signal) as Record<string, unknown>;
-      const thread = (response.thread !== null && typeof response.thread === "object"
-        ? response.thread : response) as Record<string, unknown>;
-      const execution = await client.getExecution(String(thread.defaultAgentId), sessionId, threadId, executionId, signal);
-      return { ...(execution as object), sessionId, threadId, defaultAgentId: text(thread.defaultAgentId) };
+      const execution = await client.getExecution(sessionId, threadId, executionId, signal);
+      return { ...(execution as object), sessionId, threadId };
     }
     if (pageId === "observability.overview") return client.observabilitySummary(signal);
     if (pageId === "observability.metrics") return client.queryMetrics(route.query, signal);
@@ -685,7 +681,7 @@
   }
 
   async function loadExecutions(sessionId: string, threadId: string, signal: AbortSignal): Promise<void> {
-    const executions = await client.listExecutions(agentId(), sessionId, threadId, signal);
+    const executions = await client.listExecutions(sessionId, threadId, signal);
     threadExecutions = rows(executions).slice().sort((left, right) =>
       text(right.startedAt).localeCompare(text(left.startedAt)));
   }
@@ -2226,7 +2222,7 @@
                     <StudioStatusBadge>{item.state}</StudioStatusBadge>
                   </div>
                   <p class="mt-1 text-body-sm text-studio-muted">
-                    Agent <span class="font-mono">{item.defaultAgentId || "Unknown"}</span> · {item.messageCount} messages
+                    {item.messageCount} messages
                     {#if item.parentThreadId} · Parent <span class="font-mono">{item.parentThreadId}</span>{/if}
                   </p>
                 </div>
@@ -2252,7 +2248,6 @@
           </div>
           <dl class="grid gap-2 text-body-sm md:grid-cols-2">
             <div><dt class="studio-label">Session</dt><dd class="font-mono">{threadProjection.sessionId}</dd></div>
-            <div><dt class="studio-label">Default Agent</dt><dd class="font-mono">{threadProjection.defaultAgentId}</dd></div>
             <div><dt class="studio-label">Parent thread</dt><dd class="font-mono">{threadProjection.parentThreadId ?? "Root thread"}</dd></div>
             <div><dt class="studio-label">Last activity</dt><dd>{threadProjection.lastActivity || "Unavailable"}</dd></div>
           </dl>
@@ -2263,7 +2258,7 @@
               {#each threadProjection.children as child (child.id)}
                 <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
                   <div class="flex flex-wrap items-center gap-2"><strong>{child.name}</strong><StudioStatusBadge tone="warning">{child.kind}</StudioStatusBadge></div>
-                  <p class="text-body-sm text-studio-muted">{child.defaultAgentId} · {child.messageCount} messages · {child.state}</p>
+                  <p class="text-body-sm text-studio-muted">{child.messageCount} messages · {child.state}</p>
                   <StudioButton class="justify-self-start" size="small" onclick={() => location.assign(studioLink("agent-threads", child.resourceToken))}>Inspect child thread</StudioButton>
                 </article>
               {/each}
@@ -2298,7 +2293,7 @@
             <StudioStatusBadge>{executionProjection.durationMs} ms</StudioStatusBadge>
           </div>
           <dl class="grid gap-3 text-body-sm md:grid-cols-2 xl:grid-cols-3">
-            <div><dt class="studio-label">Agent</dt><dd class="font-mono">{executionProjection.defaultAgentId}</dd></div>
+            <div><dt class="studio-label">Agent</dt><dd class="font-mono">{executionProjection.agentId}</dd></div>
             <div><dt class="studio-label">Session</dt><dd class="font-mono">{executionProjection.sessionId}</dd></div>
             <div><dt class="studio-label">Thread</dt><dd class="font-mono">{executionProjection.threadId}</dd></div>
             <div><dt class="studio-label">ToolHarness</dt><dd class="font-mono">{executionProjection.selectedHarnessId || "Unavailable"}</dd></div>

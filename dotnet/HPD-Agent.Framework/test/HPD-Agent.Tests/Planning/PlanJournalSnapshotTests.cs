@@ -10,7 +10,7 @@ public class PlanJournalSnapshotTests
 {
     private static Thread SeededThread(bool complete = false)
     {
-        var thread = new Thread("session", "main", "agent");
+        var thread = new Thread("session", "main");
         var plan = PlanModePersistentStateData.CreatePlan("Verify work", ["Inspect", "Test"]);
         if (complete) plan = plan.AsCompleted();
         thread.MiddlewareState[typeof(PlanModePersistentStateData).FullName!] = JsonSerializer.Serialize(
@@ -93,5 +93,5 @@ public class PlanJournalSnapshotTests
 
     [Fact]
     public void EmptyThreadDoesNotInventPlan()
-        => Assert.Empty(ThreadJournalEncoder.Encode(new Thread("s", "t", "a"), []).OfType<PlanUpdatedEvent>());
+        => Assert.Empty(ThreadJournalEncoder.Encode(new Thread("s", "t"), []).OfType<PlanUpdatedEvent>());
 }

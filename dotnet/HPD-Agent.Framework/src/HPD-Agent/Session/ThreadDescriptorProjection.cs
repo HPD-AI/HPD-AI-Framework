@@ -11,7 +11,6 @@ internal static class ThreadDescriptorProjection
         long head)
     {
         var createdAt = current?.CreatedAt ?? evt.Timestamp;
-        var defaultAgent = current?.DefaultAgent ?? new ThreadDefaultAgentBinding(string.Empty);
         var name = current?.Name;
         var description = current?.Description;
         IReadOnlyList<string> tags = current?.Tags ?? [];
@@ -26,7 +25,6 @@ internal static class ThreadDescriptorProjection
         switch (evt)
         {
             case ThreadCreatedEvent created:
-                defaultAgent = new ThreadDefaultAgentBinding(created.DefaultAgentId);
                 createdAt = new DateTimeOffset(created.CreatedAt, TimeSpan.Zero);
                 name = created.Name;
                 description = created.Description;
@@ -42,7 +40,6 @@ internal static class ThreadDescriptorProjection
                 break;
 
             case ThreadUpdatedEvent updated:
-                defaultAgent = new ThreadDefaultAgentBinding(updated.DefaultAgentId);
                 name = updated.Name;
                 description = updated.Description;
                 tags = updated.Tags?.ToArray() ?? [];
@@ -75,7 +72,6 @@ internal static class ThreadDescriptorProjection
         TrackMessage(messageIds, evt);
         return new ThreadDescriptor(
             key,
-            defaultAgent,
             name,
             description,
             tags,

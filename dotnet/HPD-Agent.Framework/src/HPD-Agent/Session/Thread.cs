@@ -120,9 +120,6 @@ public class Thread
     /// </summary>
     public Dictionary<string, object> Metadata { get; init; }
 
-    /// <summary>Agent definition selected when the caller resumes this thread without choosing another agent.</summary>
-    public string DefaultAgentId { get; set; } = string.Empty;
-
     /// <summary>
     /// Runtime classification for this thread. Infrastructure uses this instead of magic metadata keys.
     /// </summary>
@@ -228,13 +225,11 @@ public class Thread
     /// Creates a new thread with a generated ID.
     /// Internal - only the framework creates threads via Session.CreateThread() or Agent methods.
     /// </summary>
-    internal Thread(string sessionId, string defaultAgentId)
+    internal Thread(string sessionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAgentId);
         Id = Guid.NewGuid().ToString();
         SessionId = sessionId;
-        DefaultAgentId = defaultAgentId;
         Messages = [];
         MiddlewareState = [];
         Metadata = [];
@@ -248,14 +243,12 @@ public class Thread
     /// Creates a new thread with a specific ID.
     /// Internal - only the framework creates threads via Session.CreateThread() or Agent methods.
     /// </summary>
-    internal Thread(string sessionId, string threadId, string defaultAgentId)
+    internal Thread(string sessionId, string threadId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAgentId);
         Id = threadId;
         SessionId = sessionId;
-        DefaultAgentId = defaultAgentId;
         Messages = [];
         MiddlewareState = [];
         Metadata = [];
@@ -285,7 +278,6 @@ public class Thread
         Dictionary<string, string> middlewareState,
         Dictionary<string, object>? metadata,
         List<string>? childThreads,
-        string defaultAgentId,
         ThreadKind kind = ThreadKind.MainAgent,
         ThreadVisibility visibility = ThreadVisibility.Visible,
         string? parentSessionId = null,
@@ -309,7 +301,6 @@ public class Thread
         Description = description;
         Tags = tags;
         Metadata = metadata ?? [];
-        DefaultAgentId = defaultAgentId;
         Kind = kind;
         Visibility = visibility;
         ParentSessionId = parentSessionId;
@@ -386,8 +377,6 @@ public class Thread
             SubAgentName = subAgentName;
         if (TryRemoveString(metadata, "invocationId", out var invocationId))
             InvocationId = invocationId;
-        if (TryRemoveString(metadata, "defaultAgentId", out var defaultAgentId))
-            DefaultAgentId = defaultAgentId ?? string.Empty;
         if (TryRemoveString(metadata, "subAgentSourceKind", out var subAgentSourceKind))
             SubAgentSourceKind = subAgentSourceKind;
         if (TryRemoveString(metadata, "parentToolCallId", out var parentToolCallId))

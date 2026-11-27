@@ -96,6 +96,16 @@ public sealed class HPDAgentOpenApiDocumentTests
             document.Components!.Schemas!["HPD.Agent.PermissionRequestEvent"]);
         Assert.DoesNotContain("risk", permissionRequest.Required!);
         Assert.Contains("choices", permissionRequest.Required);
+
+        // A JsonElement? exports as any-JSON with no type. The codec omits it when
+        // null, so a state entry without a serialized value must still validate.
+        var middlewareSnapshot = Assert.IsType<OpenApiSchema>(
+            document.Components!.Schemas!["HPD.Agent.MiddlewareStateSnapshotEvent"]);
+        var stateEntries = Assert.IsType<OpenApiSchema>(middlewareSnapshot.Properties!["states"]);
+        var stateEntry = Assert.IsType<OpenApiSchema>(stateEntries.Items);
+        Assert.Contains("json", stateEntry.Properties!.Keys);
+        Assert.DoesNotContain("json", stateEntry.Required!);
+        Assert.Contains("redacted", stateEntry.Required);
         var invocation = Assert.IsType<OpenApiSchema>(permissionRequest.Properties!["invocation"]);
         var permissionMode = Assert.IsType<OpenApiSchema>(invocation.Properties!["mode"]);
         Assert.Equal(JsonSchemaType.String, permissionMode.Type);

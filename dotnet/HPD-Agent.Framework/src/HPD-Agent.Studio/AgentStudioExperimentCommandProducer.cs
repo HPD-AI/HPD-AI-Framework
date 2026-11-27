@@ -133,15 +133,20 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
             if (!TryInputText(input, "name", out string? name) || name!.Length > 256) return false;
             AgentServiceResult<IReadOnlyList<ThreadDto>> existing =
                 await threads.ListThreadsAsync(sessionId!, cancellationToken).ConfigureAwait(false);
-            return existing.Status == AgentServiceStatus.Success &&
-                existing.Value?.Any(value => StringComparer.Ordinal.Equals(value.DefaultAgentId, target.AgentId)) == true;
+            if (existing.Status != AgentServiceStatus.Success || existing.Value is null) return false;
+            foreach (ThreadDto candidate in existing.Value)
+            {
+                if (await AgentRanOnAsync(scopedServices, sessionId!, candidate.Id, target.AgentId, cancellationToken).ConfigureAwait(false))
+                    return true;
+            }
+            return false;
         }
 
         if (!TryInputText(input, "threadId", out string? threadId)) return false;
         AgentServiceResult<ThreadDto> thread =
             await threads.GetThreadAsync(sessionId!, threadId!, cancellationToken).ConfigureAwait(false);
         if (thread.Status != AgentServiceStatus.Success || thread.Value is null ||
-            !StringComparer.Ordinal.Equals(thread.Value.DefaultAgentId, target.AgentId))
+            !await AgentRanOnAsync(scopedServices, sessionId!, threadId!, target.AgentId, cancellationToken).ConfigureAwait(false))
             return false;
 
         if (commandId == AgentStudioExperimentContracts.ForkThread)
@@ -299,7 +304,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 if (scopedServices.GetService<IAgentSessionService>() is not { } sessions)
                     return CommandResult.Rejected;
                 SessionDto session = await sessions.CreateSessionAsync(
-                    new CreateSessionRequest(AgentId: target.AgentId), cancellationToken).ConfigureAwait(false);
+                    new CreateSessionRequest(), cancellationToken).ConfigureAwait(false);
                 return CommandResult.Success(
                     $"session.create\n{session.Id}\nmain",
                     Fields(
@@ -788,5 +793,15 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
         internal static CommandResult Success(string receiptMaterial,
             IReadOnlyDictionary<string, Action<Utf8JsonWriter>> fields) =>
             new(true, receiptMaterial, fields);
+    }
+
+    private static async ValueTask<bool> AgentRanOnAsync(
+        IServiceProvider services, string sessionId, string threadId, string agentId, CancellationToken cancellationToken)
+    {
+        if (services.GetService<HPDAgentHost>() is not { IsStarted: true } host) return false;
+        IReadOnlyList<AgentEvent>? events = await host.Store.CollectThreadEventsAsync(
+            new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        return events?.OfType<ThreadExecutionStartedEvent>().Any(started =>
+            StringComparer.Ordinal.Equals(started.AgentId, agentId)) == true;
     }
 }

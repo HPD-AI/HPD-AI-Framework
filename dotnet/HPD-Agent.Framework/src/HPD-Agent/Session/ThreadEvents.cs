@@ -15,8 +15,8 @@ public static class ThreadEventTypes
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_CREATED")]
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ThreadCreatedEvent(
-    string DefaultAgentId,
     string? Name,
     string? Description,
     List<string>? Tags,
@@ -43,8 +43,8 @@ public sealed record ThreadCreatedEvent(
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_UPDATED")]
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ThreadUpdatedEvent(
-    string DefaultAgentId,
     string? Name,
     string? Description,
     List<string>? Tags,
@@ -152,7 +152,6 @@ internal static class ThreadEventFactory
 {
     public static AgentEvent ThreadCreated(Thread thread) =>
         Scope(thread.SessionId, thread.Id, new ThreadCreatedEvent(
-            thread.DefaultAgentId,
             thread.Name,
             thread.Description,
             thread.Tags,
@@ -178,7 +177,6 @@ internal static class ThreadEventFactory
 
     public static AgentEvent ThreadUpdated(Thread thread) =>
         Scope(thread.SessionId, thread.Id, new ThreadUpdatedEvent(
-            thread.DefaultAgentId,
             thread.Name,
             thread.Description,
             thread.Tags,

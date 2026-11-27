@@ -1439,7 +1439,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 0,
                 new ThreadDescriptor(
                     thread,
-                    new ThreadDefaultAgentBinding(string.Empty),
                     null,
                     null,
                     [],

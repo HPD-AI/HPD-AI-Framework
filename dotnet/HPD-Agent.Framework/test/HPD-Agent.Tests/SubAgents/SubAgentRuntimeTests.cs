@@ -383,7 +383,7 @@ public class SubAgentRuntimeTests
         {
             var store = new FileSessionStore(directory.FullName, TestEventApplication.Codec);
             var parent = await store.CreateSessionAsync("parent-session");
-            var parentThread = await store.CreateThreadAsync(parent.Id, "parent-agent", "main");
+            var parentThread = await store.CreateThreadAsync(parent.Id, "main");
             var key = new SubAgentCreationKey(
                 new ThreadKey(parent.Id, parentThread.Id), "call", CapabilityId.Create("test:explore"));
             var request = new SubAgentCreationRequest
@@ -404,7 +404,7 @@ public class SubAgentRuntimeTests
             var route = reservation.Record.ChildThread;
             route.SessionId.Should().NotBe(parent.Id);
             await store.CreateSessionAsync(route.SessionId);
-            await store.CreateThreadAsync(route.SessionId, request.ChildAgentId, route.ThreadId);
+            await store.CreateThreadAsync(route.SessionId, route.ThreadId);
 
             var reopened = new FileSessionStore(directory.FullName, TestEventApplication.Codec);
             (await reopened.GetThreadAsync(route)).Should().NotBeNull();

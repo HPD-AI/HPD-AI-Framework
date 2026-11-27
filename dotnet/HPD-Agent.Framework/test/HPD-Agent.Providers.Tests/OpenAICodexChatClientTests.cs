@@ -295,7 +295,6 @@ public sealed class OpenAICodexChatClientTests
         var session = await store.CreateSessionAsync("session");
         var thread = await store.CreateThreadAsync(
             session.Id,
-            defaultAgentId: "agent",
             threadId: "thread");
         thread.Messages.Add(new(ChatRole.User, "Work so far") { MessageId = "user" });
         var result = await new ThreadCompactionEngine().ExecuteAsync(

@@ -326,15 +326,14 @@ public sealed class SubAgentDurabilityTests
             });
         var session = new Session("subagent-fork-session");
         await store.SaveSessionAsync(session);
-        var source = session.CreateThread("test-agent", "main");
+        var source = session.CreateThread("main");
         await store.SaveInitialThreadAsync(session.Id, source);
         source.Session = session;
         var sourceKey = new ThreadKey(session.Id, source.Id);
         var childKey = new ThreadKey(session.Id, "main/subagent/reviewer-1");
         await store.AppendThreadEventsAsync(
             childKey,
-            [new ThreadCreatedEvent(
-                "reviewer-agent", null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 sourceKey.SessionId, sourceKey.ThreadId, "reviewer",
                 InvocationId: "create-reviewer", ParentToolCallId: "call-reviewer", ContextPolicy: "Fresh")
@@ -401,7 +400,6 @@ public sealed class SubAgentDurabilityTests
         Assert.NotNull(copiedDescriptor);
         Assert.Equal(ThreadKind.SubAgent, copiedDescriptor.Kind);
         Assert.Equal(ThreadVisibility.Hidden, copiedDescriptor.Visibility);
-        Assert.Equal("reviewer-agent", copiedDescriptor.DefaultAgent.AgentId);
         Assert.Equal(copied.Id, copiedDescriptor.RuntimeChild!.ParentThreadId);
         Assert.Equal("reviewer", copiedDescriptor.RuntimeChild.SubAgentName);
         Assert.NotNull(await store.GetThreadAsync(childKey));
@@ -520,7 +518,7 @@ public sealed class SubAgentDurabilityTests
     private static async Task CreateThreadAsync(ISessionStore store, ThreadKey key) =>
         _ = await store.AppendThreadEventsAsync(
             key,
-            [new ThreadCreatedEvent("agent", null, null, null, null, DateTime.UtcNow)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow)
             {
                 SessionId = key.SessionId,
                 ThreadId = key.ThreadId

@@ -789,7 +789,7 @@ public sealed class AgentStudioLifecycleCommandTests
         }
 
         private ThreadDto Thread() => new(
-            ThreadId, SessionLifecycle.SessionId, "agent-1", "Thread 1", null, null, null, null,
+            ThreadId, SessionLifecycle.SessionId, "Thread 1", null, null, null, null,
             DateTime.UtcNow, DateTime.UtcNow, 0, null, null, _hasChildren ? 1 : 0);
     }
 }

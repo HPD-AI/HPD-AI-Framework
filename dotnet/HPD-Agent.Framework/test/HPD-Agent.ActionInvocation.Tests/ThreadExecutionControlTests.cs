@@ -12,7 +12,7 @@ public sealed class ThreadExecutionControlTests
         var route = new ThreadKey("session", "child");
         await store.AppendThreadEventsAsync(
             route,
-            [new ThreadCreatedEvent("child-agent", null, null, null, null, DateTime.UtcNow)
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow)
             {
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId

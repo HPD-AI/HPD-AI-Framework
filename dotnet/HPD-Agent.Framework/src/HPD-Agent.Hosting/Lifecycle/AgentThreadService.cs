@@ -123,7 +123,7 @@ public sealed class AgentThreadService : IAgentThreadService
             ?? throw new InvalidOperationException($"Session '{sessionId}' not found after existence check.");
         session.Store = _host.Store;
 
-        var thread = session.CreateThread(agentId, threadId);
+        var thread = session.CreateThread(threadId);
         thread.Name = request.Name ?? threadId;
         thread.Description = request.Description;
         thread.Tags = request.Tags;
@@ -427,13 +427,13 @@ public sealed class AgentThreadService : IAgentThreadService
             .Select(thread => new ThreadRuntimeChildDto(
                 thread.Key.ThreadId,
                 thread.Key.SessionId,
-                thread.DefaultAgent.AgentId,
                 thread.RuntimeChild?.ParentSessionId ?? thread.Key.SessionId,
                 thread.RuntimeChild?.ParentThreadId ?? thread.Fork?.SourceThreadId ?? string.Empty,
                 thread.Name ?? thread.Key.ThreadId,
                 thread.Kind,
                 thread.Visibility,
                 thread.RuntimeChild?.SubAgentName,
+                MetadataString(thread.Metadata, "subAgentId"),
                 thread.RuntimeChild?.InvocationId,
                 thread.RuntimeChild?.SubAgentSourceKind,
                 thread.RuntimeChild?.ParentToolCallId,
@@ -443,6 +443,16 @@ public sealed class AgentThreadService : IAgentThreadService
                 thread.CreatedAt.UtcDateTime,
                 thread.UpdatedAt.UtcDateTime))
             .ToArray();
+
+    private static string? MetadataString(IReadOnlyDictionary<string, object> metadata, string key) =>
+        metadata.TryGetValue(key, out var value)
+            ? value switch
+            {
+                string text => text,
+                System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.String } element => element.GetString(),
+                _ => null
+            }
+            : null;
 
     private static bool IsVisibleBranchThread(ThreadDescriptor thread)
         => thread.Kind == ThreadKind.MainAgent &&

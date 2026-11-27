@@ -263,7 +263,7 @@ public sealed partial class SubAgentRunConfigTests
         await store.SaveSessionAsync(new AgentSession(parent.SessionId));
         await store.AppendThreadEventsAsync(parent,
         [
-            new ThreadCreatedEvent("parent", null, null, null, null, DateTime.UtcNow)
+            new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow)
             {
                 SessionId = parent.SessionId,
                 ThreadId = parent.ThreadId

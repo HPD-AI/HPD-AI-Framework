@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "48786ede225270fa42219d0ec79fce5db398faf890ead5feb0d8d5e501175297",
+  "Digest": "0fc1f6d82f2fc179c21151fa1ead0afdc87900c2d40403172dd03d7c9d13ac94",
   "BehaviorDigest": "a8f47ebc846d8b09f9e42e42af0468a21ed674cd4d332a02e8e6861abfb755d2",
   "EventCount": 144,
   "Events": [
@@ -867,7 +867,7 @@
     },
     {
       "Discriminator": "THREAD_CREATED",
-      "ContractDigest": "f25cd04b54e19f21e43c2babb5dd19f26a18bd1b9f7ca3f6dce41391c5a1bbb3",
+      "ContractDigest": "869af7fff6e7d774c87f4ceee9407130c85e6065969d9df683017ac12d00a020",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -916,7 +916,7 @@
     },
     {
       "Discriminator": "THREAD_UPDATED",
-      "ContractDigest": "51866e4f1996f3316fda3978dd1319e86424c566b43b3beeb70ce22cd3a47079",
+      "ContractDigest": "2e8c2808acbfe817459194091a90fb87134b7c1ee498491be69c7f211f060a99",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

@@ -27,7 +27,7 @@ public sealed class AgentStudioObservabilityTests
             .BuildAsync();
         Session session = await sessionStore.CreateSessionAsync("session");
         Thread thread = await sessionStore.CreateThreadAsync(
-            session.Id, "agent", threadId: "main", name: "main");
+            session.Id, threadId: "main", name: "main");
         await agent.RunAsync("hello", session.Id, thread.Id);
 
         var telemetryOptions = Options.Create(new AgentStudioTelemetryOptions());

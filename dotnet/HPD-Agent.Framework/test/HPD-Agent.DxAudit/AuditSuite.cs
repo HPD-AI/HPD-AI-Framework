@@ -552,7 +552,6 @@ internal static class AuditSuite
                 cancellationToken);
             var thread = await store.CreateThreadAsync(
                 session.Id,
-                defaultAgentId: "standalone-agent",
                 threadId: "main",
                 name: "Main",
                 cancellationToken: cancellationToken);
@@ -563,18 +562,13 @@ internal static class AuditSuite
                 cancellationToken)
                 ?? throw new AuditRequirementException("The store-created thread did not project.");
 
-            Require(
-                projected.DefaultAgentId == "standalone-agent",
-                $"Projected default agent was '{projected.DefaultAgentId}'.");
             Require(projected.Name == "Main", $"Projected thread name was '{projected.Name}'.");
 
             await AssertThrowsInvalidOperationAsync(
                 () => store.CreateSessionAsync("store-only-session").AsTask());
             await AssertThrowsInvalidOperationAsync(
                 () => store.CreateThreadAsync(
-                        session.Id,
-                        "standalone-agent",
-                        threadId: "main",
+                        session.Id, threadId: "main",
                         cancellationToken: cancellationToken)
                     .AsTask());
 
@@ -651,11 +645,9 @@ internal static class AuditSuite
             await AssertThrowsArgumentExceptionAsync(
                 () => sessionStore.CreateThreadAsync(
                     session.Id,
-                    "dx-agent",
                     "../escape").AsTask());
             var nested = await sessionStore.CreateThreadAsync(
                 session.Id,
-                "dx-agent",
                 "subagent/explore/invocation-1");
             Require(
                 nested.Id == "subagent/explore/invocation-1",

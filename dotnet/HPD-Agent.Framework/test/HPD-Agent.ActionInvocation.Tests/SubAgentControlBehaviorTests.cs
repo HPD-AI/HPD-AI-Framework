@@ -77,7 +77,7 @@ public sealed class SubAgentControlBehaviorTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var session = new Session("session");
         await store.SaveSessionAsync(session);
-        var thread = session.CreateThread("parent-agent", "parent");
+        var thread = session.CreateThread("parent");
         await store.SaveInitialThreadAsync(session.Id, thread);
         thread.Session = session;
         session.Store = store;
@@ -122,8 +122,7 @@ public sealed class SubAgentControlBehaviorTests
         var route = new ThreadKey(parent.SessionId, threadId);
         await store.AppendThreadEventsAsync(
             route,
-            [new ThreadCreatedEvent(
-                "worker-agent", null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 parent.SessionId, parent.ThreadId, "worker",
                 ParentToolCallId: $"call-{localId}")

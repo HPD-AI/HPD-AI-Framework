@@ -24,10 +24,10 @@ internal sealed class FFIConversationThread
     public Session Session { get; }
     public Thread Thread { get; }
 
-    public FFIConversationThread(string defaultAgentId)
+    public FFIConversationThread()
     {
         Session = new Session();
-        Thread = Session.CreateThread(defaultAgentId);
+        Thread = Session.CreateThread("main");
     }
 }
 
@@ -774,7 +774,7 @@ public static partial class NativeExports
         {
             var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle)
                 ?? throw new InvalidOperationException("Agent handle is invalid.");
-            var thread = new FFIConversationThread(agent.AgentId);
+            var thread = new FFIConversationThread();
             return ObjectManager.Add(thread);
         }
         catch (Exception ex)

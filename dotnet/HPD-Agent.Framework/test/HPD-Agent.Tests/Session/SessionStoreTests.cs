@@ -43,9 +43,7 @@ public class SessionStoreTests : AgentTestBase
             new Dictionary<string, object> { ["source"] = "extension" });
 
         var thread = await store.CreateThreadAsync(
-            session.Id,
-            "standalone-agent",
-            threadId: "main",
+            session.Id, threadId: "main",
             name: "Main");
 
         var descriptor = await store.GetThreadAsync(new ThreadKey(session.Id, thread.Id));
@@ -56,10 +54,8 @@ public class SessionStoreTests : AgentTestBase
 
         Assert.Equal("extension", session.Metadata["source"]);
         Assert.NotNull(descriptor);
-        Assert.Equal("standalone-agent", descriptor.DefaultAgent.AgentId);
         Assert.Equal("Main", descriptor.Name);
         Assert.NotNull(projected);
-        Assert.Equal("standalone-agent", projected.DefaultAgentId);
         Assert.Equal("Main", projected.Name);
     }
 
@@ -85,12 +81,12 @@ public class SessionStoreTests : AgentTestBase
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = await store.CreateSessionAsync("duplicate-routes");
-        await store.CreateThreadAsync(session.Id, "standalone-agent", threadId: "main");
+        await store.CreateThreadAsync(session.Id, threadId: "main");
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await store.CreateSessionAsync("duplicate-routes"));
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await store.CreateThreadAsync(session.Id, "standalone-agent", threadId: "main"));
+            await store.CreateThreadAsync(session.Id, threadId: "main"));
     }
 
     [Fact]
@@ -174,7 +170,7 @@ public class SessionStoreTests : AgentTestBase
             session.MiddlewareState["permission"] = "allow";
             var first = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
             await first.SaveSessionAsync(session);
-            await first.SaveInitialThreadAsync(session.Id, session.CreateThread("test-agent", "main"));
+            await first.SaveInitialThreadAsync(session.Id, session.CreateThread("main"));
 
             session.AddMetadata("title", "updated");
             await first.SaveSessionAsync(session);
@@ -213,9 +209,7 @@ public class SessionStoreTests : AgentTestBase
                 "file-store-lifecycle",
                 new Dictionary<string, object> { ["source"] = "extension" });
             var thread = await store.CreateThreadAsync(
-                session.Id,
-                "standalone-agent",
-                threadId: "main",
+                session.Id, threadId: "main",
                 name: "Main");
 
             var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
@@ -228,7 +222,6 @@ public class SessionStoreTests : AgentTestBase
             Assert.NotNull(loaded);
             Assert.Equal("extension", loaded.Metadata["source"].ToString());
             Assert.NotNull(projected);
-            Assert.Equal("standalone-agent", projected.DefaultAgentId);
             Assert.Equal("Main", projected.Name);
         }
         finally
@@ -284,7 +277,7 @@ public class SessionStoreTests : AgentTestBase
             var store = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
             var session = new HPD.Agent.Session("inactive-session");
             await store.SaveSessionAsync(session);
-            await store.SaveInitialThreadAsync(session.Id, session.CreateThread("test-agent", "main"));
+            await store.SaveInitialThreadAsync(session.Id, session.CreateThread("main"));
             var sessionDirectory = Path.Combine(directory, "sessions", session.Id);
             Directory.SetLastWriteTimeUtc(sessionDirectory, DateTime.UtcNow.Subtract(TimeSpan.FromDays(2)));
 
@@ -311,7 +304,7 @@ public class SessionStoreTests : AgentTestBase
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("session-1");
-        var thread = session.CreateThread("test-agent", "thread-1");
+        var thread = session.CreateThread("thread-1");
         thread.AddMessage(UserMessage("Hello"));
         thread.AddMessage(AssistantMessage("Hi there!"));
 
@@ -345,7 +338,7 @@ public class SessionStoreTests : AgentTestBase
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("session-1");
-        var thread = session.CreateThread("test-agent", "thread-to-delete");
+        var thread = session.CreateThread("thread-to-delete");
         thread.AddMessage(UserMessage("Test"));
         await store.SaveInitialThreadAsync("session-1", thread);
 
@@ -363,9 +356,9 @@ public class SessionStoreTests : AgentTestBase
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("session-1");
-        await store.SaveInitialThreadAsync("session-1", session.CreateThread("test-agent", "thread-1"));
-        await store.SaveInitialThreadAsync("session-1", session.CreateThread("test-agent", "thread-2"));
-        await store.SaveInitialThreadAsync("session-1", session.CreateThread("test-agent", "thread-3"));
+        await store.SaveInitialThreadAsync("session-1", session.CreateThread("thread-1"));
+        await store.SaveInitialThreadAsync("session-1", session.CreateThread("thread-2"));
+        await store.SaveInitialThreadAsync("session-1", session.CreateThread("thread-3"));
 
         // Act
         var descriptors = await store.CollectThreadDescriptorsAsync("session-1");
@@ -399,7 +392,7 @@ public class SessionStoreTests : AgentTestBase
         var session = new HPD.Agent.Session("session-1");
         await store.SaveSessionAsync(session);
 
-        var thread = session.CreateThread("test-agent", "thread-1");
+        var thread = session.CreateThread("thread-1");
         thread.AddMessage(UserMessage("Hello"));
         await store.SaveInitialThreadAsync("session-1", thread);
 

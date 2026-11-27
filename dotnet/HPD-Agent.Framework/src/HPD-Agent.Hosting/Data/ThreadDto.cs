@@ -6,7 +6,6 @@ namespace HPD.Agent.Hosting.Data;
 /// </summary>
 /// <param name="Id">Unique identifier for this thread</param>
 /// <param name="SessionId">Parent session ID</param>
-/// <param name="DefaultAgentId">Agent identity selected when continuation does not choose another agent.</param>
 /// <param name="Name">Display name for this thread</param>
 /// <param name="Description">Optional user-friendly description</param>
 /// <param name="ForkedFrom">Source thread ID if this was forked (null for original threads)</param>
@@ -31,7 +30,6 @@ namespace HPD.Agent.Hosting.Data;
 public record ThreadDto(
     string Id,
     string SessionId,
-    string DefaultAgentId,
     string Name,
     string? Description,
     string? ForkedFrom,
@@ -124,13 +122,13 @@ public record ThreadForkGroupMemberDto(
 /// </summary>
 /// <param name="ThreadId">Runtime child thread id.</param>
 /// <param name="SessionId">Session containing the runtime child.</param>
-/// <param name="DefaultAgentId">Child agent identity selected by default for continuation.</param>
 /// <param name="ParentSessionId">Parent session id.</param>
 /// <param name="ParentThreadId">Parent thread id.</param>
 /// <param name="Name">Display name for this runtime child.</param>
 /// <param name="Kind">Runtime classification.</param>
 /// <param name="Visibility">Default list visibility.</param>
 /// <param name="SubAgentName">Subagent name when applicable.</param>
+/// <param name="SubAgentId">Agent the delegation ran, from the child's <c>subAgentId</c> metadata, when applicable.</param>
 /// <param name="InvocationId">Delegation invocation when applicable.</param>
 /// <param name="SubAgentSourceKind">Subagent definition source kind when applicable.</param>
 /// <param name="ParentToolCallId">Parent tool call id when applicable.</param>
@@ -141,13 +139,13 @@ public record ThreadForkGroupMemberDto(
 public record ThreadRuntimeChildDto(
     string ThreadId,
     string SessionId,
-    string DefaultAgentId,
     string ParentSessionId,
     string ParentThreadId,
     string Name,
     ThreadKind Kind,
     ThreadVisibility Visibility,
     string? SubAgentName,
+    string? SubAgentId,
     string? InvocationId,
     string? SubAgentSourceKind,
     string? ParentToolCallId,

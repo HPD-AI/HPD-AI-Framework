@@ -124,7 +124,6 @@ export interface AgentThreadProjection {
   readonly id: string;
   readonly sessionId: string;
   readonly parentThreadId: string | null;
-  readonly defaultAgentId: string;
   readonly name: string;
   readonly kind: string;
   readonly visibility: string;
@@ -148,7 +147,7 @@ export interface AgentExecutionProjection {
   readonly id: string;
   readonly sessionId: string;
   readonly threadId: string;
-  readonly defaultAgentId: string;
+  readonly agentId: string;
   readonly state: string;
   readonly startedAt: string;
   readonly finishedAt: string;
@@ -535,7 +534,6 @@ export function readThread(value: unknown): AgentThreadProjection[] {
     id,
     sessionId: text(item.sessionId),
     parentThreadId: text(item.parentThreadId) || null,
-    defaultAgentId: text(item.defaultAgentId),
     name: text(item.name) || id,
     kind: text(item.kind) || 'Thread',
     visibility: text(item.visibility) || 'Unavailable',
@@ -588,7 +586,7 @@ export function readExecution(value: unknown): AgentExecutionProjection[] {
     id,
     sessionId: text(item.sessionId),
     threadId: text(item.threadId),
-    defaultAgentId: text(item.defaultAgentId ?? item.agentId),
+    agentId: text(item.agentId),
     state: text(item.state ?? item.status) || 'Unavailable',
     startedAt: text(item.startedAt),
     finishedAt: text(item.finishedAt),

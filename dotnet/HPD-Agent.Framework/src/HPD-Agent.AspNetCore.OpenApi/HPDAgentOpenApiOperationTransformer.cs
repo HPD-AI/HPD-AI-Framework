@@ -659,7 +659,8 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             {
                 var resolved = ResolveSchema(context, property);
                 if (resolved?.Type?.HasFlag(JsonSchemaType.Null) == true
-                    || resolved?.Enum?.Contains(null!) == true)
+                    || resolved?.Enum?.Contains(null!) == true
+                    || HPDAgentOpenApiSchemaTransformer.IsNullableAnyJson(resolved))
                     schema.Required?.Remove(name);
                 OmitNullEventProperties(context, property, visited);
             }

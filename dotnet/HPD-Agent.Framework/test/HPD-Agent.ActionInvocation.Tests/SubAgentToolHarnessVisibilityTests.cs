@@ -97,7 +97,7 @@ public sealed class SubAgentToolHarnessVisibilityTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var session = new Session("session");
         await store.SaveSessionAsync(session);
-        var thread = session.CreateThread("parent-agent", "parent");
+        var thread = session.CreateThread("parent");
         await store.SaveInitialThreadAsync(session.Id, thread);
         session.Store = store;
         thread.Session = session;

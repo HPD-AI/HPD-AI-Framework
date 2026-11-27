@@ -64,7 +64,7 @@ if (events?.OfType<AotFixtureEvent>().SingleOrDefault()?.Value != "persisted")
 const string subAgentSessionId = "subagent-aot-session";
 var durableSession = new Session(subAgentSessionId);
 await firstStore.SaveSessionAsync(durableSession);
-var parentThread = durableSession.CreateThread("parent-agent", "subagent-parent");
+var parentThread = durableSession.CreateThread("subagent-parent");
 await firstStore.SaveInitialThreadAsync(durableSession.Id, parentThread);
 parentThread.Session = durableSession;
 durableSession.Store = firstStore;
@@ -89,8 +89,7 @@ var policy = SubAgentExecutionPolicy.Create(
 var parent = new ThreadKey(subAgentSessionId, parentThread.Id);
 var childRoute = new ThreadKey(parent.SessionId, "worker-thread");
 await firstStore.AppendThreadEventAsync(childRoute.SessionId, childRoute.ThreadId,
-    new ThreadCreatedEvent(
-        "worker-agent", null, null, null, null, DateTime.UtcNow,
+    new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
         ThreadKind.SubAgent, ThreadVisibility.Hidden,
         parent.SessionId, parent.ThreadId, "worker",
         InvocationId: "invocation",

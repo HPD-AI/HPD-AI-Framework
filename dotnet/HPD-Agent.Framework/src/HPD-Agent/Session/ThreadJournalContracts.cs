@@ -30,7 +30,6 @@ public sealed record ThreadJournalReplaceResult(
 /// <summary>Lightweight metadata for a thread journal. Reading it never projects event history.</summary>
 public sealed record ThreadDescriptor(
     ThreadKey Key,
-    ThreadDefaultAgentBinding DefaultAgent,
     string? Name,
     string? Description,
     IReadOnlyList<string> Tags,
@@ -53,9 +52,6 @@ public sealed record ThreadForkDescriptor(
     string SourceThreadId,
     string? MessageId,
     int? MessageIndex);
-
-/// <summary>Agent definition used when a caller resumes a thread without selecting another agent.</summary>
-public sealed record ThreadDefaultAgentBinding(string AgentId, long? AgentRevision = null);
 
 public sealed record ThreadRuntimeChildDescriptor(
     string? ParentSessionId,

@@ -16,9 +16,9 @@ internal static class ThreadProjector
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
         var orderedEvents = events.OrderBy(evt => evt.ThreadSequenceNumber).ToArray();
-        var defaultAgentId = orderedEvents.OfType<ThreadCreatedEvent>().FirstOrDefault()?.DefaultAgentId
-            ?? throw new InvalidOperationException($"Thread '{threadId}' has no creation event with a default agent.");
-        var thread = new Thread(sessionId, threadId, defaultAgentId);
+        if (!orderedEvents.OfType<ThreadCreatedEvent>().Any())
+            throw new InvalidOperationException($"Thread '{threadId}' has no creation event.");
+        var thread = new Thread(sessionId, threadId);
         Apply(thread, orderedEvents, purpose);
         return thread;
     }
@@ -316,7 +316,6 @@ internal static class ThreadProjector
     {
         ApplyHeader(
             thread,
-            data.DefaultAgentId,
             data.Name,
             data.Description,
             data.Tags,
@@ -341,7 +340,6 @@ internal static class ThreadProjector
     {
         ApplyHeader(
             thread,
-            data.DefaultAgentId,
             data.Name,
             data.Description,
             data.Tags,
@@ -364,7 +362,6 @@ internal static class ThreadProjector
 
     private static void ApplyHeader(
         Thread thread,
-        string defaultAgentId,
         string? name,
         string? description,
         List<string>? tags,
@@ -385,7 +382,6 @@ internal static class ThreadProjector
         Dictionary<string, string>? ancestors)
     {
         AgentEventRoutes.ValidateParentPair(parentSessionId, parentThreadId);
-        thread.DefaultAgentId = defaultAgentId;
         thread.Name = name;
         thread.Description = description;
         thread.Tags = tags;

@@ -466,7 +466,7 @@ public sealed class PermissionAdmissionLifecycleTests
             Assert.True(AgentEventCompositionHost.TryComposeRegisteredModules(out var composition));
             var store = new CountingStore(new InMemorySessionStore(composition.Codec));
             var session = new HPD.Agent.Session(Guid.NewGuid().ToString()) { Store = store };
-            var thread = session.CreateThread("coding", "main");
+            var thread = session.CreateThread("main");
             await store.SaveSessionAsync(session);
             await store.SaveInitialThreadAsync(session.Id, thread);
             var events = new EventCoordinator();

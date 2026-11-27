@@ -49,15 +49,13 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
-    public async Task SubmitInputAsync_AllowsSelectedAgentDifferentFromThreadDefault_AndRecordsExecutingAgent()
+    public async Task SubmitInputAsync_RecordsSelectedAgentAsExecutingAgent()
     {
         _factory.FakeChatClient.Clear();
         _factory.FakeChatClient.EnqueueTextResponse("done");
-        const string threadDefaultAgent = "default-owner";
         const string selectedAgent = "selected-executor";
-        await _host.Agent.Definitions.CreateAsync(threadDefaultAgent, TestAgentDefinitions.Create(threadDefaultAgent));
         await _host.Agent.Definitions.CreateAsync(selectedAgent, TestAgentDefinitions.Create(selectedAgent));
-        var sessionId = await CreateSessionAsync(threadDefaultAgent, "sc1-session");
+        var sessionId = await CreateSessionAsync("sc1-session");
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
@@ -74,10 +72,6 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             events => events.OfType<ThreadExecutionFinishedEvent>()
                 .Any(evt => evt.ThreadExecutionId == threadExecutionId),
             TimeSpan.FromSeconds(15));
-
-        var descriptor = await _store.GetThreadAsync(new ThreadKey(sessionId, Thread));
-        descriptor!.DefaultAgent.AgentId.Should().Be(threadDefaultAgent);
-        descriptor.DefaultAgent.AgentId.Should().NotBe(selectedAgent);
 
         var started = finished.OfType<ThreadExecutionStartedEvent>()
             .Single(evt => evt.ThreadExecutionId == threadExecutionId);
@@ -96,7 +90,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync(agentId, "sc2-session");
+        var sessionId = await CreateSessionAsync("sc2-session");
 
         // The thread is owned by an execution that has no running (steerable) turn yet.
         var execution = await AcquireExecutionAsync(agentId, sessionId);
@@ -120,7 +114,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync(agentId, "sc3-session");
+        var sessionId = await CreateSessionAsync("sc3-session");
 
         var execution = await AcquireExecutionAsync(agentId, sessionId);
 
@@ -143,7 +137,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync(agentId, "sc4-session");
+        var sessionId = await CreateSessionAsync("sc4-session");
 
         var execution = await AcquireExecutionAsync(agentId, sessionId);
 
@@ -164,7 +158,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
-        var sessionId = await CreateSessionAsync(agentId, "sc5-session");
+        var sessionId = await CreateSessionAsync("sc5-session");
 
         var input = new AudioSessionInputEvent
         {
@@ -194,7 +188,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         const string marker = "probe-live-42";
         _factory.FakeChatClient.EnqueueStreamingResponse(marker);
-        var sessionId = await CreateSessionAsync(agentId, "live-pre-runtime-session");
+        var sessionId = await CreateSessionAsync("live-pre-runtime-session");
 
         // Precondition: the thread has no execution yet.
         (await IsExecutionActiveAsync(sessionId)).Should().BeFalse();
@@ -278,9 +272,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         return observed;
     }
 
-    private async Task<string> CreateSessionAsync(string defaultAgentId, string sessionId)
+    private async Task<string> CreateSessionAsync(string sessionId)
     {
-        var response = await _client.PostAsJsonAsync("/sessions", new CreateSessionRequest(defaultAgentId, sessionId));
+        var response = await _client.PostAsJsonAsync("/sessions", new CreateSessionRequest(sessionId));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return sessionId;
     }

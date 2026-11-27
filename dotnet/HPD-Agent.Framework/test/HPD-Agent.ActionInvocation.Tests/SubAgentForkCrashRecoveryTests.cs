@@ -12,7 +12,7 @@ public sealed class SubAgentForkCrashRecoveryTests
         var firstStore = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var firstSession = new Session("fork-crash-recovery");
         await firstStore.SaveSessionAsync(firstSession);
-        var firstSource = firstSession.CreateThread("test-agent", "main");
+        var firstSource = firstSession.CreateThread("main");
         await firstStore.SaveInitialThreadAsync(firstSession.Id, firstSource);
         firstSource.Session = firstSession;
         var sourceKey = new ThreadKey(firstSession.Id, firstSource.Id);
@@ -150,8 +150,7 @@ public sealed class SubAgentForkCrashRecoveryTests
         ThreadKey parent) =>
         _ = await store.AppendThreadEventsAsync(
             child,
-            [new ThreadCreatedEvent(
-                "reviewer-agent", null, null, null, null, DateTime.UtcNow,
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
                 ThreadKind.SubAgent, ThreadVisibility.Hidden,
                 parent.SessionId, parent.ThreadId, "reviewer",
                 InvocationId: "create-reviewer",

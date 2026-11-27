@@ -1508,7 +1508,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         {
             string? sourceAgent = sourceSession == _scope.SessionId && sourceThread == _scope.ThreadId ? _scope.AgentId : null;
             if (sourceAgent is null && _runtime is IAgentTuiSessionThreadRuntime threads)
-                sourceAgent = (await threads.GetThreadAsync(sourceSession, sourceThread, cancellationToken).ConfigureAwait(false))?.DefaultAgentId;
+                sourceAgent = _scope.AgentId;
             if (sourceAgent is null) throw new InvalidOperationException("The request's owning agent could not be resolved.");
             requestScope = new AgentTuiRuntimeScope(sourceAgent, sourceSession, sourceThread);
         }
@@ -1603,7 +1603,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             if (deferred.PresentationScope != _scope || deferred.Request is not UserQuestionRequestEvent request) continue;
             var sourceAgent = request.Metadata?.AgentId;
             if (sourceAgent is null && _runtime is IAgentTuiSessionThreadRuntime threads && request.SessionId is { } session && request.ThreadId is { } thread)
-                sourceAgent = (await threads.GetThreadAsync(session, thread, cancellationToken).ConfigureAwait(false))?.DefaultAgentId;
+                sourceAgent = _scope.AgentId;
             if (sourceAgent is null) continue;
             var state = await _runtime.GetThreadStateAsync(new(sourceAgent, request.SessionId!, request.ThreadId!), cancellationToken).ConfigureAwait(false);
             _deferredInteractions.TryRemove(id, out _);

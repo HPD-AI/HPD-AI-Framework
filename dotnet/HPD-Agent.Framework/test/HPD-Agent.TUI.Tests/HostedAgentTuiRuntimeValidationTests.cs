@@ -165,7 +165,6 @@ public sealed class HostedAgentTuiRuntimeValidationTests
               {
                 "id": "subagent/explore/task/invocation",
                 "sessionId": "session-1",
-                "defaultAgentId": "coding/explorer",
                 "name": "explore",
                 "createdAt": "2026-07-21T00:00:00Z",
                 "lastActivity": "2026-07-21T00:01:00Z",

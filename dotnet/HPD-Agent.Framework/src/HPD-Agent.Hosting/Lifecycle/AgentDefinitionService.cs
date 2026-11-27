@@ -154,7 +154,8 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         definition.UpdatedAt,
         definition.Metadata)
     {
-        Source = definition.Source
+        Source = definition.Source,
+        IsDefault = definition.IsDefault
     };
 
     private static AgentSummaryDto ToSummaryDto(AgentDefinitionInfo definition) => new(
@@ -164,6 +165,7 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         definition.UpdatedAt,
         definition.Metadata)
     {
-        Source = definition.Source
+        Source = definition.Source,
+        IsDefault = definition.IsDefault
     };
 }

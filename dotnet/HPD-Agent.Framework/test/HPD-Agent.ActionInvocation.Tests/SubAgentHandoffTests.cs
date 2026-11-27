@@ -261,7 +261,7 @@ public class SubAgentHandoffTests
         var messages = new List<ChatMessage> { new(ChatRole.User, "history") };
         var context = new HPD.Agent.Middleware.AgentContext("agent", "conversation",
             AgentLoopState.InitialSafe(messages, "run", "conversation", "agent"),
-            new HPD.Events.Core.EventCoordinator(), null, new HPD.Agent.Thread("s", "t", "agent"), default);
+            new HPD.Events.Core.EventCoordinator(), null, new HPD.Agent.Thread("s", "t"), default);
         var middleware = new CompactionMiddleware { Config = new() { Automatic = new()
         {
             Trigger = new TurnCountCompactionTrigger(1), Compaction = SummarySpec with { Strategy = new RemovalCompaction() }

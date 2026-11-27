@@ -134,6 +134,22 @@ public static class SessionStoreQueryExtensions
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// The agent that ran the thread's most recent execution, or null when nothing has run on it.
+    /// Agents are independent of threads; this is where to find which agent last answered.
+    /// </summary>
+    public static async Task<string?> GetLastExecutingAgentIdAsync(
+        this ISessionStore store,
+        string sessionId,
+        string threadId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var events = await store.CollectThreadEventsAsync(new ThreadKey(sessionId, threadId), cancellationToken)
+            .ConfigureAwait(false);
+        return events?.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.AgentId;
+    }
+
     internal static async Task<T> WithSessionLockAsync<T>(
         ISessionStore store,
         string sessionId,

@@ -44,7 +44,6 @@ public static class SessionStoreLifecycleExtensions
     /// </summary>
     /// <param name="store">The session store that owns the session.</param>
     /// <param name="sessionId">The existing session identifier.</param>
-    /// <param name="defaultAgentId">The agent selected when the thread is resumed without an explicit agent.</param>
     /// <param name="threadId">Optional thread identifier. When omitted, a GUID is generated.</param>
     /// <param name="name">Optional display name.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -53,20 +52,17 @@ public static class SessionStoreLifecycleExtensions
     public static async ValueTask<Thread> CreateThreadAsync(
         this ISessionStore store,
         string sessionId,
-        string defaultAgentId,
         string? threadId = null,
         string? name = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaultAgentId);
-
         var session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             ?? throw new SessionNotFoundException(sessionId);
         session.Store = store;
 
-        var thread = session.CreateThread(defaultAgentId, threadId);
+        var thread = session.CreateThread(threadId);
         if (!string.IsNullOrWhiteSpace(name))
             thread.Name = name;
 

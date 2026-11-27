@@ -1,6 +1,7 @@
 namespace HPD.Agent;
 
 /// <summary>Where an agent definition comes from.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AgentDefinitionSource>))]
 public enum AgentDefinitionSource
 {
     /// <summary>Declared in code: the builder's agent or a harness subagent. Read-only.</summary>
@@ -32,6 +33,9 @@ public sealed record AgentDefinitionInfo(
 
     /// <summary>Whether the definition can be updated or deleted through <see cref="AgentDefinitions"/>.</summary>
     public bool IsEditable => Source == AgentDefinitionSource.Stored;
+
+    /// <summary>Whether this is the runtime's default agent, which runs inputs that name no agent.</summary>
+    public bool IsDefault { get; init; }
 }
 
 /// <summary>
@@ -183,7 +187,10 @@ public sealed class AgentDefinitions
     private IEnumerable<AgentDefinitionInfo> CodeDefinitions()
     {
         if (_catalog.DefaultAgent is { Config: { } defaultConfig } && _catalog.DefaultAgentId is { } defaultId)
-            yield return new AgentDefinitionInfo(defaultId, AgentDefinitionSource.Code, AgentConfigSnapshot.Create(defaultConfig), "default");
+            yield return new AgentDefinitionInfo(defaultId, AgentDefinitionSource.Code, AgentConfigSnapshot.Create(defaultConfig), "default")
+            {
+                IsDefault = true
+            };
         foreach (var (id, config, owner) in _catalog.CodeDefinitions)
         {
             if (id != _catalog.DefaultAgentId)

@@ -117,7 +117,7 @@ function navigation(activePathChoices: ActivePathChoice[]): ThreadBranchNavigati
       runtimeChildren: [{
         threadId: 'subagent-1',
         sessionId: 's1',
-        defaultAgentId: 'reviewer-agent',
+        subAgentId: 'reviewer-agent',
         parentSessionId: 's1',
         parentThreadId: 'main',
         name: 'Reviewer',

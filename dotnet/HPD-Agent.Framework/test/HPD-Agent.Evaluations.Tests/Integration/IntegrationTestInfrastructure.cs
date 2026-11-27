@@ -229,7 +229,7 @@ internal sealed class ThreadBuilder
     public Thread Build()
     {
         // Use internal Thread(sessionId, threadId) constructor (accessible via InternalsVisibleTo)
-        var thread = new Thread(_sessionId, _threadId, "test-agent");
+        var thread = new Thread(_sessionId, _threadId);
         thread.Messages.AddRange(_messages);
         return thread;
     }

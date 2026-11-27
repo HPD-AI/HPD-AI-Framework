@@ -18,8 +18,8 @@ declare const client: AgentClient;
 declare const signal: AbortSignal;
 const requestOptions: RequestOptions = { signal, timeoutMs: 10_000 };
 const { session, thread } = await client.sessions.create(
-  { agentId: 'assistant' },
-  requestOptions);
+  {},
+  { ...requestOptions, agentId: 'assistant' });
 
 const handlers: EventHandlers = {
   TEXT_DELTA: ({ event }) => {

@@ -49,7 +49,6 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         threadResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var thread = await threadResponse.Content.ReadFromJsonAsync<ThreadDto>();
         thread!.Id.Should().Be(threadId);
-        thread.DefaultAgentId.Should().Be(agentId);
 
         var stateResponse = await _client.GetAsync(
             $"/agents/{encodedAgentId}/sessions/{sessionId}/threads/{encodedThreadId}/state");

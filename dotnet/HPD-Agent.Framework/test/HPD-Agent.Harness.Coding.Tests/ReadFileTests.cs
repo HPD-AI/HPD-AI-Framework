@@ -268,7 +268,7 @@ public sealed class ReadFileTests : IDisposable
             state,
             new EventCoordinator(),
             new Session("session"),
-            new Thread("session", "agent"),
+            new Thread("session"),
             CancellationToken.None);
         context.RuntimeCapabilities.Set(
             TestRuntimeWorkspace.FromRunConfig(

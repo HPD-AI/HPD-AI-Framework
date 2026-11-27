@@ -20,13 +20,9 @@ public sealed class AgentSessionService : IAgentSessionService
         CancellationToken cancellationToken = default)
     {
         var agent = _host.Agent;
-        if (request?.AgentId is { Length: > 0 } agentId &&
-            await agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
-            throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
-
         var sessionId = string.IsNullOrWhiteSpace(request?.SessionId) ? Guid.NewGuid().ToString() : request!.SessionId!;
         var created = new Session(sessionId) { Store = Store };
-        var main = created.CreateThread(request?.AgentId is { Length: > 0 } requested ? requested : agent.AgentId, "main");
+        var main = created.CreateThread("main");
         main.Name = "main";
         if (request?.Metadata is { } metadata)
         {

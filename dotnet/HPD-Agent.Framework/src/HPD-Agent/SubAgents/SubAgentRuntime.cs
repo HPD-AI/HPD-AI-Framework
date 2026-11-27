@@ -602,7 +602,6 @@ internal static class SubAgentRuntime
         if (descriptor is null)
             throw new InvalidOperationException("subagent_reserved_route_missing");
         if (descriptor.Kind != ThreadKind.SubAgent ||
-            !string.Equals(descriptor.DefaultAgent.AgentId, definition.AgentId, StringComparison.Ordinal) ||
             runtimeChild is null ||
             !string.Equals(runtimeChild.ParentSessionId, creation.Key.Parent.SessionId, StringComparison.Ordinal) ||
             !string.Equals(runtimeChild.ParentThreadId, creation.Key.Parent.ThreadId, StringComparison.Ordinal) ||
@@ -778,7 +777,6 @@ internal static class SubAgentRuntime
         var childDescriptor = await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
         if (childDescriptor is null ||
             childDescriptor.Kind != ThreadKind.SubAgent ||
-            !string.Equals(childDescriptor.DefaultAgent.AgentId, child.ChildAgentId, StringComparison.Ordinal) ||
             !string.Equals(childDescriptor.RuntimeChild?.SubAgentName, child.RoleName, StringComparison.Ordinal) ||
             !string.Equals(childDescriptor.RuntimeChild?.ParentToolCallId, child.ParentToolCallId, StringComparison.Ordinal))
             return Failure("subagent_route_mismatch", "The registered child route failed canonical identity validation.", child.LocalId.Value);
@@ -1059,7 +1057,6 @@ internal static class SubAgentRuntime
 
         var descriptor = await store.GetThreadAsync(childThread, cancellationToken).ConfigureAwait(false);
         if (descriptor is null || descriptor.Kind != ThreadKind.SubAgent ||
-            !string.Equals(descriptor.DefaultAgent.AgentId, child.ChildAgentId, StringComparison.Ordinal) ||
             !string.Equals(descriptor.RuntimeChild?.SubAgentName, child.RoleName, StringComparison.Ordinal) ||
             !string.Equals(descriptor.RuntimeChild?.ParentToolCallId, child.ParentToolCallId, StringComparison.Ordinal))
             throw new InvalidOperationException("subagent_route_mismatch");
@@ -1104,7 +1101,10 @@ internal static class SubAgentRuntime
         {
             var parentDescriptor = await store.GetThreadAsync(controllerThread, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("subagent_controller_missing");
-            parentLease = await resolver.GetOrBuildAsync(parentDescriptor.DefaultAgent.AgentId,
+            var parentAgentId = await store.GetLastExecutingAgentIdAsync(
+                    controllerThread.SessionId, controllerThread.ThreadId, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("subagent_controller_agent_unknown");
+            parentLease = await resolver.GetOrBuildAsync(parentAgentId,
                 controllerThread.SessionId, controllerThread.ThreadId, cancellationToken).ConfigureAwait(false);
             var operationOwner = parentLease;
             parentLease = null; // The existing operation scheduler owns cleanup, including registration failure.
@@ -1709,13 +1709,12 @@ internal static class SubAgentRuntime
 
         if (await store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) is { } existing)
         {
-            if (!string.Equals(existing.DefaultAgent.AgentId, agent.AgentId, StringComparison.Ordinal) ||
-                existing.Kind != ThreadKind.SubAgent)
+            if (existing.Kind != ThreadKind.SubAgent)
                 throw new InvalidOperationException("subagent_exact_route_collision");
             return threadId;
         }
 
-        var thread = new Thread(sessionId, threadId, agent.AgentId)
+        var thread = new Thread(sessionId, threadId)
         {
             Session = session
         };
@@ -1853,8 +1852,7 @@ internal static class SubAgentRuntime
             ?? throw new InvalidOperationException("No session store configured.");
         if (await exactStore.GetThreadAsync(route, cancellationToken).ConfigureAwait(false) is { } existing)
         {
-            if (!string.Equals(existing.DefaultAgent.AgentId, agent.AgentId, StringComparison.Ordinal) ||
-                existing.Kind != ThreadKind.SubAgent)
+            if (existing.Kind != ThreadKind.SubAgent)
                 throw new InvalidOperationException("subagent_exact_route_collision");
             return;
         }
@@ -1916,8 +1914,7 @@ internal static class SubAgentRuntime
         metadata["contextPolicy"] = contextPolicy.ToString();
         metadata["visibility"] = "hidden";
         metadata["createdBy"] = "subagent";
-
-        metadata["defaultAgentId"] = subAgent.AgentId;
+        metadata["subAgentId"] = subAgent.AgentId;
 
         return metadata;
     }

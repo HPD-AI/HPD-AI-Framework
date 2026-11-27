@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -10,6 +12,14 @@ namespace HPD.Agent.AspNetCore.OpenApi;
 /// </summary>
 internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransformer
 {
+    // A JsonElement? exports as an unconstrained schema with no type to widen, so the
+    // nullable flag cannot be recorded on the schema itself. Remember the instance
+    // so later passes can tell it apart from a JsonElement that is always written.
+    private static readonly ConditionalWeakTable<OpenApiSchema, object> NullableAnyJson = new();
+
+    internal static bool IsNullableAnyJson(OpenApiSchema? schema) =>
+        schema is not null && NullableAnyJson.TryGetValue(schema, out _);
+
     public Task TransformAsync(
         OpenApiSchema schema,
         OpenApiSchemaTransformerContext context,
@@ -38,6 +48,8 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
 
         if (schema.Type is { } type)
             schema.Type = type | JsonSchemaType.Null;
+        else if (property.PropertyType == typeof(JsonElement?))
+            NullableAnyJson.AddOrUpdate(schema, true);
         return Task.CompletedTask;
     }
 }

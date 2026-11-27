@@ -42,7 +42,10 @@ internal static class ParentQuestions
         var parentAgent = activeController.Agent;
         if (parentAgent is null)
         {
-            lease = await resolver.GetOrBuildAsync(parent.DefaultAgent.AgentId,
+            var parentAgentId = await store.GetLastExecutingAgentIdAsync(
+                    controller.Controller.SessionId, controller.Controller.ThreadId, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("parent_thread_agent_unknown");
+            lease = await resolver.GetOrBuildAsync(parentAgentId,
                 controller.Controller.SessionId, controller.Controller.ThreadId, cancellationToken).ConfigureAwait(false);
             parentAgent = lease.Agent;
         }

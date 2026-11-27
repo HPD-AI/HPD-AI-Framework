@@ -1,6 +1,12 @@
 /* eslint-disable */
 // Generated from HPD Agent SDK IR v1.
 
+export const AgentDefinitionSource = {
+  Code: "Code",
+  Stored: "Stored",
+} as const;
+export type AgentDefinitionSource = typeof AgentDefinitionSource[keyof typeof AgentDefinitionSource] | (string & {});
+
 export const ClientToolProviderBindingLeaseStatus = {
   Active: "Active",
   Released: "Released",
@@ -487,8 +493,9 @@ export interface AgentSummaryDto {
   createdAt: string | null;
   updatedAt: string | null;
   metadata: unknown;
-  source?: number | null;
+  source?: AgentDefinitionSource | null;
   isEditable?: boolean | null;
+  isDefault?: boolean | null;
 }
 
 export interface AgentToolsRunConfig {
@@ -899,7 +906,6 @@ export interface CreateAgentRequest {
 }
 
 export interface CreateSessionRequest {
-  agentId?: string | null;
   sessionId?: string | null;
   metadata?: unknown;
 }
@@ -3294,7 +3300,7 @@ export interface HPDAgentRuntimeAgentDurableEvent {
   schemaName: string;
   schemaVersion: number;
   schemaDigest: string;
-  payload: unknown;
+  payload?: unknown;
   kind?: number | null;
   channel?: number | null;
   eventId?: string | null;
@@ -3335,7 +3341,7 @@ export interface HPDAgentRuntimeAgentLiveEvent {
   schemaName: string;
   schemaVersion: number;
   schemaDigest: string;
-  payload: unknown;
+  payload?: unknown;
   kind?: number | null;
   channel?: number | null;
   eventId?: string | null;
@@ -4167,7 +4173,6 @@ export interface HPDAgentTextMessageStartEvent {
 
 export interface HPDAgentThreadCreatedEvent {
   type: "THREAD_CREATED";
-  defaultAgentId: string;
   name?: string | null;
   description?: string | null;
   tags?: Array<string> | null;
@@ -4351,7 +4356,6 @@ export interface HPDAgentThreadMiddlewareStateCommittedEvent {
 
 export interface HPDAgentThreadUpdatedEvent {
   type: "THREAD_UPDATED";
-  defaultAgentId: string;
   name?: string | null;
   description?: string | null;
   tags?: Array<string> | null;
@@ -6412,7 +6416,7 @@ export interface InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentati
 
 export interface InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentationAddContextItem {
   description: string;
-  value: unknown;
+  value?: unknown;
   key?: string | null;
   effectiveKey?: string | null;
   valueText?: string | null;
@@ -6444,7 +6448,7 @@ export interface InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentati
 export interface InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentationInjectToolHarnessesItemToolsItem {
   name: string;
   description: string;
-  parametersSchema: unknown;
+  parametersSchema?: unknown;
   defaultPolicy?: InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentationInjectToolHarnessesItemToolsItemDefaultPolicy | null;
   operationContract?: InlineHPDAgentClientToolsClientToolInvokeOutcomeEventAugmentationInjectToolHarnessesItemToolsItemOperationContract | null;
   metadata?: unknown;
@@ -7171,7 +7175,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -7318,7 +7322,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -7367,7 +7371,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -7516,7 +7520,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -7663,7 +7667,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -7712,7 +7716,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -7834,7 +7838,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -7981,7 +7985,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -8030,7 +8034,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -8116,7 +8120,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -8263,7 +8267,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -8312,7 +8316,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -8382,7 +8386,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -8529,7 +8533,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -8578,7 +8582,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -8657,7 +8661,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -8804,7 +8808,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -8853,7 +8857,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -8940,7 +8944,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -9087,7 +9091,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -9136,7 +9140,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -9167,7 +9171,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -9420,7 +9424,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf13 
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf14 {
   $type: "toolApprovalRequest";
-  toolCall: unknown;
+  toolCall?: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -9567,7 +9571,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf24 
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
@@ -9616,7 +9620,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf8 {
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
+  details?: unknown;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -9671,7 +9675,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyO
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
@@ -9873,7 +9877,7 @@ export interface InlineHPDAgentFunctionInvocationAuditedEventInvocation {
   action?: string | null;
   requestedMode?: unknown;
   resolvedMode: "synchronous" | "background";
-  policy: unknown;
+  policy?: unknown;
   handling: number;
   ingressProvenance: number;
 }
@@ -11113,8 +11117,8 @@ export interface InlineHPDAgentMiddlewareStateChangedEventChangesItem {
   persistent: boolean;
   version: number;
   changeType: string;
-  before: unknown;
-  after: unknown;
+  before?: unknown;
+  after?: unknown;
   error?: string | null;
   redacted: boolean;
 }
@@ -11126,7 +11130,7 @@ export interface InlineHPDAgentMiddlewareStateSnapshotEventStatesItem {
   scope: number;
   persistent: boolean;
   version: number;
-  json: unknown;
+  json?: unknown;
   error?: string | null;
   redacted: boolean;
 }
@@ -11161,7 +11165,7 @@ export interface InlineHPDAgentPermissionRequestEventChoicesItem {
 export interface InlineHPDAgentPermissionRequestEventEvidence {
   kind: string;
   schemaVersion: string;
-  payload: unknown;
+  payload?: unknown;
 }
 
 export interface InlineHPDAgentPermissionRequestEventInvocation {
@@ -16080,9 +16084,9 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequ
 }
 
 export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyDescendantDefaultsCompactionAutomaticCompaction {
-  point: unknown;
+  point?: unknown;
   preservation?: unknown;
-  strategy: unknown;
+  strategy?: unknown;
   commitMode?: number | null;
 }
 
@@ -16107,9 +16111,9 @@ export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequ
 }
 
 export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestExecutionPolicyDescendantDefaultsHandoffCompaction {
-  point: unknown;
+  point?: unknown;
   preservation?: unknown;
-  strategy: unknown;
+  strategy?: unknown;
   commitMode?: number | null;
 }
 
@@ -17225,7 +17229,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -17698,7 +17702,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -18057,7 +18061,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -18446,7 +18450,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -18806,7 +18810,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -18914,7 +18918,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
@@ -19665,7 +19669,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -20138,7 +20142,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -20497,7 +20501,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -20886,7 +20890,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -21246,7 +21250,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
@@ -21354,7 +21358,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3 {
   $type: "functionResult";
-  result: unknown;
+  result?: unknown;
   callId: string;
   annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
@@ -21587,7 +21591,7 @@ export interface InlineHPDAgentToolBodyOperationCommittedFailureEventInvocation 
   action?: string | null;
   requestedMode?: unknown;
   resolvedMode: "synchronous" | "background";
-  policy: unknown;
+  policy?: unknown;
   handling: number;
   ingressProvenance: number;
 }
@@ -27497,8 +27501,9 @@ export interface StoredAgentDto {
   createdAt: string | null;
   updatedAt: string | null;
   metadata: unknown;
-  source?: number | null;
+  source?: AgentDefinitionSource | null;
   isEditable?: boolean | null;
+  isDefault?: boolean | null;
 }
 
 export interface StreamingRunConfig {
@@ -27653,7 +27658,6 @@ export interface ThreadComparisonResult {
 export interface ThreadDto {
   id: string;
   sessionId: string;
-  defaultAgentId: string;
   name: string;
   description: string | null;
   forkedFrom: string | null;
@@ -27786,13 +27790,13 @@ export interface ThreadProjectionPolicy {
 export interface ThreadRuntimeChildDto {
   threadId: string;
   sessionId: string;
-  defaultAgentId: string;
   parentSessionId: string;
   parentThreadId: string;
   name: string;
   kind: number;
   visibility: number;
   subAgentName: string | null;
+  subAgentId: string | null;
   invocationId: string | null;
   subAgentSourceKind: string | null;
   parentToolCallId: string | null;
