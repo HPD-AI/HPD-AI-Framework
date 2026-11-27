@@ -808,37 +808,100 @@ internal sealed class IceConnectivityAgent
     }
 }
 
+internal sealed class IceConsentOptions
+{
+    /// <summary>Gets a value indicating whether the path sends consent checks. ICE-lite paths only answer.</summary>
+    public required bool SendChecks { get; init; }
+
+    public required TimeSpan KeepAliveInterval { get; init; }
+
+    public required TimeSpan DegradedTimeout { get; init; }
+
+    public required TimeSpan FailedTimeout { get; init; }
+}
+
 /// <summary>
 /// The selected ICE path: yields only non-STUN datagrams, answers authenticated checks from the
-/// peer, and first replays DTLS or SRTP datagrams that arrived before selection.
+/// peer, first replays DTLS or SRTP datagrams that arrived before selection, and keeps consent
+/// fresh (RFC 7675).
 /// </summary>
 /// <remarks>
-/// Receive buffers must hold at least <see cref="IceStunMessage.MaxMessageLength"/> bytes. A
-/// smaller buffer would truncate ICE checks, which would then be dropped without an answer.
+/// <para>
+/// A full agent sends a signed consent check every 0.8 to 1.2 times the keepalive interval;
+/// consent is refreshed only by an authenticated response to one of those checks. An ICE-lite
+/// path sends nothing and is refreshed by authenticated checks from the peer. Without fresh
+/// consent for the degraded timeout the path reports <see cref="PathState.Degraded"/>; after the
+/// failed timeout it reports <see cref="PathState.Failed"/>, stops sending (sends throw), and
+/// completes pending and later receives.
+/// </para>
+/// <para>
+/// Responses are seen as the path is read, so a consumer must keep receiving for consent to
+/// stay fresh. Receive buffers must hold at least <see cref="IceStunMessage.MaxMessageLength"/>
+/// bytes; a smaller buffer would truncate checks, which would then go unanswered.
+/// </para>
 /// </remarks>
 internal sealed class IceControlledDatagramPath : IDatagramPath
 {
+    private const uint PeerReflexivePriority = (110u << 24) | (65535u << 8) | 255u;
+    private const int OutstandingConsentChecks = 8;
+
     private readonly IDatagramPath inner;
     private readonly IceAgentState state;
+    private readonly IceConsentOptions consent;
+    private readonly Action<PathState, string>? onStateChanged;
     private readonly Queue<byte[]> earlyDatagrams;
     private readonly byte[] stunResponseScratch = new byte[IceStunMessage.MaxMessageLength];
+    private readonly SemaphoreSlim sendGate = new(1, 1);
+    private readonly WebRtcAsyncEventQueue<PathStateChange> stateChanges = new();
+    private readonly CancellationTokenSource consentLost = new();
+    private readonly CancellationTokenSource disposal = new();
+    private readonly StunTransactionId[] outstanding = new StunTransactionId[OutstandingConsentChecks];
+    private readonly object gate = new();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Task consentLoop;
+    private int outstandingNext;
+    private long lastConsentTicks;
+    private PathState pathState;
+    private bool disposed;
 
-    public IceControlledDatagramPath(IDatagramPath inner, IceAgentState state, IReadOnlyList<byte[]> earlyDatagrams)
+    public IceControlledDatagramPath(
+        IDatagramPath inner,
+        IceAgentState state,
+        IReadOnlyList<byte[]> earlyDatagrams,
+        IceConsentOptions consent,
+        Action<PathState, string>? onStateChanged = null)
     {
         this.inner = inner;
         this.state = state;
+        this.consent = consent;
+        this.onStateChanged = onStateChanged;
         this.earlyDatagrams = new Queue<byte[]>(earlyDatagrams);
+
+        // Selection itself just proved consent.
+        lastConsentTicks = clock.Elapsed.Ticks;
+        pathState = PathState.Ready;
+        stateChanges.Enqueue(new PathStateChange { State = PathState.Ready, At = DateTimeOffset.UtcNow, Reason = "ICE path selected." });
+        consentLoop = RunConsentAsync(disposal.Token);
     }
 
     public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
 
     public IPEndPoint RemoteEndPoint => inner.RemoteEndPoint;
 
-    public PathState State => inner.State;
+    public PathState State
+    {
+        get
+        {
+            lock (gate)
+            {
+                return pathState;
+            }
+        }
+    }
 
     public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default)
     {
-        return inner.ReadStateChangeAsync(cancellationToken);
+        return stateChanges.ReadAsync(cancellationToken);
     }
 
     public async ValueTask<DatagramReceiveResult> ReceiveAsync(
@@ -852,13 +915,13 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                 nameof(destination));
         }
 
+        if (consentLost.IsCancellationRequested)
+        {
+            return Completed();
+        }
+
         if (earlyDatagrams.TryDequeue(out byte[]? early))
         {
-            if (early.Length > destination.Length)
-            {
-                throw new ArgumentException("The datagram receive destination is too small for a buffered datagram.", nameof(destination));
-            }
-
             early.CopyTo(destination);
             return new DatagramReceiveResult
             {
@@ -871,17 +934,31 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
             };
         }
 
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, consentLost.Token);
         while (true)
         {
-            DatagramReceiveResult result = await inner.ReceiveAsync(destination, cancellationToken).ConfigureAwait(false);
+            DatagramReceiveResult result;
+            try
+            {
+                result = await inner.ReceiveAsync(destination, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && consentLost.IsCancellationRequested)
+            {
+                return Completed();
+            }
+
             if (!result.HasDatagram || result.Hint != DatagramProtocolHint.Stun || result.RemoteEndPoint is null)
             {
                 return result;
             }
 
             ReadOnlyMemory<byte> packet = destination[..result.BytesWritten];
-            if (IceStunMessage.TryParse(packet.Span, out IceStunMessageView message) &&
-                message.Class == IceStunMessageClass.Request)
+            if (!IceStunMessage.TryParse(packet.Span, out IceStunMessageView message))
+            {
+                continue;
+            }
+
+            if (message.Class == IceStunMessageClass.Request)
             {
                 IceInboundRequest request = IceStunResponder.Handle(
                     state,
@@ -890,21 +967,212 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                     result.RemoteEndPoint,
                     stunResponseScratch,
                     out int responseLength);
-                if (request.Outcome != IceInboundRequestOutcome.Ignored)
+                if (request.Outcome == IceInboundRequestOutcome.Ignored)
                 {
-                    await inner.SendAsync(stunResponseScratch.AsMemory(0, responseLength), cancellationToken).ConfigureAwait(false);
+                    continue;
                 }
+
+                await SendSerializedAsync(stunResponseScratch.AsMemory(0, responseLength), linked.Token).ConfigureAwait(false);
+                if (!consent.SendChecks && request.Outcome == IceInboundRequestOutcome.Answered)
+                {
+                    RefreshConsent();
+                }
+            }
+            else if (message.Class == IceStunMessageClass.SuccessResponse &&
+                IsOutstandingConsentCheck(message.TransactionId) &&
+                message.HasFingerprint &&
+                IceStunMessage.VerifyIntegrity(packet.Span, message, state.RemoteKey))
+            {
+                RefreshConsent();
             }
         }
     }
 
-    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
-        return inner.SendAsync(payload, cancellationToken);
+        if (consentLost.IsCancellationRequested)
+        {
+            // RFC 7675 section 5.1: stop sending once consent has expired.
+            throw new InvalidOperationException("ICE consent expired; the path no longer sends.");
+        }
+
+        await SendSerializedAsync(payload, cancellationToken).ConfigureAwait(false);
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        return inner.DisposeAsync();
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+        }
+
+        await disposal.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await consentLoop.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Transition(PathState.Closed, "ICE path closed.");
+        stateChanges.Complete();
+        await inner.DisposeAsync().ConfigureAwait(false);
+        consentLost.Dispose();
+        disposal.Dispose();
+        sendGate.Dispose();
+    }
+
+    private async Task RunConsentAsync(CancellationToken cancellationToken)
+    {
+        TimeSpan tick = consent.DegradedTimeout / 4;
+        if (tick > consent.KeepAliveInterval)
+        {
+            tick = consent.KeepAliveInterval;
+        }
+
+        tick = tick < TimeSpan.FromMilliseconds(10) ? TimeSpan.FromMilliseconds(10) : tick;
+        TimeSpan nextCheckAt = clock.Elapsed + Jittered(consent.KeepAliveInterval);
+        byte[] request = new byte[IceStunMessage.MaxMessageLength];
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(tick, cancellationToken).ConfigureAwait(false);
+                TimeSpan sinceConsent = clock.Elapsed - TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks));
+                if (sinceConsent >= consent.FailedTimeout)
+                {
+                    Transition(PathState.Failed, "ICE consent expired.");
+                    await consentLost.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+
+                if (sinceConsent >= consent.DegradedTimeout)
+                {
+                    Transition(PathState.Degraded, "ICE consent is late.");
+                }
+
+                if (consent.SendChecks && clock.Elapsed >= nextCheckAt)
+                {
+                    await SendConsentCheckAsync(request, cancellationToken).ConfigureAwait(false);
+                    nextCheckAt = clock.Elapsed + Jittered(consent.KeepAliveInterval);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async ValueTask SendConsentCheckAsync(byte[] request, CancellationToken cancellationToken)
+    {
+        StunTransactionId transactionId = StunTransactionId.CreateRandom();
+        if (!IceStunMessage.TryWriteBindingRequest(
+                request,
+                transactionId,
+                new IceBindingRequest
+                {
+                    Username = state.OutboundUsername,
+                    Priority = PeerReflexivePriority,
+                    Role = state.Role,
+                    TieBreaker = state.TieBreaker
+                },
+                state.RemoteKey,
+                out int length))
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            outstanding[outstandingNext] = transactionId;
+            outstandingNext = (outstandingNext + 1) % outstanding.Length;
+        }
+
+        try
+        {
+            // Consent checks are not retransmitted; the next scheduled check replaces a lost one.
+            await SendSerializedAsync(request.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async ValueTask SendSerializedAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
+    {
+        // Wrapped paths such as TURN ChannelData reuse one send buffer, so sends must not overlap.
+        await sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await inner.SendAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            sendGate.Release();
+        }
+    }
+
+    private bool IsOutstandingConsentCheck(StunTransactionId transactionId)
+    {
+        lock (gate)
+        {
+            foreach (StunTransactionId candidate in outstanding)
+            {
+                if (candidate == transactionId && candidate != default)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private void RefreshConsent()
+    {
+        Interlocked.Exchange(ref lastConsentTicks, clock.Elapsed.Ticks);
+        Transition(PathState.Ready, "ICE consent refreshed.");
+    }
+
+    private void Transition(PathState next, string reason)
+    {
+        lock (gate)
+        {
+            // Failed is terminal except for Closed; Closed is terminal.
+            if (pathState == next ||
+                pathState == PathState.Closed ||
+                (pathState == PathState.Failed && next != PathState.Closed))
+            {
+                return;
+            }
+
+            pathState = next;
+        }
+
+        stateChanges.Enqueue(new PathStateChange { State = next, At = DateTimeOffset.UtcNow, Reason = reason });
+        onStateChanged?.Invoke(next, reason);
+    }
+
+    private DatagramReceiveResult Completed()
+    {
+        return new DatagramReceiveResult
+        {
+            HasDatagram = false,
+            LocalEndPoint = inner.LocalEndPoint,
+            RemoteEndPoint = inner.RemoteEndPoint,
+            ReceivedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    private static TimeSpan Jittered(TimeSpan interval)
+    {
+        // RFC 7675 section 5.1: randomize the interval to 0.8 to 1.2 times its base value.
+        return interval * (0.8 + (Random.Shared.NextDouble() * 0.4));
     }
 }

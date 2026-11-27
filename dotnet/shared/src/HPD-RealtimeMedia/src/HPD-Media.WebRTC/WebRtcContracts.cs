@@ -5347,7 +5347,28 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             transport = new TurnChannelDataDatagramPath(transport, channelNumber);
         }
 
-        return new IceControlledDatagramPath(transport, agentState, result.EarlyDatagrams);
+        IPEndPoint selectedEndPoint = selected.EndPoint!;
+        return new IceControlledDatagramPath(
+            transport,
+            agentState,
+            result.EarlyDatagrams,
+            new IceConsentOptions
+            {
+                SendChecks = options.Mode != IceMode.IceLite,
+                KeepAliveInterval = options.KeepAliveInterval,
+                DegradedTimeout = options.DegradedTimeout,
+                FailedTimeout = options.FailedTimeout
+            },
+            (pathState, reason) => EnqueuePathEvent(
+                pathState switch
+                {
+                    PathState.Degraded => IcePathEventKind.Degraded,
+                    PathState.Failed => IcePathEventKind.Failed,
+                    PathState.Closed => IcePathEventKind.Closed,
+                    _ => IcePathEventKind.Ready
+                },
+                reason,
+                selectedEndPoint));
     }
 
     private void OnPeerReflexiveCandidate(IceCandidate candidate)

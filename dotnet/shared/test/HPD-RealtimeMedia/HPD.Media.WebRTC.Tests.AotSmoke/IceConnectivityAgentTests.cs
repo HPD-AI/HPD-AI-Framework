@@ -351,6 +351,119 @@ public sealed class IceConnectivityAgentTests
     }
 
     [Fact]
+    public async Task Consent_KeepsPathReadyWhileBothAgentsAnswer()
+    {
+        await using var controlling = new PublicHostFullIceDatagramPathFactory(ConsentOptions(IceRole.Controlling, degraded: StableConsentDegraded));
+        await using var controlled = new PublicHostFullIceDatagramPathFactory(ConsentOptions(IceRole.Controlled, degraded: StableConsentDegraded));
+        _ = LocalCandidate(controlling);
+        IceCandidate controlledCandidate = LocalCandidate(controlled);
+        await Introduce(controlling, controlled, controlledCandidate);
+        (IDatagramPath left, IDatagramPath right) = await ConnectBoth(controlling, controlled);
+        await using (left)
+        await using (right)
+        {
+            using var reading = new CancellationTokenSource();
+            Task leftReader = ReadUntilCompleted(left, reading.Token);
+            Task rightReader = ReadUntilCompleted(right, reading.Token);
+
+            // Several degraded timeouts pass; signed consent checks and responses keep both paths fresh.
+            await Task.Delay(StableConsentDegraded * 3);
+
+            Assert.Equal(PathState.Ready, left.State);
+            Assert.Equal(PathState.Ready, right.State);
+            await reading.CancelAsync();
+            await Task.WhenAll(leftReader, rightReader);
+            Assert.Equal(PathState.Ready, (await left.ReadStateChangeAsync())!.Value.State);
+            using var noMoreChanges = new CancellationTokenSource();
+            ValueTask<PathStateChange?> next = left.ReadStateChangeAsync(noMoreChanges.Token);
+            Assert.False(next.IsCompleted);
+            await noMoreChanges.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await next);
+        }
+    }
+
+    [Fact]
+    public async Task Consent_DegradesRecoversThenFailsAndStopsSending()
+    {
+        using var peerSocket = BindLoopbackSocket();
+        await using var factory = new PublicHostFullIceDatagramPathFactory(ConsentOptions(IceRole.Controlled));
+        IceCandidate local = LocalCandidate(factory);
+        var peerCredentials = new IceCredentials { UsernameFragment = "peerUfrag", Password = "peerPassword" };
+        await factory.SetRemoteCredentialsAsync(peerCredentials);
+        await factory.AddRemoteCandidateAsync(Candidate("peer", (IPEndPoint)peerSocket.LocalEndPoint!, priority: 100));
+        Task<IDatagramPath> connect = factory.ConnectAsync().AsTask();
+        await using var peer = new RawIcePeer(peerSocket, peerCredentials, factory.LocalCredentials, local.EndPoint!);
+        peer.Start();
+        await using IDatagramPath path = await connect.WaitAsync(TestTimeout);
+        using var reading = new CancellationTokenSource();
+        Task<DatagramReceiveResult> reader = ReadUntilCompleted(path, reading.Token);
+        Assert.Equal(PathState.Ready, (await path.ReadStateChangeAsync())!.Value.State);
+
+        peer.Answering = false;
+        Assert.Equal(PathState.Degraded, await ReadStateChange(path));
+        Assert.Equal(PathState.Degraded, path.State);
+
+        peer.Answering = true;
+        Assert.Equal(PathState.Ready, await ReadStateChange(path));
+
+        await peer.StopAsync();
+        Assert.Equal(PathState.Degraded, await ReadStateChange(path));
+        Assert.Equal(PathState.Failed, await ReadStateChange(path));
+
+        DatagramReceiveResult final = await reader.WaitAsync(TestTimeout);
+        Assert.False(final.HasDatagram);
+        Assert.False((await path.ReceiveAsync(new byte[1500])).HasDatagram);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await path.SendAsync(new byte[] { 0x80, 0x60, 0x00, 0x09 }));
+        _ = await ReadPathEvent(factory, IcePathEventKind.Degraded);
+        _ = await ReadPathEvent(factory, IcePathEventKind.Failed);
+    }
+
+    [Fact]
+    public async Task Consent_IceLitePathIsRefreshedByPeerChecksAndFailsWhenTheyStop()
+    {
+        using var peerSocket = BindLoopbackSocket();
+        await using var lite = new IceLiteDatagramPathFactory(ConsentOptions(IceRole.Controlled, IceMode.IceLite, StableConsentDegraded));
+        IceCandidate local = await ReadLocalCandidateAsync(lite);
+        var peerCredentials = new IceCredentials { UsernameFragment = "peerUfrag", Password = "peerPassword" };
+        await lite.SetRemoteCredentialsAsync(peerCredentials);
+        Task<IDatagramPath> connect = lite.ConnectAsync().AsTask();
+        await using var peer = new RawIcePeer(peerSocket, peerCredentials, lite.LocalCredentials, local.EndPoint!);
+        peer.Start();
+        await using IDatagramPath path = await connect.WaitAsync(TestTimeout);
+        using var reading = new CancellationTokenSource();
+        Task<DatagramReceiveResult> reader = ReadUntilCompleted(path, reading.Token);
+
+        // The lite path never sends consent checks; the peer's checks keep it fresh.
+        await Task.Delay(StableConsentDegraded * 3);
+        Assert.Equal(PathState.Ready, path.State);
+
+        await peer.StopAsync();
+        Assert.Equal(PathState.Ready, (await path.ReadStateChangeAsync())!.Value.State);
+        Assert.Equal(PathState.Degraded, await ReadStateChange(path));
+        Assert.Equal(PathState.Failed, await ReadStateChange(path));
+        Assert.False((await reader.WaitAsync(TestTimeout)).HasDatagram);
+    }
+
+    [Fact]
+    public async Task Dispose_ReportsClosedAndCompletesStateChanges()
+    {
+        await using var controlling = new PublicHostFullIceDatagramPathFactory(Options(IceRole.Controlling));
+        await using var controlled = new PublicHostFullIceDatagramPathFactory(Options(IceRole.Controlled));
+        _ = LocalCandidate(controlling);
+        IceCandidate controlledCandidate = LocalCandidate(controlled);
+        await Introduce(controlling, controlled, controlledCandidate);
+        (IDatagramPath left, IDatagramPath right) = await ConnectBoth(controlling, controlled);
+        await right.DisposeAsync();
+
+        await left.DisposeAsync();
+
+        Assert.Equal(PathState.Closed, left.State);
+        Assert.Equal(PathState.Ready, (await left.ReadStateChangeAsync())!.Value.State);
+        Assert.Equal(PathState.Closed, (await left.ReadStateChangeAsync())!.Value.State);
+        Assert.Null(await left.ReadStateChangeAsync());
+    }
+
+    [Fact]
     public async Task RestartAsync_RotatesLocalCredentialsEmitsRestartEventsAndReconnects()
     {
         await using var controlling = new PublicHostFullIceDatagramPathFactory(Options(IceRole.Controlling));
@@ -386,6 +499,57 @@ public sealed class IceConnectivityAgentTests
             _ = await ReadPathEvent(controlling, IcePathEventKind.Ready);
             await AssertDatagramFlows(paths[0], paths[1], [0x80, 0x60, 0x00, 0x08]);
         }
+    }
+
+    private static readonly TimeSpan ConsentDegraded = TimeSpan.FromMilliseconds(300);
+
+    // Tests that assert a path stays Ready use a wider window so a loaded machine cannot stall
+    // the loop past it; tests that wait for Degraded and Failed keep the short window.
+    private static readonly TimeSpan StableConsentDegraded = TimeSpan.FromMilliseconds(750);
+
+    private static IceDatagramPathOptions ConsentOptions(
+        IceRole role,
+        IceMode mode = IceMode.PublicHostFull,
+        TimeSpan? degraded = null)
+    {
+        TimeSpan degradedTimeout = degraded ?? ConsentDegraded;
+        return new IceDatagramPathOptions
+        {
+            Mode = mode,
+            BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Role = role,
+            KeepAliveInterval = TimeSpan.FromMilliseconds(50),
+            DegradedTimeout = degradedTimeout,
+            FailedTimeout = degradedTimeout * 2
+        };
+    }
+
+    private static async Task<DatagramReceiveResult> ReadUntilCompleted(IDatagramPath path, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[1500];
+        try
+        {
+            while (true)
+            {
+                DatagramReceiveResult result = await path.ReceiveAsync(buffer, cancellationToken);
+                if (!result.HasDatagram)
+                {
+                    return result;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return default;
+        }
+    }
+
+    private static async Task<PathState> ReadStateChange(IDatagramPath path)
+    {
+        using var timeout = new CancellationTokenSource(TestTimeout);
+        PathStateChange? change = await path.ReadStateChangeAsync(timeout.Token);
+        Assert.NotNull(change);
+        return change.Value.State;
     }
 
     private static async Task<IDatagramPath> ConnectWithRawPeer(
@@ -540,6 +704,9 @@ public sealed class IceConnectivityAgentTests
         private readonly CancellationTokenSource stop = new();
         private Task? loop;
 
+        /// <summary>Gets or sets a value indicating whether the peer answers checks; it keeps sending its own either way.</summary>
+        public volatile bool Answering = true;
+
         public static byte[] WriteNomination(string username, string password)
         {
             byte[] buffer = new byte[IceStunMessage.MaxMessageLength];
@@ -611,7 +778,8 @@ public sealed class IceConnectivityAgentTests
                             datagram = datagram.Slice(4, view.Payload.Length);
                         }
 
-                        if (IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message) &&
+                        if (Answering &&
+                            IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message) &&
                             message.Class == IceStunMessageClass.Request &&
                             message.Username == inboundUsername &&
                             IceStunMessage.VerifyIntegrity(datagram.Span, message, localKey) &&
