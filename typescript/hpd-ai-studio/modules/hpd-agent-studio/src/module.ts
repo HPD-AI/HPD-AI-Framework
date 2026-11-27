@@ -17,6 +17,7 @@ import {
 import { mount, unmount } from "svelte";
 import AgentCreatePage from "./AgentCreatePage.svelte";
 import AgentStudioPage from "./AgentStudioPage.svelte";
+import { AgentClient } from "@hpd-research/hpd-agent-client";
 import { installAgentStudioRuntime, type AgentStudioClient } from "./runtime-context.ts";
 
 interface StudioOperation {
@@ -273,8 +274,12 @@ export async function activateStudioModule(context: StudioModuleActivationContex
   if (!binding || !isAgentClient(binding.client)) throw new TypeError("Agent Studio generated-client authority is unavailable.");
   const realtime = context.realtime;
   if (!realtime) throw new TypeError("Agent Studio realtime authority is unavailable.");
+  // The host's agent API, reached with the Studio session through the shell's bound fetch.
+  const agentApi = context.apis.get("hpd-agent");
+  const agentClient = agentApi ? new AgentClient({ baseUrl: agentApi.baseUrl, fetch: agentApi.fetch }) : null;
   const uninstall = installAgentStudioRuntime(Object.freeze({
     client: binding.client,
+    agentClient,
     applicationId: context.applicationId,
     principalGeneration: binding.client.principalGeneration,
     subscribeThreadActivity(target: unknown, sessionId: string, threadId: string, signal?: AbortSignal) {

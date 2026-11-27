@@ -1,0 +1,291 @@
+<script lang="ts">
+  import type { AgentCapabilitiesDto, Session, StoredAgentDto, ThreadDto } from "@hpd-research/hpd-agent-client";
+  import {
+    createRuntimeRequestActions,
+    createThreadState,
+    ThreadComposer,
+    type ThreadState,
+    type ThreadStateSnapshot,
+  } from "@hpd-research/hpd-agent-headless-ui-svelte";
+  import type { RuntimeRequestActions } from "@hpd-research/hpd-agent-headless-ui-svelte";
+  import { StudioButton, StudioNotice } from "@hpd-research/hpd-studio-design";
+  import { requireAgentStudioRuntime } from "./runtime-context.ts";
+
+  type TimelineItem = ThreadStateSnapshot["timeline"][number];
+  type Message = Extract<TimelineItem, { type: "message" }>["message"];
+  type ThreadWorkGroup = Extract<TimelineItem, { type: "work" }>["work"];
+  type RuntimeRequest = Extract<TimelineItem, { type: "runtime-request" }>["request"];
+
+  const selectClass = "h-[1.875rem] rounded-studio-sm border border-studio-line bg-studio-panel px-2 text-body-sm text-studio-ink";
+  const sectionClass = "border-b border-studio-line px-4 py-3.5 last:border-b-0";
+  const headingClass = "mb-2 text-body-sm font-semibold";
+  const chipClass = "inline-flex items-center gap-1.5 rounded-studio-xs bg-studio-panel-soft px-1.5 py-0.5 font-mono text-xs text-studio-ink-soft";
+  const ioClass = "whitespace-pre-wrap break-words border-t border-studio-line bg-studio-panel-soft px-3 py-2.5 font-mono text-xs text-studio-ink-soft";
+
+  let { agentId }: { agentId: string } = $props();
+
+  const runtime = requireAgentStudioRuntime();
+  const client = runtime.agentClient;
+
+  let agent = $state<StoredAgentDto | null>(null);
+  let capabilities = $state<AgentCapabilitiesDto | null>(null);
+  let sessions: Session[] = $state([]);
+  let threads: ThreadDto[] = $state([]);
+  let sessionId = $state("");
+  let threadId = $state("");
+  let loadError = $state("");
+  let thread = $state<ThreadState | null>(null);
+  let snapshot = $state<ThreadStateSnapshot | null>(null);
+  let panelOpen = $state(true);
+  let expanded: Record<string, boolean> = $state({});
+
+  const busy = $derived(Boolean(snapshot?.activeTools.length) || snapshot?.textSubmissionState.canSubmit === false);
+  const model = $derived(chatModel(agent));
+
+  $effect(() => {
+    if (!client || !agentId) return;
+    const signal = new AbortController();
+    void loadAgent(signal.signal);
+    return () => signal.abort();
+  });
+
+  // One thread state per selected thread; the previous one is disposed.
+  $effect(() => {
+    if (!client || !sessionId || !threadId) return;
+    const state = createThreadState({ client, sessionId, threadId, runAgentId: agentId });
+    thread = state;
+    const unsubscribe = state.subscribe(value => { snapshot = value; });
+    void state.start({ includeExecutions: true }).catch(error => { loadError = message(error); });
+    return () => {
+      unsubscribe();
+      void state.dispose();
+      thread = null;
+      snapshot = null;
+    };
+  });
+
+  async function loadAgent(signal: AbortSignal): Promise<void> {
+    if (!client) return;
+    try {
+      [agent, capabilities] = await Promise.all([
+        client.agents.get(agentId, { signal }),
+        client.agents.capabilities(agentId, { signal }),
+      ]);
+      sessions = (await client.sessions.search({}, { signal }))
+        .sort((a, b) => Date.parse(b.descriptor.lastActivity ?? "") - Date.parse(a.descriptor.lastActivity ?? ""));
+      if (sessions.length > 0) await selectSession(sessions[0]!.id);
+    } catch (error) {
+      if (!signal.aborted) loadError = message(error);
+    }
+  }
+
+  async function selectSession(id: string): Promise<void> {
+    if (!client) return;
+    threads = await client.api.threads.listThreads({ sessionId: id });
+    sessionId = id;
+    threadId = threads.find(value => value.id === "main")?.id ?? threads[0]?.id ?? "main";
+  }
+
+  async function newSession(): Promise<void> {
+    if (!client) return;
+    try {
+      const { session } = await client.sessions.create({}, { agentId });
+      sessions = [session, ...sessions];
+      await selectSession(session.id);
+    } catch (error) {
+      loadError = message(error);
+    }
+  }
+
+  function chatModel(value: StoredAgentDto | null): { name: string; provider: string } {
+    const chat = (value?.config as { clients?: { chat?: { modelName?: string; provider?: { key?: string } } } } | undefined)?.clients?.chat;
+    return { name: chat?.modelName ?? "Default model", provider: chat?.provider?.key ?? "host" };
+  }
+
+  function message(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  function shortId(value: string): string {
+    return value.length > 10 ? `${value.slice(0, 8)}…` : value;
+  }
+
+  function json(value: unknown): string {
+    if (value === undefined || value === null) return "";
+    if (typeof value === "string") return value;
+    try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+  }
+
+  function duration(start?: Date, end?: Date): string {
+    if (!start || !end) return "";
+    const ms = end.getTime() - start.getTime();
+    return ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
+  }
+</script>
+
+{#if !client}
+  <StudioNotice tone="warning" title="Chat is unavailable">
+    <p>The host does not expose the agent API to Studio. Map it with <code>MapHPDAgent()</code> and protect it with <code>RequireStudioAuthorization()</code>.</p>
+  </StudioNotice>
+{:else}
+  <div class={["grid min-h-[calc(100dvh-8rem)] grid-cols-1 gap-3", panelOpen && "xl:grid-cols-[minmax(0,1fr)_20rem]"]}>
+    <section class="studio-panel grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden !p-0" aria-label="Chat">
+      <header class="flex items-center gap-2 border-b border-studio-line px-3.5 py-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <select class={selectClass} aria-label="Session" value={sessionId} onchange={event => void selectSession(event.currentTarget.value)}>
+            {#if sessions.length === 0}<option value="">No sessions yet</option>{/if}
+            {#each sessions as session (session.id)}<option value={session.id}>Session {shortId(session.id)}</option>{/each}
+          </select>
+          <select class={selectClass} aria-label="Thread" bind:value={threadId} disabled={threads.length === 0}>
+            {#each threads as item (item.id)}<option value={item.id}>{item.name || item.id}</option>{/each}
+          </select>
+          <StudioButton size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
+        </div>
+        <button class="ml-auto cursor-pointer text-body-sm text-studio-muted hover:text-studio-ink" type="button" aria-pressed={panelOpen} onclick={() => (panelOpen = !panelOpen)}>
+          {panelOpen ? "Hide agent" : "Show agent"}
+        </button>
+      </header>
+
+      {#if loadError}
+        <div class="px-3.5 pt-3"><StudioNotice tone="danger" title="Something failed">{loadError}</StudioNotice></div>
+      {:else}
+        <div></div>
+      {/if}
+
+      <div class="overflow-auto px-6 pt-6 pb-3">
+        <div class="mx-auto grid max-w-[46rem] gap-3.5">
+          {#if !thread}
+            <p class="my-16 text-center text-studio-muted">Start a session to talk to {agent?.name ?? agentId}.</p>
+          {:else}
+            {#if (snapshot?.timeline.length ?? 0) === 0}
+              <p class="my-16 text-center text-studio-muted">Ask {agent?.name ?? agentId} something.</p>
+            {/if}
+            {#each snapshot?.timeline ?? [] as item (item.id)}
+              {#if item.type === "message"}
+                {@render messageItem(item.message)}
+              {:else if item.type === "work"}
+                {@render workItem(item.work)}
+              {:else if item.type === "runtime-request"}
+                {@render requestItem(item.request, createRuntimeRequestActions(item.request, thread))}
+              {/if}
+            {/each}
+          {/if}
+        </div>
+      </div>
+
+      {#if thread}
+        <div class="px-6 pt-2 pb-4 [&_[data-hpd-thread-composer]]:mx-auto [&_[data-hpd-thread-composer]]:max-w-[46rem] [&_[data-hpd-thread-composer]]:rounded-[0.875rem] [&_[data-hpd-thread-composer]]:border [&_[data-hpd-thread-composer]]:border-studio-line [&_[data-hpd-thread-composer]]:bg-studio-panel [&_[data-hpd-thread-composer]]:py-2.5 [&_[data-hpd-thread-composer]]:pr-2.5 [&_[data-hpd-thread-composer]]:pl-3.5 [&_[data-hpd-thread-composer]:focus-within]:border-studio-accent-line [&_[data-hpd-thread-composer-textarea]]:block [&_[data-hpd-thread-composer-textarea]]:w-full [&_[data-hpd-thread-composer-textarea]]:resize-none [&_[data-hpd-thread-composer-textarea]]:bg-transparent [&_[data-hpd-thread-composer-textarea]]:text-studio-ink [&_[data-hpd-thread-composer-textarea]]:outline-none">
+          <ThreadComposer {thread} placeholder={`Message ${agent?.name ?? agentId}`} minRows={1} maxRows={8}>
+            {#snippet children({ props })}
+              <div class="mt-1.5 flex items-center gap-3 text-body-sm text-studio-muted">
+                <span>{model.name}</span>
+                {#if busy}<span>Working…</span>{/if}
+                <button {...props.submit} class="ml-auto h-[1.875rem] cursor-pointer rounded-studio-pill bg-studio-accent px-3.5 text-body-sm font-medium text-studio-panel disabled:cursor-default disabled:opacity-45">Send</button>
+              </div>
+            {/snippet}
+          </ThreadComposer>
+        </div>
+      {/if}
+    </section>
+
+    {#if panelOpen}
+      <aside class="studio-panel self-start overflow-auto !p-0 xl:max-h-[calc(100dvh-8rem)]" aria-label="Agent">
+        <section class={sectionClass}>
+          <h2 class="text-heading font-bold">{agent?.name ?? agentId}</h2>
+          <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
+        </section>
+        <section class={sectionClass}>
+          <h3 class={headingClass}>Model</h3>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm">
+            <dt class="text-studio-muted">Provider</dt><dd class="text-right">{model.provider}</dd>
+            <dt class="text-studio-muted">Model</dt><dd class="text-right">{model.name}</dd>
+            <dt class="text-studio-muted">Max iterations</dt><dd class="text-right">{(agent?.config as { maxAgenticIterations?: number } | undefined)?.maxAgenticIterations ?? "—"}</dd>
+          </dl>
+        </section>
+        <section class={sectionClass}>
+          <h3 class={headingClass}>Tools <span class="font-normal text-studio-muted">{capabilities ? capabilities.harnesses.reduce((n, h) => n + h.functions.length, 0) + capabilities.standalone.functions.length : ""}</span></h3>
+          {#each capabilities?.harnesses ?? [] as harness, index (harness.id)}
+            <p class={["mb-1.5 text-xs text-studio-muted", index > 0 && "mt-2"]}>{harness.name}{#if harness.collapsed}<span class="text-studio-disabled"> · collapsed</span>{/if}</p>
+            <div class="flex flex-wrap gap-1.5">
+              {#each harness.functions as fn (fn.id)}
+                <span class={[chipClass, fn.collapsed && "!bg-transparent border border-dashed border-studio-line-strong !text-studio-muted"]} title={fn.description}>{#if fn.requiresPermission}<i class="size-1.5 rounded-full bg-studio-warning" aria-label="Needs approval"></i>{/if}{fn.name}</span>
+              {/each}
+            </div>
+          {/each}
+          {#if capabilities && capabilities.standalone.functions.length > 0}
+            <p class="mt-2 mb-1.5 text-xs text-studio-muted">Registered directly</p>
+            <div class="flex flex-wrap gap-1.5">{#each capabilities.standalone.functions as fn (fn.id)}<span class={chipClass}>{fn.name}</span>{/each}</div>
+          {/if}
+          {#if capabilities && capabilities.harnesses.length === 0 && capabilities.standalone.functions.length === 0}
+            <p class="text-body-sm text-studio-muted">None</p>
+          {/if}
+        </section>
+        <section class={sectionClass}>
+          <h3 class={headingClass}>Subagents</h3>
+          {#if capabilities && (capabilities.standalone.subAgents.length > 0 || capabilities.harnesses.some(h => h.subAgents.length > 0))}
+            <div class="flex flex-wrap gap-1.5">
+              {#each capabilities.standalone.subAgents as fn (fn.id)}<span class={chipClass}>{fn.name}</span>{/each}
+              {#each capabilities.harnesses.flatMap(h => h.subAgents) as name (name)}<span class={chipClass}>{name}</span>{/each}
+            </div>
+          {:else}<p class="text-body-sm text-studio-muted">None</p>{/if}
+        </section>
+        <section class={sectionClass}>
+          <h3 class={headingClass}>Instructions</h3>
+          <p class="whitespace-pre-wrap text-body-sm text-studio-ink-soft">{(agent?.config as { systemInstructions?: string } | undefined)?.systemInstructions || "None"}</p>
+        </section>
+      </aside>
+    {/if}
+  </div>
+{/if}
+
+{#snippet messageItem(item: Message)}
+  {#if item.role === "user"}
+    <div class="flex justify-end"><div class="max-w-[85%] whitespace-pre-wrap rounded-[0.875rem] bg-studio-panel-soft px-3.5 py-2.5">{item.content}</div></div>
+  {:else if item.content}
+    <div>
+      <p class="mb-1 text-xs font-medium text-studio-muted">{agent?.name ?? "Agent"}</p>
+      <div class="whitespace-pre-wrap text-body">{item.content}</div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet workItem(group: ThreadWorkGroup)}
+  {#each group.parts as part (part.id)}
+    {#if part.type === "tool"}
+      {@const tool = part.tool}
+      <div class="overflow-hidden rounded-studio border border-studio-line">
+        <button type="button" class="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left hover:bg-studio-panel-soft" aria-expanded={!!expanded[tool.callId]}
+          onclick={() => (expanded[tool.callId] = !expanded[tool.callId])}>
+          <span class={["w-4 text-xs", tool.status === "complete" ? "text-studio-good" : tool.status === "error" ? "text-studio-danger" : "text-studio-muted"]} aria-hidden="true">{tool.status === "complete" ? "✓" : tool.status === "error" ? "!" : "…"}</span>
+          <span class="font-mono text-body-sm">{tool.name}</span>
+          {#if tool.toolharnessName}<span class="text-xs text-studio-muted">{tool.toolharnessName}</span>{/if}
+          <span class="ml-auto text-xs text-studio-muted">{duration(tool.startTime, tool.endTime)}</span>
+        </button>
+        {#if expanded[tool.callId]}
+          <pre class={ioClass}>{json(tool.args)}{tool.resultText ? `\n→ ${tool.resultText}` : ""}{tool.error ? `\n✕ ${tool.error}` : ""}</pre>
+        {/if}
+      </div>
+    {:else if part.type === "reasoning" && part.text}
+      <p class="text-body-sm italic text-studio-muted">{part.text}</p>
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet requestItem(request: RuntimeRequest, actions: RuntimeRequestActions)}
+  {#if request.kind === "permission"}
+    <div class="rounded-studio border border-studio-warning bg-studio-warning-muted p-3">
+      <p class="font-semibold">Approve tool call <span class="font-mono text-body-sm">{request.request.functionName ?? request.sourceName}</span></p>
+      {#if request.request.arguments}<pre class={[ioClass, "mt-1.5 rounded-studio-sm !border-0"]}>{json(request.request.arguments)}</pre>{/if}
+      <div class="mt-2 flex gap-2">
+        <StudioButton size="small" variant="primary" type="button" onclick={() => void actions.approve()}>Approve</StudioButton>
+        <StudioButton size="small" type="button" onclick={() => void actions.deny()}>Deny</StudioButton>
+      </div>
+    </div>
+  {:else if request.kind === "clarification"}
+    <form class="rounded-studio border border-studio-warning bg-studio-warning-muted p-3" onsubmit={event => { event.preventDefault(); const field = new FormData(event.currentTarget).get("answer"); void actions.clarify(String(field ?? "")); }}>
+      <p class="mb-2 font-semibold">The agent asks a question</p>
+      <input class="studio-input" name="answer" placeholder="Your answer" />
+      <div class="mt-2 flex gap-2"><StudioButton size="small" variant="primary" type="submit">Answer</StudioButton></div>
+    </form>
+  {/if}
+{/snippet}

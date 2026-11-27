@@ -1,3 +1,5 @@
+import type { AgentClient } from "@hpd-research/hpd-agent-client";
+
 export interface AgentStudioClient {
   readonly principalGeneration: string;
   listAgents(signal?: AbortSignal): Promise<unknown>;
@@ -26,6 +28,11 @@ export interface AgentStudioClient {
 
 export interface AgentStudioRuntimeContext {
   readonly client: AgentStudioClient;
+  /**
+   * The public agent client over the host's agent API, called with the Studio session.
+   * Null when the host does not map the agent API for Studio.
+   */
+  readonly agentClient: AgentClient | null;
   readonly applicationId: string;
   readonly principalGeneration: string;
   subscribeThreadActivity(
