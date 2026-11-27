@@ -332,6 +332,19 @@ public sealed partial class Agent : IAsyncDisposable
         new(store, coordinator, _eventContentArchiver);
 
     /// <summary>
+    /// Conditionally commits execution lifecycle events to <paramref name="store"/> and publishes the
+    /// committed values to this agent's live subscribers.
+    /// </summary>
+    internal ValueTask<ThreadEventAppendResult> CommitAndPublishExecutionEventsAsync(
+        ISessionStore store,
+        ThreadKey thread,
+        IReadOnlyList<AgentEvent> events,
+        ThreadAppendCondition condition,
+        CancellationToken cancellationToken) =>
+        CreateEventPublisher(store, GetActiveEventCoordinator())
+            .CommitAndPublishAsync(thread, events, condition, cancellationToken);
+
+    /// <summary>
     /// Initializes a new Agent instance from a prepared runtime configuration.
     /// Applications create agents through <see cref="AgentBuilder"/>.
     /// </summary>

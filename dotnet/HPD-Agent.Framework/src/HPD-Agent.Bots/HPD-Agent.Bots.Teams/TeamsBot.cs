@@ -209,7 +209,6 @@ public sealed class TeamsBot(
             contents.AddRange(attachments);
 
             var runTask = agent.RunAsync(new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, contents)],
-                AgentId = agentId,
                 SessionId = sessionId,
                 ThreadId = threadId,
                 RunConfig = null,

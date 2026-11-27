@@ -2,10 +2,10 @@
   "TypeCount": 1619,
   "MethodCount": 6275,
   "ConstructorCount": 1054,
-  "PropertyCount": 5642,
+  "PropertyCount": 5644,
   "FieldCount": 1188,
   "EventCount": 1,
-  "Fingerprint": "87b8d77a7fa64794ab7de4784af64d08c3bf64389fb817b95729bd03dd533e93",
+  "Fingerprint": "efb66b184e5b39ef03dbd1759d7eda5e568d0592e0673d155fe1af86ac2aaaa1",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -739,12 +739,12 @@
         "System.IEquatable\u003CHPD.Agent.ActiveThreadExecutionLookup\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.Boolean IsActive,System.String[]System.String? ThreadExecutionId,System.String[]HPD.Agent.Agent? Agent = null)"
+        "System.String[].ctor(System.String[]System.Boolean IsActive,System.String[]System.String? ThreadExecutionId,System.String[]HPD.Agent.Agent? Agent = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? StartedAt = null)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ActiveThreadExecutionLookup \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ActiveThreadExecutionLookup? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Boolean IsActive,System.String[]out System.String? ThreadExecutionId,System.String[]out HPD.Agent.Agent? Agent)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Boolean IsActive,System.String[]out System.String? ThreadExecutionId,System.String[]out HPD.Agent.Agent? Agent,System.String[]out System.Nullable\u003CSystem.DateTimeOffset\u003E? StartedAt)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
@@ -752,6 +752,7 @@
       "Properties": [
         "System.String[]HPD.Agent.Agent? Agent { get; init; }",
         "System.String[]System.Boolean IsActive { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? StartedAt { get; init; }",
         "System.String[]System.String? ThreadExecutionId { get; init; }"
       ],
       "Fields": [],
@@ -36213,6 +36214,7 @@
       "Properties": [
         "System.String[]HPD.Agent.Agent Agent { get; init; }",
         "System.String[]HPD.Agent.ThreadKey Thread { get; init; }",
+        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
         "System.String[]System.Int64 Fence { get; init; }",
         "System.String[]System.String ThreadExecutionId { get; init; }"
       ],

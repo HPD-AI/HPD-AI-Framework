@@ -110,22 +110,6 @@ public class SessionManagerTests : IDisposable
         session.Should().NotBeNull();
     }
 
-    [Fact]
-    public async Task RemoveSession_ClearsActiveThreadExecutions_ForSession()
-    {
-        var (sidA, _) = await _manager.CreateSessionAsync("test-agent");
-        var (sidB, _) = await _manager.CreateSessionAsync("test-agent");
-
-        _manager.TryReserveThreadExecution("agent", sidA, "main", out _).Should().BeTrue();
-        _manager.TryReserveThreadExecution("agent", sidB, "main", out var runB).Should().BeTrue();
-        _manager.ActivateThreadExecution(sidB, "main", runB.ThreadExecutionId).Should().BeTrue();
-
-        _manager.RemoveSession(sidA);
-
-        _manager.GetActiveThreadExecution(sidA, "main").Should().BeNull();
-        _manager.GetActiveThreadExecution(sidB, "main").Should().NotBeNull();
-    }
-
     // ──────────────────────────────────────────────────────────────────────────
     // Thread operation locks
     // ──────────────────────────────────────────────────────────────────────────
@@ -194,43 +178,6 @@ public class SessionManagerTests : IDisposable
     {
         var act = () => _manager.RemoveThreadOperationLock("session-x", "thread-x");
         act.Should().NotThrow();
-    }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Active thread runs
-    // ──────────────────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void TryReserveThreadExecution_ReturnsFalse_WhenThreadAlreadyHasReservedRun()
-    {
-        _manager.TryReserveThreadExecution("agent", "session-1", "thread-1", out var first).Should().BeTrue();
-        _manager.TryReserveThreadExecution("agent", "session-1", "thread-1", out var second).Should().BeFalse();
-
-        second.Should().Be(first);
-    }
-
-    [Fact]
-    public void TryReserveThreadExecution_AllowsDifferentThreadsAndSessions()
-    {
-        _manager.TryReserveThreadExecution("agent", "session-1", "thread-1", out _).Should().BeTrue();
-
-        _manager.TryReserveThreadExecution("agent", "session-1", "thread-2", out _).Should().BeTrue();
-        _manager.TryReserveThreadExecution("agent", "session-2", "thread-1", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public void ReleaseThreadExecution_OnlyCompletesMatchingRuntimeRun()
-    {
-        _manager.TryReserveThreadExecution("agent", "session-1", "thread-1", out var run).Should().BeTrue();
-        _manager.GetActiveThreadExecution("session-1", "thread-1").Should().BeNull();
-        _manager.ActivateThreadExecution("session-1", "thread-1", run.ThreadExecutionId).Should().BeTrue();
-
-        _manager.ReleaseThreadExecution("session-1", "thread-1", "other-run").Should().BeFalse();
-        _manager.GetActiveThreadExecution("session-1", "thread-1").Should().BeEquivalentTo(
-            run with { Ownership = ThreadExecutionOwnership.Active });
-
-        _manager.ReleaseThreadExecution("session-1", "thread-1", run.ThreadExecutionId).Should().BeTrue();
-        _manager.GetActiveThreadExecution("session-1", "thread-1").Should().BeNull();
     }
 
     // ──────────────────────────────────────────────────────────────────────────

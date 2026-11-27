@@ -23,8 +23,6 @@ public abstract class SessionManager : IDisposable
 {
     private readonly ISessionStore _store;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _threadOperationLocks = new();
-    private readonly ConcurrentDictionary<string, ThreadExecutionState> _threadExecutions = new();
-    private readonly ConcurrentDictionary<string, string> _pausedThreadPromotions = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionLocks = new();
     private readonly ConcurrentDictionary<string, ThreadExecutionProjectionCache> _threadExecutionProjections = new();
     private bool _disposed;
@@ -84,109 +82,9 @@ public abstract class SessionManager : IDisposable
             if (_threadOperationLocks.TryRemove(key, out var sem))
                 sem.Dispose();
 
-        foreach (var key in _threadExecutions.Keys.Where(k => k.StartsWith(prefix)).ToList())
-            _threadExecutions.TryRemove(key, out _);
         foreach (var key in _threadExecutionProjections.Keys.Where(k => k.StartsWith(prefix)).ToList())
             _threadExecutionProjections.TryRemove(key, out _);
     }
-
-    // ─── Thread execution ownership ───────────────────────────────────────────
-
-    public bool TryReserveThreadExecution(
-        string agentId,
-        string sessionId,
-        string threadId,
-        out ThreadExecutionState execution)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-
-        var executionId = Guid.NewGuid().ToString("N");
-        var candidate = new ThreadExecutionState(
-            executionId,
-            agentId,
-            sessionId,
-            threadId,
-            DateTimeOffset.UtcNow,
-            ThreadExecutionOwnership.Reserved)
-        {
-            Reservation = new CoordinatorWorkReservation(agentId, sessionId, threadId, executionId)
-        };
-
-        var key = ThreadExecutionKey(sessionId, threadId);
-        if (_threadExecutions.TryAdd(key, candidate))
-        {
-            execution = candidate;
-            return true;
-        }
-
-        execution = _threadExecutions.TryGetValue(key, out var active)
-            ? active
-            : candidate;
-        return false;
-    }
-
-    public ThreadExecutionState? GetActiveThreadExecution(string sessionId, string threadId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-
-        return _threadExecutions.TryGetValue(ThreadExecutionKey(sessionId, threadId), out var execution) &&
-            execution.Ownership == ThreadExecutionOwnership.Active
-            ? execution
-            : null;
-    }
-
-    public void PauseThreadPromotion(string sessionId, string threadId, string threadExecutionId)
-        => _pausedThreadPromotions[ThreadExecutionKey(sessionId, threadId)] = threadExecutionId;
-
-    public bool TryResumeThreadPromotion(string sessionId, string threadId)
-        => _pausedThreadPromotions.TryRemove(ThreadExecutionKey(sessionId, threadId), out _);
-
-    public bool IsThreadPromotionPaused(string sessionId, string threadId)
-        => _pausedThreadPromotions.ContainsKey(ThreadExecutionKey(sessionId, threadId));
-
-    public bool ActivateThreadExecution(string sessionId, string threadId, string threadExecutionId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
-
-        var key = ThreadExecutionKey(sessionId, threadId);
-        while (_threadExecutions.TryGetValue(key, out var current))
-        {
-            if (current.ThreadExecutionId != threadExecutionId || current.Ownership != ThreadExecutionOwnership.Reserved)
-                return false;
-
-            if (_threadExecutions.TryUpdate(key, current with { Ownership = ThreadExecutionOwnership.Active }, current))
-                return true;
-        }
-
-        return false;
-    }
-
-    public bool ReleaseThreadExecution(string sessionId, string threadId, string threadExecutionId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
-
-        var key = ThreadExecutionKey(sessionId, threadId);
-        return _threadExecutions.TryGetValue(key, out var current) &&
-            current.ThreadExecutionId == threadExecutionId &&
-            _threadExecutions.TryRemove(new KeyValuePair<string, ThreadExecutionState>(key, current));
-    }
-
-    public bool ReleaseActiveThreadExecution(string sessionId, string threadId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-
-        return _threadExecutions.TryRemove(ThreadExecutionKey(sessionId, threadId), out _);
-    }
-
-    private static string ThreadExecutionKey(string sessionId, string threadId) => $"{sessionId}:{threadId}";
 
     public async ValueTask<IReadOnlyList<AgentEvent>?> GetThreadExecutionProjectionEventsAsync(
         string sessionId,
@@ -197,7 +95,7 @@ public abstract class SessionManager : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
         var key = new ThreadKey(sessionId, threadId);
-        var cacheKey = ThreadExecutionKey(sessionId, threadId);
+        var cacheKey = $"{sessionId}:{threadId}";
         var cache = _threadExecutionProjections.GetOrAdd(cacheKey, static _ => new ThreadExecutionProjectionCache());
         await cache.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -341,7 +239,6 @@ public abstract class SessionManager : IDisposable
             kvp.Value.Dispose();
         foreach (var kvp in _threadExecutionProjections)
             kvp.Value.Dispose();
-        _threadExecutions.Clear();
         _threadExecutionProjections.Clear();
     }
 }
@@ -353,21 +250,4 @@ internal sealed class ThreadExecutionProjectionCache : IDisposable
     public ThreadJournalCursor AppliedCursor { get; set; }
 
     public void Dispose() => Gate.Dispose();
-}
-
-public sealed record ThreadExecutionState(
-    string ThreadExecutionId,
-    string AgentId,
-    string SessionId,
-    string ThreadId,
-    DateTimeOffset StartedAt,
-    ThreadExecutionOwnership Ownership)
-{
-    internal CoordinatorWorkReservation Reservation { get; init; } = null!;
-}
-
-public enum ThreadExecutionOwnership
-{
-    Reserved,
-    Active
 }

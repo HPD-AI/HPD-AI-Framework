@@ -98,13 +98,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync(agentId, "sc2-session");
 
-        // Mirror the original unit test: cache a runtime for the scope, then reserve + activate a
-        // hosting execution slot that is active but has no running (steerable) turn yet.
-        await _agentManager.GetOrBuildAgentRuntimeAsync(agentId, sessionId, Thread);
-        _sessionManager.TryReserveThreadExecution(agentId, sessionId, Thread, out var execution)
-            .Should().BeTrue();
-        _sessionManager.ActivateThreadExecution(sessionId, Thread, execution.ThreadExecutionId)
-            .Should().BeTrue();
+        // The thread is owned by an execution that has no running (steerable) turn yet.
+        var execution = await AcquireExecutionAsync(agentId, sessionId);
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
@@ -127,10 +122,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync(agentId, "sc3-session");
 
-        _sessionManager.TryReserveThreadExecution(agentId, sessionId, Thread, out var execution)
-            .Should().BeTrue();
-        _sessionManager.ActivateThreadExecution(sessionId, Thread, execution.ThreadExecutionId)
-            .Should().BeTrue();
+        var execution = await AcquireExecutionAsync(agentId, sessionId);
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
@@ -153,10 +145,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync(agentId, "sc4-session");
 
-        _sessionManager.TryReserveThreadExecution(agentId, sessionId, Thread, out var execution)
-            .Should().BeTrue();
-        _sessionManager.ActivateThreadExecution(sessionId, Thread, execution.ThreadExecutionId)
-            .Should().BeTrue();
+        var execution = await AcquireExecutionAsync(agentId, sessionId);
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
@@ -194,8 +183,8 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         var rejected = audio.Result.Should().BeOfType<AudioSessionInputResult.Rejected>().Subject;
         rejected.Disposition.Should().Be(AudioSessionInputDisposition.CapabilityNotInstalled);
 
-        _sessionManager.GetActiveThreadExecution(sessionId, Thread).Should().BeNull(
-            "a session-control input must execute directly without reserving an execution slot");
+        (await IsExecutionActiveAsync(sessionId)).Should().BeFalse(
+            "a session-control input must execute directly without acquiring the thread");
     }
 
     [Fact]
@@ -314,10 +303,23 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         }
     }
 
+    private async Task<ThreadExecutionLease> AcquireExecutionAsync(string agentId, string sessionId)
+    {
+        var agent = await _agentManager.GetOrBuildAgentRuntimeAsync(agentId, sessionId, Thread);
+        var acquired = await ThreadExecutionControllerRegistry.For(_sessionManager.Store).TryAcquireAsync(
+            new ThreadExecutionStartRequest(new ThreadKey(sessionId, Thread), Guid.NewGuid().ToString("N"), agent));
+        acquired.Acquired.Should().BeTrue();
+        return acquired.Lease!;
+    }
+
+    private async Task<bool> IsExecutionActiveAsync(string sessionId) =>
+        (await ThreadExecutionControllerRegistry.For(_sessionManager.Store)
+            .FindActiveAsync(new ThreadKey(sessionId, Thread))).IsActive;
+
     private async Task<bool> WaitForInactiveExecutionAsync(string sessionId)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-        while (_sessionManager.GetActiveThreadExecution(sessionId, Thread) is not null)
+        while (await IsExecutionActiveAsync(sessionId))
         {
             if (DateTimeOffset.UtcNow >= deadline)
                 return false;

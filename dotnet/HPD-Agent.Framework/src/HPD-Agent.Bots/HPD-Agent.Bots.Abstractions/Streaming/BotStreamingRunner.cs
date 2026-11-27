@@ -162,7 +162,6 @@ public sealed class BotStreamingRunner(
             contents.AddRange(request.Attachments);
 
             await agent.RunAsync(new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, contents)],
-                AgentId = request.AgentId,
                 SessionId = request.SessionId,
                 ThreadId = request.ThreadId,
                 RunConfig = request.RunConfig,
@@ -173,7 +172,6 @@ public sealed class BotStreamingRunner(
             await agent.RunAsync(new UserMessagesInputEvent { Messages = [
                 new ChatMessage(ChatRole.User, request.Text)
             ],
-                AgentId = request.AgentId,
                 SessionId = request.SessionId,
                 ThreadId = request.ThreadId,
                 RunConfig = request.RunConfig,

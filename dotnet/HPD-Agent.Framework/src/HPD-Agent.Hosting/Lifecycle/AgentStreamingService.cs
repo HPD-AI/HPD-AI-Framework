@@ -99,50 +99,29 @@ public sealed class AgentStreamingService : IAgentStreamingService
 
         var agent = lease.Value!;
         var runtimePin = _agentManager.PinRuntime(agentId, sessionId, threadId);
-        if (!_sessionManager.TryReserveThreadExecution(agentId, sessionId, threadId, out var execution))
+        var (reservation, execution, activeExecutionId) = await HostedThreadExecutions.TryAdmitAsync(
+                _sessionManager.Store, agent, agentId, sessionId, threadId, cancellationToken)
+            .ConfigureAwait(false);
+        if (reservation is null || execution is null)
         {
             runtimePin.Dispose();
             return AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
-                $"Thread '{threadId}' in session '{sessionId}' already has an active execution.");
+                $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{activeExecutionId}'.");
         }
 
-        var publisher = new AgentEventPublisher(
-            _sessionManager.Store,
-            agent.EventCoordinator,
-            _eventContentArchiver);
-        execution.Reservation.BindPromotion(
-            async ct =>
-            {
-                await publisher.CommitAndPublishAsync(
-                    new ThreadKey(sessionId, threadId),
-                    new ThreadExecutionStartedEvent(execution.ThreadExecutionId, agentId, DateTimeOffset.UtcNow)
-                    {
-                        SessionId = sessionId,
-                        ThreadId = threadId
-                    },
-                    ct).ConfigureAwait(false);
-                if (!_sessionManager.ActivateThreadExecution(sessionId, threadId, execution.ThreadExecutionId))
-                    throw new InvalidOperationException($"Thread execution '{execution.ThreadExecutionId}' lost its reserved ownership before promotion.");
-            },
-            async (outcome, error, ct) => await CommitTerminalAsync(
-                execution,
-                publisher,
-                outcome == ThreadExecutionOutcome.Cancelled,
-                outcome == ThreadExecutionOutcome.Failed ? error : null,
-                ct).ConfigureAwait(false));
         input = ApplyRouteScope(input, agentId, sessionId, threadId, execution.ThreadExecutionId);
-        input = agent.AuthorizeCoordinatorAssignedWork(input, execution.Reservation);
+        input = agent.AuthorizeCoordinatorAssignedWork(input, reservation);
 
         try
         {
-            await agent.StartAsync(input.RunConfig, CancellationToken.None).ConfigureAwait(false);
             var submission = await agent.SubmitRuntimeInputAsync(input, CancellationToken.None).ConfigureAwait(false);
-            _ = ObserveExecutionAsync(execution, submission, runtimePin);
+            _ = ObserveExecutionAsync(submission, runtimePin);
         }
-        catch
+        catch (Exception exception)
         {
-            _sessionManager.ReleaseThreadExecution(sessionId, threadId, execution.ThreadExecutionId);
+            await HostedThreadExecutions.ReleaseUnstartedAsync(_sessionManager.Store, reservation, exception)
+                .ConfigureAwait(false);
             runtimePin.Dispose();
             throw;
         }
@@ -221,7 +200,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        var activeExecution = _sessionManager.GetActiveThreadExecution(sessionId, threadId);
+        var activeExecution = await HostedThreadExecutions.FindActiveAsync(
+                _sessionManager.Store, sessionId, threadId, cancellationToken)
+            .ConfigureAwait(false);
         if (activeExecution is null)
         {
             return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
@@ -251,10 +232,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 ActiveExecution: ToExecutionDto(activeExecution)));
         }
 
-        var agent = _agentManager.GetRuntimeAgent(
-            activeExecution.AgentId,
-            activeExecution.SessionId,
-            activeExecution.ThreadId);
+        var agent = activeExecution.Agent;
         if (agent is null)
         {
             return AgentServiceResult<InputSubmissionDto>.ConflictWith(
@@ -308,23 +286,22 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     private async Task ObserveExecutionAsync(
-        ThreadExecutionState execution,
         RuntimeInputReceipt submission,
         IDisposable runtimePin)
     {
+        // The execution's lease commits its finish; this only releases the runtime pin.
         try
         {
             _ = await submission.Completion.ConfigureAwait(false);
-            runtimePin.Dispose();
-            submission.Dispose();
         }
         catch (Exception ex)
         {
+            _logger?.LogDebug(ex, "Hosted thread execution ended with an exception.");
+        }
+        finally
+        {
+            runtimePin.Dispose();
             submission.Dispose();
-            _logger?.LogCritical(
-                ex,
-                "Thread execution {ThreadExecutionId} could not commit its terminal lifecycle fact; ownership remains active.",
-                execution.ThreadExecutionId);
         }
     }
 
@@ -340,58 +317,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
         _ => throw new ArgumentOutOfRangeException(nameof(disposition), disposition, null)
     };
 
-    private async Task CommitTerminalAsync(
-        ThreadExecutionState execution,
-        IAgentEventPublisher publisher,
-        bool cancelled,
-        Exception? error,
-        CancellationToken cancellationToken)
-    {
-        var key = new ThreadKey(execution.SessionId, execution.ThreadId);
-        var journal = await _sessionManager.Store.CollectThreadEventsAsync(key, cancellationToken)
-            .ConfigureAwait(false) ?? [];
-        var terminalEvents = AgentRequestProjector
-            .ProjectPending(journal, execution.ThreadExecutionId)
-            .OfType<IAgentRequestEvent>()
-            .Select(request => (AgentEvent)new AgentRequestTerminatedEvent(
-                request.RequestId,
-                request.SourceName,
-                AgentRequestTerminalKind.Abandoned,
-                "The owning thread execution finished before the request received a response.",
-                DateTimeOffset.UtcNow)
-            {
-                SessionId = execution.SessionId,
-                ThreadId = execution.ThreadId,
-                ThreadExecutionId = execution.ThreadExecutionId
-            })
-            .ToList();
-        terminalEvents.Add(new ThreadExecutionFinishedEvent(
-                execution.ThreadExecutionId,
-                execution.AgentId,
-                cancelled
-                    ? ThreadExecutionOutcome.Cancelled
-                    : error is not null ? ThreadExecutionOutcome.Failed : ThreadExecutionOutcome.Succeeded,
-                DateTimeOffset.UtcNow,
-                cancelled || error is null
-                    ? null
-                    : new ThreadExecutionError(error.GetType().Name, error.Message))
-            {
-                SessionId = execution.SessionId,
-                ThreadId = execution.ThreadId
-            });
-
-        await publisher.CommitAndPublishAsync(
-            key,
-            terminalEvents,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        if (!_sessionManager.ReleaseThreadExecution(execution.SessionId, execution.ThreadId, execution.ThreadExecutionId))
-        {
-            throw new InvalidOperationException(
-                $"Thread execution '{execution.ThreadExecutionId}' committed its terminal fact but no longer owned its runtime slot.");
-        }
-    }
-
     public async Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(
         string agentId,
         string sessionId,
@@ -404,9 +329,10 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (journal is null)
             return AgentServiceResult<ThreadRuntimeStateDto>.NotFound;
 
-        var activeState = _sessionManager.GetActiveThreadExecution(sessionId, threadId);
-        var liveExecutionId = await ResolveLiveExecutionIdAsync(key, activeState?.ThreadExecutionId, cancellationToken)
+        var activeState = await HostedThreadExecutions.FindActiveAsync(
+                _sessionManager.Store, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
+        var liveExecutionId = activeState?.ThreadExecutionId;
         journal = await ReconcileInterruptedExecutionsAsync(
             agentId,
             key,
@@ -429,24 +355,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
             head.Cursor,
             activeExecution,
             pendingRequests));
-    }
-
-    /// <summary>
-    /// Resolves the id of the live owner for a thread across both liveness authorities: the Hosting
-    /// <see cref="SessionManager"/> slot (populated by the top-level streaming path) and the core
-    /// <see cref="IThreadExecutionController"/> (populated by sub-agent children and other entry points).
-    /// A thread whose execution is live in either authority must not be reconciled as interrupted.
-    /// </summary>
-    private async ValueTask<string?> ResolveLiveExecutionIdAsync(
-        ThreadKey thread,
-        string? sessionManagerActiveId,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(sessionManagerActiveId))
-            return sessionManagerActiveId;
-        var controller = ThreadExecutionControllerRegistry.For(_sessionManager.Store);
-        var active = await controller.FindActiveAsync(thread, cancellationToken).ConfigureAwait(false);
-        return active.IsActive ? active.ThreadExecutionId : null;
     }
 
     private async ValueTask<IReadOnlyList<AgentEvent>> ReconcileInterruptedExecutionsAsync(

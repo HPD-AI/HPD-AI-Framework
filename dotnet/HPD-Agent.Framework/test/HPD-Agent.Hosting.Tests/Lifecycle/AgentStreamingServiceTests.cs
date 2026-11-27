@@ -31,16 +31,34 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         await _agentManager.DisposeAsync();
     }
 
+    private Agent CreateExecutionAgent(string agentId) => new(
+        new AgentConfig { Name = agentId },
+        baseClient: null,
+        mergedOptions: null,
+        runtimeOptions: new AgentRuntimeOptions
+        {
+            AgentId = agentId,
+            SessionStore = _sessionStore,
+            EventComposition = CoreAgentEventComposition.Instance
+        });
+
+    private async Task<ThreadExecutionLease> AcquireExecutionAsync(Agent agent, string sessionId, string threadId)
+    {
+        var acquired = await ThreadExecutionControllerRegistry.For(_sessionStore).TryAcquireAsync(
+            new ThreadExecutionStartRequest(new ThreadKey(sessionId, threadId), Guid.NewGuid().ToString("N"), agent));
+        acquired.Acquired.Should().BeTrue();
+        return acquired.Lease!;
+    }
+
     [Fact]
     public async Task RebaseSeedProvider_ReencodesAuthoritativeActiveExecution()
     {
-        _sessionManager.TryReserveThreadExecution("agent", "session", "thread", out var reserved)
-            .Should().BeTrue();
-        _sessionManager.ActivateThreadExecution("session", "thread", reserved.ThreadExecutionId)
-            .Should().BeTrue();
+        await _sessionManager.CreateSessionAsync("agent", "session");
+        await using var agent = CreateExecutionAgent("agent");
+        var reserved = await AcquireExecutionAsync(agent, "session", "main");
         var provider = new HostedThreadJournalRebaseSeedProvider(_sessionManager);
 
-        var seeds = await provider.CreateSeedEventsAsync(new ThreadKey("session", "thread"));
+        var seeds = await provider.CreateSeedEventsAsync(new ThreadKey("session", "main"));
 
         var started = seeds.Should().ContainSingle().Which
             .Should().BeOfType<ThreadExecutionStartedEvent>().Subject;
@@ -48,7 +66,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         started.AgentId.Should().Be("agent");
         started.ThreadSequenceNumber.Should().Be(0);
         started.SessionId.Should().Be("session");
-        started.ThreadId.Should().Be("thread");
+        started.ThreadId.Should().Be("main");
     }
 
     [Fact]
@@ -232,9 +250,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
             new ThreadExecutionStartRequest(route, "child-run-1", childAgent));
         acquired.Acquired.Should().BeTrue();
 
-        _sessionManager.GetActiveThreadExecution(sessionId, threadId).Should().BeNull(
-            "a sub-agent child is live only in the core controller, not the hosting slot");
-
         var before = await _sessionStore.CollectThreadEventsAsync(route);
 
         var result = await _service.GetThreadStateAsync("child-agent", sessionId, threadId);
@@ -273,10 +288,8 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                     }
                 }
             });
-        _sessionManager.TryReserveThreadExecution(stored.Id, sessionId, threadId, out var execution)
-            .Should().BeTrue();
-        _sessionManager.ActivateThreadExecution(sessionId, threadId, execution.ThreadExecutionId)
-            .Should().BeTrue();
+        await using var executionAgent = CreateExecutionAgent(stored.Id);
+        var execution = await AcquireExecutionAsync(executionAgent, sessionId, threadId);
         var request = new PermissionRequestEvent(
             "permission-1",
             "call-1",
@@ -300,10 +313,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         };
         await _sessionStore.AppendThreadEventsAsync(
             new ThreadKey(sessionId, threadId),
-            [
-                new ThreadExecutionStartedEvent(execution.ThreadExecutionId, stored.Id, execution.StartedAt),
-                request
-            ]);
+            [request]);
 
         var result = await _service.GetThreadStateAsync(stored.Id, sessionId, threadId);
 
@@ -311,8 +321,8 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
         pending.Request.Should().BeOfType<PermissionRequestEvent>();
         pending.Request.ThreadExecutionId.Should().Be(execution.ThreadExecutionId);
         pending.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
-        _sessionManager.ReleaseThreadExecution(sessionId, threadId, execution.ThreadExecutionId)
-            .Should().BeTrue();
+        await ThreadExecutionControllerRegistry.For(_sessionStore).ReleaseAsync(
+            execution, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
     }
 
     [Fact]

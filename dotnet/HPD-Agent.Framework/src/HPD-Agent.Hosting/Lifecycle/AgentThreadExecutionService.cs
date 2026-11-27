@@ -7,6 +7,9 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     private readonly SessionManager _sessionManager;
     private readonly AgentManager _agentManager;
 
+    // Threads whose last execution was cancelled through this service; reported until queued work is started.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ThreadKey, string> _pausedAfterCancellation = new();
+
     public AgentThreadExecutionService(SessionManager sessionManager, AgentManager agentManager)
     {
         _sessionManager = sessionManager ?? throw new ArgumentNullException(nameof(sessionManager));
@@ -66,12 +69,14 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                     threadExecutionId,
                     projected.Value.Status,
                     CancellationApplied: false,
-                    _sessionManager.IsThreadPromotionPaused(sessionId, threadId)
+                    _pausedAfterCancellation.ContainsKey(new ThreadKey(sessionId, threadId))
                         ? "pausedAfterCancellation"
                         : "running"));
         }
 
-        var active = _sessionManager.GetActiveThreadExecution(sessionId, threadId);
+        var active = await HostedThreadExecutions.FindActiveAsync(
+                _sessionManager.Store, sessionId, threadId, cancellationToken)
+            .ConfigureAwait(false);
         if (active is null ||
             !string.Equals(active.AgentId, agentId, StringComparison.Ordinal) ||
             !string.Equals(active.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
@@ -81,16 +86,10 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 "The execution is no longer owned by the addressed active runtime.");
         }
 
-        var agent = _agentManager.GetRuntimeAgent(agentId, sessionId, threadId);
-        if (agent is null)
-        {
-            return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
-                "ActiveRuntimeUnavailable",
-                "The addressed execution has no pinned active runtime.");
-        }
-
-        _sessionManager.PauseThreadPromotion(sessionId, threadId, threadExecutionId);
-        var control = agent.CancelRuntimeExecution(threadExecutionId);
+        _pausedAfterCancellation[new ThreadKey(sessionId, threadId)] = threadExecutionId;
+        var control = await ThreadExecutionControllerRegistry.For(_sessionManager.Store)
+            .CancelAsync(new ThreadKey(sessionId, threadId), threadExecutionId, reason: null, cancellationToken)
+            .ConfigureAwait(false);
         if (control.Disposition != AgentInputDisposition.Accepted)
         {
             return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
@@ -127,7 +126,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!_sessionManager.TryResumeThreadPromotion(sessionId, threadId))
+        if (!_pausedAfterCancellation.TryRemove(new ThreadKey(sessionId, threadId), out _))
         {
             return AgentServiceResult<ThreadExecutionDto>.ConflictWith(
                 "QueuePromotionNotPaused",
@@ -155,7 +154,9 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         if (events is null)
             return null;
 
-        var active = _sessionManager.GetActiveThreadExecution(sessionId, threadId);
+        var active = await HostedThreadExecutions.FindActiveAsync(
+                _sessionManager.Store, sessionId, threadId, cancellationToken)
+            .ConfigureAwait(false);
         var activeThreadExecutionId = active?.AgentId == agentId
             ? active.ThreadExecutionId
             : null;

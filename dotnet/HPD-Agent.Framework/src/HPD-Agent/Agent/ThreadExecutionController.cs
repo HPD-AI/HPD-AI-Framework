@@ -15,7 +15,11 @@ public sealed record ThreadExecutionLease(
     ThreadKey Thread,
     string ThreadExecutionId,
     Agent Agent,
-    long Fence);
+    long Fence)
+{
+    /// <summary>When the execution acquired the thread.</summary>
+    public DateTimeOffset StartedAt { get; init; } = DateTimeOffset.UtcNow;
+}
 
 /// <summary>Reports whether execution ownership was acquired.</summary>
 public sealed record ThreadExecutionLeaseResult(
@@ -27,7 +31,8 @@ public sealed record ThreadExecutionLeaseResult(
 public sealed record ActiveThreadExecutionLookup(
     bool IsActive,
     string? ThreadExecutionId,
-    Agent? Agent = null);
+    Agent? Agent = null,
+    DateTimeOffset? StartedAt = null);
 
 /// <summary>Reports exact-execution steering.</summary>
 public sealed record ThreadExecutionSteerResult(
@@ -143,7 +148,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(_active.TryGetValue(thread, out var active)
-            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId, active.Agent)
+            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId, active.Agent, active.StartedAt)
             : new ActiveThreadExecutionLookup(false, null));
     }
 
@@ -267,10 +272,15 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
                 return;
             try
             {
-                await _store.AppendThreadEventsAsync(
+                await request.Agent.CommitAndPublishExecutionEventsAsync(
+                    _store,
                     request.Thread,
                     [new ThreadExecutionStartedEvent(
-                        request.ThreadExecutionId, request.Agent.AgentId, DateTimeOffset.UtcNow)],
+                        request.ThreadExecutionId, request.Agent.AgentId, DateTimeOffset.UtcNow)
+                    {
+                        SessionId = request.Thread.SessionId,
+                        ThreadId = request.Thread.ThreadId
+                    }],
                     new ThreadAppendCondition(head.Cursor),
                     cancellationToken).ConfigureAwait(false);
                 return;
@@ -297,12 +307,35 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
                     terminal.ErrorType ?? "ThreadExecutionFailed",
                     terminal.ErrorMessage ?? "Thread execution failed.")
                 : null;
+            // Requests the execution left unanswered can no longer be answered; they end with it.
+            var journal = await _store.CollectThreadEventsAsync(lease.Thread, cancellationToken).ConfigureAwait(false) ?? [];
+            var terminalEvents = AgentRequestProjector
+                .ProjectPending(journal, lease.ThreadExecutionId)
+                .OfType<IAgentRequestEvent>()
+                .Select(request => (AgentEvent)new AgentRequestTerminatedEvent(
+                    request.RequestId,
+                    request.SourceName,
+                    AgentRequestTerminalKind.Abandoned,
+                    "The owning thread execution finished before the request received a response.",
+                    DateTimeOffset.UtcNow)
+                {
+                    SessionId = lease.Thread.SessionId,
+                    ThreadId = lease.Thread.ThreadId,
+                    ThreadExecutionId = lease.ThreadExecutionId
+                })
+                .ToList();
+            terminalEvents.Add(new ThreadExecutionFinishedEvent(
+                lease.ThreadExecutionId, lease.Agent.AgentId, terminal.Outcome, DateTimeOffset.UtcNow, error)
+            {
+                SessionId = lease.Thread.SessionId,
+                ThreadId = lease.Thread.ThreadId
+            });
             try
             {
-                await _store.AppendThreadEventsAsync(
+                await lease.Agent.CommitAndPublishExecutionEventsAsync(
+                    _store,
                     lease.Thread,
-                    [new ThreadExecutionFinishedEvent(
-                        lease.ThreadExecutionId, lease.Agent.AgentId, terminal.Outcome, DateTimeOffset.UtcNow, error)],
+                    terminalEvents,
                     new ThreadAppendCondition(head.Cursor),
                     cancellationToken).ConfigureAwait(false);
                 return;

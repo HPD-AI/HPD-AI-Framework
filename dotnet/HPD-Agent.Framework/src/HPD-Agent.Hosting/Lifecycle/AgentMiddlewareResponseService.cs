@@ -58,9 +58,9 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
     {
         var journal = await _sessionManager.Store.CollectThreadEventsAsync(
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) ?? [];
-        var activeExecutionId = _sessionManager
-            .GetActiveThreadExecution(sessionId, threadId)?
-            .ThreadExecutionId;
+        var activeExecutionId = (await HostedThreadExecutions.FindActiveAsync(
+                _sessionManager.Store, sessionId, threadId, cancellationToken)
+            .ConfigureAwait(false))?.ThreadExecutionId;
         return AgentRequestProjector.ClassifyResponseAttempt(
             journal,
             requestId,
