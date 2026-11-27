@@ -5,6 +5,7 @@ namespace HPD.Base.Studio;
 
 internal sealed class HPDBaseStudioBootstrapRuntime : IStudioBootstrapRuntime
 {
+    private readonly ImmutableArray<IStudioModuleApiSource> _apiSources;
     private readonly HPDBaseStudioAuthorization _authorization;
     private readonly StudioRuntimeCatalog _runtime;
     private readonly HPDBaseStudioAuthoritySnapshot _baseAuthority;
@@ -20,14 +21,21 @@ internal sealed class HPDBaseStudioBootstrapRuntime : IStudioBootstrapRuntime
         IRecordMutationStore mutationStore, IAtomicRecordStore atomicStore,
         IEnumerable<IStudioFrameworkEndpointSurface> frameworkSurfaces,
         StudioLateWorkRegistry lateWork, TimeProvider timeProvider, HPDBaseStudioOptions options,
-        StudioAuthenticationProvider authentication)
-    { _authorization = authorization; _runtime = runtime; _baseAuthority = baseAuthority;
+        StudioAuthenticationProvider authentication, IEnumerable<IStudioModuleApiSource> apiSources)
+    { _apiSources = apiSources.ToImmutableArray(); _authorization = authorization; _runtime = runtime; _baseAuthority = baseAuthority;
       if (!ReferenceEquals(recordStore, atomicStore) || !ReferenceEquals(mutationStore, atomicStore))
           throw new InvalidOperationException("base.studio.installedStoreAuthoritySubstituted");
       _storeAuthority = atomicStore as IStudioDynamicStoreAuthoritySource ??
           throw new InvalidOperationException("base.studio.installedStoreAuthorityUnavailable");
       _frameworkSurfaces = frameworkSurfaces.ToImmutableArray();
       _lateWork = lateWork; _timeProvider = timeProvider; _options = options; _authentication = authentication; }
+
+    private ImmutableArray<StudioModuleApi> ModuleApis(string moduleId) =>
+        _apiSources
+            .Where(source => StringComparer.Ordinal.Equals(source.ModuleId, moduleId))
+            .SelectMany(static source => source.GetApis())
+            .OrderBy(static api => api.ApiId, StringComparer.Ordinal)
+            .ToImmutableArray();
 
     public async ValueTask<StudioBootstrapSnapshot?> CreateAsync(StudioBootstrapInvocation invocation,
         CancellationToken cancellationToken)
@@ -179,7 +187,8 @@ internal sealed class HPDBaseStudioBootstrapRuntime : IStudioBootstrapRuntime
             visibleModules.Add(new StudioVisibleModule(module.Identity.ModuleId, module.Identity.Version, module.DisplayNameMessageId,
                 module.Asset.Necessity, StudioSha256.FromDigest(module.Identity.Checksum.ToArray()),
                 StudioSha256.FromDigest(module.Frontend.FrontendAbiChecksum.ToArray()),
-                StudioSha256.FromDigest(module.Asset.AssetGraphChecksum.ToArray())));
+                StudioSha256.FromDigest(module.Asset.AssetGraphChecksum.ToArray()),
+                ModuleApis(module.Identity.ModuleId)));
             HashSet<string> admittedPageIds = admittedPages.Select(static value => value.PageId).ToHashSet(StringComparer.Ordinal);
             if (_options.Mode == StudioMode.Operate && moduleRuntime is not null)
             {

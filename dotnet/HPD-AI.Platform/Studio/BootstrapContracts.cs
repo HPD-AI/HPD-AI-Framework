@@ -42,9 +42,33 @@ public sealed class StudioBootstrapRequest
 }
 
 /// <summary>Projects one module disclosed to the current principal.</summary>
+/// <param name="Apis">Host HTTP APIs the module calls with the Studio session, ordered by id.</param>
 public sealed record StudioVisibleModule(string ModuleId, int Version, string DisplayNameMessageId,
     StudioModuleNecessity Necessity, StudioSha256 RegistrationChecksum,
-    StudioSha256 FrontendAbiChecksum, StudioSha256 AssetGraphChecksum);
+    StudioSha256 FrontendAbiChecksum, StudioSha256 AssetGraphChecksum,
+    ImmutableArray<StudioModuleApi> Apis);
+
+/// <summary>
+/// A host HTTP API a module calls directly with the Studio session. The shell hands the module a
+/// fetch bound to <paramref name="BasePath"/> that carries Studio authorization; the host protects
+/// the API's routes with <c>RequireStudioAuthorization()</c>.
+/// </summary>
+/// <param name="ApiId">The API identity the module asks for, such as <c>hpd-agent</c>.</param>
+/// <param name="BasePath">The same-origin path the API is mounted at, such as <c>/api/hpd</c>.</param>
+public sealed record StudioModuleApi(string ApiId, string BasePath)
+{
+    /// <summary>Validates an API identity and its mount path.</summary>
+    internal static void Validate(StudioModuleApi api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        StudioContractValidation.Id(api.ApiId);
+        string path = api.BasePath ?? throw new ArgumentException("A Studio module API needs a base path.");
+        if (path.Length is < 2 or > 256 || path[0] != '/' || path[^1] == '/' || path.Contains("//", StringComparison.Ordinal) ||
+            path.Split('/').Any(static segment => segment is "." or "..") ||
+            path.Any(static c => !(char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or '.' or '~')))
+            throw new ArgumentException($"Studio module API base path '{path}' is invalid.");
+    }
+}
 /// <summary>Binds one authorized view's frozen presentation to its exact observation method.</summary>
 public sealed record StudioVisibleView(string ViewId, int Version, string ObservationMethodId,
     StudioResourceKind ItemKind, string ItemNodeId, StudioSha256 ItemNodeChecksum,
@@ -256,6 +280,14 @@ public sealed class StudioBootstrapSnapshot
                     StudioFrameworkSurfaceOperation.ComputeInventoryChecksum(client.EndpointSurfaceId, client.Operations))))
                 throw new ArgumentException("A visible Studio client operation inventory is invalid.", nameof(clients));
         }
+        foreach (StudioVisibleModule module in ms)
+        {
+            if (module.Apis.IsDefault) throw new ArgumentException("A visible Studio module must list its APIs.", nameof(modules));
+            foreach (StudioModuleApi api in module.Apis) StudioModuleApi.Validate(api);
+            if (!module.Apis.Select(static api => api.ApiId).SequenceEqual(
+                    module.Apis.Select(static api => api.ApiId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), StringComparer.Ordinal))
+                throw new ArgumentException("A visible Studio module's APIs must be unique and ordered by id.", nameof(modules));
+        }
         HashSet<string> moduleIds = ms.Select(static value => value.ModuleId).ToHashSet(StringComparer.Ordinal);
         if (ps.Any(value => !moduleIds.Contains(value.ModuleId)) || cs.Any(value => !moduleIds.Contains(value.ModuleId)) ||
             rs.Any(value => !moduleIds.Contains(value.ModuleId)) || lrs.Any(value => !moduleIds.Contains(value.ModuleId)) || cls.Any(value => !moduleIds.Contains(value.ModuleId)))
@@ -288,7 +320,8 @@ public sealed class StudioBootstrapSnapshot
         }
         StudioSha256 checksum = StudioCanonicalEncoding.Hash("base.studio.bootstrap.v1", writer =>
         { writer.String(applicationId); writer.Enum(mode); writer.Checksum(authority.Checksum);
-          writer.Count(ms.Length); foreach (StudioVisibleModule x in ms) { writer.String(x.ModuleId); writer.Int32(x.Version); writer.String(x.DisplayNameMessageId); writer.Enum(x.Necessity); writer.Checksum(x.RegistrationChecksum); writer.Checksum(x.FrontendAbiChecksum); writer.Checksum(x.AssetGraphChecksum); }
+          writer.Count(ms.Length); foreach (StudioVisibleModule x in ms) { writer.String(x.ModuleId); writer.Int32(x.Version); writer.String(x.DisplayNameMessageId); writer.Enum(x.Necessity); writer.Checksum(x.RegistrationChecksum); writer.Checksum(x.FrontendAbiChecksum); writer.Checksum(x.AssetGraphChecksum);
+            writer.Count(x.Apis.Length); foreach (StudioModuleApi api in x.Apis) { writer.String(api.ApiId); writer.String(api.BasePath); } }
           writer.Count(ps.Length); foreach (StudioVisiblePage x in ps) { writer.String(x.ModuleId); writer.String(x.PageId); writer.Int32(x.Version); writer.Enum(x.Area); writer.Enum(x.NavigationRole); writer.Checksum(x.Route.Checksum);
             writer.Count(x.AcceptedResources.Length); foreach (StudioResourceKind resource in x.AcceptedResources) writer.Enum(resource);
             writer.Count(x.ObservationMethodIds.Length); foreach (string method in x.ObservationMethodIds) writer.String(method);

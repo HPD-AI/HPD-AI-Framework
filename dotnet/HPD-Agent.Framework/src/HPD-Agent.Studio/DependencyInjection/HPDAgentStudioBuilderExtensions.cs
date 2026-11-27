@@ -43,6 +43,10 @@ public static class HPDAgentStudioBuilderExtensions
             HPD.Agent.Studio.AgentStudioEndpointSurface>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IStudioModuleRuntimeContributionFactory,
             HPD.Agent.Studio.AgentStudioRuntimeContributionFactory>());
+        // The module calls the host's agent API directly; MapHPDAgent records where it is mounted.
+        builder.Services.TryAddSingleton<HPD.Agent.Hosting.Lifecycle.HPDAgentApiMounts>();
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IStudioModuleApiSource,
+            HPD.Agent.Studio.AgentStudioApiSource>());
         return builder.AddStudioModule<HPD.Agent.Studio.AgentStudioModuleContribution>();
     }
 }

@@ -41,6 +41,14 @@ export interface StudioVisibleModule {
   readonly registrationChecksum: StudioSha256;
   readonly frontendAbiChecksum: StudioSha256;
   readonly assetGraphChecksum: StudioSha256;
+  /** Host HTTP APIs the module calls with the Studio session, ordered by id. */
+  readonly apis: readonly StudioModuleApi[];
+}
+
+/** A host HTTP API a module calls directly with the Studio session, at a same-origin base path. */
+export interface StudioModuleApi {
+  readonly apiId: string;
+  readonly basePath: string;
 }
 
 export interface StudioVisiblePage {
@@ -299,12 +307,25 @@ function ownAuthority(value: StudioResponseAuthority, now: Date): StudioResponse
 }
 
 function ownModule(value: StudioVisibleModule): StudioVisibleModule {
-  exactKeys(value, ['moduleId', 'version', 'displayNameMessageId', 'necessity', 'registrationChecksum', 'frontendAbiChecksum', 'assetGraphChecksum']);
+  exactKeys(value, ['moduleId', 'version', 'displayNameMessageId', 'necessity', 'registrationChecksum', 'frontendAbiChecksum', 'assetGraphChecksum', 'apis']);
   if (!value || !ID.test(value.moduleId) || !ID.test(value.displayNameMessageId) || !Number.isSafeInteger(value.version) || value.version < 1 ||
-      !['required', 'optional'].includes(value.necessity)) throw new TypeError('Studio module projection is invalid.');
+      !['required', 'optional'].includes(value.necessity) || !Array.isArray(value.apis)) throw new TypeError('Studio module projection is invalid.');
+  const apis = value.apis.map(ownModuleApi);
+  if (!canonical(apis.map(api => api.apiId))) throw new TypeError('Studio module APIs are not canonical.');
   return Object.freeze({ moduleId: value.moduleId, version: value.version, displayNameMessageId: value.displayNameMessageId,
     necessity: value.necessity, registrationChecksum: studioSha256(value.registrationChecksum),
-    frontendAbiChecksum: studioSha256(value.frontendAbiChecksum), assetGraphChecksum: studioSha256(value.assetGraphChecksum) });
+    frontendAbiChecksum: studioSha256(value.frontendAbiChecksum), assetGraphChecksum: studioSha256(value.assetGraphChecksum),
+    apis: Object.freeze(apis) });
+}
+
+const MODULE_API_PATH = /^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]+$/u;
+
+function ownModuleApi(value: StudioModuleApi): StudioModuleApi {
+  exactKeys(value, ['apiId', 'basePath']);
+  if (!ID.test(value.apiId) || typeof value.basePath !== 'string' || value.basePath.length > 256 ||
+      !MODULE_API_PATH.test(value.basePath) || value.basePath.split('/').some(segment => segment === '.' || segment === '..'))
+    throw new TypeError('Studio module API is invalid.');
+  return Object.freeze({ apiId: value.apiId, basePath: value.basePath });
 }
 
 function ownPage(value: StudioVisiblePage): StudioVisiblePage {
@@ -603,7 +624,8 @@ export function studioContractMapChecksum(value: Omit<StudioContractMap, 'checks
 export function studioBootstrapChecksum(value: Omit<StudioBootstrapSnapshot, 'snapshotChecksum'> | StudioBootstrapSnapshot): StudioSha256 {
   return studioSha256(studioCanonicalHash('base.studio.bootstrap.v1', writer => {
     writer.string(value.applicationId); writer.discriminator(value.mode === 'inspect' ? 1 : 2); writer.checksum(value.authority.checksum);
-    writer.count(value.modules.length); for (const x of value.modules) { writer.string(x.moduleId); writer.int32(x.version); writer.string(x.displayNameMessageId); writer.discriminator(x.necessity === 'required' ? 1 : 2); writer.checksum(x.registrationChecksum); writer.checksum(x.frontendAbiChecksum); writer.checksum(x.assetGraphChecksum); }
+    writer.count(value.modules.length); for (const x of value.modules) { writer.string(x.moduleId); writer.int32(x.version); writer.string(x.displayNameMessageId); writer.discriminator(x.necessity === 'required' ? 1 : 2); writer.checksum(x.registrationChecksum); writer.checksum(x.frontendAbiChecksum); writer.checksum(x.assetGraphChecksum);
+      writer.count(x.apis.length); for (const api of x.apis) { writer.string(api.apiId); writer.string(api.basePath); } }
     writer.count(value.pages.length); for (const x of value.pages) { writer.string(x.moduleId); writer.string(x.pageId); writer.int32(x.version); writer.discriminator(AREAS.indexOf(x.area) + 1); writer.discriminator(['areaLanding', 'contextual', 'hiddenResolver'].indexOf(x.navigationRole) + 1); writer.checksum(studioRouteChecksum(x.route));
       writer.count(x.acceptedResources.length); for (const resource of x.acceptedResources) writer.discriminator(resourceKindNumber(resource));
       writer.count(x.observationMethodIds.length); for (const method of x.observationMethodIds) writer.string(method);

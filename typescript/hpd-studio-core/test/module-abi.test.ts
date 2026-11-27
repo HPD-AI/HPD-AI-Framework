@@ -52,6 +52,7 @@ test('activation requires exact static pages and client slots', () => {
   const context: StudioModuleActivationContext = {
     moduleId: 'base', moduleVersion: 1, applicationId: 'tests.application', frontendAbiChecksum,
     disclosedPageIds: [studioPageId('base.overview')],
+    apis: new Map(),
     clients: new Map([[studioClientId('base.control-plane'), Object.freeze({
       ...slot(), client: Object.freeze({})
     })]]),
@@ -77,7 +78,7 @@ test('activation accepts client ownership filtered to disclosed pages', () => {
     frontendAbiChecksum: computeStudioFrontendAbiChecksum('base', 1, clients, pages), clientSlots: clients, pageComponents: pages });
   const context: StudioModuleActivationContext = { moduleId: 'base', moduleVersion: 1,
     applicationId: 'tests.application', frontendAbiChecksum: value.frontendAbiChecksum,
-    disclosedPageIds: [overview], clients: new Map([[studioClientId('base.control-plane'), Object.freeze({
+    disclosedPageIds: [overview], apis: new Map(), clients: new Map([[studioClientId('base.control-plane'), Object.freeze({
       ...clients[0]!, owningPageIds: [overview], client: Object.freeze({})
     })]]), navigation: { async navigate() {} }, lifecycle: { signal: new AbortController().signal, defer() {} } };
   assert.doesNotThrow(() => validateStudioModuleActivation(value, context));

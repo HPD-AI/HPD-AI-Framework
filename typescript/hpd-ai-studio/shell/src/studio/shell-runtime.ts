@@ -2,7 +2,7 @@ import {
   hydrateStudioRuntimeMap, validateStudioBootstrap, validateStudioModuleActivation,
   studioSha256,
   type StudioBootstrapSnapshot, type StudioClientBinding, type StudioClientId,
-  type StudioModuleActivation, type StudioModuleActivationContext, type StudioModuleDescriptor,
+  type StudioModuleActivation, type StudioModuleActivationContext, type StudioModuleApiBinding, type StudioModuleDescriptor,
   type StudioFrameworkClientActivator, type StudioFrameworkClientTransportRequest,
   type StudioNavigationHandle, type StudioPageComponent, type StudioPageMounter, type StudioRuntimeMethodMap,
   type StudioRuntimeTransport, type StudioRuntimeTransportRequest, type StudioRuntimeTransportResult
@@ -215,10 +215,12 @@ async function activate(asset: StudioEditionModuleAsset, checksum: string, snaps
       return method.subscribe(request, signal);
     }
   });
+  const apis = new Map((snapshot.modules.find(module => module.moduleId === asset.moduleId)?.apis ?? [])
+    .map(api => [api.apiId, createStudioModuleApiBinding(authentication, api)] as const));
   const context: StudioModuleActivationContext = Object.freeze({ moduleId: asset.moduleId, moduleVersion: asset.moduleVersion,
     applicationId: snapshot.applicationId, frontendAbiChecksum: descriptor.frontendAbiChecksum,
     disclosedPageIds: Object.freeze(snapshot.pages.filter(page => page.moduleId === asset.moduleId).map(page => page.pageId)),
-    clients, navigation, lifecycle, realtime });
+    clients, apis, navigation, lifecycle, realtime });
   validateStudioModuleActivation(descriptor, context);
   const pending = loaded.activateStudioModule(context);
   pending.then(value => { if (!current()) void within(value.dispose(), 5_000, 'base.studio.moduleDisposeTimeout').catch(() => {}); }, () => {});
@@ -233,6 +235,27 @@ function numericClientLimits(value: StudioBootstrapSnapshot['clients'][number]['
     maximumResponseBytes: Number(value.maximumResponseBytes), maximumConcurrentRequests: value.maximumConcurrentRequests,
     acquisitionDeadlineMilliseconds: Number(value.acquisitionDeadlineMilliseconds), operationDeadlineMilliseconds: Number(value.operationDeadlineMilliseconds),
     disposalDeadlineMilliseconds: Number(value.disposalDeadlineMilliseconds) });
+}
+
+/**
+ * @internal Binds one host API for a module. The fetch only reaches URLs under the API's base path
+ * on the Studio origin, and sends each request with Studio authorization: GET and HEAD for
+ * observation, every other method for command execution.
+ */
+export function createStudioModuleApiBinding(authentication: Pick<StudioHostAuthentication, 'authorize'>,
+  api: StudioBootstrapSnapshot['modules'][number]['apis'][number]): StudioModuleApiBinding {
+  const baseUrl = new URL(api.basePath, globalThis.location.origin).href;
+  const fetch = (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, baseUrl);
+    if (url.origin !== globalThis.location.origin || !(url.pathname === api.basePath || url.pathname.startsWith(`${api.basePath}/`)))
+      return Promise.reject(new TypeError('base.studio.moduleApiOutOfScope'));
+    const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    const requestInit = input instanceof Request && init.method === undefined
+      ? { method, headers: input.headers, body: input.body, signal: input.signal, ...init }
+      : init;
+    return authentication.authorize(url, requestInit, method === 'GET' || method === 'HEAD' ? 'observation' : 'commandExecution');
+  };
+  return Object.freeze({ apiId: api.apiId, baseUrl, fetch });
 }
 
 /** @internal Creates the sealed snapshot-bound framework-client bridge. */

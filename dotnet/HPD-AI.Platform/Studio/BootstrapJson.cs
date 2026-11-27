@@ -22,7 +22,11 @@ public static class StudioBootstrapJson
             { json.WriteStartObject(); json.WriteString("moduleId", value.ModuleId); json.WriteNumber("version", value.Version);
               json.WriteString("displayNameMessageId", value.DisplayNameMessageId); json.WriteString("necessity", Name(value.Necessity));
               Hex(json, "registrationChecksum", value.RegistrationChecksum); Hex(json, "frontendAbiChecksum", value.FrontendAbiChecksum);
-              Hex(json, "assetGraphChecksum", value.AssetGraphChecksum); json.WriteEndObject(); }
+              Hex(json, "assetGraphChecksum", value.AssetGraphChecksum);
+              json.WritePropertyName("apis"); json.WriteStartArray();
+              foreach (StudioModuleApi api in value.Apis)
+              { json.WriteStartObject(); json.WriteString("apiId", api.ApiId); json.WriteString("basePath", api.BasePath); json.WriteEndObject(); }
+              json.WriteEndArray(); json.WriteEndObject(); }
             json.WriteEndArray();
             json.WritePropertyName("pages"); json.WriteStartArray();
             foreach (StudioVisiblePage value in snapshot.Pages)

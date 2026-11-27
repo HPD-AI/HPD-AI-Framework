@@ -129,9 +129,23 @@ export interface StudioModuleActivationContext {
   readonly frontendAbiChecksum: StudioSha256;
   readonly disclosedPageIds: readonly StudioPageId[];
   readonly clients: ReadonlyMap<StudioClientId, StudioClientBinding>;
+  /** Host HTTP APIs this module calls with the Studio session, keyed by API id. */
+  readonly apis: ReadonlyMap<string, StudioModuleApiBinding>;
   readonly navigation: StudioNavigationHandle;
   readonly lifecycle: StudioModuleLifecycle;
   readonly realtime?: StudioModuleRealtimeHandle;
+}
+
+/**
+ * One host HTTP API, bound for a module. `fetch` only reaches URLs under `baseUrl` on the Studio
+ * origin and sends each request with Studio authorization: reads for observation, everything
+ * else for command execution.
+ */
+export interface StudioModuleApiBinding {
+  readonly apiId: string;
+  /** The absolute base URL, such as `https://host.example/api/hpd`. */
+  readonly baseUrl: string;
+  readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
 
 export interface StudioModuleActivation {

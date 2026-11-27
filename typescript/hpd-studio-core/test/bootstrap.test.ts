@@ -64,7 +64,7 @@ function snapshot(mode: 'inspect' | 'operate' = 'inspect'): StudioBootstrapSnaps
     applicationId: 'sample.application', mode,
     authority,
     modules: [{ moduleId: 'base', version: 1, displayNameMessageId: 'studio.module.base', necessity: 'required',
-      registrationChecksum: sha, frontendAbiChecksum: sha, assetGraphChecksum: sha }],
+      registrationChecksum: sha, frontendAbiChecksum: sha, assetGraphChecksum: sha, apis: [] }],
     pages: [{ moduleId: 'base', pageId: studioPageId('base.overview'), version: 1, area: 'overview',
       navigationRole: 'areaLanding', route: { id: 'base.overview.route', segments: [{ kind: 'literal', value: 'overview' },
         { kind: 'parameter', name: 'resource', codec: 'resource' }], query: [] },

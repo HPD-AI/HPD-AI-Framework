@@ -84,6 +84,12 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
                 mapRuntimeExtensionManagement: options.MapRuntimeExtensionManagement);
         options.ConfigureRoutes?.Invoke(routeGroup);
 
+        // Record the mount for consumers in the same host, such as Agent Studio. Only an app-root
+        // mount has a knowable full path; a nested group's outer prefix is not visible here.
+        if (endpoints is not RouteGroupBuilder &&
+            endpoints.ServiceProvider.GetService<HPDAgentApiMounts>() is { } mounts)
+            mounts.Record(endpoints.ServiceProvider.GetRequiredService<HPDAgentRegistry>().Get(name).Host, options.RoutePrefix);
+
         return routeGroup;
     }
 
