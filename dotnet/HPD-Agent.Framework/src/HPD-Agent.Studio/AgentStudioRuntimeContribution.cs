@@ -43,7 +43,7 @@ public sealed class AgentStudioRuntimeContributionFactory(
         Add(StudioResourceKind.Application, "agent.studio.resolve.application", "agent.studio.resource.application",
             "application", "agent.catalog", []);
         Add(StudioResourceKind.Agent, "agent.studio.resolve.agent", "agent.studio.resource.agent",
-            "agent", "agent.overview", [("agentId", text)]);
+            "agent", "agent.workspace", [("agentId", text)]);
         Add(StudioResourceKind.AgentSession, "agent.studio.resolve.session", "agent.studio.resource.session",
             "agentSession", "session.detail", [("sessionId", text)]);
         Add(StudioResourceKind.AgentThread, "agent.studio.resolve.thread", "agent.studio.resource.thread",

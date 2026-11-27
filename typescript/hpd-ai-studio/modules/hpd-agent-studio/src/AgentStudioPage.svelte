@@ -475,12 +475,23 @@
     return typeof token === "string" ? `/studio/operations/agents/${encodeURIComponent(token)}` : "#";
   }
 
+  function agentName(): string {
+    const name = pageId === "agent.configuration" ? configurationProjection?.name : (payload as { name?: unknown } | null)?.name;
+    return text(name) || agentId() || "Agent";
+  }
+
+  // The agent page's tabs. Runs arrives with the observability API (proposal 040, step 4).
+  const agentTabs = $derived([
+    { id: "agent.workspace", label: "Chat", href: agentLink(route.parameters.resource) },
+    { id: "agent.runs", label: "Runs", href: null },
+    { id: "agent.configuration", label: "Configuration", href: `${agentLink(route.parameters.resource)}/configuration` },
+  ]);
+
   function title(): string {
     return ({
       "agent.catalog": "Agents",
-      "agent.overview": text(currentAgent()?.name) || agentId() || "Agent",
-      "agent.workspace": "Chat workspace",
-      "agent.configuration": "Configuration",
+      "agent.workspace": agentName(),
+      "agent.configuration": agentName(),
       "harness.catalog": "ToolHarnesses",
       "harness.detail": harness?.name || text(resource?.harnessId) || "ToolHarness",
       "aiFunction.detail": functionProjection?.name || text(resource?.functionId) || "AIFunction",
@@ -505,16 +516,9 @@
     signal: AbortSignal,
   ): Promise<unknown> {
     if (pageId === "agent.catalog") return client.listAgents(signal);
-    if (pageId === "agent.overview")
-      return client.getAgent(requiredText(resource, "agentId"), signal);
-    if (pageId === "agent.workspace") {
-      const agentId = requiredText(resource, "agentId");
-      const [agent, sessions] = await Promise.all([
-        client.getAgent(agentId, signal),
-        client.listAgentSessions(agentId, signal),
-      ]);
-      return { ...(agent as object), sessions: rows(sessions) };
-    }
+    // The chat reads everything through the public agent client.
+    if (pageId === "agent.workspace")
+      return agentRuntime.agentClient?.agents.get(requiredText(resource, "agentId"), { signal }) ?? null;
     if (pageId === "agent.configuration")
       return client.getAgentConfiguration(requiredText(resource, "agentId"), signal);
     if (pageId === "harness.catalog") return client.listHarnesses(signal);
@@ -937,6 +941,20 @@
       {/snippet}
     </StudioPageHeader>
 
+    {#if pageId === "agent.workspace" || pageId === "agent.configuration"}
+      <nav class="-mt-2 flex gap-5 border-b border-studio-line" aria-label="Agent">
+        {#each agentTabs as tab (tab.id)}
+          {#if tab.href === null}
+            <span class="-mb-px cursor-default border-b-2 border-transparent pb-2.5 text-body-sm text-studio-disabled" aria-disabled="true"
+              title="Runs arrive with the observability API">{tab.label}</span>
+          {:else}
+            <a class={["-mb-px border-b-2 pb-2.5 text-body-sm", tab.id === pageId ? "border-studio-accent font-medium text-studio-ink" : "border-transparent text-studio-muted hover:text-studio-ink"]}
+              href={tab.href} aria-current={tab.id === pageId ? "page" : undefined}>{tab.label}</a>
+          {/if}
+        {/each}
+      </nav>
+    {/if}
+
     {#if phase === "ready" && ["observability.overview", "observability.metrics", "observability.events", "trace.catalog", "trace.detail"].includes(pageId)}
       <nav class="flex flex-wrap gap-2" aria-label="Observability sections">
         <StudioButton size="small" variant={pageId === "observability.overview" ? "primary" : "secondary"}
@@ -1001,19 +1019,6 @@
           {/each}</tbody>
         </table>
         {#if rows(payload).length === 0}<p class="p-6 text-sm text-studio-muted">No Agent definitions are available.</p>{/if}
-      </section>
-    {:else if pageId === "agent.overview"}
-      <section class="studio-panel grid gap-4 p-5">
-        <div class="flex flex-wrap justify-between gap-3">
-          <div><p class="studio-label">Agent definition</p><h2 class="mt-1 text-xl font-bold">{text((payload as Record<string, unknown>)?.name)}</h2></div>
-          <span class="studio-badge">{text((payload as Record<string, unknown>)?.id)}</span>
-        </div>
-        <dl class="grid gap-2 text-sm md:grid-cols-2">
-          <div><dt class="studio-label">Created</dt><dd>{when((payload as Record<string, unknown>)?.createdAt)}</dd></div>
-          <div><dt class="studio-label">Updated</dt><dd>{when((payload as Record<string, unknown>)?.updatedAt)}</dd></div>
-          <div><dt class="studio-label">ToolHarnesses</dt><dd>{Array.isArray((payload as Record<string, any>)?.config?.toolHarnesses) ? (payload as Record<string, any>).config.toolHarnesses.length : 0}</dd></div>
-          <div><dt class="studio-label">Instructions</dt><dd class="truncate">{text((payload as Record<string, any>)?.config?.systemInstructions)}</dd></div>
-        </dl>
       </section>
     {:else if pageId === "agent.workspace"}
       <AgentWorkbench agentId={agentId()} />

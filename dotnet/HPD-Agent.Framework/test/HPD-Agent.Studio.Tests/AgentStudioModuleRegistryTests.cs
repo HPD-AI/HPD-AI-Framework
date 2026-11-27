@@ -15,7 +15,7 @@ public sealed class AgentStudioModuleRegistryTests
         StudioModuleRegistration module = AgentStudioModuleRegistry.Create(Snapshot());
 
         Assert.Equal("agents", module.Identity.ModuleId);
-        Assert.Equal(18, module.Pages.Length);
+        Assert.Equal(17, module.Pages.Length);
         Assert.Empty(module.Pages.Single(value => value.PageId == "agent.catalog").AcceptedResources);
         Assert.Equal(StudioResourceKind.Application,
             Assert.Single(module.Pages.Single(value => value.PageId == "agent.creation").AcceptedResources));

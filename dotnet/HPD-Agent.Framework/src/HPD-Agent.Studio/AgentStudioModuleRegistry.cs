@@ -32,8 +32,7 @@ public static class AgentStudioModuleRegistry
         new("agent.catalog", "operations/agents", StudioPageKind.Overview, ["catalog", "attention"], ["agent.list"]),
         new("agent.creation", "operations/agent-creation", StudioPageKind.Action,
             ["identity", "model", "runtime", "capabilities", "review"], []),
-        new("agent.overview", "operations/agents/:resource", StudioPageKind.ResourceDetail, ["summary", "capabilities", "activity"], ["agent.get"]),
-        new("agent.workspace", "operations/agents/:resource/chat", StudioPageKind.Action, ["threads", "chat", "execution"], ["agent.get"]),
+        new("agent.workspace", "operations/agents/:resource", StudioPageKind.Action, ["threads", "chat", "execution"], ["agent.get"]),
         new("agent.configuration", "operations/agents/:resource/configuration", StudioPageKind.ResourceDetail, ["definition", "layers", "validation"], ["agent.get"]),
         new("harness.catalog", "operations/harnesses", StudioPageKind.ResourceList, ["harnesses"], ["harness.list"]),
         new("harness.detail", "operations/harnesses/:resource", StudioPageKind.ResourceDetail, ["contents", "configuration", "dependencies"], ["harness.get"]),
@@ -156,7 +155,7 @@ public static class AgentStudioModuleRegistry
         return StudioModuleRegistration.CreateFramework("agents", 1, authority.ApplicationId, "agent", "studio.module.agents",
             Asset(), Frontend(), pages, [], resources, commands, links,
             [Client(pages.Select(static value => value.PageId))],
-            [bootstrap], StudioModuleLimits.Create(19, 1, 32, 14, 16, 2));
+            [bootstrap], StudioModuleLimits.Create(18, 1, 32, 14, 16, 2));
     }
 
     private static StudioPageRegistration Page(PageSpec spec, StudioGrantRequirement bootstrap, StudioGrantRequirement inspect)
@@ -198,7 +197,7 @@ public static class AgentStudioModuleRegistry
         StudioResourceKind[] accepted = spec.Id switch
         {
             "agent.creation" => [StudioResourceKind.Application],
-            "agent.overview" or "agent.workspace" or "agent.configuration" => [StudioResourceKind.Agent],
+            "agent.workspace" or "agent.configuration" => [StudioResourceKind.Agent],
             "harness.detail" => [StudioResourceKind.ToolHarness],
             "aiFunction.detail" => [StudioResourceKind.AiFunction],
             "aiFunction.action.detail" => [StudioResourceKind.AiFunctionAction],

@@ -102,7 +102,6 @@ const pageIds = [
   "agent.catalog",
   "agent.configuration",
   "agent.creation",
-  "agent.overview",
   "agent.workspace",
   "aiFunction.action.detail",
   "aiFunction.detail",
