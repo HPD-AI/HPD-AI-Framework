@@ -1,6 +1,7 @@
 // A manual interop harness: a browser's own WebRTC stack talks to HPD's media session.
 // Usage: dotnet run -- [--port 5199] [--libopus /path/to/libopus.dylib] [--address 10.0.0.29]
-// Open http://localhost:<port>/, press Start, and read /status.
+// Open http://localhost:<port>/ and press Start (browser offers) or Start with HPD offering; Restart ICE
+// drives pc.restartIce() through /renegotiate. Read /status or the page.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -77,29 +78,47 @@ static IPAddress FindLanAddress()
 
 internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? opus)
 {
+    private static readonly TimeSpan RtcpInterval = TimeSpan.FromSeconds(2);
+
     private readonly object gate = new();
     private readonly Dictionary<string, object?> status = new() { ["phase"] = "waiting for offer" };
     private readonly List<short> received = [];
     private WebRtcAudioMediaSession? current;
+    private Call? call;
+    private int restarts;
 
     public async Task HandleAsync(HttpListenerContext context)
     {
         try
         {
             string path = context.Request.Url!.AbsolutePath;
+            string method = context.Request.HttpMethod;
             if (path == "/" || path == "/index.html")
             {
                 using Stream page = Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!;
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await page.CopyToAsync(context.Response.OutputStream);
+                context.Response.Close();
             }
-            else if (path == "/offer" && context.Request.HttpMethod == "POST")
+            else if (path == "/offer" && method == "POST")
             {
-                using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-                string offer = await reader.ReadToEndAsync();
-                bool gcmOnly = context.Request.QueryString["srtp"] == "gcm";
-                string answer = await AnswerAsync(offer, gcmOnly);
-                await Write(context, 200, "application/sdp", answer);
+                string offer = await ReadBodyAsync(context);
+                await Write(context, 200, "application/sdp", await AnswerBrowserOfferAsync(offer, context.Request.QueryString["srtp"] == "gcm"));
+            }
+            else if (path == "/renegotiate" && method == "POST")
+            {
+                string offer = await ReadBodyAsync(context);
+                await Write(context, 200, "application/sdp", await RenegotiateAsync(offer));
+            }
+            else if (path == "/hpd-offer" && method == "GET")
+            {
+                await Write(context, 200, "application/sdp", CreateHpdOffer());
+            }
+            else if (path == "/hpd-answer" && method == "POST")
+            {
+                string answer = await ReadBodyAsync(context);
+                await ApplyBrowserAnswerAsync(answer);
+                await Write(context, 200, "text/plain", "ok");
             }
             else if (path == "/status")
             {
@@ -112,7 +131,19 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
                         status["receivedRtpPackets"] = live.ReceivedRtpPackets;
                         status["droppedRtpPackets"] = live.DroppedRtpPackets;
                         status["receivedRtcpPackets"] = live.ReceivedRtcpPackets;
+                        status["rejectedRtcpPackets"] = live.RejectedRtcpPackets;
+                        status["sentRtcpPackets"] = live.SentRtcpPackets;
+                        status["roundTripMs"] = live.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
+                        if (live.RemoteReceptionReport is { } report)
+                        {
+                            status["browserReportLost"] = report.CumulativePacketsLost;
+                            status["browserReportFractionLost"] = report.FractionLost;
+                            status["browserReportJitter"] = report.InterarrivalJitter;
+                        }
+
+                        status["iceRemote"] = live.Path.RemoteEndPoint.ToString();
                     }
+
                     json = JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
                 }
 
@@ -131,16 +162,125 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
         }
     }
 
-    private async Task<string> AnswerAsync(string offerSdp, bool gcmOnly)
+    /// <summary>The browser offers; HPD answers, is ICE-controlled, and takes DTLS client.</summary>
+    private async Task<string> AnswerBrowserOfferAsync(string offerSdp, bool gcmOnly)
     {
         Console.WriteLine("offer:\n" + offerSdp);
+        Set("mode", "browser offers");
         Set("phase", "answering");
+        Call c = NewCall(IceRole.Controlled);
+        Assert(c.State.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) == WebRtcSessionStatus.Success, "offer rejected");
+        Assert(WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, c.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus answerStatus),
+            $"answer failed: {answerStatus}");
+        Assert(c.State.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success, "local answer rejected");
+        Assert(WebRtcAudioMediaMap.TryCreate(generation!, null, null, out WebRtcAudioMediaMap? map) == WebRtcAudioMediaMapStatus.Success, "no audio media map");
+        Console.WriteLine("answer:\n" + answer.Sdp);
+        c.Map = map!;
+        await ConnectIceAsync(c, generation!);
+        _ = Task.Run(() => RunSessionAsync(c, generation!, DtlsRole.Client, Profiles(gcmOnly)));
+        return answer.Sdp;
+    }
+
+    /// <summary>
+    /// The browser's second offer, typically after <c>pc.restartIce()</c>: new remote ICE credentials
+    /// mean HPD rotates its own, answers with them, and moves the running session to the new path
+    /// while media keeps flowing on the old one.
+    /// </summary>
+    private async Task<string> RenegotiateAsync(string offerSdp)
+    {
+        Call c = call ?? throw new InvalidOperationException("No call to renegotiate.");
+        WebRtcAudioMediaSession session = current ?? throw new InvalidOperationException("The session is not running yet.");
+        Console.WriteLine("renegotiation offer:\n" + offerSdp);
+        Assert(c.State.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) == WebRtcSessionStatus.Success, "renegotiation offer rejected");
+        IceCredentials remote = offer.MediaDescriptions.Span[0].IceCredentials!.Value;
+        bool restart = remote.UsernameFragment != c.RemoteUfrag;
+        Task<bool>? moved = null;
+        long receivedBefore = session.ReceivedRtpPackets;
+        long droppedBefore = session.DroppedRtpPackets;
+        if (restart)
+        {
+            int number = Interlocked.Increment(ref restarts);
+            var rotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            moved = session.ReplacePathAsync(ct =>
+            {
+                ValueTask<IDatagramPath> next = c.Ice.RestartAsync(
+                    new IceRestartRequest { RemoteCredentials = remote, RestartId = "browser-" + number }, ct);
+                rotated.TrySetResult();
+                return next;
+            }).AsTask();
+            await rotated.Task;
+            Set("restartPhase", "connecting");
+            _ = moved.ContinueWith(task =>
+            {
+                Set("restarts", number);
+                Set("lastRestart", task.IsCompletedSuccessfully && task.Result
+                    ? $"moved in {clock.ElapsedMilliseconds} ms; RTP during restart +{session.ReceivedRtpPackets - receivedBefore}, dropped +{session.DroppedRtpPackets - droppedBefore}"
+                    : $"failed: {task.Exception?.GetBaseException().Message ?? "connect failed"}");
+                Set("restartPhase", "done");
+            }, TaskScheduler.Default);
+        }
+
+        Assert(WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, c.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus answerStatus),
+            $"renegotiation answer failed: {answerStatus}");
+        Assert(c.State.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success, "renegotiation answer rejected");
+        Assert(WebRtcAudioMediaMap.TryCreate(generation!, c.Map, null, out WebRtcAudioMediaMap? map) == WebRtcAudioMediaMapStatus.Success, "no audio media map");
+        Assert(session.UpdateMediaMap(map!), "the renegotiated media map changes the sending codec");
+        c.Map = map!;
+        c.RemoteUfrag = remote.UsernameFragment;
+        foreach (IceCandidate candidate in generation!.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
+        {
+            await c.Ice.AddRemoteCandidateAsync(candidate);
+        }
+
+        Set("iceRestartInGeneration", generation.IceRestart);
+        Set("mediaMapVersion", map!.Version);
+        Console.WriteLine("renegotiation answer:\n" + answer.Sdp);
+        return answer.Sdp;
+    }
+
+    /// <summary>HPD offers (actpass); HPD is ICE-controlling, and the browser's answer picks the DTLS role.</summary>
+    private string CreateHpdOffer()
+    {
+        Set("mode", "HPD offers");
+        Set("phase", "offering");
+        Call c = NewCall(IceRole.Controlling);
+        Assert(WebRtcSessionDescriptionBuilder.TryCreateOffer(c.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus offerStatus),
+            $"offer failed: {offerStatus}");
+        Assert(c.State.ApplyLocalOffer(offer, out string negotiationId) == WebRtcSessionStatus.Success, "local offer rejected");
+        c.NegotiationId = negotiationId;
+        Console.WriteLine("HPD offer:\n" + offer.Sdp);
+        return offer.Sdp;
+    }
+
+    private async Task ApplyBrowserAnswerAsync(string answerSdp)
+    {
+        Call c = call ?? throw new InvalidOperationException("No HPD offer is pending.");
+        Console.WriteLine("browser answer:\n" + answerSdp);
+        Assert(c.State.ApplyRemoteAnswer(
+                new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Answer, Sdp = answerSdp },
+                c.NegotiationId!,
+                out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success,
+            "browser answer rejected");
+        Assert(WebRtcAudioMediaMap.TryCreate(generation!, null, null, out WebRtcAudioMediaMap? map) == WebRtcAudioMediaMapStatus.Success, "no audio media map");
+        c.Map = map!;
+
+        // RFC 5763 section 5: an answerer that chose active makes the offerer the DTLS server.
+        WebRtcDtlsSetup browserSetup = generation!.RemoteDescription.MediaDescriptions.Span[0].Setup;
+        DtlsRole role = browserSetup == WebRtcDtlsSetup.Passive ? DtlsRole.Client : DtlsRole.Server;
+        Set("browserSetup", browserSetup.ToString());
+        await ConnectIceAsync(c, generation);
+        _ = Task.Run(() => RunSessionAsync(c, generation, role, Profiles(gcmOnly: false)));
+    }
+
+    private Call NewCall(IceRole role)
+    {
         var ice = new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions
         {
             Mode = IceMode.PublicHostFull,
             BindEndPoint = new IPEndPoint(IPAddress.Any, 0),
             AdvertisedAddress = address,
-            Role = IceRole.Controlled
+            Role = role
         });
         Assert(ice.TryReadCandidateEvent(out IceCandidateEvent local), "no local candidate");
         while (ice.TryReadCandidateEvent(out _))
@@ -150,87 +290,71 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         X509Certificate2 certificate = new CertificateRequest("CN=HPD harness", key, HashAlgorithmName.SHA256)
             .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
-
-        var parser = new SdpParser();
-        var state = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = parser });
-        WebRtcSessionStatus offerStatus = state.ApplyRemoteOffer(
-            new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Offer, Sdp = offerSdp },
-            null,
-            out WebRtcParsedSessionDescription offer);
-        Assert(offerStatus == WebRtcSessionStatus.Success, $"offer rejected: {offerStatus}");
-
-        bool useOpus = opus is not null;
-        var options = new WebRtcAudioSessionDescriptionOptions
+        var c = new Call(ice, new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = new SdpParser() }), certificate, local.Candidate, opus is not null);
+        lock (gate)
         {
-            LocalIceCredentials = ice.LocalCredentials,
-            LocalCertificate = new LocalCertificate { Certificate = certificate },
-            PayloadTypes = useOpus ? new byte[] { 111, 0 } : new byte[] { 0 },
-            RtpMaps = useOpus
-                ? new[]
-                {
-                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-                }
-                : new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } },
-            Fmtps = useOpus ? new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } } : [],
-            LocalCandidates = new[] { local.Candidate },
-            EndOfCandidates = true
-        };
-        Assert(WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, options, new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus answerStatus),
-            $"answer failed: {answerStatus}");
-        Assert(state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) == WebRtcSessionStatus.Success, "local answer rejected");
-        Assert(WebRtcAudioMediaMap.TryCreate(generation!, null, null, out WebRtcAudioMediaMap? map) == WebRtcAudioMediaMapStatus.Success, "no audio media map");
-        Console.WriteLine("answer:\n" + answer.Sdp);
-
-        await ice.SetRemoteCredentialsAsync(generation!.RemoteIceCredentials);
-        WebRtcMediaDescription remoteAudio = generation.RemoteDescription.MediaDescriptions.Span[0];
-        foreach (IceCandidate candidate in remoteAudio.IceCandidates.ToArray())
-        {
-            await ice.AddRemoteCandidateAsync(candidate);
+            call = c;
+            current = null;
+            received.Clear();
+            restarts = 0;
+            foreach (string stale in new[] { "restarts", "lastRestart", "restartPhase", "roundTripMs", "browserReportLost", "browserReportFractionLost", "browserReportJitter", "error" })
+            {
+                status.Remove(stale);
+            }
         }
 
-        Set("phase", "connecting");
-        Set("payloadTypes", string.Join(",", map!.NegotiatedMedia.PayloadTypes.ToArray()));
-        SrtpProtectionProfile[] profiles = gcmOnly
-            ? new[] { SrtpProtectionProfile.AeadAes128Gcm }
-            : new[] { SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80 };
-        _ = Task.Run(() => RunSessionAsync(ice, certificate, map, remoteAudio.ExpectedPeerIdentity!.Value, profiles));
-        return answer.Sdp;
+        return c;
     }
 
-    private async Task RunSessionAsync(
-        PublicHostFullIceDatagramPathFactory ice,
-        X509Certificate2 certificate,
-        WebRtcAudioMediaMap map,
-        ExpectedPeerIdentity peer,
-        SrtpProtectionProfile[] profiles)
+    private static async Task ConnectIceAsync(Call c, WebRtcMediaGeneration generation)
+    {
+        await c.Ice.SetRemoteCredentialsAsync(generation.RemoteIceCredentials);
+        c.RemoteUfrag = generation.RemoteIceCredentials.UsernameFragment;
+        foreach (IceCandidate candidate in generation.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
+        {
+            await c.Ice.AddRemoteCandidateAsync(candidate);
+        }
+    }
+
+    private async Task RunSessionAsync(Call c, WebRtcMediaGeneration generation, DtlsRole role, SrtpProtectionProfile[] profiles)
     {
         try
         {
-            IDatagramPath path = await ice.ConnectAsync();
-            Set("iceRemote", path.RemoteEndPoint.ToString());
+            Set("phase", "connecting");
+            Set("payloadTypes", string.Join(",", c.Map.NegotiatedMedia.PayloadTypes.ToArray()));
+            IDatagramPath path = await c.Ice.ConnectAsync();
             Set("phase", "dtls");
+            Set("dtlsRole", role.ToString());
             IAudioCodecFactory codecs = opus is not null ? new OpusCodecFactory(opus) : new G711CodecFactory();
             WebRtcAudioMediaSession? session = await WebRtcAudioMediaSession.StartAsync(new WebRtcAudioMediaSessionOptions
             {
                 Path = path,
-                SecureHandshake = new BouncyCastleDtlsSrtpHandshake(),
-                LocalCertificate = new LocalCertificate { Certificate = certificate },
+                SecureHandshake = new BouncyCastleDtlsSrtpHandshake(new BouncyCastleDtlsOptions
+                {
+                    // As DTLS server, answer a retransmitted client final flight (L4-S9).
+                    ServerRetransmitLinger = role == DtlsRole.Server ? TimeSpan.FromSeconds(10) : TimeSpan.Zero
+                }),
+                LocalCertificate = new LocalCertificate { Certificate = c.Certificate },
                 HandshakeOptions = new SecureHandshakeOptions
                 {
-                    PreferredLocalRole = DtlsRole.Client,
+                    PreferredLocalRole = role,
                     SrtpProfiles = profiles
                 },
                 KeySchedule = new WebRtcSrtpKeySchedule(),
                 PacketProtectorFactoryProvider = new SrtpProvider(),
                 PeerIdentityVerifier = new CertificateFingerprintPeerIdentityVerifier(),
-                ExpectedPeerIdentity = peer,
-                MediaMap = map,
-                CodecFactory = codecs
+                ExpectedPeerIdentity = generation.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value,
+                MediaMap = c.Map,
+                CodecFactory = codecs,
+                RtcpInterval = RtcpInterval
             });
             Assert(session is not null, "DTLS-SRTP handshake or fingerprint check failed");
+            lock (gate)
+            {
+                current = session;
+            }
+
             Set("phase", "media");
-            current = session;
             Set("srtpProfile", session!.Security.Handshake.NegotiatedSrtpProfile.ToString());
             _ = Task.Run(() => SendToneAsync(session.OutboundAudio!));
 
@@ -256,10 +380,6 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
                     {
                         received.RemoveRange(0, received.Count - (48000 * 2));
                     }
-
-                    status["receivedRtpPackets"] = session.ReceivedRtpPackets;
-                    status["droppedRtpPackets"] = session.DroppedRtpPackets;
-                    status["receivedRtcpPackets"] = session.ReceivedRtcpPackets;
                 }
             }
         }
@@ -270,15 +390,28 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
         }
     }
 
+    private static SrtpProtectionProfile[] Profiles(bool gcmOnly) => gcmOnly
+        ? new[] { SrtpProtectionProfile.AeadAes128Gcm }
+        : new[] { SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80 };
+
+    private static WebRtcSessionDescription Offer(string sdp) =>
+        new() { Type = WebRtcSessionDescriptionType.Offer, Sdp = sdp };
+
+    private static async Task<string> ReadBodyAsync(HttpListenerContext context)
+    {
+        using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+        return await reader.ReadToEndAsync();
+    }
+
     private static async Task SendToneAsync(IAudioSink sink)
     {
         AudioFormat format = sink.PreferredFormat!.Value;
         int samples = format.SampleRate / 50;
         long sample = 0;
+        byte[] pcm = new byte[samples * format.ChannelCount * 2];
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         while (await timer.WaitForNextTickAsync())
         {
-            byte[] pcm = new byte[samples * format.ChannelCount * 2];
             for (int i = 0; i < samples; i++, sample++)
             {
                 short value = (short)(Math.Sin(2 * Math.PI * 600 * sample / format.SampleRate) * 8000);
@@ -297,7 +430,7 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
 
     private double? ToneRatio()
     {
-        if (received.Count < 9600 || status["inboundSampleRate"] is not int sampleRate)
+        if (received.Count < 9600 || !status.TryGetValue("inboundSampleRate", out object? rate) || rate is not int sampleRate)
         {
             return null;
         }
@@ -351,6 +484,45 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
         context.Response.Close();
     }
 
+    /// <summary>One call: its ICE agent, session state, certificate, and current media map.</summary>
+    private sealed class Call(
+        PublicHostFullIceDatagramPathFactory ice,
+        WebRtcSessionState state,
+        X509Certificate2 certificate,
+        IceCandidate localCandidate,
+        bool useOpus)
+    {
+        public PublicHostFullIceDatagramPathFactory Ice { get; } = ice;
+
+        public WebRtcSessionState State { get; } = state;
+
+        public X509Certificate2 Certificate { get; } = certificate;
+
+        public WebRtcAudioMediaMap Map { get; set; } = null!;
+
+        public string? NegotiationId { get; set; }
+
+        public string? RemoteUfrag { get; set; }
+
+        /// <summary>Description options with the agent's current credentials (they rotate on ICE restart).</summary>
+        public WebRtcAudioSessionDescriptionOptions DescriptionOptions() => new()
+        {
+            LocalIceCredentials = Ice.LocalCredentials,
+            LocalCertificate = new LocalCertificate { Certificate = Certificate },
+            PayloadTypes = useOpus ? new byte[] { 111, 0 } : new byte[] { 0 },
+            RtpMaps = useOpus
+                ? new[]
+                {
+                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
+                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                }
+                : new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } },
+            Fmtps = useOpus ? new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } } : [],
+            LocalCandidates = new[] { localCandidate },
+            EndOfCandidates = true
+        };
+    }
+
     private sealed class SrtpProvider : IWebRtcAudioPacketProtectorFactoryProvider
     {
         public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
@@ -363,4 +535,8 @@ internal sealed class Harness(IPAddress address, LibOpusCodecProviderFactory? op
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(uint))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(ulong))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(byte))]
 internal sealed partial class HarnessJson : System.Text.Json.Serialization.JsonSerializerContext;
