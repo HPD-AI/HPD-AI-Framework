@@ -1885,7 +1885,70 @@ public interface ITurnRelayAllocation : IAsyncDisposable
 
     /// <summary>Refreshes the allocation lifetime.</summary>
     ValueTask<bool> RefreshAsync(TimeSpan lifetime, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets a value indicating whether the allocation expired because refreshes kept failing.</summary>
+    bool IsExpired { get; }
+
+    /// <summary>Reads the next refresh lifecycle event, or null when the allocation is disposed.</summary>
+    ValueTask<TurnAllocationEvent?> ReadEventAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Identifies a TURN allocation refresh lifecycle event.
+/// </summary>
+public enum TurnAllocationEventKind
+{
+    /// <summary>The allocation lifetime was refreshed.</summary>
+    AllocationRefreshed = 0,
+
+    /// <summary>Every tracked permission and channel binding was refreshed.</summary>
+    BindingsRefreshed = 1,
+
+    /// <summary>A scheduled refresh failed and will be retried.</summary>
+    RefreshFailed = 2,
+
+    /// <summary>The allocation lifetime passed without a successful refresh. The relay is gone.</summary>
+    Expired = 3
+}
+
+/// <summary>
+/// Represents one TURN allocation refresh lifecycle event.
+/// </summary>
+public readonly struct TurnAllocationEvent
+{
+    /// <summary>Gets the event kind.</summary>
+    public required TurnAllocationEventKind Kind { get; init; }
+
+    /// <summary>Gets a diagnostic message.</summary>
+    public string? Message { get; init; }
+}
+
+/// <summary>
+/// Configures when a TURN allocation refreshes itself, its permissions, and its channel bindings
+/// (RFC 8656 sections 7, 9, and 12).
+/// </summary>
+public sealed class TurnRefreshPolicy
+{
+    /// <summary>Gets a value indicating whether the allocation refreshes itself in the background.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// Gets how long before expiry the allocation is refreshed. Refreshes never happen earlier than
+    /// half the lifetime.
+    /// </summary>
+    public TimeSpan AllocationRefreshMargin { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Gets the interval for refreshing permissions (300-second lifetime) and channel bindings
+    /// (600-second lifetime). Re-binding a channel also refreshes its peer's permission.
+    /// </summary>
+    public TimeSpan BindingRefreshInterval { get; init; } = TimeSpan.FromMinutes(4);
+
+    /// <summary>Gets the delay before retrying a failed refresh.</summary>
+    public TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+internal delegate void TurnControlDatagramHandler(ReadOnlySpan<byte> datagram);
 
 /// <summary>
 /// Classifies TURN ChannelData parse and write results without exceptions for normal packet flow.
@@ -2024,6 +2087,8 @@ public sealed class TurnChannelDataDatagramPath : IDatagramPath
 {
     private readonly IDatagramPath inner;
     private readonly ushort channelNumber;
+    private readonly TurnControlDatagramHandler? controlDatagramHandler;
+    private readonly Action? onDisposed;
     private readonly byte[] receiveScratch;
     private readonly byte[] sendScratch;
 
@@ -2031,7 +2096,23 @@ public sealed class TurnChannelDataDatagramPath : IDatagramPath
     /// Initializes a new instance of the <see cref="TurnChannelDataDatagramPath"/> class.
     /// </summary>
     public TurnChannelDataDatagramPath(IDatagramPath inner, ushort channelNumber, int maximumPayloadLength = 1500)
+        : this(inner, channelNumber, maximumPayloadLength, controlDatagramHandler: null, onDisposed: null)
     {
+    }
+
+    /// <summary>
+    /// Initializes a path that hands non-ChannelData datagrams (TURN control responses from the
+    /// server) to the owning allocation, so its refreshes keep working while the path is read.
+    /// </summary>
+    internal TurnChannelDataDatagramPath(
+        IDatagramPath inner,
+        ushort channelNumber,
+        int maximumPayloadLength,
+        TurnControlDatagramHandler? controlDatagramHandler,
+        Action? onDisposed)
+    {
+        this.controlDatagramHandler = controlDatagramHandler;
+        this.onDisposed = onDisposed;
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadLength);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumPayloadLength, ushort.MaxValue);
@@ -2084,6 +2165,7 @@ public sealed class TurnChannelDataDatagramPath : IDatagramPath
                     TurnChannelDataStatus.Success ||
                 view.ChannelNumber != channelNumber)
             {
+                controlDatagramHandler?.Invoke(receiveScratch.AsSpan(0, result.BytesWritten));
                 continue;
             }
 
@@ -2121,6 +2203,7 @@ public sealed class TurnChannelDataDatagramPath : IDatagramPath
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
+        onDisposed?.Invoke();
         return inner.DisposeAsync();
     }
 
@@ -2487,7 +2570,18 @@ public enum TurnAllocationStatus
 }
 
 /// <summary>
-/// Represents a TURN Allocate authentication challenge.
+/// Identifies a TURN request method.
+/// </summary>
+public enum TurnRequestKind
+{
+    Allocate = 0,
+    Refresh = 1,
+    CreatePermission = 2,
+    ChannelBind = 3
+}
+
+/// <summary>
+/// Represents a TURN long-term-credential challenge: a 401 or 438 error carrying REALM and NONCE.
 /// </summary>
 public readonly struct TurnAllocationChallenge
 {
@@ -2514,7 +2608,7 @@ public static class TurnAllocationMessage
     private const ushort RefreshSuccessResponse = 0x0104;
     private const ushort CreatePermissionSuccessResponse = 0x0108;
     private const ushort ChannelBindSuccessResponse = 0x0109;
-    private const ushort AllocateErrorResponse = 0x0113;
+    private const ushort ErrorResponseClass = 0x0110;
     private const ushort Username = 0x0006;
     private const ushort MessageIntegrity = 0x0008;
     private const ushort ErrorCode = 0x0009;
@@ -2728,10 +2822,11 @@ public static class TurnAllocationMessage
             packet.Slice(integrityOffset + 4, MessageIntegrityValueLength));
     }
 
-    /// <summary>Attempts to write a TURN Allocate authentication challenge error response.</summary>
-    public static TurnAllocationStatus TryWriteAllocateChallengeResponse(
+    /// <summary>Attempts to write a 401 or 438 challenge error response to a TURN request, for servers and tests.</summary>
+    public static TurnAllocationStatus TryWriteChallengeResponse(
         Span<byte> destination,
         ReadOnlySpan<byte> transactionId,
+        TurnRequestKind request,
         int errorCode,
         string realm,
         string nonce,
@@ -2755,7 +2850,7 @@ public static class TurnAllocationMessage
             return TurnAllocationStatus.DestinationTooSmall;
         }
 
-        BinaryPrimitives.WriteUInt16BigEndian(destination, AllocateErrorResponse);
+        BinaryPrimitives.WriteUInt16BigEndian(destination, (ushort)(GetRequestType(request) | ErrorResponseClass));
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
         transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
@@ -2772,8 +2867,11 @@ public static class TurnAllocationMessage
         return TurnAllocationStatus.Success;
     }
 
-    /// <summary>Attempts to parse a TURN Allocate authentication challenge error response.</summary>
-    public static TurnAllocationStatus TryParseAllocateChallengeResponse(
+    /// <summary>
+    /// Attempts to parse a 401 (Unauthorized) or 438 (Stale Nonce) error response to any TURN request,
+    /// returning the realm and nonce to retry with (RFC 8489 section 9.2).
+    /// </summary>
+    public static TurnAllocationStatus TryParseChallengeResponse(
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId,
         out TurnAllocationChallenge challenge)
@@ -2781,7 +2879,7 @@ public static class TurnAllocationMessage
         challenge = default;
         if (packet.Length < StunBindingMessage.HeaderLength ||
             transactionId.Length < StunBindingMessage.TransactionIdLength ||
-            BinaryPrimitives.ReadUInt16BigEndian(packet) != AllocateErrorResponse ||
+            (BinaryPrimitives.ReadUInt16BigEndian(packet) & ErrorResponseClass) != ErrorResponseClass ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
             !packet.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId[..StunBindingMessage.TransactionIdLength]))
         {
@@ -3233,6 +3331,18 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> packet,
         ReadOnlySpan<byte> transactionId) =>
         TryParseEmptySuccessResponse(packet, transactionId, ChannelBindSuccessResponse);
+
+    private static ushort GetRequestType(TurnRequestKind request)
+    {
+        return request switch
+        {
+            TurnRequestKind.Allocate => AllocateRequest,
+            TurnRequestKind.Refresh => RefreshRequest,
+            TurnRequestKind.CreatePermission => CreatePermissionRequest,
+            TurnRequestKind.ChannelBind => ChannelBindRequest,
+            _ => throw new ArgumentOutOfRangeException(nameof(request), request, "Unsupported TURN request kind.")
+        };
+    }
 
     private static bool TryReadAttribute(
         ref ReadOnlySpan<byte> attributes,
@@ -3833,7 +3943,7 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
             out TimeSpan lifetime);
         if (responseStatus != TurnAllocationStatus.Success)
         {
-            TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseAllocateChallengeResponse(
+            TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
                 response.AsSpan(0, result.ReceivedBytes),
                 transactionId,
                 out TurnAllocationChallenge challenge);
@@ -3989,13 +4099,28 @@ public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
 /// </summary>
 public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 {
+    private static readonly TimeSpan InitialRetransmissionTimeout = TimeSpan.FromMilliseconds(250);
+
     private readonly Socket socket;
     private readonly IPEndPoint serverEndPoint;
     private readonly string username;
-    private readonly string realm;
-    private readonly string nonce;
-    private readonly byte[] longTermCredentialKey;
+    private readonly string password;
     private readonly TimeSpan timeout;
+    private readonly TurnRefreshPolicy refreshPolicy;
+    private readonly object gate = new();
+    private readonly SemaphoreSlim controlGate = new(1, 1);
+    private readonly Dictionary<IPAddress, IPEndPoint> permissions = new();
+    private readonly Dictionary<ushort, IPEndPoint> channels = new();
+    private readonly WebRtcAsyncEventQueue<TurnAllocationEvent> events = new();
+    private readonly CancellationTokenSource disposal = new();
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly Task refreshLoop;
+    private string realm;
+    private string nonce;
+    private byte[] longTermCredentialKey;
+    private int openChannelPaths;
+    private PendingControl? pendingControl;
+    private TimeSpan expiresAt;
     private bool disposed;
 
     private UdpTurnRelayAllocation(
@@ -4004,10 +4129,12 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         IceCandidate candidate,
         TimeSpan lifetime,
         string username,
+        string password,
         string realm,
         string nonce,
         byte[] longTermCredentialKey,
-        TimeSpan timeout)
+        TimeSpan timeout,
+        TurnRefreshPolicy refreshPolicy)
     {
         this.socket = socket;
         this.serverEndPoint = serverEndPoint;
@@ -4015,10 +4142,14 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         RelayedEndPoint = candidate.EndPoint ?? new IPEndPoint(IPAddress.None, 0);
         Lifetime = lifetime;
         this.username = username;
+        this.password = password;
         this.realm = realm;
         this.nonce = nonce;
         this.longTermCredentialKey = longTermCredentialKey;
         this.timeout = timeout;
+        this.refreshPolicy = refreshPolicy;
+        expiresAt = clock.Elapsed + lifetime;
+        refreshLoop = refreshPolicy.Enabled ? RunRefreshLoopAsync(disposal.Token) : Task.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -4030,11 +4161,26 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
     /// <inheritdoc />
     public TimeSpan Lifetime { get; private set; }
 
+    /// <inheritdoc />
+    public bool IsExpired { get; private set; }
+
+    /// <inheritdoc />
+    public ValueTask<TurnAllocationEvent?> ReadEventAsync(CancellationToken cancellationToken = default)
+    {
+        return events.ReadAsync(cancellationToken);
+    }
+
     /// <summary>Allocates a UDP TURN relay and keeps the allocation socket open for lifecycle operations.</summary>
+    /// <param name="server">The TURN server and long-term credentials.</param>
+    /// <param name="localEndPoint">The local address to bind; port 0 picks one.</param>
+    /// <param name="timeout">The per-request timeout, 3 seconds by default.</param>
+    /// <param name="refreshPolicy">When the allocation refreshes itself; <see cref="TurnRefreshPolicy"/> defaults when null.</param>
+    /// <param name="cancellationToken">A token that cancels the allocation.</param>
     public static async ValueTask<UdpTurnRelayAllocation?> AllocateAsync(
         IceServerOptions server,
         IPEndPoint localEndPoint,
         TimeSpan? timeout = null,
+        TurnRefreshPolicy? refreshPolicy = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(server);
@@ -4103,7 +4249,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 out TimeSpan lifetime);
             if (successStatus != TurnAllocationStatus.Success)
             {
-                TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseAllocateChallengeResponse(
+                TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
                     response.AsSpan(0, receivedBytes),
                     transactionId,
                     out TurnAllocationChallenge challenge);
@@ -4175,10 +4321,12 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 candidate,
                 lifetime,
                 server.Username,
+                server.Credential,
                 realm,
                 nonce,
                 key,
-                effectiveTimeout);
+                effectiveTimeout,
+                refreshPolicy ?? new TurnRefreshPolicy());
             socket = null!;
             return allocation;
         }
@@ -4189,48 +4337,70 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> CreatePermissionAsync(IPEndPoint peerEndPoint, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> CreatePermissionAsync(IPEndPoint peerEndPoint, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(peerEndPoint);
-        return SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, out int bytesWritten) =>
+        bool created = await SendControlRequestAsync(
+            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
                 TurnAllocationMessage.TryWriteAuthenticatedCreatePermissionRequest(
                     destination,
                     transactionId,
                     peerEndPoint,
-                    username,
-                    realm,
-                    nonce,
-                    longTermCredentialKey,
+                    credentials.Username,
+                    credentials.Realm,
+                    credentials.Nonce,
+                    credentials.Key,
                     out bytesWritten),
             TurnAllocationMessage.TryParseCreatePermissionSuccessResponse,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (created)
+        {
+            lock (gate)
+            {
+                permissions[peerEndPoint.Address] = peerEndPoint;
+            }
+        }
+
+        return created;
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> BindChannelAsync(
+    public async ValueTask<bool> BindChannelAsync(
         ushort channelNumber,
         IPEndPoint peerEndPoint,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(peerEndPoint);
-        return SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, out int bytesWritten) =>
+        bool bound = await SendControlRequestAsync(
+            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
                 TurnAllocationMessage.TryWriteAuthenticatedChannelBindRequest(
                     destination,
                     transactionId,
                     channelNumber,
                     peerEndPoint,
-                    username,
-                    realm,
-                    nonce,
-                    longTermCredentialKey,
+                    credentials.Username,
+                    credentials.Realm,
+                    credentials.Nonce,
+                    credentials.Key,
                     out bytesWritten),
             TurnAllocationMessage.TryParseChannelBindSuccessResponse,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (bound)
+        {
+            lock (gate)
+            {
+                channels[channelNumber] = peerEndPoint;
+            }
+        }
+
+        return bound;
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// While the returned path is open, TURN control responses arrive through it, so the path must
+    /// keep being read for background refreshes to succeed.
+    /// </remarks>
     public async ValueTask<IDatagramPath?> OpenChannelDataPathAsync(
         ushort channelNumber,
         IPEndPoint peerEndPoint,
@@ -4244,30 +4414,38 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             return null;
         }
 
+        Interlocked.Increment(ref openChannelPaths);
         return new TurnChannelDataDatagramPath(
             new UdpDatagramPath(socket, serverEndPoint, ownsSocket: false),
-            channelNumber);
+            channelNumber,
+            maximumPayloadLength: 1500,
+            DispatchControlResponse,
+            () => Interlocked.Decrement(ref openChannelPaths));
     }
 
     /// <inheritdoc />
     public async ValueTask<bool> RefreshAsync(TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
         bool refreshed = await SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, out int bytesWritten) =>
+            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
                 TurnAllocationMessage.TryWriteAuthenticatedRefreshRequest(
                     destination,
                     transactionId,
                     lifetime,
-                    username,
-                    realm,
-                    nonce,
-                    longTermCredentialKey,
+                    credentials.Username,
+                    credentials.Realm,
+                    credentials.Nonce,
+                    credentials.Key,
                     out bytesWritten),
             TurnAllocationMessage.TryParseRefreshSuccessResponse,
             cancellationToken).ConfigureAwait(false);
         if (refreshed)
         {
             Lifetime = lifetime;
+            lock (gate)
+            {
+                expiresAt = clock.Elapsed + lifetime;
+            }
         }
 
         return refreshed;
@@ -4281,10 +4459,22 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             return;
         }
 
+        await disposal.CancelAsync().ConfigureAwait(false);
         try
         {
-            using var source = new CancellationTokenSource(timeout);
-            _ = await RefreshAsync(TimeSpan.Zero, source.Token).ConfigureAwait(false);
+            await refreshLoop.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        try
+        {
+            if (!IsExpired)
+            {
+                using var source = new CancellationTokenSource(timeout);
+                _ = await RefreshAsync(TimeSpan.Zero, source.Token).ConfigureAwait(false);
+            }
         }
         catch (Exception)
         {
@@ -4292,13 +4482,148 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         finally
         {
             disposed = true;
+            events.Complete();
             socket.Dispose();
+            disposal.Dispose();
         }
+    }
+
+    private async Task RunRefreshLoopAsync(CancellationToken cancellationToken)
+    {
+        TimeSpan nextAllocationRefresh = ScheduleAllocationRefresh(clock.Elapsed);
+        TimeSpan nextBindingRefresh = clock.Elapsed + refreshPolicy.BindingRefreshInterval;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                TimeSpan next = nextAllocationRefresh < nextBindingRefresh ? nextAllocationRefresh : nextBindingRefresh;
+                TimeSpan delay = next - clock.Elapsed;
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (clock.Elapsed >= nextAllocationRefresh)
+                {
+                    TimeSpan requested = Lifetime > TimeSpan.Zero ? Lifetime : TimeSpan.FromMinutes(10);
+                    if (await RefreshAsync(requested, cancellationToken).ConfigureAwait(false))
+                    {
+                        events.Enqueue(new TurnAllocationEvent { Kind = TurnAllocationEventKind.AllocationRefreshed });
+                        nextAllocationRefresh = ScheduleAllocationRefresh(clock.Elapsed);
+                    }
+                    else if (HasExpired())
+                    {
+                        IsExpired = true;
+                        events.Enqueue(new TurnAllocationEvent
+                        {
+                            Kind = TurnAllocationEventKind.Expired,
+                            Message = "The TURN allocation lifetime passed without a successful refresh."
+                        });
+                        return;
+                    }
+                    else
+                    {
+                        events.Enqueue(new TurnAllocationEvent
+                        {
+                            Kind = TurnAllocationEventKind.RefreshFailed,
+                            Message = "The TURN allocation refresh failed and will be retried."
+                        });
+                        nextAllocationRefresh = clock.Elapsed + refreshPolicy.RetryInterval;
+                    }
+                }
+
+                if (clock.Elapsed >= nextBindingRefresh)
+                {
+                    if (await RefreshBindingsAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        events.Enqueue(new TurnAllocationEvent { Kind = TurnAllocationEventKind.BindingsRefreshed });
+                        nextBindingRefresh = clock.Elapsed + refreshPolicy.BindingRefreshInterval;
+                    }
+                    else
+                    {
+                        events.Enqueue(new TurnAllocationEvent
+                        {
+                            Kind = TurnAllocationEventKind.RefreshFailed,
+                            Message = "A TURN permission or channel binding refresh failed and will be retried."
+                        });
+                        nextBindingRefresh = clock.Elapsed + refreshPolicy.RetryInterval;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private TimeSpan ScheduleAllocationRefresh(TimeSpan now)
+    {
+        TimeSpan beforeExpiry = Lifetime - refreshPolicy.AllocationRefreshMargin;
+        TimeSpan half = Lifetime / 2;
+        return now + (beforeExpiry > half ? beforeExpiry : half);
+    }
+
+    private bool HasExpired()
+    {
+        lock (gate)
+        {
+            return clock.Elapsed >= expiresAt;
+        }
+    }
+
+    private async ValueTask<bool> RefreshBindingsAsync(CancellationToken cancellationToken)
+    {
+        KeyValuePair<ushort, IPEndPoint>[] channelSnapshot;
+        List<IPEndPoint> permissionSnapshot = [];
+        lock (gate)
+        {
+            channelSnapshot = [.. channels];
+            HashSet<IPAddress> covered = [];
+            foreach (KeyValuePair<ushort, IPEndPoint> channel in channelSnapshot)
+            {
+                covered.Add(channel.Value.Address);
+            }
+
+            foreach (KeyValuePair<IPAddress, IPEndPoint> permission in permissions)
+            {
+                if (!covered.Contains(permission.Key))
+                {
+                    permissionSnapshot.Add(permission.Value);
+                }
+            }
+        }
+
+        bool succeeded = true;
+
+        // RFC 8656 section 12: re-binding a channel refreshes the binding and its peer's permission.
+        foreach (KeyValuePair<ushort, IPEndPoint> channel in channelSnapshot)
+        {
+            succeeded &= await BindChannelAsync(channel.Key, channel.Value, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (IPEndPoint peer in permissionSnapshot)
+        {
+            succeeded &= await CreatePermissionAsync(peer, cancellationToken).ConfigureAwait(false);
+        }
+
+        return succeeded;
+    }
+
+    private readonly struct Credentials
+    {
+        public required string Username { get; init; }
+
+        public required string Realm { get; init; }
+
+        public required string Nonce { get; init; }
+
+        public required byte[] Key { get; init; }
     }
 
     private delegate TurnAllocationStatus TryWriteTurnRequest(
         Span<byte> destination,
         ReadOnlySpan<byte> transactionId,
+        in Credentials credentials,
         out int bytesWritten);
 
     private delegate TurnAllocationStatus TryParseTurnSuccess(
@@ -4315,26 +4640,182 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             return false;
         }
 
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
-        StunBindingMessage.CreateTransactionId(transactionId);
-        byte[] request = new byte[576];
-        TurnAllocationStatus writeStatus = writeRequest(request, transactionId, out int requestLength);
-        if (writeStatus != TurnAllocationStatus.Success)
+        await controlGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            byte[] request = new byte[576];
+            byte[] response = new byte[576];
+
+            // One retry: a 401 or 438 carries the realm and nonce the server wants (RFC 8489 9.2.4).
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Credentials credentials;
+                lock (gate)
+                {
+                    credentials = new Credentials
+                    {
+                        Username = username,
+                        Realm = realm,
+                        Nonce = nonce,
+                        Key = longTermCredentialKey
+                    };
+                }
+
+                StunBindingMessage.CreateTransactionId(transactionId);
+                if (writeRequest(request, transactionId, credentials, out int requestLength) != TurnAllocationStatus.Success)
+                {
+                    return false;
+                }
+
+                int receivedBytes = await ExchangeAsync(
+                    request.AsMemory(0, requestLength),
+                    transactionId,
+                    response,
+                    cancellationToken).ConfigureAwait(false);
+                if (receivedBytes <= 0)
+                {
+                    return false;
+                }
+
+                ReadOnlySpan<byte> packet = response.AsSpan(0, receivedBytes);
+                if (parseSuccess(packet, transactionId) == TurnAllocationStatus.Success)
+                {
+                    return true;
+                }
+
+                if (TurnAllocationMessage.TryParseChallengeResponse(packet, transactionId, out TurnAllocationChallenge challenge) is
+                    not (TurnAllocationStatus.Unauthorized or TurnAllocationStatus.StaleNonce))
+                {
+                    return false;
+                }
+
+                lock (gate)
+                {
+                    if (!string.Equals(realm, challenge.Realm, StringComparison.Ordinal))
+                    {
+                        realm = challenge.Realm;
+                        longTermCredentialKey = TurnAllocationMessage.CreateLongTermCredentialKey(username, realm, password);
+                    }
+
+                    nonce = challenge.Nonce;
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
         {
             return false;
         }
+        finally
+        {
+            controlGate.Release();
+        }
+    }
 
-        byte[] response = new byte[576];
-        int receivedBytes = await SendReceiveAsync(
-            socket,
-            serverEndPoint,
-            request.AsMemory(0, requestLength),
-            response,
-            timeout,
-            cancellationToken).ConfigureAwait(false);
+    /// <summary>
+    /// Sends a control request with retransmission until a response with the same transaction id
+    /// arrives or the timeout passes. While a ChannelData path is open, responses arrive through
+    /// that path; otherwise the allocation reads the socket itself.
+    /// </summary>
+    private async ValueTask<int> ExchangeAsync(
+        ReadOnlyMemory<byte> request,
+        byte[] transactionId,
+        byte[] response,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        var pending = new PendingControl(transactionId, response);
+        lock (gate)
+        {
+            pendingControl = pending;
+        }
 
-        return receivedBytes > 0 &&
-            parseSuccess(response.AsSpan(0, receivedBytes), transactionId) == TurnAllocationStatus.Success;
+        try
+        {
+            Task<int> received = Volatile.Read(ref openChannelPaths) > 0
+                ? pending.Completion.Task
+                : ReceiveDirectAsync(pending, timeoutSource.Token);
+            TimeSpan retransmission = InitialRetransmissionTimeout;
+            while (true)
+            {
+                _ = await socket.SendToAsync(request, SocketFlags.None, serverEndPoint, timeoutSource.Token).ConfigureAwait(false);
+                Task finished = await Task.WhenAny(received, Task.Delay(retransmission, timeoutSource.Token)).ConfigureAwait(false);
+                if (finished == received)
+                {
+                    return await received.ConfigureAwait(false);
+                }
+
+                timeoutSource.Token.ThrowIfCancellationRequested();
+                retransmission *= 2;
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return 0;
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (ReferenceEquals(pendingControl, pending))
+                {
+                    pendingControl = null;
+                }
+            }
+        }
+    }
+
+    private async Task<int> ReceiveDirectAsync(PendingControl pending, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[576];
+        EndPoint any = new IPEndPoint(
+            serverEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
+            0);
+        while (true)
+        {
+            SocketReceiveFromResult result = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, cancellationToken)
+                .ConfigureAwait(false);
+            if (result.RemoteEndPoint is IPEndPoint source &&
+                source.Address.Equals(serverEndPoint.Address) &&
+                source.Port == serverEndPoint.Port &&
+                pending.TryComplete(buffer.AsSpan(0, result.ReceivedBytes)))
+            {
+                return await pending.Completion.Task.ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void DispatchControlResponse(ReadOnlySpan<byte> datagram)
+    {
+        PendingControl? pending;
+        lock (gate)
+        {
+            pending = pendingControl;
+        }
+
+        pending?.TryComplete(datagram);
+    }
+
+    private sealed class PendingControl(byte[] transactionId, byte[] response)
+    {
+        public TaskCompletionSource<int> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool TryComplete(ReadOnlySpan<byte> datagram)
+        {
+            if (datagram.Length < StunBindingMessage.HeaderLength ||
+                datagram.Length > response.Length ||
+                !datagram.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId) ||
+                Completion.Task.IsCompleted)
+            {
+                return false;
+            }
+
+            datagram.CopyTo(response);
+            return Completion.TrySetResult(datagram.Length);
+        }
     }
 
     private static async ValueTask<int> SendReceiveAsync(

@@ -346,16 +346,17 @@ static void SmokeTurnAllocationControl()
         parsedTransactionId.SequenceEqual(transactionId),
         "TURN Allocate request did not parse.");
     Require(
-        TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        TurnAllocationMessage.TryWriteChallengeResponse(
             response,
             transactionId,
+            TurnRequestKind.Allocate,
             401,
             "example.org",
             "nonce-value",
             out int challengeBytes) == TurnAllocationStatus.Success,
         "TURN Allocate challenge write failed.");
     Require(
-        TurnAllocationMessage.TryParseAllocateChallengeResponse(
+        TurnAllocationMessage.TryParseChallengeResponse(
             response[..challengeBytes],
             transactionId,
             out TurnAllocationChallenge challenge) == TurnAllocationStatus.Unauthorized &&

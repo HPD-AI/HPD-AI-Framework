@@ -243,26 +243,28 @@ public sealed class TurnChannelDataTests
         Span<byte> unauthorized = stackalloc byte[128];
         Span<byte> staleNonce = stackalloc byte[128];
 
-        TurnAllocationStatus unauthorizedWriteStatus = TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        TurnAllocationStatus unauthorizedWriteStatus = TurnAllocationMessage.TryWriteChallengeResponse(
             unauthorized,
             transactionId,
+            TurnRequestKind.Allocate,
             401,
             "example.org",
             "nonce-1",
             out int unauthorizedLength);
-        TurnAllocationStatus unauthorizedParseStatus = TurnAllocationMessage.TryParseAllocateChallengeResponse(
+        TurnAllocationStatus unauthorizedParseStatus = TurnAllocationMessage.TryParseChallengeResponse(
             unauthorized[..unauthorizedLength],
             transactionId,
             out TurnAllocationChallenge unauthorizedChallenge);
 
-        TurnAllocationStatus staleNonceWriteStatus = TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        TurnAllocationStatus staleNonceWriteStatus = TurnAllocationMessage.TryWriteChallengeResponse(
             staleNonce,
             transactionId,
+            TurnRequestKind.Allocate,
             438,
             "example.org",
             "nonce-2",
             out int staleNonceLength);
-        TurnAllocationStatus staleNonceParseStatus = TurnAllocationMessage.TryParseAllocateChallengeResponse(
+        TurnAllocationStatus staleNonceParseStatus = TurnAllocationMessage.TryParseChallengeResponse(
             staleNonce[..staleNonceLength],
             transactionId,
             out TurnAllocationChallenge staleNonceChallenge);
@@ -695,9 +697,10 @@ public sealed class TurnChannelDataTests
             firstTransactionId));
 
         byte[] challenge = new byte[128];
-        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteChallengeResponse(
             challenge,
             firstTransactionId,
+            TurnRequestKind.Allocate,
             401,
             "example.org",
             "nonce-2",
@@ -741,9 +744,10 @@ public sealed class TurnChannelDataTests
             firstTransactionId));
 
         byte[] response = new byte[128];
-        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteChallengeResponse(
             response,
             firstTransactionId,
+            TurnRequestKind.Allocate,
             401,
             "example.org",
             "nonce-3",
@@ -884,9 +888,10 @@ public sealed class TurnChannelDataTests
             firstTransactionId));
 
         byte[] response = new byte[128];
-        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteAllocateChallengeResponse(
+        Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryWriteChallengeResponse(
             response,
             firstTransactionId,
+            TurnRequestKind.Allocate,
             401,
             "example.org",
             "nonce-4",
