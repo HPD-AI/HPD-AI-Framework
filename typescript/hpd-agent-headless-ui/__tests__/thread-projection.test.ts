@@ -351,6 +351,96 @@ describe('createThreadProjection', () => {
     }]);
   });
 
+  it('places a rehydrated user message before the work of the turn it started', () => {
+    // The journal records the turn start before the user message that the turn answers.
+    const events = [{
+      type: EventTypes.THREAD_EXECUTION_STARTED,
+      threadExecutionId: 'run1',
+      agentId: 'agent',
+      startedAt: '2026-01-01T00:00:00.000Z',
+    }, {
+      type: EventTypes.MESSAGE_TURN_STARTED,
+      messageTurnId: 'turn1',
+      conversationId: 'conv1',
+      agentName: 'Agent',
+      timestamp: '2026-01-01T00:00:01.000Z',
+    }, {
+      type: EventTypes.USER_MESSAGE,
+      messageId: 'user-1',
+      text: 'list the files',
+      timestamp: '2026-01-01T00:00:01.000Z',
+    }, {
+      type: EventTypes.TOOL_CALL_START,
+      callId: 'tool1',
+      name: 'Content',
+      messageId: 'a0',
+      eventFlowId: 'turn1',
+    }, {
+      type: EventTypes.TOOL_CALL_RESULT,
+      callId: 'tool1',
+      result: { text: 'contents' },
+      eventFlowId: 'turn1',
+    }, {
+      type: EventTypes.TEXT_MESSAGE_START,
+      messageId: 'a1',
+      role: 'assistant',
+      source: 'AssistantOutput',
+      visibility: 'Transcript',
+      eventFlowId: 'turn1',
+    }, {
+      type: EventTypes.TEXT_DELTA,
+      messageId: 'a1',
+      text: 'done',
+      eventFlowId: 'turn1',
+    }, {
+      type: EventTypes.TEXT_MESSAGE_END,
+      messageId: 'a1',
+      eventFlowId: 'turn1',
+    }, {
+      type: EventTypes.MESSAGE_TURN_FINISHED,
+      messageTurnId: 'turn1',
+      conversationId: 'conv1',
+      agentName: 'Agent',
+      duration: '00:00:01',
+      timestamp: '2026-01-01T00:00:02.000Z',
+    }] satisfies AgentEvent[];
+
+    const projection = createThreadProjection();
+    projection.rehydrate({ events, executions: [], activeExecution: null });
+
+    expect(projection.getSnapshot().timeline.map((item) => item.id))
+      .toEqual(['message:user-1', 'timeline:turn:turn1', 'message:a1']);
+  });
+
+  it('keeps user input sent after the turn has worked after that work', () => {
+    const projection = createThreadProjection();
+    projection.rehydrate({
+      events: [{
+        type: EventTypes.MESSAGE_TURN_STARTED,
+        messageTurnId: 'turn1',
+        conversationId: 'conv1',
+        agentName: 'Agent',
+        timestamp: '2026-01-01T00:00:01.000Z',
+      }, {
+        type: EventTypes.TOOL_CALL_START,
+        callId: 'tool1',
+        name: 'Content',
+        messageId: 'a0',
+        eventFlowId: 'turn1',
+      }, {
+        type: EventTypes.USER_MESSAGE,
+        messageId: 'steer-1',
+        text: 'only markdown files',
+        timestamp: '2026-01-01T00:00:02.000Z',
+      }] satisfies AgentEvent[],
+      executions: [],
+      activeExecution: null,
+    });
+
+    expect(projection.getSnapshot().timeline.map((item) => item.id))
+      .toEqual(['timeline:turn:turn1', 'message:steer-1']);
+  });
+
   it('replaces an optimistic user row with its durable user-message event', () => {
     const projection = createThreadProjection();
 
@@ -492,7 +582,7 @@ describe('createThreadProjection', () => {
       turnId: 'turn1',
     }]);
     expect(snapshot.workGroups[0].parts).toEqual([]);
-    expect(snapshot.timeline.map((item) => item.type)).toEqual(['work', 'message']);
+    expect(snapshot.timeline.map((item) => item.type)).toEqual(['message', 'work']);
 
     projection.project({
       type: EventTypes.TEXT_MESSAGE_START,
@@ -525,7 +615,7 @@ describe('createThreadProjection', () => {
     snapshot = projection.getSnapshot();
     expect(snapshot.transcriptMessages.map((message) => message.content))
       .toEqual(['list files', 'Here are the files.']);
-    expect(snapshot.timeline.map((item) => item.type)).toEqual(['work', 'message', 'message']);
+    expect(snapshot.timeline.map((item) => item.type)).toEqual(['message', 'work', 'message']);
   });
 
   it('projects durable message events live without duplicating runtime deltas', () => {

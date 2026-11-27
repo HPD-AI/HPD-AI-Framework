@@ -1366,6 +1366,14 @@ function upsertTimelineItem(items: ThreadTimelineItem[], item: ThreadTimelineIte
   if (items.some((candidate) => candidate.id === item.id)) {
     return items.map((candidate) => candidate.id === item.id ? item : candidate);
   }
+  // The journal starts a turn before recording the user message it answers, so a user message
+  // that arrives while its turn has no work yet goes ahead of that work. Input sent after the
+  // turn has worked, such as steering, stays after it.
+  if (item.type === 'message' && item.message.role === 'user' && item.turnId) {
+    const work = items.findIndex((candidate) =>
+      candidate.type === 'work' && candidate.turnId === item.turnId && candidate.work.parts.length === 0);
+    if (work >= 0) return [...items.slice(0, work), item, ...items.slice(work)];
+  }
   return [...items, item];
 }
 
