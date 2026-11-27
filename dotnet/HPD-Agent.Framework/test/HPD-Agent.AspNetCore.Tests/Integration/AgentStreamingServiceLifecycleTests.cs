@@ -14,21 +14,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HPD.Agent.AspNetCore.Tests.Integration;
 
 /// <summary>
-/// Re-homed deterministic integration tests for <see cref="AgentStreamingService.SubmitInputAsync"/>
-/// admission/dispatch semantics. These scenarios were originally unit tests in
-/// <c>AgentStreamingServiceTests</c> built through a direct (non-DI) <c>AgentBuilder</c>, which made the
-/// registered agent-event composition order/load dependent and caused the flaky
-/// "configured session store does not own the selected application event codec" failure.
-///
-/// The ASP.NET Core harness registers the composition deterministically through DI
-/// (<c>AddTestApplicationCompositions().AddHPDAgentHost()</c>), so each scenario here drives the real
-/// HTTP input surface (<c>POST /agents/{agentId}/sessions/{sid}/threads/{bid}/inputs</c>) against the
-/// same DI-resolved <see cref="AgentStreamingService"/>.
-///
-/// Scenarios that need a reserved-but-not-yet-running execution (steering/conflict) create that exact
-/// hosting-slot state through the DI-resolved <see cref="SessionManager"/> (the same instance the
-/// streaming service shares), mirroring how the original unit tests reserved an active execution
-/// before submitting. The actual input dispatch under test still runs over HTTP.
+/// Integration tests for <see cref="AgentStreamingService.SubmitInputAsync"/> admission and dispatch,
+/// driven through the HTTP input route (<c>POST /agents/{agentId}/sessions/{sid}/threads/{tid}/inputs</c>)
+/// against the runtime <c>AddHPDAgent</c> registers.
 /// </summary>
 public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebApplicationFactory>
 {

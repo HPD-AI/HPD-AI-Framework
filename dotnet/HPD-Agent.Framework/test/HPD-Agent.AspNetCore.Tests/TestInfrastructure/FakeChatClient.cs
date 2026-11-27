@@ -63,6 +63,22 @@ public sealed class FakeChatClient : IChatClient
         }
     }
 
+    /// <summary>Enqueues a text response the client holds back until <paramref name="release"/> completes.</summary>
+    public void EnqueueGatedTextResponse(Task release, string text)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        lock (_gate)
+        {
+            _queuedResponses.Enqueue(new QueuedResponse
+            {
+                Type = ResponseType.Text,
+                Text = text,
+                FinishReason = "stop",
+                Release = release
+            });
+        }
+    }
+
     /// <summary>
     /// Enqueues a streaming text response (multiple chunks).
     /// Simulates token-by-token streaming.
@@ -162,6 +178,8 @@ public sealed class FakeChatClient : IChatClient
 
         // Simulate small delay
         await Task.Delay(10, cancellationToken);
+        if (response.Release is { } release)
+            await release.WaitAsync(cancellationToken);
 
         return response.Type switch
         {
@@ -194,6 +212,9 @@ public sealed class FakeChatClient : IChatClient
                 };
             }
         }
+
+        if (response.Release is { } release)
+            await release.WaitAsync(cancellationToken);
 
         switch (response.Type)
         {
@@ -329,5 +350,6 @@ public sealed class FakeChatClient : IChatClient
         public string? CallId { get; init; }
         public Dictionary<string, object?>? Arguments { get; init; }
         public string? FinishReason { get; init; }
+        public Task? Release { get; init; }
     }
 }
