@@ -537,10 +537,13 @@ public partial class WhatsAppBot
                     CompleteCardAsync = async (stream, card, token) =>
                         await PostMessageAsync(stream.ThreadId, CardFallbackText.From(card), card, token),
                     HandlePermissionAsync = async (_, agent, req, token) =>
-                        await agent.AnswerRequestAsync(new PermissionResponseEvent(
-                            PermissionId: req.PermissionId,
-                            SourceName: req.SourceName,
-                            ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id), token),
+                        await agent.RunAsync(new RespondInputEvent
+                        {
+                            Response = new PermissionResponseEvent(
+                                PermissionId: req.PermissionId,
+                                SourceName: req.SourceName,
+                                ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id)
+                        }, token),
                 },
                 ct);
         }

@@ -88,6 +88,10 @@ internal sealed class AgentInputHandlingContext
         = (_, _, _, _) => ValueTask.CompletedTask;
     public required Func<AgentInputEvent, UserMessagesInputEvent, ActiveRuntimeInput?, IEventCoordinator, CancellationToken, Task<AgentTurnResult>> RunMessagesAsync { get; init; }
     public required Func<ClientToolOperationOutcomeEvent, bool> TryResolveClientToolOperation { get; init; }
+    public Func<RespondInputEvent, CancellationToken, ValueTask<AgentRespondResult>> RespondAsync { get; init; }
+        = (_, _) => throw new NotSupportedException("This input context does not answer requests.");
+    public Func<CancelInputEvent, CancellationToken, ValueTask<AgentInputDisposition>> CancelAsync { get; init; }
+        = (_, _) => throw new NotSupportedException("This input context does not cancel work.");
 }
 
 internal sealed class AgentInputDispatcher
@@ -224,6 +228,8 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
         yield return Register(AgentInputRoutingClass.SessionControl, new AudioSessionInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
+        yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());
+        yield return Register(AgentInputRoutingClass.ActiveControl, new CancelInputHandler());
     }
 
     private static AgentInputHandlerRegistration Register<TInput>(
@@ -341,6 +347,26 @@ internal sealed class AgentOperationNotificationInputHandler : IAgentInputHandle
             .ConfigureAwait(false);
         return Completed(input, result);
     }
+}
+
+internal sealed class RespondInputHandler : IAgentInputHandler<RespondInputEvent>
+{
+    public async ValueTask<AgentInputResult> HandleAsync(
+        RespondInputEvent input,
+        AgentInputHandlingContext context,
+        CancellationToken cancellationToken) =>
+        new AgentInputResult.Responded(await context.RespondAsync(input, cancellationToken).ConfigureAwait(false));
+}
+
+internal sealed class CancelInputHandler : IAgentInputHandler<CancelInputEvent>
+{
+    public async ValueTask<AgentInputResult> HandleAsync(
+        CancelInputEvent input,
+        AgentInputHandlingContext context,
+        CancellationToken cancellationToken) =>
+        new AgentInputResult.Control(
+            await context.CancelAsync(input, cancellationToken).ConfigureAwait(false),
+            input.ThreadExecutionId);
 }
 
 internal sealed class ClientToolOperationOutcomeInputHandler :

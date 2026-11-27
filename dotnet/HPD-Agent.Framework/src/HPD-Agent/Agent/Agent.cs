@@ -2003,7 +2003,9 @@ public sealed partial class Agent : IAsyncDisposable
             ActiveInput = activeInput,
             ReportErrorAsync = ReportInputMiddlewareErrorAsync,
             RunMessagesAsync = RunMessagesInputAsync,
-            TryResolveClientToolOperation = ResolveClientToolOperation
+            TryResolveClientToolOperation = ResolveClientToolOperation,
+            RespondAsync = RespondToRequestAsync,
+            CancelAsync = CancelTargetAsync
         };
 
     private async ValueTask ReportInputMiddlewareErrorAsync(
@@ -2992,7 +2994,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Routes a response event to the request session matching its request ID.
     /// </summary>
-    public async Task<AgentRespondResult> AnswerRequestAsync(
+    internal async Task<AgentRespondResult> AnswerRequestAsync(
         IAgentResponseEvent response,
         CancellationToken cancellationToken = default)
     {
@@ -3009,7 +3011,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Attempts to route a response event to the request session matching its request ID.
     /// </summary>
-    public async Task<AgentRespondResult> TryAnswerRequestAsync(
+    internal async Task<AgentRespondResult> TryAnswerRequestAsync(
         IAgentResponseEvent response,
         CancellationToken cancellationToken = default)
     {
@@ -3021,6 +3023,43 @@ public sealed partial class Agent : IAsyncDisposable
 
         return await CompleteRequestResponseAsync(response, responseEvent, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async ValueTask<AgentRespondResult> RespondToRequestAsync(
+        RespondInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        if (input.Response is not IAgentResponseEvent response)
+            throw new ArgumentException(
+                $"'{input.Response.GetType().Name}' is not a response event.", nameof(input));
+        return await CompleteRequestResponseAsync(response, input.Response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<AgentInputDisposition> CancelTargetAsync(
+        CancelInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        var hasExecution = !string.IsNullOrWhiteSpace(input.ThreadExecutionId);
+        var hasOperation = !string.IsNullOrWhiteSpace(input.OperationId);
+        if (hasExecution == hasOperation)
+            throw new ArgumentException("CancelInputEvent targets exactly one of ThreadExecutionId or OperationId.", nameof(input));
+
+        if (hasOperation)
+        {
+            await _operationRegistry.RequestCancellationAsync(input.OperationId!, cancellationToken).ConfigureAwait(false);
+            return AgentInputDisposition.Accepted;
+        }
+
+        if (string.IsNullOrWhiteSpace(input.SessionId) || string.IsNullOrWhiteSpace(input.ThreadId))
+            throw new ArgumentException("Cancelling an execution requires its SessionId and ThreadId.", nameof(input));
+        var store = Runtime.SessionStore
+            ?? throw new InvalidOperationException("Cancelling an execution requires the agent's session store.");
+        var result = await ThreadExecutionControllerRegistry.For(store).CancelAsync(
+            new ThreadKey(input.SessionId!, input.ThreadId!),
+            input.ThreadExecutionId!,
+            input.Reason,
+            cancellationToken).ConfigureAwait(false);
+        return result.Disposition;
     }
 
     private async ValueTask<AgentRespondResult> CompleteRequestResponseAsync(
@@ -5299,7 +5338,7 @@ public sealed partial class Agent : IAsyncDisposable
     public IReadOnlyList<AgentOperationSnapshot> ListOperations() => _operationRegistry.Snapshot();
 
     /// <summary>Requests provider cancellation for one operation without conflating it with observation shutdown.</summary>
-    public ValueTask CancelOperationAsync(
+    internal ValueTask CancelOperationAsync(
         string operationId,
         CancellationToken cancellationToken = default) =>
         _operationRegistry.RequestCancellationAsync(operationId, cancellationToken);

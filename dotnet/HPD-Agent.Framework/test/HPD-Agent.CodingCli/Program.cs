@@ -190,8 +190,11 @@ using var permissionSubscription = agent.Subscribe<PermissionRequestEvent>(async
         $"[permission] {label} {request.Action} {request.Reason} Allow once? [y/N]");
     var approved = !Console.IsInputRedirected &&
         string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase);
-    await agent.AnswerRequestAsync(new PermissionResponseEvent(
-        request.PermissionId, request.SourceName, (approved ? allow ?? deny : deny).Id));
+    await agent.RunAsync(new RespondInputEvent
+    {
+        Response = new PermissionResponseEvent(
+            request.PermissionId, request.SourceName, (approved ? allow ?? deny : deny).Id)
+    });
 });
 
 await EnsureSessionAsync(agent, options.SessionId);

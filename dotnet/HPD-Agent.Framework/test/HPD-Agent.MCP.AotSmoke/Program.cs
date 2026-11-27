@@ -102,10 +102,13 @@ try
         using var interaction = agent.Subscribe<PermissionRequestEvent>(async request =>
         {
             handler.RecordInteraction();
-            await agent.AnswerRequestAsync(new PermissionResponseEvent(
-                request.PermissionId,
-                request.SourceName,
-                "allow_once"));
+            await agent.RunAsync(new RespondInputEvent
+            {
+                Response = new PermissionResponseEvent(
+                    request.PermissionId,
+                    request.SourceName,
+                    "allow_once")
+            });
         });
         var sessionId = await agent.CreateSessionAsync();
         var result = await agent.RunAsync("Invoke both MCP declarations.", sessionId);

@@ -362,10 +362,13 @@ public partial class DiscordBot(
                     CompleteTextAsync = UpdateDiscordTextAsync,
                     CompleteCardAsync = CompleteDiscordCardAsync,
                     HandlePermissionAsync = async (_, agent, req, token) =>
-                        await agent.AnswerRequestAsync(new PermissionResponseEvent(
-                            PermissionId: req.PermissionId,
-                            SourceName: req.SourceName,
-                            ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id), token),
+                        await agent.RunAsync(new RespondInputEvent
+                        {
+                            Response = new PermissionResponseEvent(
+                                PermissionId: req.PermissionId,
+                                SourceName: req.SourceName,
+                                ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id)
+                        }, token),
                 },
                 ct);
         }

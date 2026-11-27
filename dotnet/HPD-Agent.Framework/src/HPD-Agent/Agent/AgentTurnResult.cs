@@ -80,6 +80,7 @@ public enum AgentInputDisposition
 [JsonDerivedType(typeof(AgentInputResult.Steered), "steered")]
 [JsonDerivedType(typeof(AgentInputResult.Control), "control")]
 [JsonDerivedType(typeof(AgentInputResult.AudioSession), "audioSession")]
+[JsonDerivedType(typeof(AgentInputResult.Responded), "responded")]
 public abstract record AgentInputResult
 {
     private AgentInputResult() { }
@@ -99,6 +100,9 @@ public abstract record AgentInputResult
 
     /// <summary>One exact Audio-session command reached a closed terminal result.</summary>
     public sealed record AudioSession(AudioSessionInputResult Result) : AgentInputResult;
+
+    /// <summary>The outcome of a <see cref="RespondInputEvent"/>.</summary>
+    public sealed record Responded(AgentRespondResult Result) : AgentInputResult;
 }
 
 /// <summary>Internal receipt for one tracked runtime submission.</summary>

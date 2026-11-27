@@ -134,7 +134,7 @@ public sealed class TeamsBot(
         var sourceName = ReadValue("sourceName");
         if (string.IsNullOrWhiteSpace(choiceId) || string.IsNullOrWhiteSpace(sourceName)) return;
         var agent = await _agentManager.GetOrBuildAgentAsync(_config.ResolveAgentId(), ct);
-        await agent.TryAnswerRequestAsync(new PermissionResponseEvent(permissionId, sourceName, choiceId), ct);
+        await agent.RunAsync(new RespondInputEvent { Response = new PermissionResponseEvent(permissionId, sourceName, choiceId) }, ct);
 
         string? ReadValue(string name) => values.GetValueOrDefault(name)
             ?? values.GetValueOrDefault("action.data." + name) ?? values.GetValueOrDefault("data." + name);

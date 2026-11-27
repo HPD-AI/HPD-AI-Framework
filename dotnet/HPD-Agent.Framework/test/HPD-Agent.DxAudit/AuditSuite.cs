@@ -1154,8 +1154,8 @@ internal static class AuditSuite
                 (Func<PermissionRequestEvent, ValueTask>)(async request =>
                 {
                     Interlocked.Increment(ref requests);
-                    _ = await agent.AnswerRequestAsync(
-                        request.Answer(approve),
+                    _ = await agent.RunAsync(
+                        new RespondInputEvent { Response = request.Answer(approve) },
                         cancellationToken);
                 }));
 

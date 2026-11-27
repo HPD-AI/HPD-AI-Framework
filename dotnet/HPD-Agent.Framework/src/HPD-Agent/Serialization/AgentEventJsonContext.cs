@@ -197,6 +197,7 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(AgentInputResult.Steered))]
 [JsonSerializable(typeof(AgentInputResult.Control))]
 [JsonSerializable(typeof(AgentInputResult.AudioSession))]
+[JsonSerializable(typeof(AgentInputResult.Responded))]
 [JsonSerializable(typeof(AudioSessionInputResult))]
 [JsonSerializable(typeof(UserMessagesInputEvent))]
 [JsonSerializable(typeof(AudioSessionInputEvent))]

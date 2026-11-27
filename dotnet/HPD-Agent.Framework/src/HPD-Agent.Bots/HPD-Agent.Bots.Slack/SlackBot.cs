@@ -617,7 +617,7 @@ public partial class SlackBot(
             SlackBotJsonContext.Default.PermissionResponseEvent); }
         catch (System.Text.Json.JsonException) { return; }
         if (response?.PermissionId == permissionId)
-            await agent.AnswerRequestAsync(response);
+            await agent.RunAsync(new RespondInputEvent { Response = response });
     }
 
     private static bool IsPermissionAction(string actionId) =>

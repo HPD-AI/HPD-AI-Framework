@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1611,
-  "MethodCount": 6241,
-  "ConstructorCount": 1049,
-  "PropertyCount": 5626,
+  "TypeCount": 1614,
+  "MethodCount": 6257,
+  "ConstructorCount": 1052,
+  "PropertyCount": 5632,
   "FieldCount": 1185,
   "EventCount": 1,
-  "Fingerprint": "ac0702d893a1806660a3f782def298bff65ff7f50811535e33cf2b409c24816b",
+  "Fingerprint": "a0ebf72a79ad33c583b8a134a1410b30ac01c409b9ecd6db21afd7c7814a1ef4",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -784,8 +784,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task RestoreThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentInputResult\u003E RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentRespondResult\u003E AnswerRequestAsync(System.String[]HPD.Agent.IAgentResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentRespondResult\u003E TryAnswerRequestAsync(System.String[]HPD.Agent.IAgentResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunAsync(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? subAgentRunConfigs = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -796,7 +794,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask CancelOperationAsync(System.String[]System.String operationId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RunAsync\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]TEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SupplyOperationInputAsync(System.String[]System.String operationId,System.String[]HPD.Agent.AgentOperationInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -2009,6 +2006,7 @@
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession),\u0022audioSession\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted),\u0022completed\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl),\u0022control\u0022)]",
+        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BResponded),\u0022responded\u0022)]",
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.AgentInputResult\u002BSteered),\u0022steered\u0022)]",
         "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022type\u0022)]"
       ],
@@ -2104,6 +2102,32 @@
       "Properties": [
         "System.String[]HPD.Agent.AgentInputDisposition Disposition { get; init; }",
         "System.String[]System.String? ThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentInputResult\u002BResponded",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentInputResult",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u002BResponded\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentInputResult\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.AgentRespondResult Result)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult\u002BResponded? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.AgentRespondResult Result)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputResult? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentInputResult\u002BResponded \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentRespondResult Result { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -9486,6 +9510,32 @@
       ],
       "Properties": [
         "System.String[]System.Int32 Depth { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.CancelInputEvent",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentInputEvent",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.CancelInputEvent\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.CancelInputEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.CancelInputEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String? OperationId { get; init; }",
+        "System.String[]System.String? Reason { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -29192,6 +29242,31 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.RespondInputEvent",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentInputEvent",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentInputEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.RespondInputEvent\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RespondInputEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentInputEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.RespondInputEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentEvent Response { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.RetryExclusionConfig",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -30755,6 +30830,7 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BAudioSession))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BCompleted))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BControl))]",
+        "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BResponded))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentInputResult\u002BSteered))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessagePersistence))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AgentMessageSource))]",
@@ -31012,6 +31088,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BResponded\u003E Responded { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BSteered\u003E Steered { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u003E AgentInputResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationMode\u003E AgentInvocationMode { get; }",
@@ -38991,6 +39068,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BAudioSession\u003E AudioSession { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BCompleted\u003E Completed { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BControl\u003E Control { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BResponded\u003E Responded { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u002BSteered\u003E Steered { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInputResult\u003E AgentInputResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AgentInvocationMode\u003E AgentInvocationMode { get; }",
