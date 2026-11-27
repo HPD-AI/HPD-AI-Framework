@@ -284,7 +284,6 @@ public sealed class SubAgentForkPolicyMatrixTests
             CreationContext = SubAgentCreationContext.Fresh,
             CreationInvocationId = invocationId,
             ParentToolCallId = toolCallId,
-            ExecutionPolicy = SubAgentTestPolicies.Default,
             CreatedAt = DateTimeOffset.UtcNow
         };
 

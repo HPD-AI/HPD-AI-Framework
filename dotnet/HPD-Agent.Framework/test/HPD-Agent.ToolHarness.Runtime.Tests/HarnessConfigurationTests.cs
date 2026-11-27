@@ -150,7 +150,7 @@ public sealed class HarnessConfigurationTests
     }
 
     [Fact]
-    public async Task DirectChildOverride_SurvivesPolicyTransport_AndBindsAgainstChildCatalog()
+    public async Task DirectChildOverride_SurvivesCapture_AndBindsAgainstChildCatalog()
     {
         await using var child = await Builder()
             .WithToolHarness<ConfiguredHarness>(options => options.Configure(
@@ -161,31 +161,15 @@ public sealed class HarnessConfigurationTests
             new HarnessTestSettingsOverrides { MaxItems = 5 });
 
         var captured = AgentRunConfigSnapshot.Capture(original, ProviderComposition.Create([]))!;
-        var policy = SubAgentExecutionPolicy.Create(
-            captured,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "child" } },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation());
         original.Harnesses.Clear();
 
-        var restored = JsonSerializer.Deserialize(
-            JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy),
-            AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-        restored.Validate();
-        var childRun = AgentRunConfigSnapshot.Capture(
-            restored.InitialRunConfig, child.ProviderComposition)!;
-        childRun.HarnessOverrideLayers =
-            AgentRunConfigSnapshot.CloneHarnessOverrideLayers(restored.HarnessOverrideLayers);
+        var childRun = AgentRunConfigSnapshot.Capture((AgentRunConfig)captured, child.ProviderComposition)!;
 
         Assert.Equal("5:library", await Invoke(child, child.CaptureRunConfig(childRun)));
     }
 
     [Fact]
-    public async Task DescendantDefaults_ComposeBeforeMoreSpecificOverride_AndKeepIsolatedSnapshots()
+    public async Task DescendantDefaults_SurviveTransport_AndKeepIsolatedSnapshots()
     {
         await using var child = await Builder()
             .WithToolHarness<ConfiguredHarness>(options => options.Configure(
@@ -194,20 +178,8 @@ public sealed class HarnessConfigurationTests
         var defaults = new SubAgentRunDefaults();
         defaults.Harnesses.For<ConfiguredHarness>().Override(
             new HarnessTestSettingsOverrides { MaxItems = 3 });
-        var policy = SubAgentExecutionPolicy.Create(
-            null,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "child" } },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation(),
-            defaults);
-        var specific = new SubAgentRunConfig();
-        specific.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 4 });
-        var merged = SubAgentRuntime.ResolveContinuationDescendantRunConfig(specific, policy)!;
+        var merged = SubAgentRuntime.CreateDescendantRunConfig(
+            new SubAgentRunConfig { DescendantDefaults = defaults })!;
 
         var codec = new AgentInputCodec(ProviderComposition.Create([]));
         var input = new UserMessagesInputEvent
@@ -219,54 +191,11 @@ public sealed class HarnessConfigurationTests
         };
         var serialized = codec.Serialize(input);
         defaults.Harnesses.Clear();
-        specific.Harnesses.Clear();
         var transported = Assert.Single(codec.Deserialize(serialized).SubAgentRunConfigs!);
         var childRun = AgentRunConfigSnapshot.Capture(
             transported, child.ProviderComposition)!;
 
-        Assert.Single(transported.HarnessOverrideLayers!);
-        Assert.Equal("4:library", await Invoke(child, child.CaptureRunConfig(childRun)));
-    }
-
-    [Fact]
-    public async Task DurablePolicy_FingerprintsAndRoundTripsInheritedHarnessLayers()
-    {
-        await using var child = await Builder()
-            .WithToolHarness<ConfiguredHarness>(options => options.Configure(
-                new HarnessTestSettings { MaxItems = 20 }))
-            .BuildAsync();
-        var defaults = new AgentRunConfig();
-        defaults.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 3 });
-        var current = new AgentRunConfig();
-        current.Harnesses.For<ConfiguredHarness>().Override(
-            new HarnessTestSettingsOverrides { MaxItems = 4 });
-        var clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "child" } };
-        var sources = new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-        {
-            [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-        };
-        var withoutLayer = SubAgentExecutionPolicy.Create(
-            current, clients, sources, new AgentSecurityRunConfig(), new NoSubAgentClientPropagation());
-        var policy = SubAgentExecutionPolicy.Create(
-            current,
-            clients,
-            sources,
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation(),
-            harnessOverrideLayers: [defaults.Harnesses]);
-        var restored = JsonSerializer.Deserialize(
-            JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy),
-            AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-        restored.Validate();
-        var childRun = AgentRunConfigSnapshot.Capture(
-            restored.InitialRunConfig, child.ProviderComposition)!;
-        childRun.HarnessOverrideLayers =
-            AgentRunConfigSnapshot.CloneHarnessOverrideLayers(restored.HarnessOverrideLayers);
-
-        Assert.NotEqual(withoutLayer.Fingerprint, policy.Fingerprint);
-        Assert.Single(restored.HarnessOverrideLayers!);
-        Assert.Equal("4:library", await Invoke(child, child.CaptureRunConfig(childRun)));
+        Assert.Equal("3:library", await Invoke(child, child.CaptureRunConfig(childRun)));
     }
 
     [Fact]
@@ -280,20 +209,12 @@ public sealed class HarnessConfigurationTests
 
         var childSnapshot = AgentRunConfigSnapshot.Capture(
             childRun, ProviderComposition.Create([]))!;
-        var policy = SubAgentExecutionPolicy.Create(
-            null,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "child" } },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation(),
-            defaults);
+        var descendant = SubAgentRuntime.CreateDescendantRunConfig(
+            new SubAgentRunConfig { DescendantDefaults = defaults })!;
 
         Assert.NotEmpty(parentRun.Harnesses);
         Assert.Empty(childSnapshot.Harnesses);
-        Assert.Empty(SubAgentRuntime.CreateDescendantRunConfig(policy)!.Harnesses);
+        Assert.Empty(descendant.Harnesses);
     }
 
     [Fact]

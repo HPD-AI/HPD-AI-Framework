@@ -463,6 +463,11 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         foreach (var entry in registry.Entries.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
         {
             var child = (entry as SubAgentAvailableChild)?.Child;
+            // The listed model is the child's current definition, falling back to the runtime's client.
+            var chat = child is null
+                ? null
+                : (await _agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
+                    ?.Config.Clients.Chat ?? _agent.Config?.Clients.Chat;
             var descriptor = child?.ChildThread is { } route
                 ? await store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
                 : null;
@@ -471,8 +476,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
                 child is null ? null : (await SubAgentActivityReader.ReadAsync(store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
                 (entry as SubAgentChildTombstone)?.Reason,
-                child?.ExecutionPolicy.LockedClients.Chat?.Provider?.Key,
-                child?.ExecutionPolicy.LockedClients.Chat?.ModelName));
+                chat?.Provider?.Key,
+                chat?.ModelName));
         }
         return results;
     }

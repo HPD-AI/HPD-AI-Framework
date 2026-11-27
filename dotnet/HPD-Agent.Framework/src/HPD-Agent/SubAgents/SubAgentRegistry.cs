@@ -65,8 +65,6 @@ public sealed record SubAgentChildReference
     public required string CreationInvocationId { get; init; }
     /// <summary>Gets the parent tool-call idempotency key.</summary>
     public required string ParentToolCallId { get; init; }
-    /// <summary>Gets the complete durable child execution policy.</summary>
-    public required SubAgentExecutionPolicy ExecutionPolicy { get; init; }
     /// <summary>Gets the durable creation time.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 }
@@ -85,7 +83,7 @@ public abstract record SubAgentRegistryEntry
     public abstract SubAgentChildAvailability Availability { get; init; }
 }
 
-/// <summary>Executable registry entry containing the complete durable child authority.</summary>
+/// <summary>Executable registry entry containing the durable child identity and route.</summary>
 public sealed record SubAgentAvailableChild : SubAgentRegistryEntry
 {
     /// <summary>Gets the complete executable child reference.</summary>
@@ -115,8 +113,6 @@ public sealed record SubAgentChildTombstone : SubAgentRegistryEntry
     public required string Reason { get; init; }
     /// <summary>Gets the original durable child creation time for presentation.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
-    /// <summary>Gets the optional safe policy correlation without executable policy contents.</summary>
-    public string? ExecutionPolicyFingerprint { get; init; }
 }
 
 /// <summary>Immutable projection of a parent thread's child registry at one journal cursor.</summary>
@@ -470,7 +466,6 @@ internal sealed class SubAgentChildRegistry
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(child);
-        child.ExecutionPolicy.Validate();
         // The parent journal is also advanced by the active agent turn. Yield between
         // optimistic retries so registration can acquire a gap instead of repeatedly
         // racing the same publisher continuation.
@@ -519,15 +514,12 @@ internal sealed class SubAgentChildRegistry
                 entries.Clear();
                 foreach (var entry in seed.Entries)
                 {
-                    if (entry is SubAgentAvailableChild available)
-                        available.Child.ExecutionPolicy.Validate();
-                    else if (entry is SubAgentChildTombstone { Availability: SubAgentChildAvailability.Available })
+                    if (entry is SubAgentChildTombstone { Availability: SubAgentChildAvailability.Available })
                         throw new InvalidOperationException("subagent_registry_entry_invalid");
                     entries[entry.LocalId] = entry;
                 }
                 break;
             case SubAgentChildRegisteredEvent registered:
-                registered.Child.ExecutionPolicy.Validate();
                 entries[registered.Child.LocalId] = new SubAgentAvailableChild { Child = registered.Child };
                 break;
             case SubAgentChildDetachedEvent detached when entries.TryGetValue(detached.LocalId, out var detachedEntry):
@@ -539,10 +531,7 @@ internal sealed class SubAgentChildRegistry
                     Reason = detached.Reason,
                     CreatedAt = detachedEntry is SubAgentAvailableChild detachedAvailable
                         ? detachedAvailable.Child.CreatedAt
-                        : ((SubAgentChildTombstone)detachedEntry).CreatedAt,
-                    ExecutionPolicyFingerprint = detachedEntry is SubAgentAvailableChild detachedExecutable
-                        ? detachedExecutable.Child.ExecutionPolicy.Fingerprint
-                        : (detachedEntry as SubAgentChildTombstone)?.ExecutionPolicyFingerprint
+                        : ((SubAgentChildTombstone)detachedEntry).CreatedAt
                 };
                 break;
             case SubAgentChildRemappedEvent remapped when entries.TryGetValue(remapped.LocalId, out var remapEntry) &&
@@ -563,10 +552,7 @@ internal sealed class SubAgentChildRegistry
                     Reason = unavailable.Reason,
                     CreatedAt = unavailableEntry is SubAgentAvailableChild unavailableAvailable
                         ? unavailableAvailable.Child.CreatedAt
-                        : ((SubAgentChildTombstone)unavailableEntry).CreatedAt,
-                    ExecutionPolicyFingerprint = unavailableEntry is SubAgentAvailableChild executable
-                        ? executable.Child.ExecutionPolicy.Fingerprint
-                        : (unavailableEntry as SubAgentChildTombstone)?.ExecutionPolicyFingerprint
+                        : ((SubAgentChildTombstone)unavailableEntry).CreatedAt
                 };
                 break;
         }

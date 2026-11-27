@@ -8559,8 +8559,7 @@ public sealed partial class Agent : IAsyncDisposable
                     RoleName = child.RoleName,
                     Availability = SubAgentChildAvailability.Detached,
                     Reason = "This subagent was not carried into the current conversation branch. Start a new role action to continue independently.",
-                    CreatedAt = child.CreatedAt,
-                    ExecutionPolicyFingerprint = child.ExecutionPolicy.Fingerprint
+                    CreatedAt = child.CreatedAt
                 };
             }
             else

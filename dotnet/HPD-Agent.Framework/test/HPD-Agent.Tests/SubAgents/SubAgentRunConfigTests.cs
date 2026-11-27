@@ -54,208 +54,7 @@ public sealed partial class SubAgentRunConfigTests
     }
 
     [Fact]
-    public void DurablePolicyFingerprintIncludesInitialRunConfiguration()
-    {
-        var chat = new ChatClientConfig
-        {
-            Provider = new ProviderReference { Key = "test" },
-            ModelName = "child-model"
-        };
-        var first = SubAgentExecutionPolicy.Create(
-            new AgentRunConfig { SystemInstructions = new() { Append = "first" } },
-            new AgentClientsConfig { Chat = chat },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation());
-        var second = SubAgentExecutionPolicy.Create(
-            new AgentRunConfig { SystemInstructions = new() { Append = "second" } },
-            new AgentClientsConfig { Chat = chat },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation());
-
-        Assert.NotEqual(first.Fingerprint, second.Fingerprint);
-    }
-
-    [Fact]
-    public void DurablePolicyFingerprintIncludesToolOutputPolicy()
-    {
-        var chat = new ChatClientConfig
-        {
-            Provider = new ProviderReference { Key = "test" },
-            ModelName = "child-model"
-        };
-        SubAgentExecutionPolicy Create(bool enabled) => SubAgentExecutionPolicy.Create(
-            new AgentRunConfig
-            {
-                ToolOutputs = new ToolOutputRunPolicy
-                {
-                    Enabled = enabled,
-                    RetrievalLimits = new ContentRetrievalLimits { MaxReadCallsPerTurn = 3 }
-                }
-            },
-            new AgentClientsConfig { Chat = chat },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation());
-
-        Assert.NotEqual(Create(true).Fingerprint, Create(false).Fingerprint);
-    }
-
-    [Fact]
-    public void DurablePolicyRejectsRuntimeOnlyInitialConfiguration()
-    {
-        var run = new AgentRunConfig
-        {
-            Streaming = new StreamingRunConfig { Callback = _ => Task.CompletedTask }
-        };
-        var chat = new ChatClientConfig
-        {
-            Provider = new ProviderReference { Key = "test" },
-            ModelName = "child-model"
-        };
-
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            SubAgentExecutionPolicy.Create(
-                run,
-                new AgentClientsConfig { Chat = chat },
-                new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun },
-                new AgentSecurityRunConfig(),
-                new NoSubAgentClientPropagation()));
-
-        Assert.Equal("subagent_run_config_not_portable", error.Message);
-    }
-
-    [Fact]
-    public void DurablePolicyFingerprintIncludesAuthenticationAndAuthority()
-    {
-        SubAgentExecutionPolicy Create(string accountId, AgentApprovalPolicy approval)
-        {
-            var clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
-                {
-                    Provider = new ProviderReference
-                    {
-                        Key = "openai",
-                        Authentication = new OAuthProviderAuthentication { AccountId = accountId }
-                    },
-                    ModelName = "child-model"
-                }
-            };
-            return SubAgentExecutionPolicy.Create(
-                null,
-                clients,
-                new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-                {
-                    [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-                },
-                new AgentSecurityRunConfig { Approval = approval },
-                new NoSubAgentClientPropagation());
-        }
-
-        var baseline = Create("personal", AgentApprovalPolicy.ReviewProtectedActions);
-
-        Assert.NotEqual(baseline.Fingerprint,
-            Create("work", AgentApprovalPolicy.ReviewProtectedActions).Fingerprint);
-        Assert.NotEqual(baseline.Fingerprint,
-            Create("personal", AgentApprovalPolicy.AutoApprove).Fingerprint);
-    }
-
-    [Fact]
-    public void LockedSelectionAllowsPerTurnOptionsButRejectsSelectionChangesAndUnavailableFamilies()
-    {
-        var policy = SubAgentExecutionPolicy.Create(
-            null,
-            new AgentClientsConfig
-            {
-                Transport = AgentModelTransportMode.Chat,
-                Chat = new ChatClientConfig
-                {
-                    Provider = new ProviderReference { Key = "test" },
-                    ModelName = "locked-model"
-                }
-            },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation());
-
-        var applied = policy.ApplyLockedSelections(new AgentClientsConfig
-        {
-            Chat = new ChatClientConfig { Temperature = 0.25, MaxOutputTokens = 512 }
-        });
-        Assert.Equal("locked-model", applied.Chat!.ModelName);
-        Assert.Equal(0.25, applied.Chat.Temperature);
-        Assert.Equal(512, applied.Chat.MaxOutputTokens);
-        Assert.False(applied.Chat.AuthenticationIsInherited);
-
-        Assert.Throws<InvalidOperationException>(() => policy.ApplyLockedSelections(new AgentClientsConfig
-        {
-            Chat = new ChatClientConfig { ModelName = "different" }
-        }));
-        Assert.Throws<InvalidOperationException>(() => policy.ApplyLockedSelections(new AgentClientsConfig
-        {
-            Embeddings = new EmbeddingsClientConfig { ModelName = "new-family" }
-        }));
-    }
-
-    [Fact]
-    public void ProviderPayloadsSurviveDurablePolicyAndHydrateAtExecution()
-    {
-        var composition = ProviderPayloadComposition.Create();
-        var chat = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "test",
-                Backend = "default",
-                Authentication = new ApiKeyProviderAuthentication { SecretKey = "test:ApiKey" }
-            },
-            ModelName = "payload-model",
-            ProviderConfig = new TestPayload { Value = "payload-marker" }
-        };
-        var policy = SubAgentExecutionPolicy.Create(
-            new AgentRunConfig { Clients = new AgentClientsConfig { Chat = chat } },
-            new AgentClientsConfig { Chat = chat },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new NoSubAgentClientPropagation(),
-            composition: composition);
-
-        Assert.Equal(
-            "payload-marker",
-            Assert.IsType<TestPayload>(policy.LockedClients.Chat!.ProviderConfig).Value);
-        Assert.Contains("\"providerConfig\"", policy.PortableLockedClients, StringComparison.Ordinal);
-
-        var durableJson = JsonSerializer.Serialize(
-            policy,
-            AgentEventJsonContext.Default.SubAgentExecutionPolicy);
-        var restored = JsonSerializer.Deserialize(
-            durableJson,
-            AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-        restored.Validate();
-
-        var hydrated = restored.Hydrate(composition);
-        Assert.Equal(
-            "payload-marker",
-            Assert.IsType<TestPayload>(hydrated.LockedClients.Chat!.ProviderConfig).Value);
-        Assert.Equal(
-            "payload-marker",
-            Assert.IsType<TestPayload>(
-                hydrated.InitialRunConfig!.Clients.Chat!.ProviderConfig).Value);
-    }
-
-    [Fact]
-    public async Task ChildAdmissionAcceptsPortableProviderPayload()
+    public async Task ChildRunInheritsTheParentClientWithItsProviderPayloadInMemory()
     {
         var composition = ProviderPayloadComposition.Create();
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
@@ -330,15 +129,12 @@ public sealed partial class SubAgentRunConfigTests
             "Does work.",
             new AgentConfig { Name = "worker" });
 
-        var policy = SubAgentRuntime.ResolveExecutionPolicy(
-            definition, CapabilityId.Create("test:worker"), context);
+        var clients = SubAgentRuntime.ResolveChildClients(
+            ((SuppliedAgentConfiguration)definition.Configuration).Config, null, context);
 
-        Assert.Equal(
-            "payload-marker",
-            Assert.IsType<TestPayload>(policy.LockedClients.Chat!.ProviderConfig).Value);
-        Assert.Contains("\"providerConfig\"", policy.PortableLockedClients, StringComparison.Ordinal);
-        Assert.True(policy.ApplyLockedSelections(new AgentClientsConfig())
-            .Chat!.AuthenticationIsInherited);
+        Assert.Equal("payload-model", clients.Chat!.ModelName);
+        Assert.Equal("payload-marker", Assert.IsType<TestPayload>(clients.Chat.ProviderConfig).Value);
+        Assert.True(clients.Chat.AuthenticationIsInherited);
     }
 
     [Fact]
@@ -424,71 +220,43 @@ public sealed partial class SubAgentRunConfigTests
         var outer = new SubAgentClientPropagationScope
         {
             Client = new ChatClientConfig { ModelName = "outer" },
-            Remaining = new RemainingSubAgentClientPropagation(2),
-            Source = SubAgentClientSelectionSource.InputSubAgentRun
+            Remaining = SubAgentClientPropagation.ThroughDepth(3)
         };
         var nearer = new SubAgentClientPropagationScope
         {
             Client = new ChatClientConfig { ModelName = "nearer" },
-            Remaining = new RemainingSubAgentClientPropagation(1),
-            Source = SubAgentClientSelectionSource.InputSubAgentRun
+            Remaining = SubAgentClientPropagation.ThroughDepth(2)
         };
-        var policy = SubAgentExecutionPolicy.Create(
-            null,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "current" } },
-            new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-            {
-                [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-            },
-            new AgentSecurityRunConfig(),
-            new RemainingSubAgentClientPropagation(1),
-            propagationScopes: [outer, nearer]);
+        var childRun = new SubAgentRunConfig
+        {
+            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "nearer" } },
+            PropagationScopes = [outer, nearer]
+        };
 
-        var descendant = SubAgentRuntime.CreateDescendantRunConfig(policy)!;
+        var descendant = SubAgentRuntime.CreateDescendantRunConfig(childRun)!;
         Assert.Equal("nearer", descendant.Clients.Chat!.ModelName);
         Assert.Equal(2, descendant.PropagationScopes.Count);
 
         var afterNearerExpires = SubAgentRuntime.AdvancePropagationScopes(descendant.PropagationScopes);
         Assert.Equal("outer", Assert.Single(afterNearerExpires).Client.ModelName);
-        Assert.Equal(1, Assert.IsType<RemainingSubAgentClientPropagation>(
-            afterNearerExpires[0].Remaining).RemainingDepth);
+        Assert.IsType<DirectSubAgentClientPropagation>(afterNearerExpires[0].Remaining);
         Assert.Empty(SubAgentRuntime.AdvancePropagationScopes(afterNearerExpires));
     }
 
     [Fact]
-    public void ExecutionFingerprintIncludesTargetIdentityAndPropagationScopes()
+    public void ExplicitChatPropagatesFromTheCurrentRunConfiguration()
     {
-        var identity = new SubAgentDeclarationIdentity
+        var childRun = new SubAgentRunConfig
         {
-            OwnerHarnessIdentity = "assembly:Harness",
-            MemberName = "Worker"
+            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "forced" } },
+            ClientPropagation = SubAgentClientPropagation.ThroughDepth(2)
         };
-        var scope = new SubAgentClientPropagationScope
-        {
-            Client = new ChatClientConfig { ModelName = "forced" },
-            Remaining = new RemainingSubAgentClientPropagation(2),
-            Source = SubAgentClientSelectionSource.InputSubAgentRun
-        };
-        SubAgentExecutionPolicy Create(SubAgentTarget target, bool includeScope) =>
-            SubAgentExecutionPolicy.Create(
-                null,
-                new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "current" } },
-                new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-                {
-                    [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-                },
-                new AgentSecurityRunConfig(),
-                new NoSubAgentClientPropagation(),
-                target: target,
-                resolvedDeclarationIdentity: identity,
-                propagationScopes: includeScope ? [scope] : []);
 
-        Assert.NotEqual(
-            Create(SubAgentTarget.All, false).Fingerprint,
-            Create(SubAgentTarget.Agent("coding/worker"), false).Fingerprint);
-        Assert.NotEqual(
-            Create(SubAgentTarget.All, false).Fingerprint,
-            Create(SubAgentTarget.All, true).Fingerprint);
+        var descendant = SubAgentRuntime.CreateDescendantRunConfig(childRun)!;
+
+        Assert.Equal("forced", descendant.Clients.Chat!.ModelName);
+        Assert.IsType<DirectSubAgentClientPropagation>(Assert.Single(descendant.PropagationScopes).Remaining);
+        Assert.Null(SubAgentRuntime.CreateDescendantRunConfig(new SubAgentRunConfig()));
     }
 
     private static string TestHarnessWorkerIdentity =>

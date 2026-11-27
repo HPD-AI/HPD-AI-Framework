@@ -112,7 +112,6 @@ public sealed class SubAgentToolHarnessVisibilityTests
             CreationContext = SubAgentCreationContext.Fresh,
             CreationInvocationId = "creation",
             ParentToolCallId = "call",
-            ExecutionPolicy = SubAgentTestPolicies.Default,
             CreatedAt = DateTimeOffset.UtcNow
         });
         var research = CreateDescriptor("researcher", "ResearchHarness", requiresActivation: true);

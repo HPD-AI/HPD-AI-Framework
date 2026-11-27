@@ -69,6 +69,11 @@ public sealed class AgentThreadService : IAgentThreadService
         foreach (var entry in entries)
         {
             var child = (entry as SubAgentAvailableChild)?.Child;
+            // The listed model is the child's current definition, falling back to the runtime's client.
+            var chat = child is null
+                ? null
+                : (await _host.Agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
+                    ?.Config.Clients.Chat ?? _host.Agent.Config?.Clients.Chat;
             var descriptor = child?.ChildThread is { } route
                 ? await _host.Store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
                 : null;
@@ -77,8 +82,8 @@ public sealed class AgentThreadService : IAgentThreadService
                 child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
                 child is null ? null : (await _host.Agent.Executions.GetActivityAsync(child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
                 (entry as SubAgentChildTombstone)?.Reason,
-                child?.ExecutionPolicy.LockedClients.Chat?.Provider?.Key,
-                child?.ExecutionPolicy.LockedClients.Chat?.ModelName));
+                chat?.Provider?.Key,
+                chat?.ModelName));
         }
         return AgentServiceResult<IReadOnlyList<SubAgentDto>>.Success(results);
     }

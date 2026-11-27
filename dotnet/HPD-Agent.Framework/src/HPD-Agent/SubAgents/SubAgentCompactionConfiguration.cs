@@ -10,7 +10,7 @@ internal static class SubAgentCompactionConfiguration
             string.IsNullOrWhiteSpace(client.Provider?.Key) || string.IsNullOrWhiteSpace(client.ModelName))
             throw new AgentRunConfigurationException("subagent_summarizer_required", "Compaction.Summarizer",
                 "Subagent summarization requires an explicit summarizer provider and model.");
-        if (SubAgentExecutionPolicy.HasRuntimeOverride(client) || SubAgentExecutionPolicy.HasProviderPayload(client))
+        if (SubAgentClientSelections.HasRuntimeOverride(client) || SubAgentClientSelections.HasProviderPayload(client))
             throw new InvalidOperationException("subagent_summarizer_not_portable");
     }
 }

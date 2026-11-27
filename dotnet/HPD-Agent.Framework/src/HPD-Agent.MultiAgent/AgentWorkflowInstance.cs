@@ -126,7 +126,7 @@ internal sealed class ConfigAgentFactory : AgentFactory
         for (var index = 0; index < _config.ProviderProfiles.Count; index++)
         {
             var profile = _config.ProviderProfiles[index];
-            var clients = SubAgentExecutionPolicy.CloneClients(profile.Clients);
+            var clients = SubAgentClientSelections.CloneClients(profile.Clients);
             foreach (var family in Enum.GetValues<HPD.Agent.Providers.ProviderClientFamily>())
                 if (clients.GetFamilyConfig(family) is { } familyConfig && familyConfig.Provider is null)
                     familyConfig.Provider = new HPD.Agent.Providers.ProviderReference { Key = profile.ProviderKey };

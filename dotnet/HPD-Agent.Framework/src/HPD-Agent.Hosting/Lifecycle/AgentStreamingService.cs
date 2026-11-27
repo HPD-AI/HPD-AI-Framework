@@ -152,8 +152,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 DateTimeOffset.UtcNow));
         }
         catch (InvalidOperationException exception) when (exception.Message is
-            "subagent_unknown" or "subagent_route_mismatch" or "subagent_controller_grant_required" or
-            "subagent_locked_client_override_forbidden")
+            "subagent_unknown" or "subagent_route_mismatch" or "subagent_controller_grant_required")
         {
             return AgentServiceResult<InputSubmissionDto>.Validation(exception.Message, exception.Message);
         }

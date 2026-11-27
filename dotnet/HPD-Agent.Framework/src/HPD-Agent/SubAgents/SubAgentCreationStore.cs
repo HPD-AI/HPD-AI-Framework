@@ -21,8 +21,9 @@ public sealed record SubAgentCreationRequest
     public ThreadJournalCursor? ContextSourceCursor { get; init; }
     /// <summary>Gets a stable fingerprint of the initial semantic input.</summary>
     public required string InputFingerprint { get; init; }
-    /// <summary>Gets the complete resolved durable execution policy.</summary>
-    public required SubAgentExecutionPolicy ExecutionPolicy { get; init; }
+    /// <summary>Gets the explicit compaction applied to the parent text handed to the child when its route is created.</summary>
+    /// <remarks>Route creation can resume after a crash, so the handoff compaction is recorded with the request.</remarks>
+    public CompactionSpecification? HandoffCompaction { get; init; }
 }
 
 /// <summary>Identifies the durable phase reached by a child creation.</summary>
@@ -125,7 +126,7 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(request);
-        request.ExecutionPolicy.Validate();
+        SubAgentCompactionConfiguration.Validate(request.HandoffCompaction);
         for (var attempt = 0; attempt < 16; attempt++)
         {
             var projection = await SubAgentCreationProjection.ReadAsync(
@@ -190,12 +191,11 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
         left.Context == right.Context &&
         left.ContextSourceCursor == right.ContextSourceCursor &&
         string.Equals(left.InputFingerprint, right.InputFingerprint, StringComparison.Ordinal) &&
-        left.ExecutionPolicy.ContractVersion == right.ExecutionPolicy.ContractVersion &&
-        string.Equals(left.ExecutionPolicy.PortableInitialRunConfig,
-            right.ExecutionPolicy.PortableInitialRunConfig, StringComparison.Ordinal) &&
-        string.Equals(left.ExecutionPolicy.PortableLockedClients,
-            right.ExecutionPolicy.PortableLockedClients, StringComparison.Ordinal) &&
-        string.Equals(left.ExecutionPolicy.Fingerprint, right.ExecutionPolicy.Fingerprint, StringComparison.Ordinal);
+        string.Equals(SerializeHandoff(left.HandoffCompaction), SerializeHandoff(right.HandoffCompaction),
+            StringComparison.Ordinal);
+
+    private static string SerializeHandoff(CompactionSpecification? value) =>
+        System.Text.Json.JsonSerializer.Serialize(value, HPD.Agent.Serialization.AgentEventJsonContext.Default.CompactionSpecification);
 
     /// <inheritdoc />
     public async ValueTask<SubAgentCreationRecord?> GetSubAgentCreationAsync(
@@ -321,19 +321,14 @@ internal sealed record SubAgentCreationProjection(
                 switch (evt)
                 {
                     case SubAgentCreationReservedEvent reserved:
-                        reserved.Record.Request.ExecutionPolicy.Validate();
                         records[reserved.Record.Key] = reserved.Record;
                         break;
                     case SubAgentCreationAdvancedEvent advanced:
-                        advanced.Record.Request.ExecutionPolicy.Validate();
                         records[advanced.Record.Key] = advanced.Record;
                         break;
                     case SubAgentRegistrySeedEvent seed:
                         foreach (var record in seed.PendingCreations)
-                        {
-                            record.Request.ExecutionPolicy.Validate();
                             records[record.Key] = record;
-                        }
                         break;
                 }
             }

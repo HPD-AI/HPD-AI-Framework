@@ -68,24 +68,6 @@ var parentThread = durableSession.CreateThread("subagent-parent");
 await firstStore.SaveInitialThreadAsync(durableSession.Id, parentThread);
 parentThread.Session = durableSession;
 durableSession.Store = firstStore;
-// Replaces the removed SubAgentRunConfig.Inherit().CompilePolicy(): admission locks the
-// controller-resolved Chat client and disables further descendant client propagation.
-var policy = SubAgentExecutionPolicy.Create(
-    initialRunConfig: null,
-    new AgentClientsConfig
-    {
-        Chat = new ChatClientConfig
-        {
-            Provider = new ProviderReference { Key = "aot" },
-            ModelName = "smoke"
-        }
-    },
-    new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-    {
-        [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ControllerResolved
-    },
-    new AgentSecurityRunConfig(),
-    new NoSubAgentClientPropagation());
 var parent = new ThreadKey(subAgentSessionId, parentThread.Id);
 var childRoute = new ThreadKey(parent.SessionId, "worker-thread");
 await firstStore.AppendThreadEventAsync(childRoute.SessionId, childRoute.ThreadId,
@@ -105,7 +87,6 @@ await new SubAgentChildRegistry(firstStore).RegisterAsync(parent, new SubAgentCh
     CreationContext = SubAgentCreationContext.Fresh,
     CreationInvocationId = "invocation",
     ParentToolCallId = "call",
-    ExecutionPolicy = policy,
     CreatedAt = DateTimeOffset.UtcNow
 });
 

@@ -102,6 +102,41 @@ public sealed class AgentBuilderConfiguredMiddlewareTests
     }
 
     [Fact]
+    public async Task ChildDefinitionMiddleware_SupersedesTheRuntimeInstanceOfTheSameType()
+    {
+        await using var parent = await new AgentBuilder(new AgentConfig { Name = "parent" })
+            .WithChatClient(new FakeChatClient())
+            .WithMiddleware(new TestConfiguredFirst())
+            .WithMiddleware(new TestConfiguredSecond())
+            .BuildAsync();
+        var sharedFirst = Assert.Single(parent.Middlewares.OfType<TestConfiguredFirst>());
+        var sharedSecond = Assert.Single(parent.Middlewares.OfType<TestConfiguredSecond>());
+        using var settings = JsonDocument.Parse("{\"limit\":7}");
+        var catalog = parent.RuntimeCatalog!;
+        catalog.RegisterCode("test/declares", new AgentConfig
+        {
+            Name = "declares",
+            Middlewares =
+            [
+                "TestConfiguredFirst",
+                new MiddlewareReference { Name = "TestConfigurable", Config = settings.RootElement.Clone() }
+            ]
+        }, "test");
+        catalog.RegisterCode("test/plain", new AgentConfig { Name = "plain" }, "test");
+
+        var declaring = await catalog.GetOrBuildAsync("test/declares", CancellationToken.None);
+        var plain = await catalog.GetOrBuildAsync("test/plain", CancellationToken.None);
+
+        // The declared middleware replaces the shared instance; undeclared runtime middleware stays shared.
+        Assert.NotSame(sharedFirst, Assert.Single(declaring.Middlewares.OfType<TestConfiguredFirst>()));
+        Assert.Same(sharedSecond, Assert.Single(declaring.Middlewares.OfType<TestConfiguredSecond>()));
+        Assert.Equal(7, Assert.Single(declaring.Middlewares.OfType<TestConfigurable>()).Config.AgentDefaults.Limit);
+        Assert.Same(sharedFirst, Assert.Single(plain.Middlewares.OfType<TestConfiguredFirst>()));
+        Assert.Same(sharedSecond, Assert.Single(plain.Middlewares.OfType<TestConfiguredSecond>()));
+        Assert.Empty(plain.Middlewares.OfType<TestConfigurable>());
+    }
+
+    [Fact]
     public async Task UnresolvableConfiguredMiddleware_FailsTheBuild()
     {
         var config = new AgentConfig

@@ -101,10 +101,7 @@ public sealed class ParentQuestionRoundTripTests
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
             ChildAgentId = "worker", ChildThread = childKey, CreationContext = SubAgentCreationContext.Fresh,
-            CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow,
-            ExecutionPolicy = SubAgentExecutionPolicy.Create(null, new AgentClientsConfig { Chat = Model("worker") },
-                new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ChildAgentConfig },
-                new(), new NoSubAgentClientPropagation())
+            CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
         });
         }
         await parent.StartAsync();
@@ -186,10 +183,7 @@ public sealed class ParentQuestionRoundTripTests
             {
                 LocalId = new(agentId + "-1"), RoleName = agentId, CapabilityId = CapabilityId.Create("test:" + agentId),
                 ChildAgentId = agentId, ChildThread = child, CreationContext = SubAgentCreationContext.Fresh,
-                CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow,
-                ExecutionPolicy = SubAgentExecutionPolicy.Create(null, new AgentClientsConfig { Chat = Model(agentId) },
-                    new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ChildAgentConfig },
-                    new(), new NoSubAgentClientPropagation())
+                CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
             });
         }
         static ChatMessage Answer(Agent child, ThreadKey key, string localId)

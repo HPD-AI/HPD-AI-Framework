@@ -113,21 +113,18 @@ static bool SubAgentHarnessOverridesRoundTrip()
     var descendantDefaults = new SubAgentRunDefaults();
     descendantDefaults.Harnesses.For<DerivedExecutionHarness>().Override(
         new ExternalExecutionSettingsOverrides { Value = 44 });
-    var policy = SubAgentExecutionPolicy.Create(
-        child,
-        new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "child" } },
-        new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-        {
-            [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun
-        },
-        new AgentSecurityRunConfig(),
-        new NoSubAgentClientPropagation(),
-        descendantDefaults,
-        harnessOverrideLayers: [child.Harnesses]);
-    var restored = JsonSerializer.Deserialize(
-        JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy),
-        AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-    return restored.InitialRunConfig!.Harnesses.Count == 1 &&
+    child.DescendantDefaults = descendantDefaults;
+    child.HarnessOverrideLayers = [child.Harnesses];
+    var codec = new AgentInputCodec(ProviderComposition.Create([]));
+    var decoded = codec.Deserialize(codec.Serialize(new UserMessagesInputEvent
+    {
+        SessionId = "s",
+        ThreadId = "t",
+        Messages = [new ChatMessage(ChatRole.User, "work")],
+        SubAgentRunConfigs = [child]
+    }));
+    var restored = decoded.SubAgentRunConfigs!.Single();
+    return restored.Harnesses.Count == 1 &&
         restored.HarnessOverrideLayers is { Count: 1 } &&
         restored.DescendantDefaults?.Harnesses.Count == 1;
 }

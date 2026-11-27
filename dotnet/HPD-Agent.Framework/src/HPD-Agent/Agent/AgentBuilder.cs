@@ -190,7 +190,9 @@ public partial class AgentBuilder
     // Secret resolution
     private ISecretResolver? _secretResolver;
     private readonly List<ISecretResolver> _additionalResolvers = new();
-    private readonly ProviderRuntimeSecretRegistry _runtimeSecretRegistry = new();
+    private ProviderRuntimeSecretRegistry _runtimeSecretRegistry = new();
+    // Agents the runtime builds share the default agent's literal-key registrations and never dispose them.
+    private bool _ownsRuntimeSecretRegistry = true;
     private bool _secretResolverChainBuilt;
     private readonly List<IProviderExternalIdentityRegistration> _externalIdentityRegistrations = [];
     private readonly List<IProviderAuthenticationStrategy> _authenticationStrategies = [];
@@ -2765,7 +2767,9 @@ public partial class AgentBuilder
             _eventDurabilityPolicy = _eventDurabilityPolicy,
             _contentStore = _contentStore,
             _hasExplicitContentStore = _contentStore is not null,
-            _runtimeRunConfig = _runtimeRunConfig
+            _runtimeRunConfig = _runtimeRunConfig,
+            _runtimeSecretRegistry = _runtimeSecretRegistry,
+            _ownsRuntimeSecretRegistry = false
         };
         child._runtimeOptions.AgentId = agentId;
         child._runtimeOptions.AgentStore = _runtimeOptions.AgentStore;
@@ -2777,11 +2781,25 @@ public partial class AgentBuilder
         child._externalIdentityRegistrations.AddRange(_externalIdentityRegistrations);
         child._authenticationStrategies.AddRange(_authenticationStrategies);
         child._authorizationStores.AddRange(_authorizationStores);
-        var runtimeMiddlewares = _runtimeMiddlewares ?? [];
+        // A middleware the definition declares supersedes the runtime's shared instance of the same type.
+        var declared = DeclaredMiddlewareTypes(config);
+        var runtimeMiddlewares = (_runtimeMiddlewares ?? [])
+            .Where(middleware => !declared.Contains(middleware.GetType()))
+            .ToList();
         child._middlewares.AddRange(runtimeMiddlewares);
         child._runtimeOptions.RuntimeOwnedMiddlewares =
             new HashSet<IAgentMiddleware>(runtimeMiddlewares, ReferenceEqualityComparer.Instance);
         return child.BuildAsync(cancellationToken);
+    }
+
+    /// <summary>Maps a definition's middleware references to the types the middleware registry builds for them.</summary>
+    private HashSet<Type> DeclaredMiddlewareTypes(AgentConfig config)
+    {
+        var types = new HashSet<Type>();
+        foreach (var reference in config.Middlewares ?? [])
+            if (_availableMiddlewares.TryGetValue(reference.Name, out var factory))
+                types.Add(factory.MiddlewareType);
+        return types;
     }
 
     private void MaterializeStoredSkillSources()
@@ -3200,7 +3218,7 @@ public partial class AgentBuilder
             _stateFactories,
             buildData.OwnedHttpClients,
             buildData.ClientSet,
-            _runtimeSecretRegistry,
+            _ownsRuntimeSecretRegistry ? _runtimeSecretRegistry : null,
             _ownsSessionStore,
             _ownsContentStore,
             agentResources,

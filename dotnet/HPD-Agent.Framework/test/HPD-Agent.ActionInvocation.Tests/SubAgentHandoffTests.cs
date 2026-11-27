@@ -170,42 +170,19 @@ public class SubAgentHandoffTests
         var decoded = codec.Deserialize(codec.Serialize(input));
         var decodedRun = Assert.Single(decoded.SubAgentRunConfigs!);
         Assert.NotNull(decodedRun.DescendantDefaults);
-        var policy = SubAgentExecutionPolicy.Create(null,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "test" } },
-            new Dictionary<HPD.Agent.Providers.ProviderClientFamily, SubAgentClientSelectionSource>
-            { [HPD.Agent.Providers.ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ChildAgentConfig },
-            new(), new NoSubAgentClientPropagation(), decodedRun.DescendantDefaults);
-        var serialized = JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy);
-        var restored = JsonSerializer.Deserialize(serialized, AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-        restored.Validate();
-        var descendant = SubAgentRuntime.CreateDescendantRunConfig(restored)!;
+        var descendant = SubAgentRuntime.CreateDescendantRunConfig(decodedRun)!;
         Assert.Null(descendant.Clients.Chat);
         Assert.True(descendant.Collapsing!.EnableErrorRecovery);
         Assert.Contains("workspace", descendant.Context!.Properties!.Keys);
         Assert.NotNull(descendant.DescendantDefaults);
     }
 
-    [Fact]
-    public void UpdatingChildSettingsPreservesAdmittedModelPropagation()
+    private static SubAgentRunConfig Admit(SubAgentRunConfig run)
     {
-        var policy = SubAgentExecutionPolicy.Create(null,
-            new AgentClientsConfig { Chat = new ChatClientConfig { ModelName = "locked" } },
-            new Dictionary<HPD.Agent.Providers.ProviderClientFamily, SubAgentClientSelectionSource>
-            { [HPD.Agent.Providers.ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun },
-            new(), new RemainingSubAgentClientPropagation(2));
-        var supplied = new SubAgentRunConfig { Collapsing = new() { EnableErrorRecovery = true } };
-        var result = SubAgentRuntime.ResolveContinuationDescendantRunConfig(supplied, policy)!;
-        Assert.Equal("locked", result.Clients.Chat!.ModelName);
-        Assert.Equal(2, Assert.IsType<BoundedSubAgentClientPropagation>(result.ClientPropagation).Depth);
-        Assert.True(result.Collapsing!.EnableErrorRecovery);
-        var explicitSelection = new SubAgentRunConfig { Clients = new() { Chat = new() { ModelName = "explicit" } } };
-        Assert.Equal("explicit", SubAgentRuntime.ResolveContinuationDescendantRunConfig(explicitSelection, policy)!.Clients.Chat!.ModelName);
+        SubAgentCompactionConfiguration.Validate(run.HandoffCompaction);
+        SubAgentCompactionConfiguration.Validate(run.Compaction?.Automatic?.Compaction);
+        return run;
     }
-
-    private static SubAgentExecutionPolicy Admit(SubAgentRunConfig run) => SubAgentExecutionPolicy.Create(run,
-        new() { Chat = new() { ModelName = "child" } },
-        new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource> { [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.InputSubAgentRun },
-        new(), new NoSubAgentClientPropagation(), run.DescendantDefaults, run.HandoffCompaction);
 
     [Theory]
     [InlineData(false)]
@@ -220,7 +197,7 @@ public class SubAgentHandoffTests
     }
 
     [Fact]
-    public void HandoffPolicySurvivesTransportSnapshotAdmissionAndNestedContinuation()
+    public void HandoffCompactionSurvivesTransportSnapshotAndNestedDescendants()
     {
         var config = new ChatClientConfig { Provider = new() { Key = "test" }, ModelName = "summary" };
         var spec = SummarySpec with { Strategy = new SummarizingCompaction { Summarizer = config } };
@@ -229,19 +206,12 @@ public class SubAgentHandoffTests
         var input = new UserMessagesInputEvent { SessionId = "s", ThreadId = "t", Messages = [new(ChatRole.User, "work")], SubAgentRunConfigs = [run] };
         var decoded = Assert.Single(codec.Deserialize(codec.Serialize(input)).SubAgentRunConfigs!);
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(decoded.HandoffCompaction!.Strategy).Summarizer!.ModelName);
-        var captured = AgentRunConfigSnapshot.Capture(run, ProviderComposition.Create([]))!;
-        var policy = Admit(captured);
+        var captured = Admit(AgentRunConfigSnapshot.Capture(run, ProviderComposition.Create([]))!);
         config.ModelName = "mutated";
-        Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(policy.HandoffCompaction!.Strategy).Summarizer!.ModelName);
-        var restored = JsonSerializer.Deserialize(JsonSerializer.Serialize(policy, AgentEventJsonContext.Default.SubAgentExecutionPolicy), AgentEventJsonContext.Default.SubAgentExecutionPolicy)!;
-        restored.Validate();
-        Assert.Null(restored.InitialRunConfig!.Compaction!.Automatic);
-        var child = SubAgentRuntime.CreateDescendantRunConfig(restored)!;
+        Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(captured.HandoffCompaction!.Strategy).Summarizer!.ModelName);
+        var child = SubAgentRuntime.CreateDescendantRunConfig(captured)!;
         var grandchild = SubAgentRuntime.CreateDescendantRunConfig(Admit(child))!;
         Assert.Equal("summary", Assert.IsType<SummarizingCompaction>(grandchild.HandoffCompaction!.Strategy).Summarizer!.ModelName);
-        var continued = SubAgentRuntime.ResolveContinuationDescendantRunConfig(new(), restored)!;
-        Assert.NotNull(continued.HandoffCompaction);
-        Assert.Throws<InvalidOperationException>(() => (restored with { HandoffCompaction = null }).Validate());
     }
 
     [Fact]

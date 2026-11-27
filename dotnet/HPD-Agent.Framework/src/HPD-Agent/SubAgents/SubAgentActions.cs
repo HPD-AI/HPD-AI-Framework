@@ -162,7 +162,8 @@ internal static class SubAgentRunConfigurations
         merged.ToolOutputs = exact.ToolOutputs ?? merged.ToolOutputs;
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
-        merged.Security = SubAgentRuntime.IntersectAuthority(merged.Security, exact.Security);
+        if (!SubAgentRuntime.IsDefaultSecurity(exact.Security))
+            merged.Security = exact.Security;
         merged.SystemInstructions = exact.SystemInstructions ?? merged.SystemInstructions;
         merged.Tools = exact.Tools ?? merged.Tools;
         merged.Context = exact.Context ?? merged.Context;
@@ -237,15 +238,15 @@ internal static class SubAgentRunConfigurations
             Collapsing = exactSnapshot.Collapsing ?? sharedSnapshot.Collapsing,
             Compaction = exactSnapshot.Compaction ?? sharedSnapshot.Compaction,
             HandoffCompaction = exactSnapshot.HandoffCompaction ?? sharedSnapshot.HandoffCompaction,
-            Security = SubAgentRuntime.IntersectAuthority(
-                sharedSnapshot.Security,
-                exactSnapshot.Security)
+            Security = SubAgentRuntime.IsDefaultSecurity(exactSnapshot.Security)
+                ? sharedSnapshot.Security
+                : exactSnapshot.Security
         };
     }
 
     private static AgentClientsConfig MergeClients(AgentClientsConfig shared, AgentClientsConfig exact)
     {
-        var result = SubAgentExecutionPolicy.CloneClients(shared);
+        var result = SubAgentClientSelections.CloneClients(shared);
         result.Transport = exact.Transport != AgentModelTransportMode.Auto
             ? exact.Transport
             : shared.Transport;

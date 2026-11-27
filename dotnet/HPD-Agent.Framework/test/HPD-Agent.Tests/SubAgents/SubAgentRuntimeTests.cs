@@ -391,13 +391,7 @@ public class SubAgentRuntimeTests
                 RoleName = "explore",
                 ChildAgentId = "coding/explorer",
                 Context = SubAgentCreationContext.Isolated,
-                InputFingerprint = "test-input",
-                ExecutionPolicy = SubAgentExecutionPolicy.Create(null, MinimalConfig().Clients,
-                    new Dictionary<ProviderClientFamily, SubAgentClientSelectionSource>
-                    {
-                        [ProviderClientFamily.Chat] = SubAgentClientSelectionSource.ControllerResolved
-                    },
-                    new AgentSecurityRunConfig(), new NoSubAgentClientPropagation())
+                InputFingerprint = "test-input"
             };
             var reservation = await new JournalSubAgentCreationStore(store)
                 .TryReserveSubAgentCreationAsync(key, request);
