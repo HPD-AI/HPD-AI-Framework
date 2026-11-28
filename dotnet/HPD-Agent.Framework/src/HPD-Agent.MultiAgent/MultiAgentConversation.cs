@@ -142,7 +142,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
 {
     private readonly MultiAgentConversationConfig _config;
     private readonly ISessionStore _store;
-    private readonly string _workflowName;
     private readonly string _executionId;
     private readonly string _originalInput;
     private readonly string _sessionId;
@@ -165,7 +164,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
 
         _config = config;
         _store = store;
-        _workflowName = workflowName;
         _executionId = executionId;
         _originalInput = originalInput;
         _sessionId = string.IsNullOrWhiteSpace(config.SessionId)
@@ -234,17 +232,10 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
 
     private async Task EnsureSessionAsync(CancellationToken cancellationToken)
     {
-        var existing = await _store.LoadSessionAsync(_sessionId, cancellationToken).ConfigureAwait(false);
-        if (existing != null)
-        {
-            existing.Store = _store;
-            ApplySessionMetadata(existing);
-            await _store.SaveSessionAsync(existing, cancellationToken).ConfigureAwait(false);
+        if (await _store.LoadSessionAsync(_sessionId, cancellationToken).ConfigureAwait(false) != null)
             return;
-        }
 
         var session = new Session(_sessionId) { Store = _store };
-        ApplySessionMetadata(session);
         var main = session.CreateThread("main");
         await _store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
         await _store.SaveInitialThreadAsync(_sessionId, main, cancellationToken).ConfigureAwait(false);
@@ -329,29 +320,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
     {
         var prefix = NormalizeThreadId(_config.ThreadPrefix);
         return $"{prefix}-{Normalize(_executionId)}-{Normalize(nodeId)}";
-    }
-
-    private void ApplySessionMetadata(Session session)
-    {
-        foreach (var kvp in BuildSessionMetadata())
-        {
-            session.Metadata[kvp.Key] = kvp.Value;
-        }
-    }
-
-    private Dictionary<string, object> BuildSessionMetadata()
-    {
-        return new Dictionary<string, object>(StringComparer.Ordinal)
-        {
-            ["kind"] = "multi-agent",
-            ["workspaceKind"] = "multi-agent-workflow",
-            ["workflowName"] = _workflowName,
-            ["workflowExecutionId"] = _executionId,
-            ["conversationMode"] = _config.Mode.ToString(),
-            ["rootThreadId"] = NormalizeThreadId(_config.RootThreadId),
-            ["threadPrefix"] = NormalizeThreadId(_config.ThreadPrefix),
-            ["createdBy"] = "multi-agent"
-        };
     }
 
     private static string NormalizeThreadId(string value)

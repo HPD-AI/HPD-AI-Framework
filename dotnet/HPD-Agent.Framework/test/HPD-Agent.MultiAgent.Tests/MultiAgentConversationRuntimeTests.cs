@@ -35,8 +35,7 @@ public class MultiAgentConversationRuntimeTests
 
         var session = await store.LoadSessionAsync("workflow-session");
         session.Should().NotBeNull();
-        session!.Metadata["workspaceKind"].Should().Be("multi-agent-workflow");
-        session.Metadata["conversationMode"].Should().Be(nameof(MultiAgentConversationMode.SharedWorkflowThread));
+        session!.Metadata.Should().BeEmpty();
     }
 
     [Fact]
@@ -109,7 +108,7 @@ public class MultiAgentConversationRuntimeTests
     }
 
     [Fact]
-    public async Task ExistingSession_IsEnrichedWithWorkflowMetadata()
+    public async Task ExistingSession_KeepsItsMetadata()
     {
         var store = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
         var agent = await new AgentBuilder(MinimalConfig())
@@ -133,10 +132,7 @@ public class MultiAgentConversationRuntimeTests
 
         var session = await store.LoadSessionAsync("existing-workspace-session");
         session.Should().NotBeNull();
-        session!.Metadata["owner"].Should().Be("user");
-        session.Metadata["workspaceKind"].Should().Be("multi-agent-workflow");
-        session.Metadata["workflowName"].Should().Be("WorkspaceWorkflow");
-        session.Metadata["conversationMode"].Should().Be(nameof(MultiAgentConversationMode.ThreadPerAgent));
+        session!.Metadata.Should().Equal(new Dictionary<string, object> { ["owner"] = "user" });
     }
 
     private static async Task<AgentGraphContext> CreateContextAsync(ISessionStore store)
