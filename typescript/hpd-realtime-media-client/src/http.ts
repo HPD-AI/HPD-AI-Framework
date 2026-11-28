@@ -7,12 +7,14 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 /** Where and how to reach the signaling endpoint. */
 export interface SignalingOptions {
-  /** The endpoint URL that takes `POST` offers and `PATCH` candidates. Defaults to `/offer`. */
+  /** The endpoint URL that takes `POST` offers, `PATCH` candidates, and `DELETE` hang-ups. Defaults to `/offer`. */
   endpoint?: string;
   /** Headers for every request, such as authorization; a function is called per request. */
   headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);
   /** The fetch implementation; defaults to the global `fetch`. */
   fetch?: FetchLike;
+  /** Passed to `fetch` as `keepalive`, so the request outlives the page; the hang-up on close sets it. */
+  keepalive?: boolean;
 }
 
 /** Why a call failed on the client side, beyond the server's reasons. */
@@ -79,6 +81,9 @@ export async function sendSignaling<T>(
     };
     if (signal) {
       init.signal = signal;
+    }
+    if (options.keepalive) {
+      init.keepalive = true;
     }
     response = await fetcher(options.endpoint ?? defaultEndpoint, init);
   } catch (error) {

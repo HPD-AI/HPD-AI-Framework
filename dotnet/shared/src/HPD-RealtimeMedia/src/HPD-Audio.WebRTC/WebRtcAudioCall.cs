@@ -73,6 +73,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     private readonly bool ownsCertificate;
     private readonly IReadOnlyList<IceCandidate> localCandidates;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationToken ending;
     private readonly SemaphoreSlim negotiation = new(1, 1);
     private RtpAudioMediaMap? map;
     private string? pendingNegotiationId;
@@ -93,6 +94,9 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         this.certificate = certificate;
         this.ownsCertificate = ownsCertificate;
         this.localCandidates = localCandidates;
+
+        // Kept apart from the source, which closing disposes, so late waits still see the end.
+        ending = lifetime.Token;
     }
 
     /// <summary>Gets the local description to send to the peer: the answer, or the offer.</summary>
@@ -222,15 +226,39 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             if (remote.UsernameFragment != remoteUfrag)
             {
                 // The answer needs the rotated local credentials, which exist once the restart has begun.
+                // The wait also ends when the session never runs the restart (the call is closing) or
+                // the restart throws before it begins, so a call disposed mid-restart cannot hang here.
                 var rotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                bool started = false;
                 Task<bool> moved = running.ReplacePathAsync(ct =>
                 {
-                    ValueTask<IDatagramPath> next = ice.RestartAsync(
-                        new IceRestartRequest { RemoteCredentials = remote, RestartId = remote.UsernameFragment }, ct);
-                    rotated.TrySetResult();
-                    return next;
-                }, lifetime.Token).AsTask();
-                await rotated.Task.ConfigureAwait(false);
+                    try
+                    {
+                        ValueTask<IDatagramPath> next = ice.RestartAsync(
+                            new IceRestartRequest { RemoteCredentials = remote, RestartId = remote.UsernameFragment }, ct);
+                        started = true;
+                        return next;
+                    }
+                    finally
+                    {
+                        rotated.TrySetResult();
+                    }
+                }, ending).AsTask();
+                _ = moved.ContinueWith(_ => rotated.TrySetResult(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                try
+                {
+                    await rotated.Task.WaitAsync(ending).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ending.IsCancellationRequested)
+                {
+                }
+
+                if (!Volatile.Read(ref started) || IsClosing)
+                {
+                    _ = moved.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+                    throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
+                }
+
                 _ = ReportRestartAsync(moved);
                 remoteUfrag = remote.UsernameFragment;
             }
@@ -254,11 +282,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 throw new AudioCallException(AudioCallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
             }
 
-            foreach (IceCandidate candidate in generation.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
-            {
-                await ice.AddRemoteCandidateAsync(candidate, cancellationToken).ConfigureAwait(false);
-            }
-
+            await AddRemoteCandidatesAsync(generation, cancellationToken).ConfigureAwait(false);
             LocalDescription = answer.Sdp;
             return answer.Sdp;
         }
@@ -268,15 +292,21 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
     }
 
-    /// <summary>Adds a trickled remote candidate (the <c>candidate:</c> line from the peer).</summary>
+    /// <summary>
+    /// Adds a trickled remote candidate (the <c>candidate:</c> line from the peer). An empty candidate,
+    /// the browser's end-of-candidates marker, ends the remote candidates: once every candidate pair
+    /// has failed, the call fails with <see cref="AudioCallFailure.IceFailed"/> at once.
+    /// </summary>
     public async Task AddRemoteCandidateAsync(string candidate, string? sdpMid = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ThrowIfClosing();
         string value = candidate.StartsWith("candidate:", StringComparison.Ordinal) ? candidate : candidate.Replace("a=", string.Empty, StringComparison.Ordinal);
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value) || value.Trim().Equals("end-of-candidates", StringComparison.Ordinal))
         {
-            // An empty candidate is the browser's end-of-candidates marker.
+            // An empty candidate is the browser's end-of-candidates marker (RFC 8838): once every
+            // candidate pair has failed, the call fails at once instead of at the ICE failed timeout.
+            await ice.EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -322,20 +352,31 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
-        if (options.Codecs.Count == 0)
+        if (!options.Codecs.Any(codec => codec.IsAvailable()))
         {
-            throw new ArgumentException("At least one codec is required.", nameof(options));
+            throw new ArgumentException("At least one available codec is required.", nameof(options));
         }
 
-        var ice = new FullIceDatagramPathFactory(new IceDatagramPathOptions
+        FullIceDatagramPathFactory ice;
+        try
         {
-            Mode = IceMode.Full,
-            BindEndPoint = new IPEndPoint(options.BindAddress, 0),
-            AdvertisedAddress = options.AdvertisedAddress,
-            Role = role,
-            GatheringPolicy = options.IcePolicy,
-            IceServers = options.IceServers
-        });
+            ice = new FullIceDatagramPathFactory(new IceDatagramPathOptions
+            {
+                Mode = IceMode.Full,
+                BindEndPoint = new IPEndPoint(options.BindAddress, 0),
+                Ports = options.Ports,
+                AdvertisedAddress = options.AdvertisedAddress,
+                Role = role,
+                GatheringPolicy = options.IcePolicy,
+                IceServers = options.IceServers
+            });
+        }
+        catch (IOException ex)
+        {
+            // Every port in options.Ports is in use; the message names the range.
+            throw new AudioCallException(AudioCallFailure.IceFailed, ex.Message);
+        }
+
         var candidates = new List<IceCandidate>();
         try
         {
@@ -477,9 +518,21 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         remoteUfrag = generation.RemoteIceCredentials.UsernameFragment;
 
         // Both sides apply the other's candidates; through a relay nothing is learned peer-reflexively.
-        foreach (IceCandidate candidate in generation.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
+        await AddRemoteCandidatesAsync(generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Applies the remote description's candidates, and its <c>a=end-of-candidates</c> (RFC 8840).</summary>
+    private async Task AddRemoteCandidatesAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
+    {
+        WebRtcMediaDescription remote = generation.RemoteDescription.MediaDescriptions.Span[0];
+        foreach (IceCandidate candidate in remote.IceCandidates.ToArray())
         {
             await ice.AddRemoteCandidateAsync(candidate, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (remote.SdpMedia.EndOfCandidates)
+        {
+            await ice.EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -621,13 +674,15 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         };
     }
 
+    private IEnumerable<RtpAudioCodec> AvailableCodecs() => options.Codecs.Where(codec => codec.IsAvailable());
+
     private WebRtcDescriptionOptions DescriptionOptions() => new()
     {
         Audio = new SdpAudioOfferOptions
         {
-            PayloadTypes = options.Codecs.Select(codec => codec.RtpMap.PayloadType).ToArray(),
-            RtpMaps = options.Codecs.Select(codec => codec.RtpMap).ToArray(),
-            Fmtps = options.Codecs
+            PayloadTypes = AvailableCodecs().Select(codec => codec.RtpMap.PayloadType).ToArray(),
+            RtpMaps = AvailableCodecs().Select(codec => codec.RtpMap).ToArray(),
+            Fmtps = AvailableCodecs()
                 .Where(codec => codec.FmtpParameters is not null)
                 .Select(codec => new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters! })
                 .ToArray()

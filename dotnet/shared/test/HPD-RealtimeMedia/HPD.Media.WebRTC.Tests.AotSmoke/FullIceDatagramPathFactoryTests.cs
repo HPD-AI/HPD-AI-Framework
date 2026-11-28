@@ -14,14 +14,12 @@ public sealed class FullIceDatagramPathFactoryTests
     public async Task ReadCandidateEventAsync_GathersHostServerReflexiveRelayAndCompletion()
     {
         await using var turn = new RelayingTurnServer();
-        var stunServer = new IceServerOptions { Uri = new Uri("stun:stun.example.test:3478") };
-        var srflxGatherer = new FixedServerReflexiveGatherer(new IPEndPoint(IPAddress.Parse("203.0.113.10"), 50000));
+        await using var stun = new LoopbackStunServer(IPAddress.Parse("203.0.113.10"));
         await using var factory = new FullIceDatagramPathFactory(new IceDatagramPathOptions
         {
             Mode = IceMode.Full,
             BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            IceServers = new[] { stunServer, turn.Options },
-            ServerReflexiveCandidateGatherer = srflxGatherer
+            IceServers = new[] { stun.Options, turn.Options }
         });
 
         IceCandidateEvent? host = await factory.ReadCandidateEventAsync();
@@ -35,7 +33,7 @@ public sealed class FullIceDatagramPathFactoryTests
         Assert.Equal(IceCandidateType.Host, host.Value.Candidate.CandidateType);
         Assert.NotNull(srflx);
         Assert.Equal(IceCandidateType.ServerReflexive, srflx.Value.Candidate.CandidateType);
-        Assert.Equal(stunServer.Uri, srflxGatherer.LastServerUri);
+        Assert.Equal(IPAddress.Parse("203.0.113.10"), srflx.Value.Candidate.EndPoint!.Address);
         Assert.StartsWith("candidate:", srflx.Value.SignalingCandidate.Candidate, StringComparison.Ordinal);
         Assert.NotNull(relay);
         Assert.Equal(IceCandidateType.Relay, relay.Value.Candidate.CandidateType);
@@ -56,18 +54,13 @@ public sealed class FullIceDatagramPathFactoryTests
     public async Task RelayOnlyPolicy_GathersRelayCandidateWithoutHostOrServerReflexiveCandidates()
     {
         await using var turn = new RelayingTurnServer();
-        var srflxGatherer = new FixedServerReflexiveGatherer(new IPEndPoint(IPAddress.Parse("203.0.113.10"), 50000));
+        await using var stun = new LoopbackStunServer(IPAddress.Parse("203.0.113.10"));
         await using var factory = new FullIceDatagramPathFactory(new IceDatagramPathOptions
         {
             Mode = IceMode.Full,
             BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             GatheringPolicy = IceGatheringPolicy.RelayOnly,
-            IceServers = new[]
-            {
-                new IceServerOptions { Uri = new Uri("stun:stun.example.test:3478") },
-                turn.Options
-            },
-            ServerReflexiveCandidateGatherer = srflxGatherer
+            IceServers = new[] { stun.Options, turn.Options }
         });
 
         IceCandidateEvent? relay = await factory.ReadCandidateEventAsync();
@@ -77,7 +70,7 @@ public sealed class FullIceDatagramPathFactoryTests
         Assert.NotNull(relay);
         Assert.Equal(IceCandidateEventKind.LocalCandidateDiscovered, relay.Value.Kind);
         Assert.Equal(IceCandidateType.Relay, relay.Value.Candidate.CandidateType);
-        Assert.Null(srflxGatherer.LastServerUri);
+        Assert.Empty(stun.RequestSources);
         Assert.Single(turn.RelayedEndPoints);
         Assert.NotNull(complete);
         Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete.Value.Kind);
@@ -101,34 +94,6 @@ public sealed class FullIceDatagramPathFactoryTests
         Assert.Equal(IceMode.IceLite, factory.Mode);
         Assert.NotNull(candidate);
         Assert.Equal(IceCandidateType.Host, candidate.Value.Candidate.CandidateType);
-    }
-
-    private sealed class FixedServerReflexiveGatherer(IPEndPoint endPoint) : IIceServerReflexiveCandidateGatherer
-    {
-        public Uri? LastServerUri { get; private set; }
-
-        public ValueTask<IceCandidate?> GatherAsync(
-            IceServerOptions server,
-            IPEndPoint localEndPoint,
-            CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            LastServerUri = server.Uri;
-            return new ValueTask<IceCandidate?>(new IceCandidate
-            {
-                Foundation = "srflx-1",
-                ComponentId = 1,
-                Transport = "UDP",
-                Priority = 1_690_000_000,
-                EndPoint = endPoint,
-                CandidateType = IceCandidateType.ServerReflexive,
-                ExtensionAttributes = new[]
-                {
-                    new IceCandidateAttribute { Name = "raddr", Value = localEndPoint.Address.ToString() },
-                    new IceCandidateAttribute { Name = "rport", Value = localEndPoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) }
-                }
-            });
-        }
     }
 
     [Fact]

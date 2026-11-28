@@ -83,7 +83,7 @@ await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
 app.Run();
 return 0;
 

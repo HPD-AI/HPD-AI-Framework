@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v2. Every client language runs these, and the server's tests check them against WebRtcAudioCallEndpoint and AudioCallProblem.",
-  "contractVersion": "2.0.0",
+  "contractVersion": "2.1.0",
   "fixtures": [
     {
       "kind": "request",
@@ -114,6 +114,38 @@
       },
       "responseStatus": 204,
       "expectedResult": null
+    },
+    {
+      "kind": "request",
+      "name": "hang-up sends DELETE with the call id",
+      "operation": "HangUp",
+      "endpoint": "/offer",
+      "input": {
+        "pc_id": "pc_0123456789abcdef"
+      },
+      "expectedMethod": "DELETE",
+      "expectedBody": {
+        "pc_id": "pc_0123456789abcdef"
+      },
+      "responseStatus": 204,
+      "expectedResult": null
+    },
+    {
+      "kind": "request",
+      "name": "hang-up of an unknown call is 404",
+      "operation": "HangUp",
+      "endpoint": "/offer",
+      "input": {
+        "pc_id": "pc_fedcba9876543210"
+      },
+      "expectedMethod": "DELETE",
+      "expectedBody": {
+        "pc_id": "pc_fedcba9876543210"
+      },
+      "responseStatus": 404,
+      "responseContentType": "application/problem+json",
+      "responseBody": "{\"type\": \"urn:hpd:realtime-media:unknown_call\", \"title\": \"unknown call\", \"status\": 404, \"detail\": \"Refused.\", \"reason\": \"unknown_call\"}",
+      "expectedReason": "unknown_call"
     },
     {
       "kind": "refusal",

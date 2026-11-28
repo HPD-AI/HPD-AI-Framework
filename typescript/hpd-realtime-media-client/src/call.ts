@@ -1,6 +1,9 @@
 // Hand-written runtime: one WebRTC audio call against WebRtcAudioCallEndpoint. The generator copies
 // this file unchanged; only the signaling operations and models are generated.
-import { sendCandidates, sendOffer, signalingPath } from './generated/services.js';
+import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
+
+/** How long `close()` waits for the server to confirm a hang-up. */
+const HANG_UP_WAIT_MS = 2000;
 import type { WebRtcCandidate } from './generated/models.js';
 import { RealtimeMediaError } from './http.js';
 import type { SignalingOptions } from './http.js';
@@ -86,6 +89,7 @@ export class RealtimeAudioCall {
   private disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
   private attemptsLeft: number;
   private closed = false;
+  private closing: Promise<void> | null = null;
   private remote: MediaStream | null = null;
 
   private constructor(options: RealtimeAudioCallOptions) {
@@ -169,13 +173,22 @@ export class RealtimeAudioCall {
     return result;
   }
 
-  /** Hangs up: closes the connection, stops a microphone this call opened, and removes its audio element. */
-  async close(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
+  /**
+   * Hangs up: tells the server (a `DELETE` with the call id, sent with `keepalive` so it survives a
+   * page unload), then closes the connection, stops a microphone this call opened, and removes its
+   * audio element. The hang-up is best effort: a call the server no longer has, or a request that
+   * cannot be sent, does not stop the close, and `close()` never rejects because of it. `close()`
+   * waits at most two seconds for the server's reply.
+   */
+  close(): Promise<void> {
+    this.closing ??= this.runClose();
+    return this.closing;
+  }
+
+  private async runClose(): Promise<void> {
     this.closed = true;
     this.clearDisconnectedTimer();
+    await this.sendHangUp();
     this.pc?.close();
     if (this.ownsLocalStream) {
       this.localStream?.getTracks().forEach(track => track.stop());
@@ -187,6 +200,26 @@ export class RealtimeAudioCall {
       this.audioElement.srcObject = null;
     }
     this.setState('closed');
+  }
+
+  private async sendHangUp(): Promise<void> {
+    if (!this.id) {
+      return;
+    }
+    const sent = hangUp({ ...this.options, keepalive: true }, { pc_id: this.id }).then(
+      () => undefined,
+      error => {
+        // The server already ended the call, or cannot be reached: either way the call is over.
+        if (error instanceof RealtimeMediaError && (error.reason === 'unknown_call' || error.reason === 'network')) {
+          return;
+        }
+        this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
+      });
+    // A server that does not answer cannot hold the close up; the keepalive request carries on alone.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>(resolve => { timer = setTimeout(resolve, HANG_UP_WAIT_MS); });
+    await Promise.race([sent, waited]);
+    clearTimeout(timer);
   }
 
   private async openMicrophone(): Promise<void> {

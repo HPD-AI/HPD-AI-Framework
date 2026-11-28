@@ -1,6 +1,8 @@
 #nullable enable
 
+using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
+using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
@@ -16,7 +18,8 @@ public static class RealtimeMediaDefaults
     /// <summary>
     /// Gets options for <see cref="WebRtcAudioCall"/> and <see cref="WebRtcAudioCallEndpoint"/> with
     /// BouncyCastle DTLS (lingering correctly as server) and the codecs <see cref="Codecs"/> lists.
-    /// Adjust with <c>with { Codecs = [...], IceServers = [...] }</c>; a new instance is returned on each read.
+    /// Adjust with <c>with { Codecs = [...], IceServers = [...] }</c>; a new instance is returned on
+    /// each read. Reading it loads no native library.
     /// </summary>
     public static WebRtcAudioCallOptions WebRtc => new()
     {
@@ -25,13 +28,46 @@ public static class RealtimeMediaDefaults
     };
 
     /// <summary>
-    /// Gets Opus then PCMU when libopus loads (bundled by HPD-Audio.Codecs.Opus.Native), and PCMU
-    /// alone when it does not, for example on a platform without a bundled build.
+    /// Gets Opus, then PCMU. Opus loads libopus (bundled by HPD-Audio.Codecs.Opus.Native) when a call
+    /// first writes its description; where libopus does not load, for example on a platform without a
+    /// bundled build, calls offer and accept PCMU alone.
     /// </summary>
-    public static IReadOnlyList<RtpAudioCodec> Codecs => Opus.Value is { } opus
-        ? [RtpAudioCodec.Opus(new OpusCodecFactory(opus)), RtpAudioCodec.Pcmu()]
-        : [RtpAudioCodec.Pcmu()];
+    public static IReadOnlyList<RtpAudioCodec> Codecs =>
+        [RtpAudioCodec.Opus(LazyOpus.Instance) with { IsAvailable = static () => Opus.Value is not null }, RtpAudioCodec.Pcmu()];
 
-    /// <summary>Gets the loaded libopus version, such as <c>libopus 1.5.2</c>, or null when Opus is unavailable.</summary>
+    /// <summary>Gets the loaded libopus version, such as <c>libopus 1.5.2</c>, or null when Opus is unavailable. Reading it loads libopus.</summary>
     public static string? OpusVersion => Opus.Value?.Version;
+
+    /// <summary>Gets a value indicating whether loading libopus has been attempted, for tests that prove reading the defaults loads nothing.</summary>
+    internal static bool OpusLoadAttempted => Opus.IsValueCreated;
+
+    /// <summary>Opus through libopus, loaded on first use.</summary>
+    private sealed class LazyOpus : IAudioCodecFactory
+    {
+        public static readonly LazyOpus Instance = new();
+
+        private readonly Lazy<OpusCodecFactory?> factory = new(() => Opus.Value is { } loaded ? new OpusCodecFactory(loaded) : null);
+
+        public bool TryCreateDecoder(in EncodedAudioFormat format, out IAudioDecoder decoder)
+        {
+            if (factory.Value is { } opus)
+            {
+                return opus.TryCreateDecoder(format, out decoder);
+            }
+
+            decoder = null!;
+            return false;
+        }
+
+        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+        {
+            if (factory.Value is { } opus)
+            {
+                return opus.TryCreateEncoder(inputFormat, outputFormat, out encoder);
+            }
+
+            encoder = null!;
+            return false;
+        }
+    }
 }

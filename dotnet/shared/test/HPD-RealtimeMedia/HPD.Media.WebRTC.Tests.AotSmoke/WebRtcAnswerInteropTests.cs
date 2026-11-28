@@ -254,6 +254,14 @@ a=rtpmap:98 t140/1000
         // The answer must also be acceptable to the typed WebRTC parser, rejected sections included.
         Assert.True(WebRtcSdpNegotiation.TryParse(answer, new SdpParser(), out WebRtcParsedSessionDescription parsed, out status));
         Assert.Equal(SdpStatus.Success, status);
+
+        // JSEP: every m= section, rejected ones included, carries c=IN IP4 0.0.0.0 right after its m= line.
+        foreach (SdpMediaSection section in parsed.Sdp.MediaSections.Span)
+        {
+            Assert.Equal(new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "0.0.0.0" }, section.Connection);
+        }
+
+        Assert.Equal(parsed.Sdp.MediaSections.Length, answer.Sdp.Split("\r\nc=IN IP4 0.0.0.0\r\n").Length - 1);
         return parsed.Sdp;
     }
 

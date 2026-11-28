@@ -186,6 +186,7 @@ internal sealed class Probe
             {
                 status["state"] = call.State.ToString();
                 status["failure"] = call.Failure?.ToString();
+                status["end"] = call.End?.ToString();
                 AudioCallStatistics statistics = call.Statistics;
                 status["receivedRtpPackets"] = statistics.ReceivedPackets;
                 status["droppedRtpPackets"] = statistics.DroppedPackets;

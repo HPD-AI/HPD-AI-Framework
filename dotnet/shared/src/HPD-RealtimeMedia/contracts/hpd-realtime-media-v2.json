@@ -2,8 +2,8 @@
   "openapi": "3.1.2",
   "info": {
     "title": "HPD Realtime Media signaling",
-    "description": "Offer/answer and candidate trickle for WebRtcAudioCallEndpoint, in the JSON shape of pipecat\u0027s SmallWebRTC.",
-    "version": "2.0.0"
+    "description": "Offer/answer, candidate trickle, and hang-up for WebRtcAudioCallEndpoint; offers and candidates use the JSON shape of pipecat\u0027s SmallWebRTC.",
+    "version": "2.1.0"
   },
   "paths": {
     "/offer": {
@@ -87,6 +87,48 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WebRtcCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioCallProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioCallProblem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "WebRtcAudioCalls"
+        ],
+        "summary": "Ends the call named by pc_id.",
+        "operationId": "HangUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRtcHangUpRequest"
               }
             }
           },
@@ -221,6 +263,19 @@
           }
         },
         "description": "Trickled candidates for a call: \u0060{\u0022pc_id\u0022, \u0022candidates\u0022: [...]}\u0060."
+      },
+      "WebRtcHangUpRequest": {
+        "required": [
+          "pc_id"
+        ],
+        "type": "object",
+        "properties": {
+          "pc_id": {
+            "type": "string",
+            "description": "Gets the id of the call to end."
+          }
+        },
+        "description": "A hang-up sent by a client that ends its call: \u0060{\u0022pc_id\u0022}\u0060."
       },
       "WebRtcOfferRequest": {
         "required": [

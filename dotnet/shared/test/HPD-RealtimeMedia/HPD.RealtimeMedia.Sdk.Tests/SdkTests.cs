@@ -46,15 +46,20 @@ public sealed class SdkTests
     public async Task Ir_CarriesTheOperationsAndEveryReason()
     {
         RealtimeMediaSdkIr ir = await OpenApiContractReader.ReadAsync(Contract, "test");
-        Assert.Equal(["SendOffer", "SendCandidates"], ir.Operations.Select(operation => operation.OperationId));
+        Assert.Equal(["SendOffer", "SendCandidates", "HangUp"], ir.Operations.Select(operation => operation.OperationId));
         Assert.Equal("application/problem+json", ir.Problem.MediaType);
         Assert.Equal(Enum.GetValues<AudioCallFailure>().Length, ir.Problem.Reasons.Count);
         Assert.Equal(RealtimeMediaSdkIrWriter.Write(ir), RealtimeMediaSdkIrWriter.Write(await OpenApiContractReader.ReadAsync(Contract, "test")));
     }
 
     [Theory]
-    [InlineData("drop-candidates", "exactly the operations SendOffer and SendCandidates")]
+    [InlineData("drop-candidates", "exactly the operations SendOffer, SendCandidates, and HangUp")]
+    [InlineData("drop-hang-up", "exactly the operations SendOffer, SendCandidates, and HangUp")]
     [InlineData("offer-get", "SendOffer must be a POST")]
+    [InlineData("hang-up-post", "HangUp must be a DELETE")]
+    [InlineData("hang-up-body", "HangUp must be a DELETE answered with 204 and no body")]
+    [InlineData("hang-up-pc-id-optional", "HangUp request must require 'pc_id'")]
+    [InlineData("hang-up-other-path", "All operations must share one path")]
     [InlineData("drop-pc-id", "lacks 'pc_id'")]
     [InlineData("reason-optional", "'reason' must be required")]
     [InlineData("openapi-3.0", "OpenAPI 3.1 is required")]
@@ -66,6 +71,23 @@ public sealed class SdkTests
         switch (mutation)
         {
             case "drop-candidates": document["paths"]!["/offer"]!.AsObject().Remove("patch"); break;
+            case "drop-hang-up": document["paths"]!["/offer"]!.AsObject().Remove("delete"); break;
+            case "hang-up-post":
+                JsonObject offerPath = document["paths"]!["/offer"]!.AsObject();
+                JsonNode hangUp = offerPath["delete"]!;
+                offerPath.Remove("delete");
+                document["paths"]!["/hang-up"] = new JsonObject { ["post"] = hangUp };
+                break;
+            case "hang-up-body":
+                document["paths"]!["/offer"]!["delete"]!["responses"]!["204"]!["content"] = JsonNode.Parse("""{"application/json":{"schema":{"$ref":"#/components/schemas/WebRtcOfferResponse"}}}""");
+                break;
+            case "hang-up-pc-id-optional": schemas["WebRtcHangUpRequest"]!.AsObject().Remove("required"); break;
+            case "hang-up-other-path":
+                JsonObject path = document["paths"]!["/offer"]!.AsObject();
+                JsonNode moved = path["delete"]!;
+                path.Remove("delete");
+                document["paths"]!["/hang-up"] = new JsonObject { ["delete"] = moved };
+                break;
             case "offer-get":
                 JsonNode post = document["paths"]!["/offer"]!["post"]!;
                 document["paths"]!["/offer"]!.AsObject().Remove("post");
@@ -128,6 +150,13 @@ public sealed class SdkTests
                 JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(answer, WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse))!;
                 Assert.True(JsonNode.DeepEquals(fixture["expectedResult"], served), $"{fixture["name"]}: {served.ToJsonString()}");
             }
+            else if ((string?)fixture["operation"] == "HangUp")
+            {
+                WebRtcHangUpRequest request = JsonSerializer.Deserialize(body, WebRtcAudioCallJsonContext.Default.WebRtcHangUpRequest)!;
+                Assert.Equal((string)fixture["expectedBody"]!["pc_id"]!, request.PcId);
+                JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(request, WebRtcAudioCallJsonContext.Default.WebRtcHangUpRequest))!;
+                Assert.True(JsonNode.DeepEquals(fixture["expectedBody"], served), $"{fixture["name"]}: {served.ToJsonString()}");
+            }
             else
             {
                 WebRtcCandidateRequest request = JsonSerializer.Deserialize(body, WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest)!;
@@ -141,6 +170,30 @@ public sealed class SdkTests
                 }
             }
         }
+    }
+
+    /// <summary>A request fixture that expects a refusal gets that refusal from the real endpoint.</summary>
+    [Fact]
+    public async Task ConformanceRequestRefusals_AreWhatTheEndpointSends()
+    {
+        await using var host = new AudioCallHost((_, _) => Task.CompletedTask);
+        await using var endpoint = new WebRtcAudioCallEndpoint(host, new WebRtcAudioCallOptions { Dtls = _ => throw new NotSupportedException() });
+        int checkedCount = 0;
+        foreach (JsonNode fixture in LoadFixtures().Where(fixture => (string?)fixture["kind"] == "request" && fixture["expectedReason"] is not null))
+        {
+            Assert.Equal("HangUp", (string?)fixture["operation"]);
+            WebRtcHangUpRequest request = JsonSerializer.Deserialize(fixture["expectedBody"]!.ToJsonString(), WebRtcAudioCallJsonContext.Default.WebRtcHangUpRequest)!;
+            AudioCallException refusal = await Assert.ThrowsAsync<AudioCallException>(() => endpoint.HandleHangUpAsync(request));
+            AudioCallProblem problem = AudioCallProblem.From(new AudioCallException(refusal.Reason, "Refused."));
+            JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(problem, AudioCallProblemJsonContext.Default.AudioCallProblem))!;
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse((string)fixture["responseBody"]!), served), $"{fixture["name"]}: the server sends {served.ToJsonString()}");
+            Assert.Equal((int)fixture["responseStatus"]!, problem.Status);
+            Assert.Equal((string)fixture["expectedReason"]!, (string?)served["reason"]);
+            checkedCount++;
+        }
+
+        Assert.Equal(1, checkedCount);
+        Assert.Equal(18, LoadFixtures().Count());
     }
 
     private static IEnumerable<JsonNode> LoadFixtures() =>

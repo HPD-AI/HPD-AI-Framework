@@ -87,7 +87,7 @@ await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 // time, never into the source.
 string iceServers = IceServersJson(url, username, password);
 app.MapGet("/", () => Results.Content(Page.Replace("ICE_SERVERS_JSON", iceServers), "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
 app.Run();
 return 0;
 

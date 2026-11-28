@@ -15,7 +15,7 @@ public static class WebRtcAudioCallServiceCollectionExtensions
     public const string OpenApiDocumentName = "hpd-realtime-media-v2";
 
     /// <summary>The signaling contract version, written to the document's <c>info.version</c>.</summary>
-    public const string ContractVersion = "2.0.0";
+    public const string ContractVersion = "2.1.0";
 
     /// <summary>Adds the source-generated signaling JSON to the HTTP JSON options.</summary>
     public static IServiceCollection AddWebRtcAudioCalls(this IServiceCollection services)
@@ -61,7 +61,7 @@ public static class WebRtcAudioCallServiceCollectionExtensions
             {
                 document.Info.Title = "HPD Realtime Media signaling";
                 document.Info.Version = ContractVersion;
-                document.Info.Description = "Offer/answer and candidate trickle for WebRtcAudioCallEndpoint, in the JSON shape of pipecat's SmallWebRTC.";
+                document.Info.Description = "Offer/answer, candidate trickle, and hang-up for WebRtcAudioCallEndpoint; offers and candidates use the JSON shape of pipecat's SmallWebRTC.";
 
                 // The contract names no host; each deployment serves it at its own address.
                 document.Servers?.Clear();

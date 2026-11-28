@@ -21,11 +21,12 @@
   <h1>HPD WebRTC harness</h1>
   <p class="muted">The browser sends a 440 Hz tone to HPD's media session and measures the 600 Hz tone HPD sends back.
     "Browser offers" makes HPD the ICE-controlled DTLS client; "HPD offers" makes HPD the ICE-controlling side and,
-    because Chrome answers <code>active</code>, the DTLS server. "Browser offers" and "Restart ICE" go through the <code>@hpd/realtime-media-client</code> package; "HPD offers" answers by hand.</p>
+    because Chrome answers <code>active</code>, the DTLS server. "Browser offers", "Restart ICE", and "Hang up" go through the <code>@hpd/realtime-media-client</code> package ("Hang up" calls <code>call.close()</code>, which sends the DELETE; <code>hpd.end</code> then reads <code>RemoteHungUp</code>); "HPD offers" answers by hand.</p>
   <div class="actions">
     <button id="start">Start (browser offers)</button>
     <button id="start-hpd">Start (HPD offers)</button>
     <button id="restart" disabled>Restart ICE</button>
+    <button id="hangup" disabled>Hang up</button>
   </div>
   <audio id="remote" autoplay muted></audio>
   <pre id="status">idle</pre>
@@ -50,6 +51,7 @@ function fail(error) { state.error = String(error?.reason ? `${error.reason}: ${
 document.getElementById('start').addEventListener('click', () => startBrowserOffers().catch(fail));
 document.getElementById('start-hpd').addEventListener('click', () => startHpdOffers().catch(fail));
 document.getElementById('restart').addEventListener('click', () => restartIce().catch(fail));
+document.getElementById('hangup').addEventListener('click', () => hangUp().catch(fail));
 
 // A 440 Hz tone stands in for the microphone, so HPD can measure what it receives.
 async function setUpAudio() {
@@ -93,6 +95,17 @@ async function startBrowserOffers() {
   state.pcId = call.pcId;
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
+  document.getElementById('hangup').disabled = false;
+  render();
+}
+
+// close() sends the DELETE hang-up first, then closes the peer connection.
+async function hangUp() {
+  document.getElementById('restart').disabled = true;
+  document.getElementById('hangup').disabled = true;
+  await call.close();
+  state.phase = 'hung up';
+  state.connection = call.state;
   render();
 }
 
@@ -139,6 +152,12 @@ async function restartIce() {
 
 async function pollStats() {
   if (!pc) return;
+  if (pc.connectionState === 'closed') {
+    // A closed peer connection has no stats; keep reading the server's view of the call.
+    try { state.hpd = await (await fetch('/status')).json(); } catch { }
+    render();
+    return;
+  }
   if (call) {
     const stats = await call.stats();
     Object.assign(state, {

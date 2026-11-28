@@ -44,7 +44,7 @@ await using var calls = new AudioCallHost(async (call, ct) =>
 });
 await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
-app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
 app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
 app.Run();
 ```
@@ -65,7 +65,11 @@ call.on('state', state => console.log(state));
 
 The client keeps the call id, trickles late candidates, restarts ICE with the same call when
 the connection drops, plays the remote audio, and reads stats. Refusals are
-`RealtimeMediaError`s whose `reason` is the server's.
+`RealtimeMediaError`s whose `reason` is the server's. `close()` first sends the hang-up
+(`DELETE /offer` with the call id, with `keepalive` so it outlives the page), so the server's
+call ends at once with `AudioCallEnd.RemoteHungUp`; then it closes the peer connection and
+stops the microphone. The hang-up is best effort: a call the server no longer has or a
+request that cannot be sent does not stop the close, and `close()` never rejects because of it.
 
 `AudioCallHost` runs the handler once per call; the endpoint admits calls into it. Return
 from the handler to hang up. A call that fails or closes ends on its own: the handler's token
@@ -87,19 +91,24 @@ endpoint ends the calls it admitted; disposing the host ends every call.
 
 ### Signaling
 
-`MapWebRtcAudioCalls` serves pipecat's SmallWebRTC JSON, so its clients also work unchanged:
+`MapWebRtcAudioCalls` serves signaling contract 2.1.0. Offers and candidates use pipecat's
+SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
   call named by `pc_id` (an ICE restart included). `restart_pc` replaces a call the server lost.
 - `PATCH /offer` with `{pc_id, candidates: [{candidate, sdp_mid, sdp_mline_index}]}` adds
   trickled candidates; an empty `candidate` marks the end.
+- `DELETE /offer` with `{pc_id}` hangs up: the call ends with `AudioCallEnd.RemoteHungUp`, and
+  the 204 comes back once the host has removed it. An id the endpoint does not run is
+  `unknown_call` (404).
 - Refusals are `application/problem+json` with a `reason`: `offer_rejected`,
   `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`,
   `renegotiation_rejected`, `invalid_state`, `unknown_call` (404), `busy` (409), or
   `invalid_request`.
 
-Without ASP.NET Core, call `WebRtcAudioCallEndpoint.HandleOfferAsync` and
-`HandleCandidatesAsync` from any web framework; `WebRtcAudioCallJsonContext` has the JSON.
+Without ASP.NET Core, call `WebRtcAudioCallEndpoint.HandleOfferAsync`,
+`HandleCandidatesAsync`, and `HandleHangUpAsync` from any web framework;
+`WebRtcAudioCallJsonContext` has the JSON.
 
 ### Settings
 
@@ -157,8 +166,10 @@ MapWebRtcAudioCalls  ->  contracts/hpd-realtime-media-v2.json  (OpenAPI 3.1, com
 
 - TypeScript (`typescript/hpd-realtime-media-client`, `@hpd/realtime-media-client`) is the
   first target. Python, Go, and C# are planned targets over the same IR.
-- `contracts/conformance/signaling.json` holds fixtures every client runs, and the server's
-  tests check the same fixtures against its own types.
+- The contract has three operations on one path: `SendOffer` (POST), `SendCandidates`
+  (PATCH), and `HangUp` (DELETE); the reader refuses a document that differs.
+- `contracts/conformance/signaling.json` holds 18 fixtures every client runs, and the server's
+  tests check the same fixtures against its own types and endpoint.
 - Tests keep the chain honest: the served document must equal the committed contract, and the
   committed client must equal a fresh generation.
 

@@ -13,12 +13,13 @@ namespace HPD.RealtimeMedia.AspNetCore;
 /// <summary>Maps <see cref="WebRtcAudioCallEndpoint"/> into ASP.NET Core routing.</summary>
 public static class WebRtcAudioCallEndpointRouteBuilderExtensions
 {
-    /// <summary>The OpenAPI tag on both operations.</summary>
+    /// <summary>The OpenAPI tag on the signaling operations.</summary>
     public const string Tag = "WebRtcAudioCalls";
 
     /// <summary>
-    /// Maps <c>POST {pattern}</c> (an offer; answers a new call or renegotiates a known one) and
-    /// <c>PATCH {pattern}</c> (trickled candidates). Refusals are <see cref="AudioCallProblem"/>
+    /// Maps <c>POST {pattern}</c> (an offer; answers a new call or renegotiates a known one),
+    /// <c>PATCH {pattern}</c> (trickled candidates), and <c>DELETE {pattern}</c> (a hang-up; the call
+    /// ends with <see cref="AudioCallEnd.RemoteHungUp"/>). Refusals are <see cref="AudioCallProblem"/>
     /// bodies. The handlers use source-generated JSON, so this is safe under Native AOT.
     /// </summary>
     public static RouteGroupBuilder MapWebRtcAudioCalls(
@@ -41,6 +42,13 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
             .WithOperationId("SendCandidates")
             .WithSummary("Adds trickled ICE candidates to the call named by pc_id.")
             .Accepts<WebRtcCandidateRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
+
+        group.MapDelete("", (HttpContext context, CancellationToken _) => HangUpAsync(context, calls))
+            .WithOperationId("HangUp")
+            .WithSummary("Ends the call named by pc_id.")
+            .Accepts<WebRtcHangUpRequest>("application/json")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesRefusals(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
 
@@ -97,6 +105,25 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         try
         {
             await calls.HandleCandidatesAsync(request, context.RequestAborted).ConfigureAwait(false);
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+        }
+        catch (AudioCallException exception)
+        {
+            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task HangUpAsync(HttpContext context, WebRtcAudioCallEndpoint calls)
+    {
+        WebRtcHangUpRequest? request = await ReadAsync(context, WebRtcAudioCallJsonContext.Default.WebRtcHangUpRequest).ConfigureAwait(false);
+        if (request is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await calls.HandleHangUpAsync(request, context.RequestAborted).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
         catch (AudioCallException exception)

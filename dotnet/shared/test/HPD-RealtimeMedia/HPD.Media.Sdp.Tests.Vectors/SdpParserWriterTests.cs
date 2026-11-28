@@ -52,6 +52,11 @@ a=msid:stream track
         SdpMediaSection audio = Assert.Single(description.MediaSections.ToArray());
         Assert.Equal(SdpMediaKind.Audio, audio.Kind);
         Assert.Equal(9, audio.Port);
+        Assert.Null(audio.PortCount);
+        Assert.Null(description.Connection);
+        Assert.Equal(SdpAddressType.IP4, audio.Connection!.Value.AddressType);
+        Assert.Equal("0.0.0.0", audio.Connection.Value.Address);
+        Assert.DoesNotContain(audio.Attributes.ToArray(), static attribute => attribute.Name == "c");
         Assert.Equal("0", audio.Mid);
         Assert.Equal("UDP/TLS/RTP/SAVPF", audio.Protocol);
         Assert.Equal(SdpMediaDirection.SendRecv, audio.Direction);
@@ -911,9 +916,10 @@ a=rtpmap:0 PCMU/8000
 
         Assert.Equal(SdpStatus.Success, writeStatus);
         Assert.Equal(SdpStatus.Success, parseStatus);
-        Assert.Contains("\r\nm=audio 49170 RTP/AVP 0\r\n", written);
-        Assert.Contains("\r\nc=IN IP4 203.0.113.10\r\n", written);
-        Assert.Equal(49170, Assert.Single(reparsed.MediaSections.ToArray()).Port);
+        Assert.Contains("\r\nm=audio 49170 RTP/AVP 0\r\nc=IN IP4 203.0.113.10\r\na=mid:audio\r\n", written);
+        SdpMediaSection reparsedAudio = Assert.Single(reparsed.MediaSections.ToArray());
+        Assert.Equal(49170, reparsedAudio.Port);
+        Assert.Equal("203.0.113.10", reparsedAudio.Connection!.Value.Address);
     }
 
     [Fact]
@@ -983,5 +989,276 @@ a=rtpmap:111 opus/48000/2
         Assert.True(media.RtcpReducedSize);
         Assert.Equal("sha-256", Assert.Single(media.Fingerprints.ToArray()).Algorithm);
         Assert.Equal([0xAA, 0xBB, 0xCC, 0xDD], media.Fingerprints.Span[0].Fingerprint.ToArray());
+    }
+
+    [Fact]
+    public void TryParse_ReadsSessionAndMediaConnectionData()
+    {
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 198.51.100.1
+s=-
+c=IN IP4 198.51.100.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+c=IN IP6 2001:db8::1
+a=rtpmap:0 PCMU/8000
+m=audio 49172 RTP/AVP 8
+a=rtpmap:8 PCMA/8000
+""";
+        var parser = new SdpParser();
+
+        SdpStatus status = parser.TryParse(Sdp, out SdpSessionDescription description);
+
+        Assert.Equal(SdpStatus.Success, status);
+        SdpConnectionData session = description.Connection!.Value;
+        Assert.Equal(SdpAddressType.IP4, session.AddressType);
+        Assert.Equal("198.51.100.1", session.Address);
+        Assert.Null(session.Ttl);
+        Assert.Null(session.AddressCount);
+        Assert.Empty(description.Attributes.ToArray());
+        SdpMediaSection[] media = description.MediaSections.ToArray();
+        Assert.Equal(SdpAddressType.IP6, media[0].Connection!.Value.AddressType);
+        Assert.Equal("2001:db8::1", media[0].Connection!.Value.Address);
+        Assert.Empty(media[0].Attributes.ToArray());
+        Assert.Null(media[1].Connection);
+    }
+
+    [Fact]
+    public void TryWrite_RoundTripsSessionAndMediaConnectionData()
+    {
+        var description = new SdpSessionDescription
+        {
+            Origin = "- 1 1 IN IP6 2001:db8::1",
+            SessionName = "-",
+            Connection = new SdpConnectionData { AddressType = SdpAddressType.IP6, Address = "2001:db8::1" },
+            MediaSections = new[]
+            {
+                new SdpMediaSection
+                {
+                    Kind = SdpMediaKind.Audio,
+                    Protocol = "RTP/AVP",
+                    Port = 49170,
+                    Connection = new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "203.0.113.10" },
+                    PayloadTypes = new byte[] { 0 }
+                }
+            }
+        };
+
+        string written = Write(description);
+        Assert.Equal(SdpStatus.Success, new SdpParser().TryParse(written, out SdpSessionDescription reparsed));
+
+        Assert.StartsWith("v=0\r\no=- 1 1 IN IP6 2001:db8::1\r\ns=-\r\nc=IN IP6 2001:db8::1\r\nt=0 0\r\n", written);
+        Assert.Contains("\r\nm=audio 49170 RTP/AVP 0\r\nc=IN IP4 203.0.113.10\r\na=sendrecv\r\n", written);
+        Assert.Equal(description.Connection, reparsed.Connection);
+        Assert.Equal(description.MediaSections.Span[0].Connection, reparsed.MediaSections.Span[0].Connection);
+    }
+
+    [Fact]
+    public void TryParse_ReadsMulticastConnectionData()
+    {
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+c=IN IP4 233.252.0.1/127/3
+t=0 0
+m=audio 49170 RTP/AVP 0
+c=IN IP6 ff15::101/3
+a=rtpmap:0 PCMU/8000
+""";
+        var parser = new SdpParser();
+
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription description));
+        string written = Write(description);
+
+        SdpConnectionData session = description.Connection!.Value;
+        Assert.Equal("233.252.0.1", session.Address);
+        Assert.Equal((byte)127, session.Ttl);
+        Assert.Equal(3, session.AddressCount);
+        SdpConnectionData media = description.MediaSections.Span[0].Connection!.Value;
+        Assert.Equal("ff15::101", media.Address);
+        Assert.Null(media.Ttl);
+        Assert.Equal(3, media.AddressCount);
+        Assert.Contains("\r\nc=IN IP4 233.252.0.1/127/3\r\nt=0 0\r\n", written);
+        Assert.Contains("\r\nc=IN IP6 ff15::101/3\r\n", written);
+    }
+
+    [Theory]
+    [InlineData("c=IN IP4")]
+    [InlineData("c=IN IP4 ")]
+    [InlineData("c=ATM NSAP 47.0091.8100.0000.0060.3e64.fd01")]
+    [InlineData("c=IN IPX 192.0.2.1")]
+    [InlineData("c=IN IP4 192.0.2.1 extra")]
+    [InlineData("c=IN IP4 233.252.0.1/256")]
+    [InlineData("c=IN IP4 233.252.0.1/127/0")]
+    [InlineData("c=IN IP4 233.252.0.1/127/3/1")]
+    [InlineData("c=IN IP6 ff15::101/3/1")]
+    [InlineData("c=IN IP4 /127")]
+    public void TryParse_RejectsMalformedConnectionData(string connectionLine)
+    {
+        string sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n" + connectionLine + "\r\nt=0 0\r\n";
+
+        Assert.Equal(SdpStatus.InvalidSyntax, new SdpParser().TryParse(sdp, out _));
+    }
+
+    [Fact]
+    public void TryParse_RejectsSecondConnectionLineAtOneLevel()
+    {
+        const string SessionTwice = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+c=IN IP4 192.0.2.1
+c=IN IP4 192.0.2.2
+t=0 0
+""";
+        const string MediaTwice = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170 RTP/AVP 0
+c=IN IP4 192.0.2.2
+c=IN IP4 192.0.2.3
+""";
+        var parser = new SdpParser();
+
+        Assert.Equal(SdpStatus.InvalidSyntax, parser.TryParse(SessionTwice, out _));
+        Assert.Equal(SdpStatus.InvalidSyntax, parser.TryParse(MediaTwice, out _));
+    }
+
+    [Fact]
+    public void TryParse_ReadsMediaPortCountAndWritesItBack()
+    {
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+c=IN IP4 192.0.2.1
+t=0 0
+m=audio 49170/2 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+""";
+        var parser = new SdpParser();
+
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription description));
+        string written = Write(description);
+
+        SdpMediaSection audio = Assert.Single(description.MediaSections.ToArray());
+        Assert.Equal(49170, audio.Port);
+        Assert.Equal(2, audio.PortCount);
+        Assert.Contains("\r\nm=audio 49170/2 RTP/AVP 0\r\n", written);
+        Assert.Equal(SdpStatus.Success, parser.TryParse(written, out SdpSessionDescription reparsed));
+        Assert.Equal(2, reparsed.MediaSections.Span[0].PortCount);
+    }
+
+    [Theory]
+    [InlineData("m=audio 49170/0 RTP/AVP 0")]
+    [InlineData("m=audio 49170/ RTP/AVP 0")]
+    [InlineData("m=audio /2 RTP/AVP 0")]
+    [InlineData("m=audio 49170/x RTP/AVP 0")]
+    [InlineData("m=audio 70000/2 RTP/AVP 0")]
+    public void TryParse_RejectsMalformedMediaPortCount(string mediaLine)
+    {
+        string sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" + mediaLine + "\r\n";
+
+        Assert.Equal(SdpStatus.InvalidSyntax, new SdpParser().TryParse(sdp, out _));
+    }
+
+    [Fact]
+    public void TryWrite_WritesLinesInRfc8866Order()
+    {
+        // Out of order on input; the writer puts each line at its RFC 8866 section 5 position.
+        const string Sdp = """
+v=0
+o=jdoe 3724394400 3724394405 IN IP4 198.51.100.1
+s=Call to John Smith
+a=tool:hpd
+b=AS:64
+c=IN IP4 198.51.100.1
+p=+1 617 555-6011
+e=jsmith@example.com
+u=https://www.example.com/seminars/sdp.pdf
+i=A Seminar on the session description protocol
+t=0 0
+k=prompt
+m=audio 49170 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+k=prompt
+b=AS:64
+c=IN IP6 2001:db8::2
+i=Voice
+""";
+        const string Expected =
+            "v=0\r\n" +
+            "o=jdoe 3724394400 3724394405 IN IP4 198.51.100.1\r\n" +
+            "s=Call to John Smith\r\n" +
+            "i=A Seminar on the session description protocol\r\n" +
+            "u=https://www.example.com/seminars/sdp.pdf\r\n" +
+            "e=jsmith@example.com\r\n" +
+            "p=+1 617 555-6011\r\n" +
+            "c=IN IP4 198.51.100.1\r\n" +
+            "b=AS:64\r\n" +
+            "t=0 0\r\n" +
+            "k=prompt\r\n" +
+            "a=tool:hpd\r\n" +
+            "m=audio 49170 RTP/AVP 0\r\n" +
+            "i=Voice\r\n" +
+            "c=IN IP6 2001:db8::2\r\n" +
+            "b=AS:64\r\n" +
+            "k=prompt\r\n" +
+            "a=sendrecv\r\n" +
+            "a=rtpmap:0 PCMU/8000\r\n";
+        var parser = new SdpParser();
+
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription description));
+        string written = Write(description);
+
+        Assert.Equal(Expected, written);
+        Assert.Equal(SdpStatus.Success, parser.TryParse(written, out SdpSessionDescription reparsed));
+        Assert.Equal(Expected, Write(reparsed));
+    }
+
+    [Fact]
+    public void TryWrite_RejectsRawConnectionLineAndInvalidConnectionData()
+    {
+        var media = new SdpMediaSection
+        {
+            Kind = SdpMediaKind.Audio,
+            Protocol = "RTP/AVP",
+            Port = 49170,
+            PayloadTypes = new byte[] { 0 }
+        };
+        var valid = new SdpSessionDescription { Origin = "- 1 1 IN IP4 127.0.0.1", SessionName = "-", MediaSections = new[] { media } };
+        var writer = new SdpWriter();
+        SdpSessionDescription[] invalid =
+        [
+            valid with { Attributes = new[] { new SdpAttribute { Name = "c", Value = "IN IP4 192.0.2.1" } } },
+            valid with { MediaSections = new[] { media with { Attributes = new[] { new SdpAttribute { Name = "c", Value = "IN IP4 192.0.2.1" } } } } },
+            valid with { Attributes = new[] { new SdpAttribute { Name = "t", Value = "0 0" } } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "" } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "192.0.2.1 x" } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "233.252.0.1/127" } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP6, Address = "ff15::101", Ttl = 1 } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP4, Address = "233.252.0.1", AddressCount = 2 } },
+            valid with { Connection = new SdpConnectionData { AddressType = SdpAddressType.IP6, Address = "ff15::101", AddressCount = 0 } },
+            valid with { Connection = new SdpConnectionData { AddressType = (SdpAddressType)7, Address = "192.0.2.1" } },
+            valid with { MediaSections = new[] { media with { PortCount = 0 } } }
+        ];
+
+        Assert.Equal(SdpStatus.Success, writer.TryWrite(valid, new ArrayBufferWriter<char>()));
+        foreach (SdpSessionDescription description in invalid)
+        {
+            Assert.Equal(SdpStatus.InvalidSyntax, writer.TryWrite(description, new ArrayBufferWriter<char>()));
+        }
+    }
+
+    private static string Write(in SdpSessionDescription description)
+    {
+        var buffer = new ArrayBufferWriter<char>();
+        Assert.Equal(SdpStatus.Success, new SdpWriter().TryWrite(description, buffer));
+        return new string(buffer.WrittenSpan);
     }
 }

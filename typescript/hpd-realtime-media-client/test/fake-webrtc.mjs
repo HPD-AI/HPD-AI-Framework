@@ -85,17 +85,17 @@ export class FakePeerConnection extends EventTarget {
 export function fakeServer(respond) {
   const requests = [];
   const fetch = async (url, init) => {
-    const request = { url, method: init.method, body: JSON.parse(init.body), headers: init.headers };
+    const request = { url, method: init.method, body: JSON.parse(init.body), headers: init.headers, keepalive: init.keepalive === true };
     requests.push(request);
     const reply = (await respond(request, requests.length - 1)) ?? {};
-    const status = reply.status ?? (request.method === 'PATCH' ? 204 : 200);
+    const status = reply.status ?? (request.method === 'POST' ? 200 : 204);
     const body = reply.body === undefined ? null : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
     return new Response(status === 204 ? null : body, { status, headers: { 'content-type': reply.contentType ?? 'application/json' } });
   };
   return { fetch, requests };
 }
 
-/** Answers every offer with a fixed call id; PATCH gets 204. */
+/** Answers every offer with a fixed call id; PATCH and DELETE get 204. */
 export function answeringServer(pcId = 'pc_test') {
   return fakeServer(request => request.method === 'POST'
     ? { body: { sdp: 'v=0\r\nanswer\r\n', type: 'answer', pc_id: request.body.pc_id ?? pcId } }

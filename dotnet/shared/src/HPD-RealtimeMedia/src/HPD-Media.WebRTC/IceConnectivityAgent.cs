@@ -260,6 +260,7 @@ internal sealed class IceConnectivityAgent
     private int peerReflexiveCount;
     private CancellationToken bindCancellation;
     private bool running;
+    private volatile bool remoteCandidatesEnded;
 
     public IceConnectivityAgent(
         Socket socket,
@@ -332,7 +333,23 @@ internal sealed class IceConnectivityAgent
         _ = wake.Release();
     }
 
-    /// <summary>Runs until a pair is selected (result) or the connect timeout passes (null).</summary>
+    /// <summary>Gets a value indicating whether the last run ended because every pair failed after end-of-candidates.</summary>
+    public bool FailedAfterEndOfCandidates { get; private set; }
+
+    /// <summary>
+    /// Records that the remote side ended its candidates (RFC 8838); from then on the run ends as
+    /// soon as every pair has failed. Safe while <see cref="RunAsync"/> runs.
+    /// </summary>
+    public void EndRemoteCandidates()
+    {
+        remoteCandidatesEnded = true;
+        _ = wake.Release();
+    }
+
+    /// <summary>
+    /// Runs until a pair is selected (result), or until it fails (null): the connect timeout passes,
+    /// or the remote side has ended its candidates and every pair has failed.
+    /// </summary>
     public async Task<IceAgentResult?> RunAsync(CancellationToken cancellationToken)
     {
         using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -373,6 +390,12 @@ internal sealed class IceConnectivityAgent
                     return null;
                 }
 
+                if (remoteCandidatesEnded && AllPairsFailed())
+                {
+                    FailedAfterEndOfCandidates = true;
+                    return null;
+                }
+
                 if (options.SendChecks)
                 {
                     StartNextCheck(run.Token);
@@ -398,6 +421,32 @@ internal sealed class IceConnectivityAgent
             catch (OperationCanceledException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// RFC 8838 section 8: with the remote candidates ended, the checklist fails once every pair has
+    /// failed. With no pair at all the run keeps waiting, since a peer-reflexive candidate can still
+    /// arrive, for example from a peer whose mDNS candidates could not be resolved.
+    /// </summary>
+    private bool AllPairsFailed()
+    {
+        lock (gate)
+        {
+            if (pairs.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (CandidatePair pair in pairs.Values)
+            {
+                if (pair.State != PairState.Failed)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
     }
 

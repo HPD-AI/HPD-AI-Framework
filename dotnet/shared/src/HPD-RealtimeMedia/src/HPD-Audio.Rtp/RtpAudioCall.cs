@@ -10,8 +10,11 @@ using HPD.Media.Transport;
 
 namespace HPD.Audio.Rtp;
 
-/// <summary>An audio codec an RTP call may negotiate: its SDP description and the factory that runs it.</summary>
-public sealed class RtpAudioCodec
+/// <summary>
+/// An audio codec an RTP call may negotiate: its SDP description and the factory that runs it. A
+/// record, so a ready-made codec can be adjusted with <c>with { ... }</c>.
+/// </summary>
+public sealed record RtpAudioCodec
 {
     /// <summary>Gets the SDP rtpmap, which carries the payload type, encoding, clock rate, and channels.</summary>
     public required SdpRtpMap RtpMap { get; init; }
@@ -21,6 +24,13 @@ public sealed class RtpAudioCodec
 
     /// <summary>Gets the factory that creates the encoder and decoder.</summary>
     public required IAudioCodecFactory Factory { get; init; }
+
+    /// <summary>
+    /// Gets whether the codec can run, checked when a call writes its description; a codec that
+    /// cannot is left out of the offer or answer. Always true by default. A codec backed by a native
+    /// library uses it to load the library on first use rather than when the options are read.
+    /// </summary>
+    public Func<bool> IsAvailable { get; init; } = static () => true;
 
     /// <summary>Opus at 48 kHz on payload type 111 with in-band FEC, as browsers offer it.</summary>
     public static RtpAudioCodec Opus(IAudioCodecFactory opus) => new()
@@ -44,7 +54,7 @@ public sealed class RtpAudioCodec
         Factory = new G711CodecFactory()
     };
 
-    /// <summary>Combines codecs into one factory: the first that can make a format wins.</summary>
+    /// <summary>Combines codecs into one factory: the first available codec that can make a format wins.</summary>
     public static IAudioCodecFactory Combine(IReadOnlyList<RtpAudioCodec> codecs)
     {
         ArgumentNullException.ThrowIfNull(codecs);
@@ -57,7 +67,7 @@ public sealed class RtpAudioCodec
         {
             foreach (RtpAudioCodec codec in codecs)
             {
-                if (codec.Factory.TryCreateDecoder(format, out decoder))
+                if (codec.IsAvailable() && codec.Factory.TryCreateDecoder(format, out decoder))
                 {
                     return true;
                 }
@@ -71,7 +81,7 @@ public sealed class RtpAudioCodec
         {
             foreach (RtpAudioCodec codec in codecs)
             {
-                if (codec.Factory.TryCreateEncoder(inputFormat, outputFormat, out encoder))
+                if (codec.IsAvailable() && codec.Factory.TryCreateEncoder(inputFormat, outputFormat, out encoder))
                 {
                     return true;
                 }
@@ -91,6 +101,14 @@ public abstract record RtpAudioCallOptions : AudioCallOptions
 
     /// <summary>Gets the local address to bind; any by default.</summary>
     public IPAddress BindAddress { get; init; } = IPAddress.Any;
+
+    /// <summary>
+    /// Gets the UDP ports the call's media socket may use, such as the range a firewall opens, or
+    /// null for a port the operating system picks. The call binds the first free port in the range;
+    /// when every port is in use, creating the call fails with <see cref="AudioCallFailure.IceFailed"/>
+    /// and a message that names the range.
+    /// </summary>
+    public UdpPortRange? Ports { get; init; }
 
     /// <summary>Gets the address to advertise when the bind address is a wildcard.</summary>
     public IPAddress? AdvertisedAddress { get; init; }

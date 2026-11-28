@@ -913,6 +913,12 @@ public sealed class WebRtcDescriptionOptions
 /// </summary>
 public static class WebRtcSessionDescriptionBuilder
 {
+    private static readonly SdpConnectionData DummyConnection = new()
+    {
+        AddressType = SdpAddressType.IP4,
+        Address = "0.0.0.0"
+    };
+
     /// <summary>Attempts to create a local WebRTC offer.</summary>
     public static bool TryCreateOffer(
         WebRtcDescriptionOptions options,
@@ -1088,6 +1094,14 @@ public static class WebRtcSessionDescriptionBuilder
             return false;
         }
 
+        // JSEP (RFC 8829 sections 5.2.1 and 5.3.1) gives every m= section the dummy connection
+        // address IN IP4 0.0.0.0; ICE candidates carry the real addresses.
+        var connected = new SdpMediaSection[sections.Length];
+        for (int i = 0; i < connected.Length; i++)
+        {
+            connected[i] = sections.Span[i] with { Connection = DummyConnection };
+        }
+
         var session = new SdpSessionDescription
         {
             Origin = options.Origin,
@@ -1096,7 +1110,7 @@ public static class WebRtcSessionDescriptionBuilder
             Fingerprints = new[] { fingerprint },
             IceUsernameFragment = options.LocalIceCredentials.UsernameFragment,
             IcePassword = options.LocalIceCredentials.Password,
-            MediaSections = sections
+            MediaSections = connected
         };
 
         var buffer = new ArrayBufferWriter<char>();
@@ -1536,18 +1550,6 @@ public interface IIceMdnsResolver
 {
     /// <summary>Resolves an mDNS host name to an IP address.</summary>
     ValueTask<IPAddress?> ResolveAsync(string hostName, CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// Gathers server-reflexive ICE candidates through an explicit STUN provider.
-/// </summary>
-public interface IIceServerReflexiveCandidateGatherer
-{
-    /// <summary>Attempts to gather a server-reflexive candidate using one configured ICE server.</summary>
-    ValueTask<IceCandidate?> GatherAsync(
-        IceServerOptions server,
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -3539,145 +3541,6 @@ public static class TurnAllocationMessage
 }
 
 /// <summary>
-/// Gathers server-reflexive ICE candidates by sending STUN binding requests over UDP.
-/// </summary>
-public sealed class UdpStunServerReflexiveCandidateGatherer : IIceServerReflexiveCandidateGatherer
-{
-    private readonly TimeSpan timeout;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="UdpStunServerReflexiveCandidateGatherer"/> class.
-    /// </summary>
-    public UdpStunServerReflexiveCandidateGatherer(TimeSpan? timeout = null)
-    {
-        this.timeout = timeout ?? TimeSpan.FromSeconds(3);
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<IceCandidate?> GatherAsync(
-        IceServerOptions server,
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(server);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!TryGetUdpStunServerEndPoint(server.Uri, out string host, out int port))
-        {
-            return null;
-        }
-
-        IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
-        IPAddress? address = SelectCompatibleAddress(addresses, localEndPoint.AddressFamily);
-        if (address is null)
-        {
-            return null;
-        }
-
-        using var socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(new IPEndPoint(NormalizeBindAddress(localEndPoint.Address, address.AddressFamily), 0));
-
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
-        StunBindingMessage.CreateTransactionId(transactionId);
-        byte[] request = new byte[StunBindingMessage.HeaderLength];
-        if (!StunBindingMessage.TryWriteBindingRequest(request, transactionId, out int requestLength))
-        {
-            return null;
-        }
-
-        var serverEndPoint = new IPEndPoint(address, port);
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        _ = await socket.SendToAsync(request.AsMemory(0, requestLength), SocketFlags.None, serverEndPoint, timeoutSource.Token)
-            .ConfigureAwait(false);
-
-        byte[] response = new byte[576];
-        EndPoint remote = new IPEndPoint(address.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
-        SocketReceiveFromResult result = await socket.ReceiveFromAsync(
-            response,
-            SocketFlags.None,
-            remote,
-            timeoutSource.Token).ConfigureAwait(false);
-
-        if (result.RemoteEndPoint is not IPEndPoint responseEndPoint ||
-            !responseEndPoint.Address.Equals(address) ||
-            responseEndPoint.Port != port ||
-            !StunBindingMessage.TryParseBindingSuccessResponse(response.AsSpan(0, result.ReceivedBytes), transactionId, out IPEndPoint mappedEndPoint))
-        {
-            return null;
-        }
-
-        return new IceCandidate
-        {
-            Foundation = "srflx",
-            ComponentId = 1,
-            Transport = "UDP",
-            Priority = 1_690_000_000,
-            EndPoint = mappedEndPoint,
-            CandidateType = IceCandidateType.ServerReflexive,
-            ExtensionAttributes = new[]
-            {
-                new IceCandidateAttribute { Name = "raddr", Value = localEndPoint.Address.ToString() },
-                new IceCandidateAttribute { Name = "rport", Value = localEndPoint.Port.ToString(CultureInfo.InvariantCulture) }
-            }
-        };
-    }
-
-    private static bool TryGetUdpStunServerEndPoint(Uri uri, out string host, out int port)
-    {
-        host = string.Empty;
-        port = 0;
-        if (!uri.Scheme.Equals("stun", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string server = uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host)
-            ? uri.Host
-            : uri.OriginalString[(uri.Scheme.Length + 1)..];
-        int colon = server.LastIndexOf(':');
-        if (colon >= 0 && int.TryParse(server[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPort))
-        {
-            host = server[..colon];
-            port = parsedPort;
-        }
-        else
-        {
-            host = server;
-            port = 3478;
-        }
-
-        return !string.IsNullOrWhiteSpace(host) && port is >= IPEndPoint.MinPort and <= IPEndPoint.MaxPort;
-    }
-
-    private static IPAddress? SelectCompatibleAddress(IPAddress[] addresses, AddressFamily addressFamily)
-    {
-        for (int i = 0; i < addresses.Length; i++)
-        {
-            if (addresses[i].AddressFamily == addressFamily)
-            {
-                return addresses[i];
-            }
-        }
-
-        return addresses.Length == 0 ? null : addresses[0];
-    }
-
-    private static IPAddress NormalizeBindAddress(IPAddress address, AddressFamily addressFamily)
-    {
-        if (addressFamily == AddressFamily.InterNetworkV6)
-        {
-            return address.AddressFamily == AddressFamily.InterNetworkV6 && !address.Equals(IPAddress.IPv6Loopback)
-                ? address
-                : IPAddress.IPv6Any;
-        }
-
-        return address.AddressFamily == AddressFamily.InterNetwork && !address.Equals(IPAddress.Loopback)
-            ? address
-            : IPAddress.Any;
-    }
-}
-
-/// <summary>
 /// Maintains a UDP TURN relay allocation and its authenticated control-plane operations.
 /// </summary>
 public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
@@ -4535,19 +4398,38 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         _ = await socket.SendToAsync(request, SocketFlags.None, serverEndPoint, timeoutSource.Token)
             .ConfigureAwait(false);
 
+        // On a shared ICE socket other datagrams can arrive first, such as a late answer to a STUN
+        // Binding request from server-reflexive gathering; only the answer to this request counts.
+        ReadOnlyMemory<byte> transactionId = request.Slice(8, StunBindingMessage.TransactionIdLength);
         EndPoint remote = new IPEndPoint(
             serverEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
             0);
-        SocketReceiveFromResult result = await socket.ReceiveFromAsync(
-            response,
-            SocketFlags.None,
-            remote,
-            timeoutSource.Token).ConfigureAwait(false);
-        return result.RemoteEndPoint is IPEndPoint responseEndPoint &&
-            responseEndPoint.Address.Equals(serverEndPoint.Address) &&
-            responseEndPoint.Port == serverEndPoint.Port
-            ? result.ReceivedBytes
-            : 0;
+        while (true)
+        {
+            SocketReceiveFromResult result;
+            try
+            {
+                result = await socket.ReceiveFromAsync(
+                    response,
+                    SocketFlags.None,
+                    remote,
+                    timeoutSource.Token).ConfigureAwait(false);
+            }
+            catch (SocketException) when (!timeoutSource.IsCancellationRequested)
+            {
+                // ICMP port-unreachable from an earlier send surfaces as a reset on some platforms.
+                continue;
+            }
+
+            if (result.RemoteEndPoint is IPEndPoint responseEndPoint &&
+                responseEndPoint.Address.Equals(serverEndPoint.Address) &&
+                responseEndPoint.Port == serverEndPoint.Port &&
+                result.ReceivedBytes >= StunBindingMessage.HeaderLength &&
+                response.AsSpan(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId.Span))
+            {
+                return result.ReceivedBytes;
+            }
+        }
     }
 
     private static bool TryGetUdpTurnServerEndPoint(Uri uri, out string host, out int port)
@@ -4627,13 +4509,27 @@ public sealed class IceDatagramPathOptions
     /// <summary>Gets the ICE mode.</summary>
     public required IceMode Mode { get; init; }
 
-    /// <summary>Gets the local UDP bind endpoint.</summary>
+    /// <summary>
+    /// Gets the local UDP bind endpoint. Its port must be 0 when <see cref="Ports"/> is set; the
+    /// address is used either way.
+    /// </summary>
     public required IPEndPoint BindEndPoint { get; init; }
+
+    /// <summary>
+    /// Gets the UDP ports the ICE socket may use, or null for the port in <see cref="BindEndPoint"/>
+    /// (0 lets the operating system pick one). The factory binds the first free port in the range and
+    /// throws <see cref="System.IO.IOException"/>, naming the range, when every port is in use.
+    /// </summary>
+    public UdpPortRange? Ports { get; init; }
 
     /// <summary>Gets an advertised public address override for host candidates.</summary>
     public IPAddress? AdvertisedAddress { get; init; }
 
-    /// <summary>Gets configured STUN and TURN servers.</summary>
+    /// <summary>
+    /// Gets configured STUN and TURN servers. For each <c>stun:</c> server a full ICE factory sends a
+    /// Binding request from the ICE socket itself and gathers the server-reflexive candidate it learns;
+    /// a TURN relay is allocated on the same socket.
+    /// </summary>
     public ReadOnlyMemory<IceServerOptions> IceServers { get; init; }
 
     /// <summary>Gets the local candidate gathering policy.</summary>
@@ -4650,9 +4546,6 @@ public sealed class IceDatagramPathOptions
 
     /// <summary>Gets the number of additional mDNS resolution attempts after the first failure.</summary>
     public int MdnsResolutionRetryCount { get; init; }
-
-    /// <summary>Gets the explicit STUN provider used to gather server-reflexive candidates.</summary>
-    public IIceServerReflexiveCandidateGatherer? ServerReflexiveCandidateGatherer { get; init; }
 
     /// <summary>
     /// Gets the ICE role. The offerer is normally controlling and the answerer controlled, so an
@@ -4672,11 +4565,11 @@ public sealed class IceDatagramPathOptions
     /// <summary>Gets the liveness timeout before degraded state.</summary>
     public TimeSpan DegradedTimeout { get; init; } = TimeSpan.FromSeconds(8);
 
-    /// <summary>Gets the liveness timeout before failed state.</summary>
+    /// <summary>
+    /// Gets how long connecting may take before it fails, and the liveness timeout before failed state.
+    /// Connecting fails sooner once the remote side has ended its candidates and every candidate pair has failed.
+    /// </summary>
     public TimeSpan FailedTimeout { get; init; } = TimeSpan.FromSeconds(16);
-
-    /// <summary>Gets a value indicating whether trickle ICE is enabled.</summary>
-    public bool Trickle { get; init; } = true;
 }
 
 internal static class IceDatagramPathOptionsValidator
@@ -4694,6 +4587,11 @@ internal static class IceDatagramPathOptionsValidator
         if (!Enum.IsDefined(options.GatheringPolicy))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "ICE gathering policy must be a defined value.");
+        }
+
+        if (options.Ports is not null && options.BindEndPoint.Port != 0)
+        {
+            throw new ArgumentException("ICE bind endpoint port must be 0 when a port range is set.", nameof(options));
         }
 
         if (options.AdvertisedAddress is not null &&
@@ -5191,7 +5089,10 @@ public interface IIceDatagramPathFactory : IAsyncDisposable
     /// <summary>Adds a remote ICE candidate.</summary>
     ValueTask AddRemoteCandidateAsync(IceCandidate candidate, CancellationToken cancellationToken = default);
 
-    /// <summary>Signals that no more remote candidates are expected.</summary>
+    /// <summary>
+    /// Signals that no more remote candidates are expected in the current ICE generation (RFC 8838);
+    /// connecting then fails as soon as every candidate pair has failed.
+    /// </summary>
     ValueTask EndRemoteCandidatesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Starts or resumes ICE and returns the selected datagram path.</summary>
@@ -5297,12 +5198,12 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     /// <summary>
     /// Initializes a new instance of the <see cref="PublicHostFullIceDatagramPathFactory"/> class.
     /// </summary>
+    /// <exception cref="System.IO.IOException">Every port in <see cref="IceDatagramPathOptions.Ports"/> is in use.</exception>
     public PublicHostFullIceDatagramPathFactory(IceDatagramPathOptions options)
     {
         IceDatagramPathOptionsValidator.Validate(options);
         this.options = options;
-        socket = new Socket(options.BindEndPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(options.BindEndPoint);
+        socket = BindSocket(options);
         localEndPoint = (IPEndPoint)socket.LocalEndPoint!;
         LocalCredentials = CreateCredentials();
         Mode = IceMode.PublicHostFull;
@@ -5433,7 +5334,12 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         });
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Signals that the remote side sent all its candidates for the current ICE generation (RFC 8838
+    /// end-of-candidates). Once every candidate pair has then failed, connecting fails at once instead
+    /// of waiting for <see cref="IceDatagramPathOptions.FailedTimeout"/>. An ICE restart starts a new
+    /// generation whose candidates are open again.
+    /// </summary>
     public ValueTask EndRemoteCandidatesAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -5441,6 +5347,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         lock (gate)
         {
             remoteCandidatesEnded = true;
+            activeAgent?.EndRemoteCandidates();
         }
 
         EnqueueCandidateEvent(new IceCandidateEvent
@@ -5505,6 +5412,11 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 CreatePriorityOrderedRemoteCandidateSnapshot(),
                 (kind, reason, endPoint) => EnqueuePathEvent(kind, reason, endPoint),
                 OnPeerReflexiveCandidate);
+            if (remoteCandidatesEnded)
+            {
+                agent.EndRemoteCandidates();
+            }
+
             activeAgent = agent;
         }
 
@@ -5530,7 +5442,9 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         {
             previous?.ResumeSocket();
             EnqueuePathEvent(IcePathEventKind.Failed, "ICE connectivity checks did not select a candidate pair.");
-            throw new InvalidOperationException("ICE connectivity checks did not select a candidate pair before the failed timeout.");
+            throw new InvalidOperationException(agent.FailedAfterEndOfCandidates
+                ? "Every ICE candidate pair failed after the remote side ended its candidates."
+                : "ICE connectivity checks did not select a candidate pair before the failed timeout.");
         }
 
         IceCandidate selected = result.Selected;
@@ -5619,6 +5533,9 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         {
             remoteCredentials = request.RemoteCredentials;
             LocalCredentials = CreateCredentials();
+
+            // A restart is a new ICE generation; its candidates have not ended yet (RFC 8838 section 4).
+            remoteCandidatesEnded = false;
         }
 
         EnqueuePathEvent(IcePathEventKind.RestartCompleted, "ICE restart completed.", restartId: request.RestartId);
@@ -5682,6 +5599,217 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         }
 
         return allocation.Candidate;
+    }
+
+    /// <summary>
+    /// Gathers server-reflexive candidates by sending a STUN Binding request (RFC 8489) from this
+    /// factory's own socket to each <c>stun:</c> server, so the mapping learned is the ICE socket's.
+    /// Responses are matched to their request by transaction id and source; requests are retransmitted
+    /// from 250 ms, doubling, for up to 3 seconds, like a TURN allocation. Call it before connecting,
+    /// while nothing else reads the socket. A mapped address equal to the host candidate is not a new
+    /// candidate (RFC 8445 section 5.1.3), and nothing is gathered without a host candidate.
+    /// </summary>
+    internal async ValueTask<List<IceCandidate>> GatherServerReflexiveAsync(
+        ReadOnlyMemory<IceServerOptions> servers,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        List<IceCandidate> gathered = [];
+        if (localCandidate is not { EndPoint: { } host })
+        {
+            return gathered;
+        }
+
+        List<StunBindingTransaction> pending = [];
+        for (int i = 0; i < servers.Length; i++)
+        {
+            IceServerOptions server = servers.Span[i];
+            if (!TryGetUdpStunServer(server.Uri, out string serverHost, out int serverPort))
+            {
+                continue;
+            }
+
+            IPAddress? address;
+            if (IPAddress.TryParse(serverHost, out IPAddress? literal))
+            {
+                address = literal;
+            }
+            else
+            {
+                try
+                {
+                    IPAddress[] addresses = await Dns.GetHostAddressesAsync(serverHost, cancellationToken).ConfigureAwait(false);
+                    address = Array.Find(addresses, candidate => candidate.AddressFamily == socket.AddressFamily);
+                }
+                catch (SocketException)
+                {
+                    continue;
+                }
+            }
+
+            if (address is null || address.AddressFamily != socket.AddressFamily)
+            {
+                continue;
+            }
+
+            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            StunBindingMessage.CreateTransactionId(transactionId);
+            byte[] request = new byte[StunBindingMessage.HeaderLength];
+            _ = StunBindingMessage.TryWriteBindingRequest(request, transactionId, out _);
+            pending.Add(new StunBindingTransaction(new IPEndPoint(address, serverPort), transactionId, request, i));
+        }
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan retransmission = ServerReflexiveRetransmissionTimeout;
+        TimeSpan nextSend = TimeSpan.Zero;
+        byte[] buffer = new byte[576];
+        EndPoint any = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
+        while (pending.Count != 0 && clock.Elapsed < ServerReflexiveTimeout)
+        {
+            if (clock.Elapsed >= nextSend)
+            {
+                foreach (StunBindingTransaction transaction in pending)
+                {
+                    try
+                    {
+                        _ = await socket.SendToAsync(transaction.Request, SocketFlags.None, transaction.Server, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (SocketException)
+                    {
+                        // An unreachable server is retried until the timeout like a lost request.
+                    }
+                }
+
+                nextSend = clock.Elapsed + retransmission;
+                retransmission *= 2;
+            }
+
+            TimeSpan wait = (nextSend < ServerReflexiveTimeout ? nextSend : ServerReflexiveTimeout) - clock.Elapsed;
+            if (wait <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            SocketReceiveFromResult received;
+            using (var receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                receiveTimeout.CancelAfter(wait);
+                try
+                {
+                    received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, receiveTimeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    continue;
+                }
+                catch (SocketException)
+                {
+                    continue;
+                }
+            }
+
+            if (received.RemoteEndPoint is not IPEndPoint source)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<byte> response = buffer.AsSpan(0, received.ReceivedBytes);
+            for (int i = 0; i < pending.Count; i++)
+            {
+                StunBindingTransaction transaction = pending[i];
+                if (!transaction.Server.Equals(source) ||
+                    !StunBindingMessage.TryParseBindingSuccessResponse(response, transaction.TransactionId, out IPEndPoint mapped))
+                {
+                    continue;
+                }
+
+                pending.RemoveAt(i);
+                if (!mapped.Equals(host) && !mapped.Equals(localEndPoint) &&
+                    !gathered.Exists(candidate => mapped.Equals(candidate.EndPoint)))
+                {
+                    gathered.Add(CreateServerReflexiveCandidate(mapped, host, transaction.ServerIndex));
+                }
+
+                break;
+            }
+        }
+
+        return gathered;
+    }
+
+    private static readonly TimeSpan ServerReflexiveTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan ServerReflexiveRetransmissionTimeout = TimeSpan.FromMilliseconds(250);
+
+    private sealed record StunBindingTransaction(IPEndPoint Server, byte[] TransactionId, byte[] Request, int ServerIndex);
+
+    private static IceCandidate CreateServerReflexiveCandidate(IPEndPoint mapped, IPEndPoint host, int serverIndex)
+    {
+        // RFC 8445 section 5.1.2.1: type preference 100 for server-reflexive, one local preference per server.
+        uint priority = (100u << 24) | ((uint)(65535 - Math.Min(serverIndex, 65535)) << 8) | 255u;
+        return new IceCandidate
+        {
+            Foundation = "srflx" + (serverIndex + 1).ToString(CultureInfo.InvariantCulture),
+            ComponentId = 1,
+            Transport = "UDP",
+            Priority = priority,
+            EndPoint = mapped,
+            CandidateType = IceCandidateType.ServerReflexive,
+            ExtensionAttributes = new[]
+            {
+                new IceCandidateAttribute { Name = "raddr", Value = host.Address.ToString() },
+                new IceCandidateAttribute { Name = "rport", Value = host.Port.ToString(CultureInfo.InvariantCulture) }
+            }
+        };
+    }
+
+    /// <summary>Reads the host and port of a <c>stun:</c> URI (RFC 7064); <c>stuns:</c> needs TLS or DTLS and is skipped.</summary>
+    private static bool TryGetUdpStunServer(Uri uri, out string host, out int port)
+    {
+        host = string.Empty;
+        port = 0;
+        if (!uri.Scheme.Equals("stun", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string server = uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host)
+            ? uri.Host
+            : uri.OriginalString[(uri.Scheme.Length + 1)..];
+        int colon = server.LastIndexOf(':');
+        int bracket = server.LastIndexOf(']');
+        if (colon > bracket && int.TryParse(server[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPort))
+        {
+            host = server[..colon];
+            port = parsedPort;
+        }
+        else
+        {
+            host = server;
+            port = 3478;
+        }
+
+        host = host.TrimStart('[').TrimEnd(']');
+        return !string.IsNullOrWhiteSpace(host) && port is > IPEndPoint.MinPort and <= IPEndPoint.MaxPort;
+    }
+
+    private static Socket BindSocket(IceDatagramPathOptions options)
+    {
+        if (options.Ports is { } ports)
+        {
+            return ports.BindUdpSocket(options.BindEndPoint.Address);
+        }
+
+        var bound = new Socket(options.BindEndPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        try
+        {
+            bound.Bind(options.BindEndPoint);
+            return bound;
+        }
+        catch
+        {
+            bound.Dispose();
+            throw;
+        }
     }
 
     private IceCandidateRejectReason ValidateRemoteCandidate(in IceCandidate candidate)
@@ -5987,7 +6115,9 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 }
 
 /// <summary>
-/// Creates a full ICE datagram path and gathers host, STUN server-reflexive, and TURN relay candidates through explicit providers.
+/// Creates a full ICE datagram path and gathers host, STUN server-reflexive, and TURN relay
+/// candidates, all on one ICE socket: Binding requests to <c>stun:</c> servers and the TURN
+/// allocation are sent from the socket that checks and media use.
 /// </summary>
 public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
 {
@@ -6105,7 +6235,6 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
                 return;
             }
 
-            IPEndPoint providerLocalEndPoint = options.BindEndPoint;
             while (inner.TryReadCandidateEvent(out IceCandidateEvent innerEvent))
             {
                 if (innerEvent.Kind == IceCandidateEventKind.LocalCandidateGatheringComplete)
@@ -6113,16 +6242,10 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
                     continue;
                 }
 
-                if (innerEvent.Kind == IceCandidateEventKind.LocalCandidateDiscovered &&
-                    innerEvent.Candidate.EndPoint is not null)
-                {
-                    providerLocalEndPoint = innerEvent.Candidate.EndPoint;
-                }
-
                 EnqueueCandidateEvent(innerEvent);
             }
 
-            await GatherServerReflexiveCandidatesAsync(providerLocalEndPoint, cancellationToken).ConfigureAwait(false);
+            await GatherServerReflexiveCandidatesAsync(cancellationToken).ConfigureAwait(false);
             await AllocateRelayCandidatesAsync(cancellationToken).ConfigureAwait(false);
 
             EnqueueCandidateEvent(new IceCandidateEvent
@@ -6137,32 +6260,17 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         }
     }
 
-    private async ValueTask GatherServerReflexiveCandidatesAsync(
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken)
+    private async ValueTask GatherServerReflexiveCandidatesAsync(CancellationToken cancellationToken)
     {
-        if (options.GatheringPolicy == IceGatheringPolicy.RelayOnly ||
-            options.ServerReflexiveCandidateGatherer is null)
+        if (options.GatheringPolicy != IceGatheringPolicy.All)
         {
             return;
         }
 
-        for (int i = 0; i < options.IceServers.Length; i++)
+        // Sent from the ICE socket itself, so the mapping is the one checks and media will use.
+        foreach (IceCandidate candidate in await inner.GatherServerReflexiveAsync(options.IceServers, cancellationToken).ConfigureAwait(false))
         {
-            IceServerOptions server = options.IceServers.Span[i];
-            if (!IsStunServer(server.Uri))
-            {
-                continue;
-            }
-
-            IceCandidate? candidate = await options.ServerReflexiveCandidateGatherer
-                .GatherAsync(server, localEndPoint, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (candidate is not null)
-            {
-                EnqueueLocalCandidate(candidate.Value);
-            }
+            EnqueueLocalCandidate(candidate);
         }
     }
 
@@ -6210,12 +6318,6 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         {
             candidateEvents.Enqueue(candidateEvent);
         }
-    }
-
-    private static bool IsStunServer(Uri uri)
-    {
-        return uri.Scheme.Equals("stun", StringComparison.OrdinalIgnoreCase) ||
-            uri.Scheme.Equals("stuns", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsTurnServer(Uri uri)

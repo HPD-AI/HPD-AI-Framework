@@ -70,6 +70,62 @@ public sealed class WebRtcAudioCallHttpTests
     }
 
     [Fact]
+    public async Task Delete_EndsTheCallWithRemoteHungUp()
+    {
+        var handled = new TaskCompletionSource<AudioCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using Host host = await Host.StartAsync(async (call, ct) =>
+        {
+            handled.TrySetResult(call);
+            await Task.Delay(Timeout, ct);
+        });
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+        using HttpResponseMessage offered = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
+        JsonObject answer = (await offered.Content.ReadFromJsonAsync<JsonObject>())!;
+        string pcId = (string)answer["pc_id"]!;
+        await client.AcceptAnswerAsync((string)answer["sdp"]!);
+        await client.WaitForConnectedAsync().WaitAsync(Timeout);
+        AudioCall call = await handled.Task.WaitAsync(Timeout);
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = pcId }) };
+        using HttpResponseMessage response = await host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await call.WaitForEndAsync().WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.Equal(AudioCallEnd.RemoteHungUp, call.End);
+        Assert.Equal(AudioCallState.Closed, call.State);
+        Assert.Equal(0, host.Calls.ActiveCalls);
+    }
+
+    [Fact]
+    public async Task DeleteForAnUnknownCall_IsA404UnknownCall()
+    {
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = "pc_missing" }) };
+        using HttpResponseMessage response = await host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("unknown_call", (string?)problem["reason"]);
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{}")]
+    [InlineData("{\"pc_id\":\"\"}")]
+    [InlineData("")]
+    public async Task MalformedHangUps_AreA400InvalidRequest(string body)
+    {
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        using HttpResponseMessage response = await host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("invalid_request", (string?)problem["reason"]);
+    }
+
+    [Fact]
     public async Task TwoMappings_CanServeSideBySide()
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
@@ -144,6 +200,12 @@ public sealed class WebRtcAudioCallHttpTests
         Assert.Equal(["/offer"], document["paths"]!.AsObject().Select(path => path.Key));
         Assert.Equal("SendOffer", (string?)document["paths"]!["/offer"]!["post"]!["operationId"]);
         Assert.Equal("SendCandidates", (string?)document["paths"]!["/offer"]!["patch"]!["operationId"]);
+        JsonNode delete = document["paths"]!["/offer"]!["delete"]!;
+        Assert.Equal("HangUp", (string?)delete["operationId"]);
+        Assert.Equal(["delete", "patch", "post"], document["paths"]!["/offer"]!.AsObject().Select(operation => operation.Key).Where(key => key is "get" or "put" or "post" or "delete" or "options" or "head" or "patch" or "trace").Order());
+        Assert.NotNull(delete["requestBody"]?["content"]?["application/json"]?["schema"]);
+        Assert.Null(delete["responses"]!["204"]!["content"]);
+        Assert.Equal(WebRtcAudioCallServiceCollectionExtensions.ContractVersion, (string?)document["info"]!["version"]);
         string[] reasons = [.. Enum.GetValues<AudioCallFailure>().Select(reason => AudioCallProblem.From(new AudioCallException(reason, "x")).Type["urn:hpd:realtime-media:".Length..])];
         Assert.Equal(reasons.Order(), document["components"]!["schemas"]!["AudioCallFailure"]!["enum"]!.AsArray().Select(value => (string)value!).Order());
 

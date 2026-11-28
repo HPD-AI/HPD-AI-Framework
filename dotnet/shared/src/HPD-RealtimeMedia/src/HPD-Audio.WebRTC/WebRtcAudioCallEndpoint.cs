@@ -71,20 +71,30 @@ public sealed class WebRtcCandidate
     public int? SdpMLineIndex { get; init; }
 }
 
+/// <summary>A hang-up sent by a client that ends its call: <c>{"pc_id"}</c>.</summary>
+public sealed class WebRtcHangUpRequest
+{
+    /// <summary>Gets the id of the call to end.</summary>
+    [JsonPropertyName("pc_id")]
+    public required string PcId { get; init; }
+}
+
 /// <summary>Source-generated JSON for the endpoint types, for trimmed and Native AOT hosts.</summary>
 [JsonSerializable(typeof(WebRtcOfferRequest))]
 [JsonSerializable(typeof(WebRtcOfferResponse))]
 [JsonSerializable(typeof(WebRtcCandidateRequest))]
+[JsonSerializable(typeof(WebRtcHangUpRequest))]
 public sealed partial class WebRtcAudioCallJsonContext : JsonSerializerContext;
 
 /// <summary>
 /// Turns HTTP signaling into WebRTC calls run by an <see cref="AudioCallHost"/>: a new <c>pc_id</c>
 /// answers a new call, a known one renegotiates it (an ICE restart included), and candidates trickle
-/// in by id. The JSON shape matches pipecat's SmallWebRTC, so its clients work unchanged. Map it into
-/// any web framework:
+/// in by id; a hang-up ends a call by id. The offer and candidate JSON matches pipecat's SmallWebRTC,
+/// so its clients work unchanged. Map it into any web framework:
 /// <code>
 /// app.MapPost("/offer", (WebRtcOfferRequest r) => webrtc.HandleOfferAsync(r));
 /// app.MapPatch("/offer", (WebRtcCandidateRequest r) => webrtc.HandleCandidatesAsync(r));
+/// app.MapDelete("/offer", (WebRtcHangUpRequest r) => webrtc.HandleHangUpAsync(r));
 /// </code>
 /// </summary>
 /// <remarks>
@@ -161,6 +171,29 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
                 // (RFC 8445 section 5.1.3); the rest of the batch still applies.
             }
         }
+    }
+
+    /// <summary>
+    /// Ends a call the client hung up: the call ends with <see cref="AudioCallEnd.RemoteHungUp"/>, and
+    /// the returned task completes once the host has removed it.
+    /// </summary>
+    /// <exception cref="AudioCallException">The request names no call (<see cref="AudioCallFailure.InvalidRequest"/>), or this endpoint runs no call with the id (<see cref="AudioCallFailure.UnknownCall"/>).</exception>
+    public async Task HandleHangUpAsync(WebRtcHangUpRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrEmpty(request.PcId))
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidRequest, "A hang-up names its call in pc_id.");
+        }
+
+        if (!TryGetCall(request.PcId, out _))
+        {
+            throw new AudioCallException(AudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
+        }
+
+        await host.EndAsync(request.PcId, AudioCallEnd.RemoteHungUp).ConfigureAwait(false);
+        admitted.TryRemove(request.PcId, out _);
     }
 
     /// <summary>Ends every call this endpoint admitted; the host keeps running.</summary>

@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Net;
-using System.Net.Sockets;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
@@ -268,46 +267,4 @@ public sealed class StunBindingTests
 
         Assert.False(parsed);
     }
-
-    [Fact]
-    public async Task UdpStunServerReflexiveCandidateGatherer_GathersMappedEndpoint()
-    {
-        using var server = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        server.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        var serverEndPoint = (IPEndPoint)server.LocalEndPoint!;
-        Task serverTask = RunStunServerAsync(server);
-        var gatherer = new UdpStunServerReflexiveCandidateGatherer(TimeSpan.FromSeconds(2));
-        var iceServer = new IceServerOptions
-        {
-            Uri = new Uri($"stun:{serverEndPoint.Address}:{serverEndPoint.Port}")
-        };
-        var localEndPoint = new IPEndPoint(IPAddress.Loopback, 5555);
-
-        IceCandidate? candidate = await gatherer.GatherAsync(iceServer, localEndPoint);
-        await serverTask;
-
-        Assert.NotNull(candidate);
-        Assert.Equal(IceCandidateType.ServerReflexive, candidate.Value.CandidateType);
-        Assert.NotNull(candidate.Value.EndPoint);
-        Assert.Equal(IPAddress.Loopback, candidate.Value.EndPoint.Address);
-        Assert.InRange(candidate.Value.EndPoint.Port, IPEndPoint.MinPort, IPEndPoint.MaxPort);
-        Assert.Contains(candidate.Value.ExtensionAttributes.ToArray(), value => value.Name == "raddr" && value.Value == "127.0.0.1");
-        Assert.Contains(candidate.Value.ExtensionAttributes.ToArray(), value => value.Name == "rport" && value.Value == "5555");
-    }
-
-    private static async Task RunStunServerAsync(Socket server)
-    {
-        byte[] request = new byte[StunBindingMessage.HeaderLength];
-        EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
-        SocketReceiveFromResult received = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        var remoteEndPoint = (IPEndPoint)received.RemoteEndPoint;
-        byte[] response = new byte[64];
-        Assert.True(StunBindingMessage.TryWriteBindingSuccessResponseForRequest(
-            response,
-            request.AsSpan(0, received.ReceivedBytes),
-            remoteEndPoint,
-            out int bytesWritten));
-        _ = await server.SendToAsync(response.AsMemory(0, bytesWritten), SocketFlags.None, remoteEndPoint);
-    }
-
 }

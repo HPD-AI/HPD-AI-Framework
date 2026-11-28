@@ -54,6 +54,37 @@ public readonly struct SdpAttribute
 }
 
 /// <summary>
+/// Identifies the address type of SDP connection data (RFC 8866 section 5.7).
+/// </summary>
+public enum SdpAddressType
+{
+    /// <summary>An IPv4 address or host name (<c>IP4</c>).</summary>
+    IP4 = 0,
+
+    /// <summary>An IPv6 address or host name (<c>IP6</c>).</summary>
+    IP6 = 1
+}
+
+/// <summary>
+/// Represents an SDP <c>c=</c> line: <c>c=IN &lt;addrtype&gt; &lt;connection-address&gt;</c>
+/// (RFC 8866 section 5.7). The network type is always <c>IN</c>.
+/// </summary>
+public readonly struct SdpConnectionData
+{
+    /// <summary>Gets the address type.</summary>
+    public required SdpAddressType AddressType { get; init; }
+
+    /// <summary>Gets the unicast or multicast address, or a fully qualified domain name.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Gets the multicast time to live, written as <c>/ttl</c> after an <c>IP4</c> multicast address.</summary>
+    public byte? Ttl { get; init; }
+
+    /// <summary>Gets the number of contiguous multicast addresses, written as <c>/count</c>.</summary>
+    public int? AddressCount { get; init; }
+}
+
+/// <summary>
 /// Represents one SDP rtpmap payload binding.
 /// </summary>
 public readonly struct SdpRtpMap
@@ -169,8 +200,14 @@ public readonly struct SdpMediaSection
     /// <summary>Gets the transport profile.</summary>
     public string? Protocol { get; init; }
 
-    /// <summary>Gets the media port from the m-line.</summary>
+    /// <summary>Gets the media port from the m-line; with <see cref="PortCount"/>, the first port.</summary>
     public int Port { get; init; }
+
+    /// <summary>Gets the number of ports from an <c>m=&lt;media&gt; &lt;port&gt;/&lt;count&gt;</c> line, or null when the m-line has no count.</summary>
+    public int? PortCount { get; init; }
+
+    /// <summary>Gets the media-level connection data (<c>c=</c>) when present.</summary>
+    public SdpConnectionData? Connection { get; init; }
 
     /// <summary>Gets the media direction.</summary>
     public SdpMediaDirection Direction { get; init; }
@@ -227,7 +264,11 @@ public readonly struct SdpMediaSection
     /// <summary>Gets parsed MSID declarations.</summary>
     public ReadOnlyMemory<SdpMsid> Msids { get; init; }
 
-    /// <summary>Gets raw or extension attributes that are not modeled by strongly typed fields.</summary>
+    /// <summary>
+    /// Gets raw or extension attributes that are not modeled by strongly typed fields. Other SDP
+    /// lines such as <c>i=</c>, <c>b=</c>, and <c>k=</c> appear here with their one-letter type as
+    /// the name and are written at their RFC 8866 positions.
+    /// </summary>
     public ReadOnlyMemory<SdpAttribute> Attributes { get; init; }
 }
 
@@ -241,6 +282,9 @@ public readonly struct SdpSessionDescription
 
     /// <summary>Gets the SDP session name.</summary>
     public required string SessionName { get; init; }
+
+    /// <summary>Gets the session-level connection data (<c>c=</c>) when present; media sections without their own use it.</summary>
+    public SdpConnectionData? Connection { get; init; }
 
     /// <summary>Gets BUNDLE group mids when present.</summary>
     public ReadOnlyMemory<string> BundleMids { get; init; }
@@ -257,7 +301,12 @@ public readonly struct SdpSessionDescription
     /// <summary>Gets parsed media sections.</summary>
     public ReadOnlyMemory<SdpMediaSection> MediaSections { get; init; }
 
-    /// <summary>Gets raw or extension session attributes that are not modeled by strongly typed fields.</summary>
+    /// <summary>
+    /// Gets raw or extension session attributes that are not modeled by strongly typed fields. Other
+    /// SDP lines such as <c>i=</c>, <c>u=</c>, <c>e=</c>, <c>p=</c>, <c>b=</c>, <c>r=</c>, <c>z=</c>,
+    /// and <c>k=</c> appear here with their one-letter type as the name and are written at their
+    /// RFC 8866 positions.
+    /// </summary>
     public ReadOnlyMemory<SdpAttribute> Attributes { get; init; }
 }
 
@@ -301,6 +350,7 @@ public sealed class SdpParser : ISdpParser
         bool sawTiming = false;
         string? sessionIceUfrag = null;
         string? sessionIcePwd = null;
+        SdpConnectionData? sessionConnection = null;
         var bundleMids = new List<string>();
         var sessionFingerprints = new List<SdpFingerprint>();
         var sessionAttributes = new List<SdpAttribute>();
@@ -347,7 +397,21 @@ public sealed class SdpParser : ISdpParser
                     sawTiming = true;
                     break;
                 case 'c':
-                    AddAttribute(currentMedia, sessionAttributes, new SdpAttribute { Name = type.ToString(), Value = value.ToString() });
+                    if (!TryParseConnectionData(value, out SdpConnectionData connection) ||
+                        (currentMedia is null ? sessionConnection is not null : currentMedia.Connection is not null))
+                    {
+                        return SdpStatus.InvalidSyntax;
+                    }
+
+                    if (currentMedia is null)
+                    {
+                        sessionConnection = connection;
+                    }
+                    else
+                    {
+                        currentMedia.Connection = connection;
+                    }
+
                     break;
                 case 'm':
                     currentMedia = new MutableMediaSection();
@@ -399,6 +463,7 @@ public sealed class SdpParser : ISdpParser
         {
             Origin = origin,
             SessionName = sessionName,
+            Connection = sessionConnection,
             BundleMids = bundleMids.ToArray(),
             Fingerprints = sessionFingerprints.ToArray(),
             IceUsernameFragment = sessionIceUfrag,
@@ -503,7 +568,21 @@ public sealed class SdpParser : ISdpParser
             _ => SdpMediaKind.Unknown
         };
 
-        if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
+        ReadOnlySpan<char> portText = parts[1];
+        int slash = portText.IndexOf('/');
+        if (slash >= 0)
+        {
+            if (!int.TryParse(portText[(slash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int portCount) ||
+                portCount < 1)
+            {
+                return false;
+            }
+
+            media.PortCount = portCount;
+            portText = portText[..slash];
+        }
+
+        if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) ||
             port is < 0 or > MaxUdpPort)
         {
             return false;
@@ -538,6 +617,69 @@ public sealed class SdpParser : ISdpParser
     private static bool IsRtpProtocol(string protocol)
     {
         return protocol.Contains("RTP", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryParseConnectionData(ReadOnlySpan<char> value, out SdpConnectionData connection)
+    {
+        connection = default;
+        string[] parts = value.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3 || !parts[0].Equals("IN", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        SdpAddressType addressType;
+        switch (parts[1])
+        {
+            case "IP4":
+                addressType = SdpAddressType.IP4;
+                break;
+            case "IP6":
+                addressType = SdpAddressType.IP6;
+                break;
+            default:
+                return false;
+        }
+
+        // IP4 multicast: address/ttl[/count]; IP6 multicast: address[/count] (RFC 8866 section 5.7).
+        string[] fields = parts[2].Split('/');
+        if (fields[0].Length == 0 || fields.Length > (addressType == SdpAddressType.IP4 ? 3 : 2))
+        {
+            return false;
+        }
+
+        byte? ttl = null;
+        int? addressCount = null;
+        int countIndex = 1;
+        if (addressType == SdpAddressType.IP4 && fields.Length > 1)
+        {
+            if (!byte.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out byte parsedTtl))
+            {
+                return false;
+            }
+
+            ttl = parsedTtl;
+            countIndex = 2;
+        }
+
+        if (fields.Length > countIndex)
+        {
+            if (!int.TryParse(fields[countIndex], NumberStyles.None, CultureInfo.InvariantCulture, out int count) || count < 1)
+            {
+                return false;
+            }
+
+            addressCount = count;
+        }
+
+        connection = new SdpConnectionData
+        {
+            AddressType = addressType,
+            Address = fields[0],
+            Ttl = ttl,
+            AddressCount = addressCount
+        };
+        return true;
     }
 
     private static bool TryParseTimingLine(ReadOnlySpan<char> value)
@@ -1081,6 +1223,10 @@ public sealed class SdpParser : ISdpParser
 
         public int Port { get; set; }
 
+        public int? PortCount { get; set; }
+
+        public SdpConnectionData? Connection { get; set; }
+
         public SdpMediaDirection Direction { get; set; } = SdpMediaDirection.SendRecv;
 
         public List<byte> PayloadTypes { get; } = [];
@@ -1125,6 +1271,8 @@ public sealed class SdpParser : ISdpParser
                 Mid = Mid,
                 Protocol = Protocol,
                 Port = Port,
+                PortCount = PortCount,
+                Connection = Connection,
                 Direction = Direction,
                 PayloadTypes = PayloadTypes.ToArray(),
                 Formats = Formats.ToArray(),
@@ -1179,6 +1327,11 @@ public sealed class SdpWriter : ISdpWriter
 {
     private const int MaxUdpPort = 65535;
 
+    // Raw single-letter lines the writer places at their RFC 8866 section 5 positions; any other
+    // raw line is written with the attributes.
+    private const string SessionTypeLines = "iuepbrzk";
+    private const string MediaTypeLines = "ibk";
+
     /// <inheritdoc />
     public SdpStatus TryWrite(in SdpSessionDescription description, IBufferWriter<char> destination)
     {
@@ -1192,7 +1345,17 @@ public sealed class SdpWriter : ISdpWriter
         WriteLine(destination, "v=0");
         WriteLine(destination, "o=", description.Origin);
         WriteLine(destination, "s=", description.SessionName);
+        ReadOnlySpan<SdpAttribute> sessionAttributes = description.Attributes.Span;
+        WriteTypeLines(destination, sessionAttributes, 'i');
+        WriteTypeLines(destination, sessionAttributes, 'u');
+        WriteTypeLines(destination, sessionAttributes, 'e');
+        WriteTypeLines(destination, sessionAttributes, 'p');
+        WriteConnection(destination, description.Connection);
+        WriteTypeLines(destination, sessionAttributes, 'b');
         WriteLine(destination, "t=0 0");
+        WriteTypeLines(destination, sessionAttributes, 'r');
+        WriteTypeLines(destination, sessionAttributes, 'z');
+        WriteTypeLines(destination, sessionAttributes, 'k');
 
         if (!description.BundleMids.IsEmpty)
         {
@@ -1225,9 +1388,12 @@ public sealed class SdpWriter : ISdpWriter
             WriteLine(destination, "a=ice-pwd:", description.IcePassword);
         }
 
-        foreach (SdpAttribute attribute in description.Attributes.Span)
+        foreach (SdpAttribute attribute in sessionAttributes)
         {
-            WriteAttribute(destination, attribute);
+            if (!IsTypeLine(attribute, SessionTypeLines))
+            {
+                WriteAttribute(destination, attribute);
+            }
         }
 
         foreach (SdpMediaSection media in description.MediaSections.Span)
@@ -1272,6 +1438,11 @@ public sealed class SdpWriter : ISdpWriter
             return SdpStatus.InvalidSyntax;
         }
 
+        if (description.Connection is { } sessionConnection && !IsValidConnection(sessionConnection))
+        {
+            return SdpStatus.InvalidSyntax;
+        }
+
         foreach (SdpAttribute attribute in description.Attributes.Span)
         {
             if (!IsValidAttribute(attribute))
@@ -1283,6 +1454,8 @@ public sealed class SdpWriter : ISdpWriter
         foreach (SdpMediaSection media in description.MediaSections.Span)
         {
             if (media.Port is < 0 or > MaxUdpPort ||
+                media.PortCount is < 1 ||
+                (media.Connection is { } mediaConnection && !IsValidConnection(mediaConnection)) ||
                 media.PayloadTypes.IsEmpty == media.Formats.IsEmpty ||
                 (media.Protocol is not null && !IsValidText(media.Protocol)))
             {
@@ -1548,8 +1721,20 @@ public sealed class SdpWriter : ISdpWriter
 
     private static bool IsValidAttribute(in SdpAttribute attribute)
     {
+        // v=, o=, s=, t=, m= and c= come from typed members; a raw line of those types would be a duplicate.
         return IsValidAttributeName(attribute.Name) &&
+            !(attribute.Name.Length == 1 && attribute.Name[0] is 'v' or 'o' or 's' or 't' or 'm' or 'c') &&
             (attribute.Value is null || !ContainsLineBreak(attribute.Value));
+    }
+
+    private static bool IsValidConnection(in SdpConnectionData connection)
+    {
+        return connection.AddressType is SdpAddressType.IP4 or SdpAddressType.IP6 &&
+            IsValidText(connection.Address) &&
+            !connection.Address.AsSpan().ContainsAny(' ', '\t', '/') &&
+            (connection.Ttl is null || connection.AddressType == SdpAddressType.IP4) &&
+            (connection.AddressCount is null || connection.AddressCount >= 1) &&
+            (connection.AddressCount is null || connection.AddressType == SdpAddressType.IP6 || connection.Ttl is not null);
     }
 
     private static bool IsValidText(string value)
@@ -1574,6 +1759,12 @@ public sealed class SdpWriter : ISdpWriter
         });
         Write(destination, " ");
         Write(destination, media.Port.ToString(CultureInfo.InvariantCulture));
+        if (media.PortCount is { } portCount)
+        {
+            Write(destination, "/");
+            Write(destination, portCount.ToString(CultureInfo.InvariantCulture));
+        }
+
         Write(destination, " ");
         Write(destination, media.Protocol ?? "UDP/TLS/RTP/SAVPF");
         foreach (byte payloadType in media.PayloadTypes.Span)
@@ -1589,6 +1780,11 @@ public sealed class SdpWriter : ISdpWriter
         }
 
         WriteCrlf(destination);
+        ReadOnlySpan<SdpAttribute> mediaAttributes = media.Attributes.Span;
+        WriteTypeLines(destination, mediaAttributes, 'i');
+        WriteConnection(destination, media.Connection);
+        WriteTypeLines(destination, mediaAttributes, 'b');
+        WriteTypeLines(destination, mediaAttributes, 'k');
         if (media.Mid is not null)
         {
             WriteLine(destination, "a=mid:", media.Mid);
@@ -1735,10 +1931,53 @@ public sealed class SdpWriter : ISdpWriter
             WriteCrlf(destination);
         }
 
-        foreach (SdpAttribute attribute in media.Attributes.Span)
+        foreach (SdpAttribute attribute in mediaAttributes)
         {
-            WriteAttribute(destination, attribute);
+            if (!IsTypeLine(attribute, MediaTypeLines))
+            {
+                WriteAttribute(destination, attribute);
+            }
         }
+    }
+
+    private static bool IsTypeLine(in SdpAttribute attribute, string types)
+    {
+        return attribute.Name.Length == 1 && types.Contains(attribute.Name[0], StringComparison.Ordinal);
+    }
+
+    private static void WriteTypeLines(IBufferWriter<char> destination, ReadOnlySpan<SdpAttribute> attributes, char type)
+    {
+        foreach (SdpAttribute attribute in attributes)
+        {
+            if (attribute.Name.Length == 1 && attribute.Name[0] == type)
+            {
+                WriteAttribute(destination, attribute);
+            }
+        }
+    }
+
+    private static void WriteConnection(IBufferWriter<char> destination, SdpConnectionData? connection)
+    {
+        if (connection is not { } value)
+        {
+            return;
+        }
+
+        Write(destination, value.AddressType == SdpAddressType.IP6 ? "c=IN IP6 " : "c=IN IP4 ");
+        Write(destination, value.Address);
+        if (value.Ttl is { } ttl)
+        {
+            Write(destination, "/");
+            Write(destination, ttl.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (value.AddressCount is { } count)
+        {
+            Write(destination, "/");
+            Write(destination, count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        WriteCrlf(destination);
     }
 
     private static void WriteAttribute(IBufferWriter<char> destination, in SdpAttribute attribute)

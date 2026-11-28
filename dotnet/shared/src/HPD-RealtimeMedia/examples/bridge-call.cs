@@ -32,7 +32,7 @@ await using var calls = new AudioCallHost(BridgeAsync);
 await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
 app.Run();
 
 async Task BridgeAsync(AudioCall call, CancellationToken ct)

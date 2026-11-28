@@ -213,3 +213,79 @@ test('a network failure is a typed error', async () => {
     error => error instanceof RealtimeMediaError && error.reason === 'network',
   );
 });
+
+test('close sends DELETE with the call id and keepalive before closing the peer connection', async () => {
+  let openAtHangUp;
+  const server = fakeServer(request => {
+    if (request.method === 'POST') return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_bye' } };
+    if (request.method === 'DELETE') openAtHangUp = !pcs()[0].closed;
+    return { status: 204 };
+  });
+  const call = await RealtimeAudioCall.connect(options(server));
+  await call.close();
+
+  const deletes = server.requests.filter(request => request.method === 'DELETE');
+  assert.equal(deletes.length, 1);
+  assert.deepEqual([deletes[0].url, deletes[0].body, deletes[0].keepalive], ['/offer', { pc_id: 'pc_bye' }, true]);
+  assert.equal(openAtHangUp, true, 'the hang-up goes out before the peer connection closes');
+  assert.ok(pcs()[0].closed);
+  assert.equal(call.state, 'closed');
+
+  await call.close();
+  assert.equal(server.requests.filter(request => request.method === 'DELETE').length, 1, 'a second close sends nothing');
+});
+
+test('close survives a call the server no longer has', async () => {
+  const server = fakeServer(request => request.method === 'POST'
+    ? { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_gone' } }
+    : { status: 404, contentType: 'application/problem+json', body: { type: 'urn:hpd:realtime-media:unknown_call', title: 'unknown call', status: 404, reason: 'unknown_call' } });
+  const call = await RealtimeAudioCall.connect(options(server));
+  const errors = [];
+  call.on('error', error => errors.push(error));
+  await call.close();
+
+  assert.ok(pcs()[0].closed);
+  assert.equal(call.state, 'closed');
+  assert.deepEqual(errors, []);
+});
+
+test('close survives a network error on the hang-up', async () => {
+  const server = answeringServer('pc_net');
+  const fetch = async (url, init) => {
+    if (init.method === 'DELETE') throw new TypeError('network down');
+    return server.fetch(url, init);
+  };
+  const microphone = new FakeStream();
+  const call = await RealtimeAudioCall.connect(options(server, { fetch, microphone: true, getUserMedia: async () => microphone }));
+  const errors = [];
+  call.on('error', error => errors.push(error));
+  await call.close();
+
+  assert.ok(pcs()[0].closed);
+  assert.ok(microphone.getTracks()[0].stopped);
+  assert.equal(call.state, 'closed');
+  assert.deepEqual(errors, []);
+});
+
+test('close does not wait for a server that never answers the hang-up', async () => {
+  const server = answeringServer('pc_slow');
+  const fetch = async (url, init) => init.method === 'DELETE' ? new Promise(() => {}) : server.fetch(url, init);
+  const call = await RealtimeAudioCall.connect(options(server, { fetch }));
+  const started = Date.now();
+  await call.close();
+
+  const waited = Date.now() - started;
+  assert.ok(waited >= 1900 && waited < 3000, `close waited ${waited} ms`);
+  assert.ok(pcs()[0].closed);
+  assert.equal(call.state, 'closed');
+});
+
+test('a call that never got an id closes without a hang-up', async () => {
+  const server = fakeServer(() => ({
+    status: 409,
+    contentType: 'application/problem+json',
+    body: { type: 'urn:hpd:realtime-media:busy', title: 'busy', status: 409, reason: 'busy' },
+  }));
+  await assert.rejects(RealtimeAudioCall.connect(options(server)));
+  assert.deepEqual(server.requests.map(request => request.method), ['POST']);
+});

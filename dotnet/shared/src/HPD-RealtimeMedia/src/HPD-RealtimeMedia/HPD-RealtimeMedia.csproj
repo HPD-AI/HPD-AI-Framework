@@ -19,4 +19,8 @@
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus.Native\HPD-Audio.Codecs.Opus.Native.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.Dtls.BouncyCastle.Tests" />
+  </ItemGroup>
+
 </Project>

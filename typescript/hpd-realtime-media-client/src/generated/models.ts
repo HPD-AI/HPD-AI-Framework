@@ -63,6 +63,12 @@ export interface WebRtcCandidateRequest {
   candidates: WebRtcCandidate[];
 }
 
+/** A hang-up sent by a client that ends its call: `{"pc_id"}`. */
+export interface WebRtcHangUpRequest {
+  /** Gets the id of the call to end. */
+  pc_id: string;
+}
+
 /** An offer posted by a client: `{"sdp", "type", "pc_id"}`, as pipecat's SmallWebRTC sends it. */
 export interface WebRtcOfferRequest {
   /** Gets the offer SDP. */

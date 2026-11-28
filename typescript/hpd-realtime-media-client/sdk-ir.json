@@ -1,10 +1,10 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:488bcbc37ddf3bd7d31d1548ee72e8e0aa8ab0964424bd6b9be02be698a94ac5",
+  "sourceOpenApiSha256": "sha256:fdbb1a81700c78c86fe55c2cb81918d8ec140eb37234218ac9e41ac0cb53f82b",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "2.0.0",
+    "apiVersion": "2.1.0",
     "openApiVersion": "3.1.2"
   },
   "types": [
@@ -166,6 +166,26 @@
       }
     },
     {
+      "componentId": "WebRtcHangUpRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "pc_id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the id of the call to end."
+            }
+          }
+        ],
+        "description": "A hang-up sent by a client that ends its call: `{\"pc_id\"}`."
+      }
+    },
+    {
       "componentId": "WebRtcOfferRequest",
       "schema": {
         "kind": "object",
@@ -291,6 +311,23 @@
         "kind": "reference",
         "nullable": false,
         "reference": "WebRtcCandidateRequest"
+      },
+      "successStatus": 204,
+      "problemStatuses": [
+        400,
+        404
+      ]
+    },
+    {
+      "operationId": "HangUp",
+      "method": "DELETE",
+      "path": "/offer",
+      "summary": "Ends the call named by pc_id.",
+      "requestMediaType": "application/json",
+      "requestType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "WebRtcHangUpRequest"
       },
       "successStatus": 204,
       "problemStatuses": [

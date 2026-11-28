@@ -5,7 +5,7 @@
     <AssemblyName>HPD.RealtimeMedia.AspNetCore</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia.AspNetCore</PackageId>
-    <Description>Maps WebRtcAudioCallEndpoint into ASP.NET Core: POST and PATCH /offer, ProblemDetails with the failure reason, and the OpenAPI document the HPD realtime media clients are generated from.</Description>
+    <Description>Maps WebRtcAudioCallEndpoint into ASP.NET Core: POST, PATCH, and DELETE /offer, ProblemDetails with the failure reason, and the OpenAPI document the HPD realtime media clients are generated from.</Description>
     <PackageTags>hpd;media;webrtc;audio;realtime-media;aspnetcore;openapi</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
