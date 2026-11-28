@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
+using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Hosting.Data;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.AspNetCore.Tests.Integration;
 
@@ -15,9 +17,11 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 {
     private readonly HttpClient _client;
+    private readonly TestWebApplicationFactory _factory;
 
     public ThreadEndpointsTests(TestWebApplicationFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
     }
 
@@ -56,6 +60,44 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var state = await stateResponse.Content.ReadFromJsonAsync<ThreadRuntimeStateDto>();
         state!.ObservedCursor.SequenceNumber.Should().BePositive();
     }
+
+    [Fact]
+    public async Task QueryExecutions_ListsOneAgentsExecutionsAcrossSessionsNewestFirst()
+    {
+        var agentId = $"agent-{Guid.NewGuid():N}";
+        var first = await CreateTestSession();
+        var second = await CreateTestSession();
+        var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Agent.SessionStore;
+        var t0 = DateTimeOffset.UtcNow.AddMinutes(-10);
+        await StartAsync(store, new ThreadKey(first, "main"), "run-1", agentId, t0);
+        await StartAsync(store, new ThreadKey(first, "side"), "run-2", "other", t0.AddMinutes(1));
+        await StartAsync(store, new ThreadKey(second, "main"), "run-3", agentId, t0.AddMinutes(2));
+
+        var all = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
+            $"/executions?agentId={Uri.EscapeDataString(agentId)}");
+        all!.Select(static e => e.ThreadExecutionId).Should().Equal("run-3", "run-1");
+        all.Select(static e => e.SessionId).Should().Equal(second, first);
+
+        var scoped = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
+            $"/executions?agentId={Uri.EscapeDataString(agentId)}&sessionId={first}");
+        scoped!.Should().ContainSingle().Which.ThreadExecutionId.Should().Be("run-1");
+
+        var limited = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
+            $"/executions?agentId={Uri.EscapeDataString(agentId)}&limit=1");
+        limited!.Should().ContainSingle().Which.ThreadExecutionId.Should().Be("run-3");
+
+        (await _client.GetAsync($"/executions?agentId={agentId}&limit=0"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.GetAsync("/executions"))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private static async Task StartAsync(
+        ISessionStore store, ThreadKey thread, string executionId, string agentId, DateTimeOffset startedAt) =>
+        await store.AppendThreadEventsAsync(
+            thread,
+            [new ThreadExecutionStartedEvent(executionId, agentId, startedAt)
+                { SessionId = thread.SessionId, ThreadId = thread.ThreadId }]);
 
     [Fact]
     public async Task ListThreadExecutions_UsesBreakingExecutionsRoute()

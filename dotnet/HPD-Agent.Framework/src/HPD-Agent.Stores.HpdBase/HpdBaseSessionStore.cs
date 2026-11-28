@@ -379,6 +379,20 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                         thread,
                         evt.EventId),
                     identity);
+                if (ThreadExecutionStart.From(thread, evt) is { } start)
+                {
+                    batch.Create(
+                        HpdBaseThreadExecutionStart.Collection,
+                        ExecutionStartRecordId(thread, start.ThreadExecutionId),
+                        new HpdBaseThreadExecutionStart
+                        {
+                            AgentId = start.AgentId,
+                            SessionId = thread.SessionId,
+                            ThreadId = thread.ThreadId,
+                            ThreadExecutionId = start.ThreadExecutionId,
+                            StartedAt = start.StartedAt,
+                        });
+                }
             }
             if (existing is null)
             {
@@ -657,7 +671,39 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             .ConfigureAwait(false);
         await DeleteEventIdentitiesAsync(thread, cancellationToken)
             .ConfigureAwait(false);
+        await DeleteExecutionStartsAsync(thread, cancellationToken).ConfigureAwait(false);
         await DeleteEventBlocksAsync(thread, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
+        ThreadExecutionQuery query,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query.AgentId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.MaxCount);
+        var starts = new List<ThreadExecutionStart>();
+        await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordPagesAsync(
+                           HpdBaseThreadExecutionStart.Collection,
+                           builder => (query.SessionId is { } sessionId
+                                   ? builder
+                                       .Where(HpdBaseThreadExecutionStart.Fields.AgentId, query.AgentId)
+                                       .Where(HpdBaseThreadExecutionStart.Fields.SessionId, sessionId)
+                                   : builder.Where(HpdBaseThreadExecutionStart.Fields.AgentId, query.AgentId))
+                               .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt)
+                               .Take(PageSize),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            HpdBaseThreadExecutionStart value = record.Value;
+            starts.Add(new ThreadExecutionStart(
+                value.ThreadExecutionId,
+                value.AgentId,
+                new ThreadKey(value.SessionId, value.ThreadId),
+                value.StartedAt));
+        }
+        foreach (var start in starts.OrderByDescending(static start => start.StartedAt).Take(query.MaxCount))
+            yield return start;
     }
 
     /// <inheritdoc />
@@ -882,6 +928,34 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             foreach (RecordId id in ids)
                 await collection.DeleteAsync(id, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeleteExecutionStartsAsync(
+        ThreadKey thread,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var ids = new List<RecordId>();
+            await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordPagesAsync(
+                               HpdBaseThreadExecutionStart.Collection,
+                               query => query
+                                   .Where(HpdBaseThreadExecutionStart.Fields.SessionId, thread.SessionId)
+                                   .Where(HpdBaseThreadExecutionStart.Fields.ThreadId, thread.ThreadId)
+                                   .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt)
+                                   .Take(PageSize),
+                               cancellationToken).ConfigureAwait(false))
+            {
+                ids.Add(record.Id);
+            }
+            if (ids.Count == 0)
+                return;
+
+            BaseCollectionSession<HpdBaseThreadExecutionStart> collection =
+                _session.Collection(HpdBaseThreadExecutionStart.Collection);
+            foreach (RecordId id in ids)
+                await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1243,6 +1317,13 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         RecordId.Create(HashKey(
             "thread-event-identity",
             $"{thread.SessionId}\0{thread.ThreadId}\0{eventId}"));
+
+    private static RecordId ExecutionStartRecordId(
+        ThreadKey thread,
+        string threadExecutionId) =>
+        RecordId.Create(HashKey(
+            "thread-execution-start",
+            $"{thread.SessionId}\0{thread.ThreadId}\0{threadExecutionId}"));
 
     private static string HashKey(string kind, string value) =>
         kind + "_" + Convert.ToHexString(

@@ -166,6 +166,26 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
                 : null;
     }
 
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
+        ThreadExecutionQuery query,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query.AgentId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.MaxCount);
+        var starts = new List<ThreadExecutionStart>();
+        foreach (var (key, journal) in _threads)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (query.SessionId is { } sessionId && !StringComparer.Ordinal.Equals(key.SessionId, sessionId))
+                continue;
+            starts.AddRange(await journal.GetExecutionStartsAsync(query.AgentId, cancellationToken).ConfigureAwait(false));
+        }
+        foreach (var start in starts.OrderByDescending(static start => start.StartedAt).Take(query.MaxCount))
+            yield return start;
+    }
+
     public async IAsyncEnumerable<ThreadDescriptor> ListThreadsAsync(
         string sessionId,
         ThreadListRequest request,
@@ -323,6 +343,7 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
         private readonly HashSet<string> _messageIds = new(StringComparer.Ordinal);
         private TaskCompletionSource _commitSignal = NewSignal();
         private ThreadDescriptor? _descriptor;
+        private readonly List<ThreadExecutionStart> _executionStarts = [];
         private int _tailCount;
         private long _head;
         private bool _deleted;
@@ -359,6 +380,8 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
                     AppendToSegment(evt);
                     _eventIds.Add(evt.EventId);
                     _descriptor = ThreadDescriptorProjection.Apply(_key, _descriptor, _messageIds, evt, _head);
+                    if (ThreadExecutionStart.From(_key, evt) is { } start)
+                        _executionStarts.Add(start);
                 }
 
                 result = new ThreadEventAppendResult(
@@ -384,6 +407,21 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
             {
                 ThrowIfDeleted();
                 return _descriptor;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+
+        public async ValueTask<ThreadExecutionStart[]> GetExecutionStartsAsync(string agentId, CancellationToken cancellationToken)
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return _deleted
+                    ? []
+                    : _executionStarts.Where(start => start.AgentId == agentId).ToArray();
             }
             finally
             {

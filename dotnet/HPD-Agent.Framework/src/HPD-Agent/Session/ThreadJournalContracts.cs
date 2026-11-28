@@ -48,6 +48,36 @@ public sealed record ThreadForkDescriptor(
 
 public sealed record ThreadListRequest(int MaxCount = int.MaxValue);
 
+/// <summary>
+/// One execution's start, as the session store indexes it: which agent ran on which thread, and
+/// when. The store records it with the <see cref="ThreadExecutionStartedEvent"/> that starts the
+/// execution; the thread's journal stays the record of what the execution did.
+/// </summary>
+/// <param name="ThreadExecutionId">The execution.</param>
+/// <param name="AgentId">The agent that ran it.</param>
+/// <param name="Thread">The thread it ran on.</param>
+/// <param name="StartedAt">When it started.</param>
+public sealed record ThreadExecutionStart(
+    string ThreadExecutionId,
+    string AgentId,
+    ThreadKey Thread,
+    DateTimeOffset StartedAt)
+{
+    internal static ThreadExecutionStart? From(ThreadKey thread, AgentEvent evt) =>
+        evt is ThreadExecutionStartedEvent started
+            ? new ThreadExecutionStart(started.ThreadExecutionId, started.AgentId, thread, started.StartedAt)
+            : null;
+}
+
+/// <summary>Selects one agent's executions.</summary>
+/// <param name="AgentId">The agent whose executions to list.</param>
+/// <param name="SessionId">Limits the starts to one session; null lists every session.</param>
+/// <param name="MaxCount">The most starts to return, newest first.</param>
+public sealed record ThreadExecutionQuery(
+    string AgentId,
+    string? SessionId = null,
+    int MaxCount = int.MaxValue);
+
 /// <summary>Metadata-only view of the current journal head.</summary>
 public sealed record ThreadEventHead(
     long ThreadSequenceNumber,
@@ -77,6 +107,7 @@ public sealed record FileThreadDescriptorState(
     int Version,
     ThreadDescriptor Descriptor,
     IReadOnlyList<string> MessageIds,
+    IReadOnlyList<ThreadExecutionStart> ExecutionStarts,
     long CurrentSegmentStart,
     int CurrentSegmentEventCount);
 

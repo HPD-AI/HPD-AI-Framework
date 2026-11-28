@@ -21,6 +21,7 @@ public static class HpdBaseAgentStoreExtensions
             .AddCollection(HpdBaseThreadRecord.Collection)
             .AddCollection(HpdBaseThreadEventBlock.Collection)
             .AddCollection(HpdBaseThreadEventIdentity.Collection)
+            .AddCollection(HpdBaseThreadExecutionStart.Collection)
             .AddCollection(HpdBaseThreadDelta.Collection);
     }
 

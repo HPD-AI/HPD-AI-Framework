@@ -30,7 +30,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         StorePersistenceCapability.RestartDurable;
 
     private const string DescriptorSchema = "hpd.agent.thread-descriptor";
-    private const int DescriptorVersion = 2;
+    private const int DescriptorVersion = 3;
 
     private readonly string _basePath;
     private readonly FileSessionStoreOptions _options;
@@ -297,6 +297,52 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         }
     }
 
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
+        ThreadExecutionQuery query,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query.AgentId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.MaxCount);
+        // Every thread directory counts, as in memory: a start belongs to its thread, not to a session record.
+        var sessionsPath = GetSessionsPath();
+        IEnumerable<string> sessionIds = query.SessionId is { } sessionId
+            ? [sessionId]
+            : Directory.Exists(sessionsPath)
+                ? Directory.EnumerateDirectories(sessionsPath).Select(static path => Path.GetFileName(path)!)
+                : [];
+        var starts = new List<ThreadExecutionStart>();
+        foreach (var session in sessionIds)
+        {
+            foreach (var key in EnumerateThreadKeys(session))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                starts.AddRange(await GetRuntime(key).GetExecutionStartsAsync(query.AgentId, cancellationToken)
+                    .ConfigureAwait(false));
+            }
+        }
+        foreach (var start in starts.OrderByDescending(static start => start.StartedAt).Take(query.MaxCount))
+            yield return start;
+    }
+
+    /// <summary>The keys of the session's threads that have a descriptor on disk, in path order.</summary>
+    private IEnumerable<ThreadKey> EnumerateThreadKeys(string sessionId)
+    {
+        var root = GetThreadsPath(sessionId);
+        if (!Directory.Exists(root))
+            yield break;
+        foreach (var descriptorPath in Directory
+                     .EnumerateFiles(root, "thread.descriptor.json", SearchOption.AllDirectories)
+                     .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            var threadId = Path.GetRelativePath(root, Path.GetDirectoryName(descriptorPath)!)
+                .Replace(Path.DirectorySeparatorChar, '/')
+                .Replace(Path.AltDirectorySeparatorChar, '/');
+            yield return new ThreadKey(sessionId, threadId);
+        }
+    }
+
     public async Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -370,22 +416,10 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(request);
         if (request.MaxCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(request));
-        var root = GetThreadsPath(sessionId);
-        if (!Directory.Exists(root))
-            yield break;
-
-        var descriptorPaths = Directory
-            .EnumerateFiles(root, "thread.descriptor.json", SearchOption.AllDirectories)
-            .OrderBy(path => path, StringComparer.Ordinal);
         var count = 0;
-        foreach (var descriptorPath in descriptorPaths)
+        foreach (var key in EnumerateThreadKeys(sessionId))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var directory = Path.GetDirectoryName(descriptorPath)!;
-            var threadId = Path.GetRelativePath(root, directory)
-                .Replace(Path.DirectorySeparatorChar, '/')
-                .Replace(Path.AltDirectorySeparatorChar, '/');
-            var key = new ThreadKey(sessionId, threadId);
             var descriptor = await GetRuntime(key).GetDescriptorAsync(cancellationToken).ConfigureAwait(false);
             if (descriptor is not null && descriptor.Key != key)
                 continue;
@@ -646,6 +680,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly HashSet<string> _eventIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _messageIds = new(StringComparer.Ordinal);
+        private readonly List<ThreadExecutionStart> _executionStarts = [];
         private TaskCompletionSource _commitSignal = NewSignal();
         private FileThreadDescriptorState? _state;
         private bool _initialized;
@@ -701,12 +736,15 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 {
                     _eventIds.Add(evt.EventId);
                     descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, evt.ThreadSequenceNumber);
+                    if (ThreadExecutionStart.From(_key, evt) is { } start)
+                        _executionStarts.Add(start);
                 }
                 _state = new FileThreadDescriptorState(
                     DescriptorSchema,
                     DescriptorVersion,
                     descriptor!,
                     _messageIds.ToArray(),
+                    _executionStarts.ToArray(),
                     segmentStart,
                     segmentCount + committed.Length);
                 await SaveStateAsync(cancellationToken).ConfigureAwait(false);
@@ -734,6 +772,17 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
                 ThrowIfDeleted();
                 return _state?.Descriptor;
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async ValueTask<ThreadExecutionStart[]> GetExecutionStartsAsync(string agentId, CancellationToken cancellationToken)
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+                return _deleted ? [] : _executionStarts.Where(start => start.AgentId == agentId).ToArray();
             }
             finally { _gate.Release(); }
         }
@@ -829,6 +878,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             }
             foreach (var id in _state.MessageIds)
                 _messageIds.Add(id);
+            _executionStarts.AddRange(_state.ExecutionStarts);
             await LoadIndexAsync(cancellationToken).ConfigureAwait(false);
             if (_eventIds.Count != _state.Descriptor.Head ||
                 await RepairPartialTailAndReadHeadAsync(cancellationToken).ConfigureAwait(false) != _state.Descriptor.Head)
@@ -884,6 +934,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         {
             _eventIds.Clear();
             _messageIds.Clear();
+            _executionStarts.Clear();
             ThreadDescriptor? descriptor = null;
             var index = new StringBuilder();
             long currentStart = 1;
@@ -900,12 +951,15 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                     if (evt.ThreadSequenceNumber != expected || !_eventIds.Add(evt.EventId))
                         throw new InvalidDataException($"Journal '{path}' has non-contiguous positions or duplicate EventIds.");
                     descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, expected);
+                    if (ThreadExecutionStart.From(_key, evt) is { } start)
+                        _executionStarts.Add(start);
                     index.Append(expected).Append('\t').Append(evt.EventId).Append('\t').Append(currentStart).Append('\n');
                     currentCount++;
                 }
             }
             _state = descriptor is null ? null : new FileThreadDescriptorState(
-                DescriptorSchema, DescriptorVersion, descriptor, _messageIds.ToArray(), currentStart, currentCount);
+                DescriptorSchema, DescriptorVersion, descriptor, _messageIds.ToArray(), _executionStarts.ToArray(),
+                currentStart, currentCount);
             if (_state is not null)
             {
                 await _store.WriteAtomicallyAsync(_store.GetIndexPath(_key), index.ToString(), cancellationToken).ConfigureAwait(false);

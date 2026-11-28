@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AgentCapabilitiesDto, Session, StoredAgentDto, ThreadDto } from "@hpd-research/hpd-agent-client";
+  import type { AgentCapabilitiesDto, StoredAgentDto, ThreadExecutionDto } from "@hpd-research/hpd-agent-client";
   import {
     createRuntimeRequestActions,
     createThreadState,
@@ -16,7 +16,6 @@
   type ThreadWorkGroup = Extract<TimelineItem, { type: "work" }>["work"];
   type RuntimeRequest = Extract<TimelineItem, { type: "runtime-request" }>["request"];
 
-  const selectClass = "h-[1.875rem] pointer-coarse:h-11 rounded-studio-sm border border-studio-line bg-studio-panel px-2 text-body-sm text-studio-ink";
   const sectionClass = "border-b border-studio-line px-4 py-3.5 last:border-b-0";
   const headingClass = "mb-2 text-body-sm font-semibold";
   const chipClass = "inline-flex items-center gap-1.5 rounded-studio-xs bg-studio-panel-soft px-1.5 py-0.5 font-mono text-xs text-studio-ink-soft";
@@ -29,10 +28,12 @@
 
   let agent = $state<StoredAgentDto | null>(null);
   let capabilities = $state<AgentCapabilitiesDto | null>(null);
-  let sessions: Session[] = $state([]);
-  let threads: ThreadDto[] = $state([]);
+  // Where this agent has run: its executions, newest first, grouped by session and thread.
+  let executions: ThreadExecutionDto[] = $state([]);
+  let threadRuns: ThreadExecutionDto[] = $state([]);
   let sessionId = $state("");
   let threadId = $state("");
+  const sessions = $derived(groupBySession(executions));
   let loadError = $state("");
   let thread = $state<ThreadState | null>(null);
   let snapshot = $state<ThreadStateSnapshot | null>(null);
@@ -44,6 +45,18 @@
   let expanded: Record<string, boolean> = $state({});
 
   const busy = $derived(Boolean(snapshot?.activeTools.length) || snapshot?.textSubmissionState.canSubmit === false);
+
+  // The thread's runs, by every agent, re-read whenever its latest run starts or changes status.
+  const runKey = $derived(`${snapshot?.projection.threadExecution?.threadExecutionId ?? ""}:${snapshot?.projection.threadExecution?.status ?? ""}`);
+  $effect(() => {
+    void runKey;
+    if (!client || !sessionId || !threadId) return;
+    const signal = new AbortController();
+    client.api.executions.listThreadExecutions({ sessionId, threadId }, { signal: signal.signal })
+      .then(value => { threadRuns = [...value].reverse(); })
+      .catch(error => { if (!signal.signal.aborted) loadError = message(error); });
+    return () => signal.abort();
+  });
   const model = $derived(chatModel(agent));
 
   $effect(() => {
@@ -75,30 +88,72 @@
         client.agents.get(agentId, { signal }),
         client.agents.capabilities(agentId, { signal }),
       ]);
-      sessions = (await client.sessions.search({}, { signal }))
-        .sort((a, b) => Date.parse(b.descriptor.lastActivity ?? "") - Date.parse(a.descriptor.lastActivity ?? ""));
-      if (sessions.length > 0) await selectSession(sessions[0]!.id);
+      executions = await client.agents.executions(agentId, {}, { signal });
     } catch (error) {
       if (!signal.aborted) loadError = message(error);
     }
   }
 
-  async function selectSession(id: string): Promise<void> {
+  async function refreshExecutions(): Promise<void> {
     if (!client) return;
-    threads = await client.api.threads.listThreads({ sessionId: id });
-    sessionId = id;
-    threadId = threads.find(value => value.id === "main")?.id ?? threads[0]?.id ?? "main";
+    try {
+      executions = await client.agents.executions(agentId);
+    } catch (error) {
+      loadError = message(error);
+    }
+  }
+
+  function openThread(session: string, thread: string): void {
+    threadRuns = [];
+    sessionId = session;
+    threadId = thread;
+  }
+
+  function closeThread(): void {
+    sessionId = "";
+    threadId = "";
+    threadRuns = [];
+    void refreshExecutions();
   }
 
   async function newSession(): Promise<void> {
     if (!client) return;
     try {
       const { session } = await client.sessions.create({}, { agentId });
-      sessions = [session, ...sessions];
-      await selectSession(session.id);
+      openThread(session.id, "main");
     } catch (error) {
       loadError = message(error);
     }
+  }
+
+  interface ThreadRuns { threadId: string; runs: ThreadExecutionDto[]; }
+  interface SessionRuns { sessionId: string; lastRun: string; threads: ThreadRuns[]; }
+
+  // Executions arrive newest first, so each group's first run is its latest.
+  function groupBySession(values: readonly ThreadExecutionDto[]): SessionRuns[] {
+    const bySession = new Map<string, Map<string, ThreadExecutionDto[]>>();
+    for (const execution of values) {
+      const byThread = bySession.get(execution.sessionId) ?? new Map<string, ThreadExecutionDto[]>();
+      bySession.set(execution.sessionId, byThread);
+      byThread.set(execution.threadId, [...(byThread.get(execution.threadId) ?? []), execution]);
+    }
+    return [...bySession].map(([id, byThread]) => {
+      const threads = [...byThread].map(([thread, runs]) => ({ threadId: thread, runs }));
+      return { sessionId: id, lastRun: threads[0]!.runs[0]!.startedAt, threads };
+    });
+  }
+
+  function statusTone(status: string): string {
+    const value = status.toLowerCase();
+    if (value === "succeeded") return "text-studio-good";
+    if (value === "failed" || value === "interrupted") return "text-studio-danger";
+    if (value === "active") return "text-studio-accent";
+    return "text-studio-muted";
+  }
+
+  function when(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
   }
 
   function chatModel(value: StoredAgentDto | null): { name: string; provider: string } {
@@ -136,14 +191,14 @@
     class={["relative grid h-[calc(100dvh-11rem)] min-h-[28rem] grid-cols-1 gap-3", wide && panelOpen && "grid-cols-[minmax(0,1fr)_20rem]"]}>
     <section class="studio-panel grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden !p-0" aria-label="Chat">
       <header class="flex items-center gap-2 border-b border-studio-line px-3.5 py-2.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <select class={selectClass} aria-label="Session" value={sessionId} onchange={event => void selectSession(event.currentTarget.value)}>
-            {#if sessions.length === 0}<option value="">No sessions yet</option>{/if}
-            {#each sessions as session (session.id)}<option value={session.id}>Session {shortId(session.id)}</option>{/each}
-          </select>
-          <select class={selectClass} aria-label="Thread" bind:value={threadId} disabled={threads.length === 0}>
-            {#each threads as item (item.id)}<option value={item.id}>{item.name || item.id}</option>{/each}
-          </select>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          {#if thread}
+            <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={closeThread}>← Sessions</StudioButton>
+            <span class="truncate font-mono text-body-sm text-studio-muted">Session {shortId(sessionId)} / {threadId}</span>
+          {:else}
+            <h2 class="text-body font-semibold">Sessions</h2>
+            <span class="text-body-sm text-studio-muted">where {agent?.name ?? agentId} has run</span>
+          {/if}
           <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
         </div>
         <StudioButton class="ml-auto pointer-coarse:min-h-11" size="small" type="button" aria-pressed={panelOpen} onclick={() => (panelChoice = !panelOpen)}>
@@ -160,7 +215,27 @@
       <div class="overflow-auto px-6 pt-6 pb-3">
         <div class="mx-auto grid max-w-[46rem] gap-3.5">
           {#if !thread}
-            <p class="my-16 text-center text-studio-muted">Start a session to talk to {agent?.name ?? agentId}.</p>
+            {#if sessions.length === 0}
+              <p class="my-16 text-center text-studio-muted">{agent?.name ?? agentId} has not run yet. Start a session to talk to it.</p>
+            {/if}
+            {#each sessions as session (session.sessionId)}
+              <section class="overflow-hidden rounded-studio border border-studio-line" aria-label={`Session ${session.sessionId}`}>
+                <header class="flex items-center gap-2 border-b border-studio-line bg-studio-panel-soft px-3 py-2">
+                  <span class="font-mono text-body-sm">Session {shortId(session.sessionId)}</span>
+                  <span class="ml-auto text-xs text-studio-muted">Last run {when(session.lastRun)}</span>
+                </header>
+                {#each session.threads as item (item.threadId)}
+                  {@const last = item.runs[0]!}
+                  <button type="button" class="flex w-full cursor-pointer items-center gap-3 border-b border-studio-line px-3 py-2.5 text-left last:border-b-0 hover:bg-studio-panel-soft pointer-coarse:min-h-11"
+                    onclick={() => openThread(session.sessionId, item.threadId)}>
+                    <span class="min-w-0 truncate font-mono text-body-sm">{item.threadId}</span>
+                    <span class="text-xs text-studio-muted">{item.runs.length} {item.runs.length === 1 ? "run" : "runs"}</span>
+                    <span class={["ml-auto text-xs", statusTone(last.status)]}>{last.status}</span>
+                    <span class="text-xs text-studio-muted">{when(last.startedAt)}</span>
+                  </button>
+                {/each}
+              </section>
+            {/each}
           {:else}
             {#if (snapshot?.timeline.length ?? 0) === 0}
               <p class="my-16 text-center text-studio-muted">Ask {agent?.name ?? agentId} something.</p>
@@ -202,6 +277,21 @@
           <h2 class="text-heading font-bold">{agent?.name ?? agentId}</h2>
           <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
         </section>
+        {#if thread}
+          <section class={sectionClass}>
+            <h3 class={headingClass}>Runs on this thread <span class="font-normal text-studio-muted">{threadRuns.length || ""}</span></h3>
+            {#if threadRuns.length === 0}<p class="text-body-sm text-studio-muted">None yet</p>{/if}
+            <ol class="grid gap-1.5">
+              {#each threadRuns as run (run.threadExecutionId)}
+                <li class="grid grid-cols-[1fr_auto] gap-x-2 text-body-sm">
+                  <span class="truncate font-mono" title={run.threadExecutionId}>{run.agentId === agentId ? (agent?.name ?? agentId) : run.agentId}</span>
+                  <span class={["text-xs", statusTone(run.status)]}>{run.status}</span>
+                  <span class="col-span-2 text-xs text-studio-muted">{when(run.startedAt)}{#if run.error?.message} · {run.error.message}{/if}</span>
+                </li>
+              {/each}
+            </ol>
+          </section>
+        {/if}
         <section class={sectionClass}>
           <h3 class={headingClass}>Model</h3>
           <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm">

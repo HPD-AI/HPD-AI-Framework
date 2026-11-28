@@ -137,6 +137,15 @@ public interface ISessionStore
         string threadId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lists the starts of one agent's executions across the store, newest first. The store keeps
+    /// them as it commits <see cref="ThreadExecutionStartedEvent"/>s, so listing reads no journal.
+    /// Deleting a thread or session removes its starts.
+    /// </summary>
+    IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
+        ThreadExecutionQuery query,
+        CancellationToken cancellationToken = default);
+
     // ═══════════════════════════════════════════════════════════════════
     // CLEANUP
     // ═══════════════════════════════════════════════════════════════════

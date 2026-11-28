@@ -283,6 +283,7 @@ public class EndpointComposabilityTests
     private sealed class UnsupportedThreadExecutionService : IAgentThreadExecutionService
     {
         public Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> ListExecutionsAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> QueryExecutionsAsync(string agentId, string? sessionId, int? limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadExecutionCancellationDto>> CancelExecutionAsync(string sessionId, string threadId, string threadExecutionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

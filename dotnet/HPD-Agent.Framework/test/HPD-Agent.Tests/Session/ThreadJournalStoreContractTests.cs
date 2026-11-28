@@ -340,6 +340,82 @@ public sealed class ThreadJournalStoreContractTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecutionStarts_ListOneAgentsStartsNewestFirstAndFollowDeletion(bool fileStore)
+    {
+        await WithStoreAsync(fileStore, async store =>
+        {
+            var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var a = new ThreadKey("session-a", "main");
+            var b = new ThreadKey("session-a", "side");
+            var c = new ThreadKey("session-b", "main");
+            await StartAsync(store, a, "run-1", "writer", t0);
+            await StartAsync(store, a, "run-2", "reviewer", t0.AddMinutes(1));
+            await StartAsync(store, b, "run-3", "writer", t0.AddMinutes(2));
+            await StartAsync(store, c, "run-4", "writer", t0.AddMinutes(3));
+            await store.AppendThreadEventsAsync(c, [Scoped(c, new TextDeltaEvent("text", "message-1"))]);
+
+            Assert.Equal(["run-4", "run-3", "run-1"], await ListAsync(store, new ThreadExecutionQuery("writer")));
+            Assert.Equal(["run-3", "run-1"], await ListAsync(store, new ThreadExecutionQuery("writer", "session-a")));
+            Assert.Equal(["run-4", "run-3"], await ListAsync(store, new ThreadExecutionQuery("writer", MaxCount: 2)));
+            Assert.Equal(["run-2"], await ListAsync(store, new ThreadExecutionQuery("reviewer")));
+            Assert.Empty(await ListAsync(store, new ThreadExecutionQuery("missing")));
+
+            await foreach (var start in store.ListExecutionStartsAsync(new ThreadExecutionQuery("writer", "session-b")))
+                Assert.Equal(new ThreadExecutionStart("run-4", "writer", c, t0.AddMinutes(3)), start);
+
+            await store.DeleteThreadAsync(b.SessionId, b.ThreadId);
+            Assert.Equal(["run-4", "run-1"], await ListAsync(store, new ThreadExecutionQuery("writer")));
+
+            await store.DeleteSessionAsync("session-b");
+            Assert.Equal(["run-1"], await ListAsync(store, new ThreadExecutionQuery("writer")));
+        });
+    }
+
+    [Fact]
+    public async Task FileStore_KeepsAndRebuildsExecutionStartsAcrossRestarts()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-journal-{Guid.NewGuid():N}");
+        try
+        {
+            var key = new ThreadKey("session-1", "main");
+            var startedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            await StartAsync(
+                new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec),
+                key, "run-1", "writer", startedAt);
+
+            var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            Assert.Equal(["run-1"], await ListAsync(reopened, new ThreadExecutionQuery("writer")));
+
+            var descriptorPath = Path.Combine(
+                directory, "sessions", key.SessionId, "threads", key.ThreadId, "thread.descriptor.json");
+            var descriptor = await File.ReadAllTextAsync(descriptorPath);
+            Assert.Contains("run-1", descriptor);
+            await File.WriteAllTextAsync(descriptorPath, descriptor.Replace("\"version\": 3", "\"version\": 2"));
+
+            var rebuilt = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            Assert.Equal(["run-1"], await ListAsync(rebuilt, new ThreadExecutionQuery("writer")));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
+    private static async Task StartAsync(ISessionStore store, ThreadKey key, string executionId, string agentId, DateTimeOffset at)
+        => await store.AppendThreadEventsAsync(key, [Scoped(key, new ThreadExecutionStartedEvent(executionId, agentId, at))]);
+
+    private static async Task<string[]> ListAsync(ISessionStore store, ThreadExecutionQuery query)
+    {
+        var ids = new List<string>();
+        await foreach (var start in store.ListExecutionStartsAsync(query))
+            ids.Add(start.ThreadExecutionId);
+        return [.. ids];
+    }
+
     [Fact]
     public async Task FileStore_RebuildsAnIncompatibleDerivedDescriptorFromTheJournal()
     {
@@ -355,13 +431,13 @@ public sealed class ThreadJournalStoreContractTests
             var descriptorPath = Path.Combine(
                 directory, "sessions", key.SessionId, "threads", key.ThreadId, "thread.descriptor.json");
             var descriptor = await File.ReadAllTextAsync(descriptorPath);
-            await File.WriteAllTextAsync(descriptorPath, descriptor.Replace("\"version\": 2", "\"version\": 1"));
+            await File.WriteAllTextAsync(descriptorPath, descriptor.Replace("\"version\": 3", "\"version\": 1"));
 
             var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
             var recovered = await reopened.GetThreadEventHeadAsync(key);
 
             Assert.Equal(new ThreadJournalCursor(1), recovered!.Cursor);
-            Assert.Contains("\"version\": 2", await File.ReadAllTextAsync(descriptorPath));
+            Assert.Contains("\"version\": 3", await File.ReadAllTextAsync(descriptorPath));
         }
         finally
         {

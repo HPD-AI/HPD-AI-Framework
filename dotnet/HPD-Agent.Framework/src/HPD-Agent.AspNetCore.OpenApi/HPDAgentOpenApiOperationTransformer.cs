@@ -156,7 +156,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 "EstimateAgentThreadContextUsage" or "GetAgentThreadRuntimeState" => "Agent Runtime",
             "CreateAgent" or "ListAgents" or "GetAgent" or
                 "UpdateAgent" or "DeleteAgent" => "Agents",
-            "ListThreadExecutions" or "GetThreadExecution" or
+            "QueryExecutions" or "ListThreadExecutions" or "GetThreadExecution" or
                 "CancelThreadExecution" => "Executions",
             "UploadContent" or "ListContent" or "DownloadContent" or "DeleteContent" => "Content",
             "ListThreads" or "GetThreadGraph" or "GetThread" or

@@ -24,6 +24,30 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             : AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Success(executions.Select(ToDto).ToList());
     }
 
+    public async Task<AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>> QueryExecutionsAsync(
+        string agentId,
+        string? sessionId,
+        int? limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(agentId))
+            return AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Validation(
+                "ExecutionQueryAgentRequired", "The query must name an agent.");
+        if (limit is <= 0)
+            return AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Validation(
+                "ExecutionQueryLimitInvalid", "The limit must be positive.");
+
+        var executions = await _host.Agent.Executions
+            .QueryAsync(
+                new ThreadExecutionQuery(
+                    agentId,
+                    string.IsNullOrWhiteSpace(sessionId) ? null : sessionId,
+                    limit ?? int.MaxValue),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Success(executions.Select(ToDto).ToList());
+    }
+
     public async Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(
         string sessionId,
         string threadId,

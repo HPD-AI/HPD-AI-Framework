@@ -170,6 +170,58 @@ public sealed partial record HpdBaseThreadEventIdentity
     public required long Sequence { get; init; }
 }
 
+/// <summary>One execution's start: which agent ran on which thread, and when.</summary>
+[BaseCollection(
+    "hpd.agent.thread-execution-starts",
+    typeof(HpdAgentStoreJsonContext),
+    Name = "HPD Agent thread execution starts")]
+public sealed partial record HpdBaseThreadExecutionStart
+{
+    [BaseField(
+        "execution-start.agent-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string AgentId { get; init; }
+
+    [BaseField(
+        "execution-start.session-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string SessionId { get; init; }
+
+    [BaseField(
+        "execution-start.thread-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 1024)]
+    public required string ThreadId { get; init; }
+
+    [BaseField(
+        "execution-start.execution-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 1024)]
+    public required string ThreadExecutionId { get; init; }
+
+    [BaseField(
+        "execution-start.started-at",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable)]
+    [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]
+    public required DateTimeOffset StartedAt { get; init; }
+}
+
 [BaseCollection(
     "hpd.agent.thread-deltas",
     typeof(HpdAgentStoreJsonContext),

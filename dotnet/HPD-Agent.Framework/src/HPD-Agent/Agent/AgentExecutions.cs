@@ -72,6 +72,37 @@ public sealed class AgentExecutions
         return executions.OrderBy(static execution => execution.StartedAt).ToArray();
     }
 
+    /// <summary>
+    /// Returns one agent's executions across the store, newest first: where the agent has run, on
+    /// which threads, and how each run went. The store finds the agent's runs without reading
+    /// journals; each run is then read the way <see cref="ListAsync"/> reads it.
+    /// </summary>
+    /// <param name="query">The agent, optionally one session, and the most executions to return.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public async Task<IReadOnlyList<ThreadExecution>> QueryAsync(
+        ThreadExecutionQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var starts = new List<ThreadExecutionStart>();
+        await foreach (var start in _agent.SessionStore.ListExecutionStartsAsync(query, cancellationToken)
+                           .ConfigureAwait(false))
+            starts.Add(start);
+
+        var executions = new List<ThreadExecution>(starts.Count);
+        foreach (var thread in starts.GroupBy(static start => start.Thread))
+        {
+            if (await ListAsync(thread.Key, cancellationToken).ConfigureAwait(false) is not { } runs)
+                continue;
+            var wanted = thread.Select(static start => start.ThreadExecutionId).ToHashSet(StringComparer.Ordinal);
+            executions.AddRange(runs.Where(run => wanted.Contains(run.ThreadExecutionId)));
+        }
+        return executions
+            .OrderByDescending(static execution => execution.StartedAt)
+            .ThenBy(static execution => execution.ThreadExecutionId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     /// <summary>Returns one execution of the thread.</summary>
     /// <param name="thread">The thread to read.</param>
     /// <param name="threadExecutionId">The execution to return.</param>

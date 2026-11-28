@@ -3497,6 +3497,12 @@ export type ExecutionsServiceListThreadExecutionsArgs = {
   threadId: string;
 };
 
+export type ExecutionsServiceQueryExecutionsArgs = {
+  agentId: string;
+  limit?: number | null;
+  sessionId?: string | null;
+};
+
 export class ExecutionsService {
   public constructor(private readonly transport: HpdTransport) {}
 
@@ -3515,6 +3521,21 @@ export class ExecutionsService {
   public async listThreadExecutions(args: ExecutionsServiceListThreadExecutionsArgs, options: RequestOptions = {}): Promise<Array<ThreadExecutionDto>> {
     const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions`;
     const query = new URLSearchParams();
+    return this.transport.requestJson<Array<ThreadExecutionDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async queryExecutions(args: ExecutionsServiceQueryExecutionsArgs, options: RequestOptions = {}): Promise<Array<ThreadExecutionDto>> {
+    const path = `/executions`;
+    const query = new URLSearchParams();
+    if (args.agentId !== undefined) {
+      query.set("agentId", String(args.agentId));
+    }
+    if (args.limit !== undefined) {
+      query.set("limit", String(args.limit));
+    }
+    if (args.sessionId !== undefined) {
+      query.set("sessionId", String(args.sessionId));
+    }
     return this.transport.requestJson<Array<ThreadExecutionDto>>('GET', path, query, undefined, false, options);
   }
 

@@ -15,6 +15,12 @@ internal static class ThreadExecutionEndpoints
         IAgentThreadExecutionService threadExecutions,
         string endpointName)
     {
+        endpoints.MapGet("/executions",
+                (string agentId, string? sessionId, int? limit, CancellationToken ct) =>
+                    QueryExecutions(agentId, sessionId, limit, threadExecutions, ct))
+            .WithHostName(endpointName, "QueryExecutions")
+            .WithSummary("List one agent's executions across sessions, newest first");
+
         endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/executions",
                 (string sessionId, string threadId, CancellationToken ct) =>
                     ListExecutions(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
@@ -52,6 +58,19 @@ internal static class ThreadExecutionEndpoints
         {
             return Validation("ListThreadExecutionsError", ex.Message);
         }
+    }
+
+    private static async Task<Results<Ok<List<ThreadExecutionDto>>, ValidationProblem>> QueryExecutions(
+        string agentId,
+        string? sessionId,
+        int? limit,
+        IAgentThreadExecutionService threadExecutions,
+        CancellationToken ct = default)
+    {
+        var result = await threadExecutions.QueryExecutionsAsync(agentId, sessionId, limit, ct).ConfigureAwait(false);
+        return result.Status == AgentServiceStatus.Success
+            ? TypedResults.Ok(result.Value!.ToList())
+            : Validation(result.ErrorCode ?? "QueryExecutionsError", result.ErrorMessage ?? "The query was refused.");
     }
 
     private static async Task<Results<Ok<ThreadExecutionDto>, NotFound, ValidationProblem>> GetExecution(

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1605,
-  "MethodCount": 6217,
-  "ConstructorCount": 1049,
-  "PropertyCount": 5517,
+  "TypeCount": 1607,
+  "MethodCount": 6233,
+  "ConstructorCount": 1051,
+  "PropertyCount": 5525,
   "FieldCount": 1159,
   "EventCount": 1,
-  "Fingerprint": "82ad220ab33ddf2f7392d421d79d02ac2f685e50b50cde50256fbf969d60c12f",
+  "Fingerprint": "abfcd946ea4e92e1b89622a509e13ce2aedb1def18c39ec71115739aadd18798",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1981,6 +1981,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadExecution\u003E GetAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String threadExecutionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadExecution\u003E WaitForFinishAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String threadExecutionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecution\u003E\u003E ListAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecution\u003E\u003E QueryAsync(System.String[]HPD.Agent.ThreadExecutionQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ActiveThreadExecutionLookup\u003E GetActiveAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
@@ -14863,6 +14864,7 @@
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadDescriptor\u003E ListThreadsAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.ThreadListRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ObserveThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadJournalCursor after,System.String[]HPD.Agent.ThreadObservationOptions options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ReadThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadEventReadRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadExecutionStart\u003E ListExecutionStartsAsync(System.String[]HPD.Agent.ThreadExecutionQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -14944,18 +14946,19 @@
         "System.IEquatable\u003CHPD.Agent.FileThreadDescriptorState\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String Schema,System.String[]System.Int32 Version,System.String[]HPD.Agent.ThreadDescriptor Descriptor,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E MessageIds,System.String[]System.Int64 CurrentSegmentStart,System.String[]System.Int32 CurrentSegmentEventCount)"
+        "System.String[].ctor(System.String[]System.String Schema,System.String[]System.Int32 Version,System.String[]HPD.Agent.ThreadDescriptor Descriptor,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E MessageIds,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecutionStart\u003E ExecutionStarts,System.String[]System.Int64 CurrentSegmentStart,System.String[]System.Int32 CurrentSegmentEventCount)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.FileThreadDescriptorState \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.FileThreadDescriptorState? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Schema,System.String[]out System.Int32 Version,System.String[]out HPD.Agent.ThreadDescriptor Descriptor,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E MessageIds,System.String[]out System.Int64 CurrentSegmentStart,System.String[]out System.Int32 CurrentSegmentEventCount)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Schema,System.String[]out System.Int32 Version,System.String[]out HPD.Agent.ThreadDescriptor Descriptor,System.String[]out System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E MessageIds,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecutionStart\u003E ExecutionStarts,System.String[]out System.Int64 CurrentSegmentStart,System.String[]out System.Int32 CurrentSegmentEventCount)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
         "System.String[]HPD.Agent.ThreadDescriptor Descriptor { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecutionStart\u003E ExecutionStarts { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E MessageIds { get; init; }",
         "System.String[]System.Int32 CurrentSegmentEventCount { get; init; }",
         "System.String[]System.Int32 Version { get; init; }",
@@ -17630,6 +17633,7 @@
         "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadDescriptor\u003E ListThreadsAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.ThreadListRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ObserveThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadJournalCursor after,System.String[]HPD.Agent.ThreadObservationOptions options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ReadThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadEventReadRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadExecutionStart\u003E ListExecutionStartsAsync(System.String[]HPD.Agent.ThreadExecutionQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task DeleteSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -17942,6 +17946,7 @@
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadDescriptor\u003E ListThreadsAsync(System.String[]System.String sessionId,System.String[]HPD.Agent.ThreadListRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ObserveThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadJournalCursor after,System.String[]HPD.Agent.ThreadObservationOptions options,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadEventBatch\u003E ReadThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.ThreadEventReadRequest request,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.ThreadExecutionStart\u003E ListExecutionStartsAsync(System.String[]HPD.Agent.ThreadExecutionQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteThreadAsync(System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -35992,6 +35997,59 @@
         "System.String[]const HPD.Agent.ThreadExecutionOutcome Failed = 1",
         "System.String[]const HPD.Agent.ThreadExecutionOutcome Succeeded = 0"
       ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadExecutionQuery",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadExecutionQuery\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String AgentId,System.String[]System.String? SessionId = null,System.String[]System.Int32 MaxCount = 2147483647)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ThreadExecutionQuery \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadExecutionQuery? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String AgentId,System.String[]out System.String? SessionId,System.String[]out System.Int32 MaxCount)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 MaxCount { get; init; }",
+        "System.String[]System.String AgentId { get; init; }",
+        "System.String[]System.String? SessionId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadExecutionStart",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadExecutionStart\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ThreadExecutionId,System.String[]System.String AgentId,System.String[]HPD.Agent.ThreadKey Thread,System.String[]System.DateTimeOffset StartedAt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ThreadExecutionStart \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadExecutionStart? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId,System.String[]out System.String AgentId,System.String[]out HPD.Agent.ThreadKey Thread,System.String[]out System.DateTimeOffset StartedAt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; init; }",
+        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
+        "System.String[]System.String AgentId { get; init; }",
+        "System.String[]System.String ThreadExecutionId { get; init; }"
+      ],
+      "Fields": [],
       "Events": []
     },
     {

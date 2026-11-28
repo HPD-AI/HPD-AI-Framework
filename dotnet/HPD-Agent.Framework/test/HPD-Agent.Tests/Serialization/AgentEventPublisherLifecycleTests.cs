@@ -165,6 +165,10 @@ public sealed class AgentEventPublisherLifecycleTests
             ThreadListRequest request,
             CancellationToken cancellationToken = default) =>
             inner.ListThreadsAsync(sessionId, request, cancellationToken);
+        public IAsyncEnumerable<ThreadExecutionStart> ListExecutionStartsAsync(
+            ThreadExecutionQuery query,
+            CancellationToken cancellationToken = default) =>
+            inner.ListExecutionStartsAsync(query, cancellationToken);
         public ValueTask<ThreadEventHead?> GetThreadEventHeadAsync(
             ThreadKey thread,
             CancellationToken cancellationToken = default) =>

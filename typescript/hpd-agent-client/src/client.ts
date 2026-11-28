@@ -59,6 +59,18 @@ export class Agents {
     return this.api.agents.getAgentCapabilities({ agentId }, options);
   }
 
+  /**
+   * Lists the agent's executions across sessions, newest first: the threads it ran on and how
+   * each run went. Pass `sessionId` to read one session.
+   */
+  executions(
+    agentId: string,
+    query: { sessionId?: string; limit?: number } = {},
+    options: RequestOptions = {},
+  ): Promise<ThreadExecutionDto[]> {
+    return this.api.executions.queryExecutions({ agentId, ...query }, options);
+  }
+
   create(input: CreateAgentRequest, options: RequestOptions = {}): Promise<StoredAgentDto> {
     return this.api.agents.createAgent({ input }, options);
   }

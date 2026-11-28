@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:f64bf776fa0f994517fae3ec15794ac5f2b2774551c77715027dface0318aa03",
+  "sourceOpenApiSha256": "sha256:7cc77ffe13f3261ac4777e3161769e09dcf956c39818b97106c8b33d7e91824e",
   "eventDigest": "aff61175e25fd9a9e858feb02ef426c87a31eb1174692a002bc1078b5915a820",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -191387,6 +191387,63 @@
       "replaySafe": false
     },
     {
+      "operationId": "QueryExecutions",
+      "method": "GET",
+      "path": "/executions",
+      "tag": "Executions",
+      "summary": "List one agent\u0027s executions across sessions, newest first",
+      "parameters": [
+        {
+          "name": "agentId",
+          "location": "query",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "limit",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "integer",
+            "format": "int32",
+            "nullable": true,
+            "annotations": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
+          }
+        },
+        {
+          "name": "sessionId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/ThreadExecutionDto"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
       "operationId": "RegisterStringEvaluationDataset",
       "method": "POST",
       "path": "/evals/datasets",
@@ -193263,7 +193320,8 @@
       "operations": [
         "CancelThreadExecution",
         "GetThreadExecution",
-        "ListThreadExecutions"
+        "ListThreadExecutions",
+        "QueryExecutions"
       ]
     },
     {
@@ -193351,6 +193409,7 @@
         "ListThreadExecutions",
         "ListThreads",
         "ObserveLiveEventsWithSse",
+        "QueryExecutions",
         "RegisterStringEvaluationDataset",
         "RespondToAgentRequest",
         "SearchSessions",

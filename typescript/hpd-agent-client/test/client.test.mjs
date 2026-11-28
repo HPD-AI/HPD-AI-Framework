@@ -377,6 +377,28 @@ test('agent capabilities read the harness-grouped capability route', async () =>
   assert.deepEqual(capabilities.standalone, { functions: [], subAgents: [] });
 });
 
+test('agent executions query runs by agent with an optional session and limit', async () => {
+  let requested;
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url) => {
+      requested = new URL(url);
+      return Response.json([{
+        threadExecutionId: 'run-1', agentId: 'writer', sessionId: 's-1', threadId: 'main',
+        status: 'Succeeded', startedAt: '2026-01-01T00:00:00Z', finishedAt: null, error: null, operations: [],
+      }]);
+    },
+  });
+
+  const executions = await client.agents.executions('writer', { sessionId: 's-1', limit: 5 });
+
+  assert.equal(requested.pathname, '/executions');
+  assert.equal(requested.searchParams.get('agentId'), 'writer');
+  assert.equal(requested.searchParams.get('sessionId'), 's-1');
+  assert.equal(requested.searchParams.get('limit'), '5');
+  assert.equal(executions[0].threadExecutionId, 'run-1');
+});
+
 test('agent updates send the typed PATCH config and clearMetadata fields', async () => {
   let request;
   const client = new AgentClient({

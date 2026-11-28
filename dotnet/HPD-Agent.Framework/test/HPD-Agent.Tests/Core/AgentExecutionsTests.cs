@@ -33,6 +33,35 @@ public sealed class AgentExecutionsTests
     }
 
     [Fact]
+    public async Task QueryAsync_ReturnsOneAgentsExecutionsAcrossSessionsNewestFirst()
+    {
+        var client = new GatedChatClient();
+        client.Release();
+        await using var agent = await BuildAsync(client);
+        await agent.Definitions.CreateAsync("planner", new AgentConfig
+        {
+            Name = "Planner",
+            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        });
+        var first = await agent.CreateSessionAsync();
+        var second = await agent.CreateSessionAsync();
+
+        await agent.RunAsync(Message(first, "one"));
+        await agent.RunAsync(Message(first, "two") with { AgentId = "planner" });
+        await agent.RunAsync(Message(second, "three"));
+
+        var all = await agent.Executions.QueryAsync(new ThreadExecutionQuery(agent.AgentId));
+        var inSecond = await agent.Executions.QueryAsync(new ThreadExecutionQuery(agent.AgentId, second));
+        var planner = await agent.Executions.QueryAsync(new ThreadExecutionQuery("planner"));
+
+        Assert.Equal([second, first], all.Select(static execution => execution.SessionId));
+        Assert.All(all, execution => Assert.Equal(agent.AgentId, execution.AgentId));
+        Assert.All(all, static execution => Assert.Equal(ThreadExecutionStatus.Succeeded, execution.Status));
+        Assert.Equal(second, Assert.Single(inSecond).SessionId);
+        Assert.Equal(first, Assert.Single(planner).SessionId);
+    }
+
+    [Fact]
     public async Task ListAsync_MarksTheLiveExecutionActive()
     {
         var client = new GatedChatClient();

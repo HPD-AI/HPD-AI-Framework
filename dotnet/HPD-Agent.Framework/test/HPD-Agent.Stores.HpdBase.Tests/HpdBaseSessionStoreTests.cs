@@ -93,6 +93,75 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     [Fact]
+    public async Task SessionStore_ListsOneAgentsExecutionStartsAndFollowsDeletion()
+    {
+        string database = TemporaryDatabase();
+        var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        ThreadKey a = new("session-a", "main");
+        ThreadKey b = new("session-a", "side");
+        ThreadKey c = new("session-b", "main");
+        try
+        {
+            await using (ServiceProvider first = await CreateProviderAsync(database))
+            {
+                ISessionStore store = first.GetRequiredService<ISessionStore>();
+                await store.SaveSessionAsync(new Session("session-a"));
+                await store.SaveSessionAsync(new Session("session-b"));
+                await StartAsync(store, a, "run-1", "writer", t0);
+                await StartAsync(store, a, "run-2", "reviewer", t0.AddMinutes(1));
+                await StartAsync(store, b, "run-3", "writer", t0.AddMinutes(2));
+                await StartAsync(store, c, "run-4", "writer", t0.AddMinutes(3));
+            }
+
+            await using ServiceProvider restarted = await CreateProviderAsync(database);
+            ISessionStore reopened = restarted.GetRequiredService<ISessionStore>();
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("writer")))
+                .Should().Equal("run-4", "run-3", "run-1");
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("writer", "session-a")))
+                .Should().Equal("run-3", "run-1");
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("writer", MaxCount: 2)))
+                .Should().Equal("run-4", "run-3");
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("reviewer")))
+                .Should().Equal("run-2");
+            (await StartsAsync(reopened, new ThreadExecutionQuery("writer", "session-b")))
+                .Should().Equal(new ThreadExecutionStart("run-4", "writer", c, t0.AddMinutes(3)));
+
+            await reopened.DeleteThreadAsync(b.SessionId, b.ThreadId);
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("writer")))
+                .Should().Equal("run-4", "run-1");
+            await reopened.DeleteSessionAsync("session-b");
+            (await ExecutionIdsAsync(reopened, new ThreadExecutionQuery("writer")))
+                .Should().Equal("run-1");
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    private static async Task StartAsync(
+        ISessionStore store, ThreadKey thread, string executionId, string agentId, DateTimeOffset startedAt)
+    {
+        if (await store.GetThreadAsync(thread) is null)
+            await store.AppendThreadEventsAsync(thread, [Created(thread)]);
+        await store.AppendThreadEventsAsync(
+            thread,
+            [new ThreadExecutionStartedEvent(executionId, agentId, startedAt)
+                { SessionId = thread.SessionId, ThreadId = thread.ThreadId }]);
+    }
+
+    private static async Task<string[]> ExecutionIdsAsync(ISessionStore store, ThreadExecutionQuery query)
+        => (await StartsAsync(store, query)).Select(static start => start.ThreadExecutionId).ToArray();
+
+    private static async Task<List<ThreadExecutionStart>> StartsAsync(ISessionStore store, ThreadExecutionQuery query)
+    {
+        var starts = new List<ThreadExecutionStart>();
+        await foreach (ThreadExecutionStart start in store.ListExecutionStartsAsync(query))
+            starts.Add(start);
+        return starts;
+    }
+
+    [Fact]
     public async Task SessionStore_ObservesFutureEventsAndThreadDeletion()
     {
         string database = TemporaryDatabase();
