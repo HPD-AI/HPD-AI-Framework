@@ -28,8 +28,11 @@ test('session input and observation resume from the last applied anchor event', 
       if (url.pathname === '/sessions') return Response.json({ id: 's' });
       if (url.pathname.endsWith('/state')) return Response.json({ observedCursor: { sequenceNumber: 9 } });
       if (url.pathname.endsWith('/inputs')) {
+        // The route names the thread; the input names the agent that runs it.
+        assert.equal(url.pathname, '/sessions/s/threads/main/inputs');
         const input = JSON.parse(init.body);
         assert.equal(input.version, '1.0');
+        assert.equal(input.agentId, 'assistant');
         assert.deepEqual(input.messages[0].contents, [{ $type: 'text', text: 'Hello' }]);
         return Response.json({ disposition: 'started', threadExecutionId: 'e' });
       }
@@ -251,7 +254,6 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
       }
       if (url.pathname === '/agents/a') return Response.json({ id: 'a', name: 'Agent', config: {}, createdAt: 'now', updatedAt: 'now' });
       if (url.pathname.endsWith('/thread-graph')) return Response.json({ threads: [] });
-      if (url.pathname.endsWith('/subagents')) return Response.json([]);
       if (url.pathname.endsWith('/content')) return Response.json([]);
       if (url.pathname.endsWith('/executions')) return Response.json([]);
       if (url.pathname.endsWith('/context-usage')) return Response.json({ inputTokenCount: 1 });
@@ -272,7 +274,6 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
   assert.equal((await client.agents.get('a')).id, 'a');
   assert.equal((await client.agents.list()).length, 2);
   await thread.graph();
-  await thread.subagents();
   await thread.content.list();
   await thread.executions.list();
   await thread.contextUsage();
@@ -285,13 +286,11 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
     '/agents/a',
     '/agents',
     '/sessions/s/thread-graph',
-    '/sessions/s/threads/main/subagents',
     '/sessions/s/threads/main/content',
     // Reading executions names no agent, whichever handle asks.
     '/sessions/s/threads/main/executions',
-    // Context usage runs on an agent: the handle has none, so the default agent is looked up.
-    '/agents',
-    '/agents/a/sessions/s/threads/main/context-usage',
+    // Context usage is a fact about the thread; it names no agent.
+    '/sessions/s/threads/main/context-usage',
     '/sessions/s/threads/main/executions',
     '/evals/evaluators/catalog',
   ]);

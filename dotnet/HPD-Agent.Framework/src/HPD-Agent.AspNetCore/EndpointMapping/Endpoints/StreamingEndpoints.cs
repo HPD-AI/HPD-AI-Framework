@@ -30,16 +30,16 @@ internal static class StreamingEndpoints
         AgentEventCodec eventCodec,
         string endpointName)
     {
-        // POST /agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs - Submit runtime-owned input
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs",
-                async (string agentId, string sessionId, string threadId, JsonElement request, CancellationToken ct) =>
-                    await SubmitInput(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, inputCodec, ct))
+        // The input names the agent that runs it; none runs the default agent.
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/inputs",
+                async (string sessionId, string threadId, JsonElement request, CancellationToken ct) =>
+                    await SubmitInput(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, inputCodec, ct))
             .WithHostName(endpointName, "SubmitAgentInput")
             .WithSummary("Submit an agent input event to the runtime");
 
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/context-usage",
-                async (string agentId, string sessionId, string threadId, JsonElement? request, CancellationToken ct) =>
-                    await EstimateContextUsage(RouteValue.Decode(agentId), RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, ct))
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/context-usage",
+                async (string sessionId, string threadId, JsonElement? request, CancellationToken ct) =>
+                    await EstimateContextUsage(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), request, streaming, ct))
             .WithHostName(endpointName, "EstimateAgentThreadContextUsage")
             .WithSummary("Estimate model context usage for the current thread");
 
@@ -60,7 +60,6 @@ internal static class StreamingEndpoints
     }
 
     private static async Task<IResult> SubmitInput(
-        string agentId,
         string sessionId,
         string threadId,
         JsonElement request,
@@ -72,12 +71,11 @@ internal static class StreamingEndpoints
         if (input == null)
             return TypedResults.BadRequest();
 
-        var result = await streaming.SubmitInputAsync(agentId, sessionId, threadId, input, ct);
+        var result = await streaming.SubmitInputAsync(sessionId, threadId, input, ct);
         return ToSubmissionHttpResult(result);
     }
 
     private static async Task<IResult> EstimateContextUsage(
-        string agentId,
         string sessionId,
         string threadId,
         JsonElement? request,
@@ -85,7 +83,7 @@ internal static class StreamingEndpoints
         CancellationToken ct = default)
     {
         var body = ParseContextUsageRequest(request);
-        var result = await streaming.EstimateContextUsageAsync(agentId, sessionId, threadId, body.RunConfig, ct);
+        var result = await streaming.EstimateContextUsageAsync(sessionId, threadId, body.RunConfig, ct);
         return ToValueHttpResult(result);
     }
 
@@ -153,6 +151,9 @@ internal static class StreamingEndpoints
         var clientInputId = TryGetPropertyIgnoreCase(request, "clientInputId", out var clientInputElement) && clientInputElement.ValueKind == JsonValueKind.String
             ? clientInputElement.GetString()
             : null;
+        var agentId = TryGetPropertyIgnoreCase(request, "agentId", out var agentElement) && agentElement.ValueKind == JsonValueKind.String
+            ? agentElement.GetString()
+            : null;
         AgentRunConfig? runConfig = null;
         if (TryGetPropertyIgnoreCase(request, "runConfig", out var runConfigElement) &&
             runConfigElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
@@ -164,7 +165,8 @@ internal static class StreamingEndpoints
             ? null
             : new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, text)],
                 RunConfig = runConfig,
-                ClientInputId = clientInputId
+                ClientInputId = clientInputId,
+                AgentId = agentId
             };
     }
 

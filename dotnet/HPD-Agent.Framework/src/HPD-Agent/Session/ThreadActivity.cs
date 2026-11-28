@@ -1,23 +1,23 @@
 namespace HPD.Agent;
 
-/// <summary>Execution activity and result submission for one child, independent of addressability.</summary>
-public sealed record SubAgentActivity(string? ExecutionId, string Status, string? Report)
+/// <summary>The activity of a thread's latest execution: its status, submitted report, and pending requests.</summary>
+public sealed record ThreadActivity(string? ExecutionId, string Status, string? Report)
 {
     public int UserQuestionCount { get; init; }
     public int ParentQuestionCount { get; init; }
     public int OtherRequestCount { get; init; }
 }
 
-/// <summary>Canonical child status used by hosted and local clients.</summary>
-internal static class SubAgentActivityReader
+/// <summary>Reads a thread's activity from its journal and live execution.</summary>
+internal static class ThreadActivityReader
 {
-    public static Task<SubAgentActivity> ReadAsync(ISessionStore store, ThreadKey child,
+    public static Task<ThreadActivity> ReadAsync(ISessionStore store, ThreadKey child,
         CancellationToken cancellationToken = default) => ReadCoreAsync(store, child, null, cancellationToken);
 
-    internal static Task<SubAgentActivity> ReadExecutionAsync(ISessionStore store, ThreadKey child,
+    internal static Task<ThreadActivity> ReadExecutionAsync(ISessionStore store, ThreadKey child,
         string execution, CancellationToken cancellationToken) => ReadCoreAsync(store, child, execution, cancellationToken);
 
-    private static async Task<SubAgentActivity> ReadCoreAsync(ISessionStore store, ThreadKey child,
+    private static async Task<ThreadActivity> ReadCoreAsync(ISessionStore store, ThreadKey child,
         string? selectedExecution, CancellationToken cancellationToken)
     {
         var head = await store.GetThreadEventHeadAsync(child, cancellationToken).ConfigureAwait(false);
@@ -28,7 +28,7 @@ internal static class SubAgentActivityReader
         return Project(events, live.ThreadExecutionId, selectedExecution);
     }
 
-    internal static SubAgentActivity Project(IReadOnlyList<AgentEvent> events, string? liveExecutionId, string? selectedExecution = null)
+    internal static ThreadActivity Project(IReadOnlyList<AgentEvent> events, string? liveExecutionId, string? selectedExecution = null)
     {
         var execution = selectedExecution ?? events.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.ThreadExecutionId;
         if (execution is null) return new(null, "idle", null);

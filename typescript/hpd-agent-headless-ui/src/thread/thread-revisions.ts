@@ -123,12 +123,11 @@ class ThreadRevisionControllerImpl implements ThreadRevisionController {
   ): Promise<ThreadRevisionResult> {
     const details = createRevisionForkDetails(kind, revision);
     const forkOptions = resolveForkOptions(options.fork, details);
-    const agentId = this.runAgentId ?? await this.client.agents.defaultId();
     const { target: thread } = await this.client.api.threads.forkThread({
       ...this.scope,
-      agentId,
       input: {
         newThreadId: null, name: null, description: null, tags: null,
+        agentId: this.runAgentId ?? null,
         ...forkOptions,
         metadata: {
           ...(typeof forkOptions?.metadata === 'object' ? forkOptions.metadata : {}),
@@ -142,10 +141,10 @@ class ThreadRevisionControllerImpl implements ThreadRevisionController {
     });
     await this.client.api.agentRuntime.submitAgentInput({
       ...this.scope,
-      agentId,
       threadId: thread.id,
       input: {
         type: 'USER_MESSAGES_INPUT', version: '1.0',
+        ...(this.runAgentId ? { agentId: this.runAgentId } : {}),
         messages: [{ role: 'user', contents: [{ $type: 'text', text: revision.sentText }] }],
         runConfig: options.runConfig,
       },

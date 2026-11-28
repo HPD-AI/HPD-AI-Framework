@@ -22,8 +22,8 @@ public sealed class HostedRuntimeExecutionIntegrationTests
         var second = (sessionId: await host.Agent.CreateSessionAsync("hosted-second"), threadId: "main");
 
         var submissionsTask = Task.WhenAll(
-            service.SubmitInputAsync(definition.Id, first.sessionId, first.threadId, Input("first")),
-            service.SubmitInputAsync(definition.Id, second.sessionId, second.threadId, Input("second")));
+            service.SubmitInputAsync(first.sessionId, first.threadId, Input("first") with { AgentId = definition.Id }),
+            service.SubmitInputAsync(second.sessionId, second.threadId, Input("second") with { AgentId = definition.Id }));
 
         await HostedIsolationMiddleware.BothActivated.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(2, HostedIsolationMiddleware.CreatedCount);

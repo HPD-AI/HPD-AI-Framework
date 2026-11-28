@@ -16,8 +16,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
     createdAt: stamp,
     lastActivity: stamp,
     messageCount: 1,
-    kind: 0,
-    visibility: 0,
     childThreads: [],
     totalForks: 0,
     ...overrides,
@@ -30,7 +28,7 @@ function graph(): ThreadGraph {
       thread('main', { childThreads: ['subagent-1'], totalForks: 1 }),
       thread('edit-1', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
       thread('retry-1', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
-      thread('subagent-1', { kind: 1, visibility: 1, parentThreadId: 'main' }),
+      thread('subagent-1', { parentSessionId: 's1', parentThreadId: 'main' }),
     ],
     forkGroups: [
       {
@@ -46,18 +44,6 @@ function graph(): ThreadGraph {
         ],
       },
     ],
-    runtimeChildren: [{
-      threadId: 'subagent-1',
-      parentSessionId: 's1',
-      parentThreadId: 'main',
-      name: 'Reviewer',
-      kind: 1,
-      visibility: 1,
-      subAgentName: 'Reviewer',
-      messageCount: 1,
-      createdAt: stamp,
-      lastActivity: stamp,
-    }],
   };
 }
 
@@ -81,12 +67,11 @@ describe('createThreadBranchNavigationState', () => {
 
     expect(snapshot.current?.id).toBe('main');
     expect(snapshot.forkGroups.map((group) => group.id)).toEqual(['main@m1']);
-    expect(snapshot.runtimeChildren.map((item) => item.threadId)).toEqual(['subagent-1']);
+    expect(snapshot.children.map((item) => item.id)).toEqual(['subagent-1']);
     expect(snapshot.activePathChoices[0].position).toEqual({ current: 1, total: 3 });
     expect(snapshot.activeLabels).toEqual(['Source (1 / 3)']);
     expect(snapshot.hasForkGroups).toBe(true);
     expect(snapshot.hasActivePathChoices).toBe(true);
-    expect(snapshot.hasRuntimeChildren).toBe(true);
     expect(observed.some((item) => item.loading)).toBe(true);
 
     unsubscribe();

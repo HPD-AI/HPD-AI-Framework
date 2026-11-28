@@ -614,7 +614,7 @@ public sealed record SubAgentListItem(
     string Child,
     string Role,
     DateTimeOffset CreatedAt,
-    SubAgentActivity? Activity);
+    ThreadActivity? Activity);
 
 /// <summary>Structured result returned by the <c>list</c> action.</summary>
 public sealed record SubAgentListResult(IReadOnlyList<SubAgentListItem> Children) : SubAgentActionResult;

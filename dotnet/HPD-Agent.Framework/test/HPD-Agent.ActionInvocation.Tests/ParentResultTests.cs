@@ -28,12 +28,12 @@ public sealed class ParentResultTests
         await store.AppendThreadEventsAsync(Child, ThreadMessageEventConverter.ToThreadEvents(Child.SessionId,
             Child.ThreadId, new(Microsoft.Extensions.AI.ChatRole.Assistant, "I am done.")));
         Assert.Null(await SubAgentResults.ReadReportAsync(store, Child, "run", default));
-        Assert.Equal("running", SubAgentActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "run").Status);
+        Assert.Equal("running", ThreadActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "run").Status);
         await SubAgentResults.SubmitAsync(store, Child, "run", "call", "actual report", default);
-        Assert.Equal("finishing", SubAgentActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "run").Status);
+        Assert.Equal("finishing", ThreadActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "run").Status);
         await store.AppendThreadEventsAsync(Child,
             [new ThreadExecutionFinishedEvent("run", "worker", ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)]);
-        Assert.Equal("completed", (await SubAgentActivityReader.ReadAsync(store, Child)).Status);
+        Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, Child)).Status);
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class ParentResultTests
         var store = await CreateAsync();
         await store.AppendThreadEventsAsync(Child,
             [new ThreadExecutionFinishedEvent("run", "worker", ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)]);
-        Assert.Equal("stopped without result", (await SubAgentActivityReader.ReadAsync(store, Child)).Status);
+        Assert.Equal("stopped without result", (await ThreadActivityReader.ReadAsync(store, Child)).Status);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SubAgentResults.SubmitAsync(store, Child, "run", "late", "too late", default));
     }
@@ -54,10 +54,10 @@ public sealed class ParentResultTests
         await SubAgentResults.SubmitAsync(store, Child, "run", "call", "report", default);
         await store.AppendThreadEventsAsync(Child,
             [new ThreadExecutionFinishedEvent("run", "worker", ThreadExecutionOutcome.Failed, DateTimeOffset.UtcNow, new ThreadExecutionError("failed", "failed"))]);
-        Assert.Equal("failed", (await SubAgentActivityReader.ReadAsync(store, Child)).Status);
+        Assert.Equal("failed", (await ThreadActivityReader.ReadAsync(store, Child)).Status);
         await store.AppendThreadEventsAsync(Child,
             [new ThreadExecutionStartedEvent("next", "worker", DateTimeOffset.UtcNow)]);
-        var state = SubAgentActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "next");
+        var state = ThreadActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "next");
         Assert.Equal("running", state.Status);
         Assert.Null(state.Report);
         // Any run of the child thread reports to its parent; the new run submits its own report.

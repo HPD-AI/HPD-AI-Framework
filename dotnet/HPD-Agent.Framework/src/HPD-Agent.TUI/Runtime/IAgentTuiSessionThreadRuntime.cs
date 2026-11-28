@@ -72,7 +72,11 @@ public interface IAgentTuiThreadRuntime
         string sessionId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<AgentTuiSubAgentInfo>> ListSubAgentsAsync(
+    /// <summary>
+    /// Lists the threads <paramref name="threadId"/> created, with the agent and status of each
+    /// one's latest execution.
+    /// </summary>
+    Task<IReadOnlyList<AgentTuiChildThreadInfo>> ListChildThreadsAsync(
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default);
@@ -125,16 +129,20 @@ public sealed record AgentTuiThreadForkInfo(
     long SourceSequence,
     ThreadForkOperationStatus Status);
 
-public sealed record AgentTuiSubAgentInfo(
-    string LocalId,
-    string Role,
-    string AgentId,
+/// <summary>A thread another thread created.</summary>
+/// <param name="SessionId">The child thread's session.</param>
+/// <param name="ThreadId">The child thread.</param>
+/// <param name="Name">The child thread's display name.</param>
+/// <param name="AgentId">The agent of the child's latest execution; null when nothing has run on it.</param>
+/// <param name="Status">The status of the child's latest execution; null when nothing has run on it.</param>
+/// <param name="MessageCount">The child thread's message count.</param>
+public sealed record AgentTuiChildThreadInfo(
     string SessionId,
     string ThreadId,
+    string Name,
+    string? AgentId,
     string? Status,
-    int MessageCount,
-    string? ProviderKey = null,
-    string? ModelName = null);
+    int MessageCount);
 
 public sealed record AgentTuiThreadUpdate(
     string? Name = null,

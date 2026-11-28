@@ -52,7 +52,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     public async Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
-        string agentId,
         string sessionId,
         string threadId,
         AgentInputEvent input,
@@ -63,13 +62,13 @@ public sealed class AgentStreamingService : IAgentStreamingService
 
         var routingClass = AgentInputEvent.GetRoutingClass(input.GetType());
         if (routingClass == AgentInputRoutingClass.ActiveControl)
-            return await SubmitActiveControlAsync(agentId, sessionId, threadId, input, cancellationToken)
+            return await SubmitActiveControlAsync(sessionId, threadId, input, cancellationToken)
                 .ConfigureAwait(false);
         if (routingClass == AgentInputRoutingClass.SessionControl)
-            return await SubmitSessionControlAsync(agentId, sessionId, threadId, input, cancellationToken)
+            return await SubmitSessionControlAsync(sessionId, threadId, input, cancellationToken)
                 .ConfigureAwait(false);
 
-        var route = await ValidateExecutionRouteAsync(agentId, sessionId, threadId, cancellationToken)
+        var route = await ValidateExecutionRouteAsync(input.AgentId, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
@@ -83,7 +82,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         // one; other work on a busy thread is a conflict, not a wait.
         var message = input is UserMessagesInputEvent;
         var run = _host.Agent.RunAsync(
-            ApplyRouteScope(input, agentId, sessionId, threadId),
+            ApplyRouteScope(input, sessionId, threadId),
             message ? null : new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
             CancellationToken.None);
         _ = ObserveExecutionAsync(run);
@@ -106,7 +105,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     private async Task<AgentServiceResult<InputSubmissionDto>> SubmitActiveControlAsync(
-        string routeAgentId,
         string sessionId,
         string threadId,
         AgentInputEvent input,
@@ -121,7 +119,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
 
         // The runtime sends control input to the agent running the named execution.
         var result = await _host.Agent.RunAsync(
-                ApplyRouteScope(input, routeAgentId, sessionId, threadId), cancellationToken)
+                ApplyRouteScope(input, sessionId, threadId), cancellationToken)
             .ConfigureAwait(false);
         var (disposition, executionId) = result switch
         {
@@ -139,19 +137,18 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     private async Task<AgentServiceResult<InputSubmissionDto>> SubmitSessionControlAsync(
-        string agentId,
         string sessionId,
         string threadId,
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        var route = await ValidateExecutionRouteAsync(agentId, sessionId, threadId, cancellationToken)
+        var route = await ValidateExecutionRouteAsync(input.AgentId, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(
                 route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
-        var scoped = ApplyRouteScope(input, agentId, sessionId, threadId);
+        var scoped = ApplyRouteScope(input, sessionId, threadId);
         var result = await _host.Agent.RunAsync(scoped, cancellationToken).ConfigureAwait(false);
         return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
             "completed",
@@ -210,7 +207,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     public async Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(
-        string agentId,
         string sessionId,
         string threadId,
         AgentRunConfig? runConfig,
@@ -232,14 +228,12 @@ public sealed class AgentStreamingService : IAgentStreamingService
 
     public AgentInputEvent ApplyRouteScope(
         AgentInputEvent input,
-        string agentId,
         string sessionId,
         string threadId,
         string? threadExecutionId = null)
     {
         return input with
         {
-            AgentId = agentId,
             SessionId = sessionId,
             ThreadId = threadId,
             ThreadExecutionId = threadExecutionId ?? input.ThreadExecutionId
@@ -260,9 +254,9 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 [])
             : null;
 
-    /// <summary>Checks that the session, thread, and agent exist; the runtime runs the input on that agent.</summary>
+    /// <summary>Checks that the session, the thread, and a named agent exist; no agent runs the default agent.</summary>
     private async Task<AgentServiceResult> ValidateExecutionRouteAsync(
-        string agentId,
+        string? agentId,
         string sessionId,
         string threadId,
         CancellationToken cancellationToken)
@@ -272,7 +266,8 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (await _host.Store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken)
                 .ConfigureAwait(false) == null)
             return AgentServiceResult.NotFound;
-        if (await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
+        if (agentId is not null &&
+            await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult.NotFound;
         return AgentServiceResult.Success;
     }

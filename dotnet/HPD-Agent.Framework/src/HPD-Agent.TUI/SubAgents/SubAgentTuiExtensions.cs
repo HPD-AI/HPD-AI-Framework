@@ -37,10 +37,10 @@ public static class SubAgentTuiExtensions
         AgentTuiCommandContext context,
         IReadOnlyList<AgentTuiSubAgentMenuAction> actions)
     {
-        AgentTuiSubAgentInfo[] children = [];
+        AgentTuiChildThreadInfo[] children = [];
         if (context.Runtime is IAgentTuiSessionThreadRuntime runtime)
         {
-            children = (await runtime.ListSubAgentsAsync(
+            children = (await runtime.ListChildThreadsAsync(
                     context.Scope.SessionId, context.Scope.ThreadId, CancellationToken.None)
                 .ConfigureAwait(false)).ToArray();
         }
@@ -79,9 +79,10 @@ public static class SubAgentTuiExtensions
             }
 
             var child = selected.Value.Child!;
-            // A subagent's thread is an ordinary thread: the TUI opens it with the child's agent.
+            // A child thread is an ordinary thread: the TUI opens it with the agent that last ran on it.
             await context.SwitchTargetAsync(
-                new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope(child.AgentId, child.SessionId, child.ThreadId)),
+                new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope(
+                    child.AgentId ?? context.Scope.AgentId, child.SessionId, child.ThreadId)),
                 cancellationToken).ConfigureAwait(false);
             return null;
         }, CancellationToken.None).ConfigureAwait(false);
@@ -93,7 +94,7 @@ public static class SubAgentTuiExtensions
             return action.Title(context);
 
         var child = choice.Child!;
-        var task = $"{child.LocalId} · {child.Role}";
+        var task = child.AgentId is null ? child.Name : $"{child.AgentId} · {child.Name}";
         var messages = child.MessageCount == 1 ? "1 message" : $"{child.MessageCount} messages";
         return $"{task}  {child.Status ?? "idle"}  {messages}";
     }
@@ -114,7 +115,7 @@ public static class SubAgentTuiExtensions
 
     private sealed record SubAgentMenuChoice(
         AgentTuiSubAgentMenuAction? Action,
-        AgentTuiSubAgentInfo? Child);
+        AgentTuiChildThreadInfo? Child);
 }
 
 /// <summary>Configures application-owned actions shown above child conversations in <c>/subagents</c>.</summary>

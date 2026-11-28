@@ -33,8 +33,6 @@ public class DtoSerializationTests
 
     [Theory]
     [InlineData(typeof(ThreadGraphDto))]
-    [InlineData(typeof(SubAgentDto))]
-    [InlineData(typeof(List<SubAgentDto>))]
     [InlineData(typeof(ThreadRuntimeStateDto))]
     [InlineData(typeof(InputSubmissionDto))]
     [InlineData(typeof(ThreadForkResultDto))]

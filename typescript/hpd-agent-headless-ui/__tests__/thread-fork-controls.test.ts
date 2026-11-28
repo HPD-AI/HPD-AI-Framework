@@ -114,27 +114,12 @@ function navigation(activePathChoices: ActivePathChoice[]): ThreadBranchNavigati
     graph: {
       threads: [],
       forkGroups,
-      runtimeChildren: [{
-        threadId: 'subagent-1',
-        sessionId: 's1',
-        subAgentId: 'reviewer-agent',
-        parentSessionId: 's1',
-        parentThreadId: 'main',
-        name: 'Reviewer',
-        kind: 'SubAgent',
-        visibility: 'Hidden',
-        subAgentName: 'Reviewer',
-        messageCount: 1,
-        createdAt: stamp,
-        lastActivity: stamp,
-      }],
     },
     current: null,
     threads: [],
     forkGroups,
     activePathChoices,
-    runtimeChildren: [],
-    hasRuntimeChildren: false,
+    children: [],
   };
 }
 

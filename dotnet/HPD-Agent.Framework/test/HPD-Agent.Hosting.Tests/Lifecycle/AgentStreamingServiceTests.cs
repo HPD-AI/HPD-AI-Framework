@@ -83,13 +83,12 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
         var scoped = _service.ApplyRouteScope(
             input,
-            "route-agent",
             "route-session",
             "route-thread",
             "route-run");
 
         var messages = scoped.Should().BeOfType<UserMessagesInputEvent>().Subject;
-        messages.AgentId.Should().Be("route-agent");
+        messages.AgentId.Should().Be("client-agent");
         messages.SessionId.Should().Be("route-session");
         messages.ThreadId.Should().Be("route-thread");
         messages.ThreadExecutionId.Should().Be("route-run");
@@ -136,13 +135,12 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
         var scoped = _service.ApplyRouteScope(
             input,
-            "route-agent",
             "route-session",
             "route-thread",
             "route-run");
 
         var notification = scoped.Should().BeOfType<AgentOperationNotificationInputEvent>().Subject;
-        notification.AgentId.Should().Be("route-agent");
+        notification.AgentId.Should().Be("client-agent");
         notification.SessionId.Should().Be("route-session");
         notification.ThreadId.Should().Be("route-thread");
         notification.ThreadExecutionId.Should().Be("route-run");
@@ -165,7 +163,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                 role: ChatRole.User.Value));
 
         var result = await _service.EstimateContextUsageAsync(
-            "agent-1",
             sessionId,
             threadId,
             new AgentRunConfig());

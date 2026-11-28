@@ -1,4 +1,4 @@
-import type { ThreadDto, ThreadForkGroupDto, ThreadGraphDto, ThreadRuntimeChildDto } from '@hpd-research/hpd-agent-client';
+import type { ThreadDto, ThreadForkGroupDto, ThreadGraphDto } from '@hpd-research/hpd-agent-client';
 import type {
   ActivePathChoice,
   ThreadBranchNavigationSnapshot,
@@ -34,7 +34,7 @@ class ThreadBranchNavigatorImpl implements ThreadBranchNavigator {
   async load(threadId = this.currentThreadId): Promise<ThreadBranchNavigationSnapshot> {
     const graph = await this.client.api.threads.getThreadGraph({ sessionId: this.sessionId });
     const current = graph.threads.find((thread) => thread.id === threadId) ?? null;
-    const runtimeChildren = current ? loadRuntimeChildrenFromGraph(graph, current.id) : [];
+    const children = current ? graph.threads.filter((thread) => thread.parentThreadId === current.id) : [];
 
     this.currentThreadId = threadId;
     this.snapshot = {
@@ -45,8 +45,7 @@ class ThreadBranchNavigatorImpl implements ThreadBranchNavigator {
       threads: graph.threads,
       forkGroups: graph.forkGroups,
       activePathChoices: getActivePathChoices(graph, threadId),
-      runtimeChildren,
-      hasRuntimeChildren: runtimeChildren.length > 0,
+      children,
     };
 
     return this.getSnapshot();
@@ -54,15 +53,6 @@ class ThreadBranchNavigatorImpl implements ThreadBranchNavigator {
 
   selectThread(threadId: string): Promise<ThreadBranchNavigationSnapshot> {
     return this.load(threadId);
-  }
-
-  getRuntimeChildScope(threadId: string) {
-    const child = this.snapshot.graph.runtimeChildren.find((candidate) => candidate.threadId === threadId);
-    return child?.subAgentId ? {
-      agentId: child.subAgentId,
-      sessionId: child.sessionId,
-      threadId: child.threadId,
-    } : null;
   }
 
   selectForkGroupMember(groupId: string, threadId: string): Promise<ThreadBranchNavigationSnapshot> {
@@ -190,12 +180,8 @@ function resolveThreadChoiceMessageIndex(thread: ThreadDto): number | null {
   return thread.forkedAtMessageIndex + 1;
 }
 
-function loadRuntimeChildrenFromGraph(graph: ThreadGraphDto, parentThreadId: string): ThreadRuntimeChildDto[] {
-  return graph.runtimeChildren.filter((child) => child.parentThreadId === parentThreadId);
-}
-
 function createEmptySnapshot(sessionId: string, threadId: string): ThreadBranchNavigationSnapshot {
-  const graph = { threads: [], forkGroups: [], runtimeChildren: [] };
+  const graph = { threads: [], forkGroups: [] };
   return {
     sessionId,
     threadId,
@@ -204,8 +190,7 @@ function createEmptySnapshot(sessionId: string, threadId: string): ThreadBranchN
     threads: [],
     forkGroups: [],
     activePathChoices: [],
-    runtimeChildren: [],
-    hasRuntimeChildren: false,
+    children: [],
   };
 }
 
@@ -218,7 +203,7 @@ function cloneSnapshot(snapshot: ThreadBranchNavigationSnapshot): ThreadBranchNa
     threads: graph.threads,
     forkGroups: graph.forkGroups,
     activePathChoices: snapshot.activePathChoices.map(cloneActivePathChoice),
-    runtimeChildren: snapshot.runtimeChildren.map(cloneRuntimeChild),
+    children: snapshot.children.map(cloneThread),
   };
 }
 
@@ -226,7 +211,6 @@ function cloneGraph(graph: ThreadGraphDto): ThreadGraphDto {
   return {
     threads: graph.threads.map(cloneThread),
     forkGroups: graph.forkGroups.map(cloneForkGroup),
-    runtimeChildren: graph.runtimeChildren.map(cloneRuntimeChild),
   };
 }
 
@@ -256,8 +240,4 @@ function cloneThread(thread: ThreadDto): ThreadDto {
     metadata: thread.metadata ? { ...thread.metadata } : undefined,
     ancestors: thread.ancestors ? { ...thread.ancestors } : null,
   };
-}
-
-function cloneRuntimeChild(child: ThreadRuntimeChildDto): ThreadRuntimeChildDto {
-  return { ...child };
 }

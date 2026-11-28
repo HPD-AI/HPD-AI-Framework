@@ -740,10 +740,6 @@ public sealed class AgentStudioLifecycleCommandTests
             string sessionId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<AgentServiceResult<IReadOnlyList<SubAgentDto>>> ListSubAgentsAsync(
-            string sessionId, string threadId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(AgentServiceResult<IReadOnlyList<SubAgentDto>>.Success([]));
-
         public Task<AgentServiceResult<ThreadDto>> GetThreadAsync(
             string sessionId, string threadId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Exists && sessionId == SessionLifecycle.SessionId && threadId == ThreadId
@@ -756,7 +752,7 @@ public sealed class AgentStudioLifecycleCommandTests
             throw new NotSupportedException();
 
         public Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadAsync(
-            string agentId, string sessionId, string threadId, ForkThreadRequest request,
+            string sessionId, string threadId, ForkThreadRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

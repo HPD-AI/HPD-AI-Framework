@@ -10,5 +10,4 @@ internal sealed record AgentTuiContextUsageRequest(AgentRunConfig? RunConfig);
 [JsonSerializable(typeof(ThreadContextUsage))]
 [JsonSerializable(typeof(AgentRespondResult))]
 [JsonSerializable(typeof(AgentTuiThreadForkInfo))]
-[JsonSerializable(typeof(IReadOnlyList<AgentTuiSubAgentInfo>), TypeInfoPropertyName = "IReadOnlyListAgentTuiSubAgentInfo")]
 internal partial class AgentTuiJsonContext : JsonSerializerContext;

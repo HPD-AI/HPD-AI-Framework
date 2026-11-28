@@ -2,7 +2,7 @@ import type {
   AgentClient, AgentRunConfig, EventRoute, ForkThreadRequest, HpdAgentEvent, HpdAgentInputEvent, HpdAgentResponseInput,
   HPDAgentClientToolsClientToolInvokeOutcomeEvent, HPDAgentClientToolsClientToolInvokeRequestEvent,
   HPDAgentPermissionRequestEvent, HPDAgentSubAgentInvocationStartedEvent, HPDAgentToolCallResultEvent,
-  ThreadDto, ThreadForkGroupDto, ThreadForkGroupMemberDto, ThreadGraphDto, ThreadRuntimeChildDto,
+  ThreadDto, ThreadForkGroupDto, ThreadForkGroupMemberDto, ThreadGraphDto,
   ThreadExecutionDto, UsageDetails,
 } from '@hpd-research/hpd-agent-client';
 
@@ -567,8 +567,8 @@ export interface ThreadBranchNavigationSnapshot {
   threads: ThreadDto[];
   forkGroups: ThreadForkGroupDto[];
   activePathChoices: ActivePathChoice[];
-  runtimeChildren: ThreadRuntimeChildDto[];
-  hasRuntimeChildren: boolean;
+  /** Threads the current thread created. */
+  children: ThreadDto[];
 }
 
 export interface ThreadBranchNavigator {
@@ -578,7 +578,6 @@ export interface ThreadBranchNavigator {
   getSnapshot(): ThreadBranchNavigationSnapshot;
   load(threadId?: string): Promise<ThreadBranchNavigationSnapshot>;
   selectThread(threadId: string): Promise<ThreadBranchNavigationSnapshot>;
-  getRuntimeChildScope(threadId: string): ThreadScope | null;
   selectForkGroupMember(groupId: string, threadId: string): Promise<ThreadBranchNavigationSnapshot>;
   previousInGroup(groupId: string): Promise<ThreadBranchNavigationSnapshot>;
   nextInGroup(groupId: string): Promise<ThreadBranchNavigationSnapshot>;

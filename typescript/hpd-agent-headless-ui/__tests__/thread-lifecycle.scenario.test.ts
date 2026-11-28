@@ -23,8 +23,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
     createdAt: '2026-01-01T00:00:00.000Z',
     lastActivity: '2026-01-01T00:00:00.000Z',
     messageCount: 1,
-    kind: 0,
-    visibility: 0,
     childThreads: [],
     totalForks: 0,
     ...overrides,
@@ -43,6 +41,7 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
       forkedAtMessageId: 'u1',
       forkedAtMessageIndex: 0,
     })],
+    ['runtime-child', thread('runtime-child', { parentSessionId: 's1', parentThreadId: 'main' })],
   ]);
   const threadGraph: ThreadGraph = {
     threads: [...threads.values()],
@@ -72,20 +71,6 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
           lastActivity: '2026-01-01T00:00:00.000Z',
         },
       ],
-    }],
-    runtimeChildren: [{
-      threadId: 'runtime-child',
-      sessionId: 's1',
-      subAgentId: 'reviewer-agent',
-      parentSessionId: 's1',
-      parentThreadId: 'main',
-      name: 'Reviewer',
-      kind: 1,
-      visibility: 1,
-      subAgentName: 'Reviewer',
-      messageCount: 1,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      lastActivity: '2026-01-01T00:00:00.000Z',
     }],
   };
   const messages: ThreadMessage[] = [{
@@ -290,7 +275,7 @@ describe('thread lifecycle scenario', () => {
     const navigation = await navigator.load();
     expect(navigation.current?.id).toBe('main');
     expect(navigation.activePathChoices[0].next?.threadId).toBe('alt');
-    expect(navigation.runtimeChildren.map((child) => child.threadId)).toEqual(['runtime-child']);
+    expect(navigation.children.map((child) => child.id)).toEqual(['runtime-child']);
 
     const next = await navigator.nextInGroup('main@u1');
     expect(next.current?.id).toBe('alt');

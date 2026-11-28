@@ -47,18 +47,6 @@ public record ThreadGraphDto(
     IReadOnlyList<ThreadDto> Threads,
     IReadOnlyList<ThreadForkGroupDto> ForkGroups);
 
-/// <summary>Registry-backed durable subagent summary scoped to one parent thread.</summary>
-public sealed record SubAgentDto(
-    string LocalId,
-    string Role,
-    string AgentId,
-    string SessionId,
-    string ThreadId,
-    string? Status,
-    int MessageCount,
-    string? ProviderKey,
-    string? ModelName);
-
 /// <summary>
 /// A set of branch choices that diverge from the same semantic fork point.
 /// </summary>

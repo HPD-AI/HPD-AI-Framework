@@ -124,7 +124,7 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
         new(InputCodec.Serialize(input with { SessionId = null, ThreadId = null }), Encoding.UTF8, "application/json");
 
     private static string InputsRoute(string sessionId) =>
-        $"/agents/{AgentId}/sessions/{sessionId}/threads/{Thread}/inputs";
+        $"/sessions/{sessionId}/threads/{Thread}/inputs";
 
     private async Task<string> CreateSessionOverHttpAsync()
     {

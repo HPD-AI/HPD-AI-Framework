@@ -5,7 +5,6 @@ import {
   getBlockingRuntimeRequests,
   getBranchChoiceLabel,
   getBranchChoicePosition,
-  getInspectableRuntimeChildren,
   getLatestMessage,
   getLastAssistantMessage,
   getLastUserMessage,
@@ -13,30 +12,20 @@ import {
   getMessageStatus,
   getParentThreadId,
   getPendingRuntimeRequests,
-  getRuntimeChildGroups,
-  getSubAgentRuntimeChildCount,
-  getSubAgentRuntimeChildren,
   getTextSubmissionState,
   getThreadErrors,
   getThreadDisplayName,
-  getThreadKindLabel,
   getLatestThreadError,
   getThreadTimeline,
   getThreadWorkGroups,
   getToolCallDuration,
   getTranscriptMessages,
-  getVisibleRuntimeChildren,
   hasPendingRuntimeRequests,
   hasThreadErrors,
   hasActivePathChoices,
   hasForkGroups,
-  hasSubAgentRuntimeChildren,
-  isHiddenThread,
-  isMainAgentThread,
-  isSubAgentThread,
   isThreadBusy,
   isToolCallActive,
-  isVisibleThread,
   type Message,
   type Thread,
   type ThreadBranchNavigationSnapshot,
@@ -121,7 +110,7 @@ function toolCall(overrides: Partial<ToolCall> = {}): ToolCall {
 }
 
 function navigation(overrides: Partial<ThreadBranchNavigationSnapshot> = {}): ThreadBranchNavigationSnapshot {
-  const graph = { threads: [], forkGroups: [], runtimeChildren: [] };
+  const graph = { threads: [], forkGroups: [] };
   return {
     sessionId: 's1',
     threadId: 'main',
@@ -130,8 +119,7 @@ function navigation(overrides: Partial<ThreadBranchNavigationSnapshot> = {}): Th
     threads: [],
     forkGroups: [],
     activePathChoices: [],
-    runtimeChildren: [],
-    hasRuntimeChildren: false,
+    children: [],
     ...overrides,
   };
 }
@@ -144,8 +132,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
     createdAt: '2026-01-01T00:00:00.000Z',
     lastActivity: '2026-01-01T00:00:00.000Z',
     messageCount: 1,
-    kind: 0,
-    visibility: 0,
     childThreads: [],
     totalForks: 0,
     ...overrides,
@@ -501,73 +487,17 @@ describe('thread selectors', () => {
     expect(hasActivePathChoices(navigation())).toBe(false);
   });
 
-  it('classifies thread metadata for subagent inspection UI', () => {
+  it('reads the created-by relation and the display name', () => {
     const main = thread('main', { description: 'Primary conversation' });
-    const subAgent = thread('subagent/reviewer/run-1', {
+    const child = thread('subagent/reviewer/run-1', {
       name: undefined,
-      kind: 1,
-      visibility: 1,
       parentSessionId: 's1',
       parentThreadId: 'main',
-      subAgentName: 'Reviewer',
-      invocationId: 'run-1',
     });
 
-    expect(isMainAgentThread(main)).toBe(true);
-    expect(isSubAgentThread(main)).toBe(false);
-    expect(isSubAgentThread(subAgent)).toBe(true);
-    expect(isHiddenThread(subAgent)).toBe(true);
-    expect(isVisibleThread(main)).toBe(true);
-    expect(getParentThreadId(subAgent)).toBe('main');
-    expect(getThreadDisplayName(subAgent)).toBe('Reviewer');
-    expect(getThreadKindLabel(subAgent)).toBe('Subagent');
-    expect(getThreadKindLabel(main)).toBe('Thread');
-  });
-
-  it('splits runtime children by subagent and visibility metadata', () => {
-    const visibleChild = {
-      threadId: 'child-visible',
-      sessionId: 's1',
-      subAgentId: 'main-agent',
-      parentSessionId: 's1',
-      parentThreadId: 'main',
-      name: 'child-visible',
-      kind: 0 as const,
-      visibility: 0 as const,
-      messageCount: 1,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      lastActivity: '2026-01-01T00:00:00.000Z',
-    };
-    const subAgentChild = {
-      threadId: 'subagent/reviewer/run-1',
-      sessionId: 's1',
-      subAgentId: 'reviewer-agent',
-      parentSessionId: 's1',
-      parentThreadId: 'main',
-      name: 'Reviewer',
-      kind: 1,
-      visibility: 1,
-      subAgentName: 'Reviewer',
-      messageCount: 1,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      lastActivity: '2026-01-01T00:00:00.000Z',
-    } as const;
-    const nav = navigation({
-      current: thread('main'),
-      runtimeChildren: [visibleChild, subAgentChild],
-      hasRuntimeChildren: true,
-    });
-
-    expect(hasSubAgentRuntimeChildren(nav)).toBe(true);
-    expect(getSubAgentRuntimeChildCount(nav)).toBe(1);
-    expect(getSubAgentRuntimeChildren(nav).map((child) => child.threadId)).toEqual(['subagent/reviewer/run-1']);
-    expect(getVisibleRuntimeChildren(nav).map((child) => child.threadId)).toEqual(['child-visible']);
-    expect(getInspectableRuntimeChildren(nav).map((child) => child.threadId))
-      .toEqual(['child-visible', 'subagent/reviewer/run-1']);
-    expect(getRuntimeChildGroups(nav)).toEqual({
-      subAgents: [subAgentChild],
-      visible: [visibleChild],
-      hidden: [subAgentChild],
-    });
+    expect(getParentThreadId(main)).toBeNull();
+    expect(getParentThreadId(child)).toBe('main');
+    expect(getThreadDisplayName(main)).toBe('main');
+    expect(getThreadDisplayName(child)).toBe('subagent/reviewer/run-1');
   });
 });

@@ -8,7 +8,7 @@ import {
   type ThreadBranchNavigator,
   type ThreadBranchNavigatorOptions,
 } from '@hpd-research/hpd-agent-headless-ui';
-import type { ThreadDto as Thread, ThreadForkGroupDto as ThreadForkGroup, ThreadGraphDto as ThreadGraph, ThreadRuntimeChildDto as ThreadRuntimeChild } from '@hpd-research/hpd-agent-client';
+import type { ThreadDto as Thread, ThreadForkGroupDto as ThreadForkGroup, ThreadGraphDto as ThreadGraph} from '@hpd-research/hpd-agent-client';
 import type {
   ReadableStore,
   StoreSubscriber,
@@ -41,10 +41,10 @@ export interface ThreadBranchNavigationStateSnapshot {
   forkGroups: ThreadForkGroup[];
   activePathChoices: ActivePathChoice[];
   activeLabels: string[];
-  runtimeChildren: ThreadRuntimeChild[];
+  /** Threads the current thread created. */
+  children: Thread[];
   hasForkGroups: boolean;
   hasActivePathChoices: boolean;
-  hasRuntimeChildren: boolean;
   loading: boolean;
   error: Error | null;
 }
@@ -145,10 +145,9 @@ function createThreadBranchNavigationStateSnapshot(
     forkGroups: navigation.forkGroups,
     activePathChoices: navigation.activePathChoices,
     activeLabels: navigation.activePathChoices.map(getBranchChoiceLabel).filter(Boolean),
-    runtimeChildren: navigation.runtimeChildren,
+    children: navigation.children,
     hasForkGroups: hasForkGroups(navigation),
     hasActivePathChoices: hasActivePathChoices(navigation),
-    hasRuntimeChildren: navigation.hasRuntimeChildren,
     loading: patch.loading ?? false,
     error: patch.error ?? null,
   };

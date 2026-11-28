@@ -327,9 +327,9 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentThreadService>() is not { } threads)
                     return CommandResult.Rejected;
                 AgentServiceResult<ThreadForkResultDto> result = await threads.ForkThreadAsync(
-                    target.AgentId, sessionId!, threadId!,
+                    sessionId!, threadId!,
                     new ForkThreadRequest(null, string.IsNullOrEmpty(fromMessageId) ? null : fromMessageId,
-                        name!, null, null),
+                        name!, null, null, AgentId: target.AgentId),
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value is null)
                     return CommandResult.Rejected;
@@ -444,9 +444,10 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
                     return CommandResult.Rejected;
                 AgentServiceResult<InputSubmissionDto> result = await streaming.SubmitInputAsync(
-                    target.AgentId, sessionId!, threadId!,
+                    sessionId!, threadId!,
                     new UserMessagesInputEvent
                     {
+                        AgentId = target.AgentId,
                         Messages = [new ChatMessage(ChatRole.User, text!)],
                         ClientInputId = preview.ClientInputId,
                     },

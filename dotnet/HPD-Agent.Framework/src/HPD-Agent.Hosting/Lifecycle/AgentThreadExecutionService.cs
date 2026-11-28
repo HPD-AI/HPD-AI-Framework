@@ -68,7 +68,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             : throw new InvalidOperationException($"Cancellation returned '{cancelled.GetType().Name}'.");
         if (disposition != AgentInputDisposition.Accepted)
             return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
-                "ThreadExecutionOwnershipMismatch",
+                "ThreadExecutionNotActive",
                 $"The execution no longer owns the thread: {disposition}.");
 
         var finished = await _host.Agent.Executions

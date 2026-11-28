@@ -21,8 +21,8 @@ public interface IAgentStreamingService
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Submits input to a thread. The input names the agent that runs it; none runs the default agent.</summary>
     Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(
-        string agentId,
         string sessionId,
         string threadId,
         AgentInputEvent input,
@@ -34,7 +34,6 @@ public interface IAgentStreamingService
         CancellationToken cancellationToken = default);
 
     Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(
-        string agentId,
         string sessionId,
         string threadId,
         AgentRunConfig? runConfig,
@@ -42,7 +41,6 @@ public interface IAgentStreamingService
 
     AgentInputEvent ApplyRouteScope(
         AgentInputEvent input,
-        string agentId,
         string sessionId,
         string threadId,
         string? threadExecutionId = null);

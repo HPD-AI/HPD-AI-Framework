@@ -199,11 +199,10 @@ class ThreadControllerImpl implements ThreadController {
   /** Submits input to `agentId`, or to this controller's run agent, or to the runtime's default agent. */
   async run(input: AgentRunInputEvent, agentId?: string): Promise<InputSubmissionResult> {
     this.throwIfDisposed();
-    const runAgent = agentId ?? this.runAgentId ?? await this.client.agents.defaultId();
+    const runAgent = agentId ?? this.runAgentId;
     return this.client.api.agentRuntime.submitAgentInput({
       ...this.scope,
-      agentId: runAgent,
-      input: { ...input, version: '1.0' },
+      input: { ...input, ...(runAgent ? { agentId: runAgent } : {}), version: '1.0' },
     });
   }
 

@@ -48,7 +48,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         string json,
         CancellationToken cancellationToken = default) =>
         _client.PostAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"),
             cancellationToken);
 
@@ -166,7 +166,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         var sessionId = await CreateTestSession();
 
         var response = await _client.PostAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/inputs",
+            $"/sessions/{sessionId}/threads/main/inputs",
             new StringContent("{\"type\":\"NOT_AN_AGENT_INPUT\",\"text\":\"Hello\"}", Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -176,7 +176,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
     public async Task SubmitInput_Returns404_WhenSessionNotFound()
     {
         var response = await _client.PostAsync(
-            "/agents/test-agent/sessions/nonexistent/threads/main/inputs",
+            "/sessions/nonexistent/threads/main/inputs",
             new StringContent(CreateInputJson("Test"), Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);

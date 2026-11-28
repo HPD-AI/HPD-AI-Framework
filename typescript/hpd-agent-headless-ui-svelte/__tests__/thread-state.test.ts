@@ -25,8 +25,6 @@ function thread(id: string): Thread {
     createdAt: '2026-01-01T00:00:00.000Z',
     lastActivity: '2026-01-01T00:00:00.000Z',
     messageCount: 1,
-    kind: 0,
-    visibility: 0,
     childThreads: [],
     totalForks: 0,
   };

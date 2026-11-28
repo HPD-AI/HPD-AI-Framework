@@ -95,9 +95,9 @@ export interface AIContentBase {
 
 export interface AIContentCodeInterpreterToolCallContent {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<AIContent> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 
@@ -165,7 +165,7 @@ export interface AIContentHostedVectorStoreContent {
 export interface AIContentImageGenerationToolCallContent {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 
@@ -197,7 +197,7 @@ export interface AIContentMcpServerToolCallContent {
   serverName: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 
@@ -273,9 +273,9 @@ export interface AIContentUsageContent {
 
 export interface AIContentWebSearchToolCallContent {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 
@@ -1131,6 +1131,7 @@ export interface ForkThreadRequest {
   metadata?: unknown;
   compaction?: null | ThreadForkCompaction;
   operationId?: string | null;
+  agentId?: string | null;
 }
 
 export interface FunctionRetryConfig {
@@ -3924,7 +3925,6 @@ export interface HPDAgentSubAgentParentOperationEvent {
   type: "SUBAGENT_PARENT_OPERATION";
   executionId: string;
   operationId: string;
-  parentAgentId: string;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -4070,15 +4070,8 @@ export interface HPDAgentThreadCreatedEvent {
   tags?: Array<string> | null;
   threadMetadata?: unknown;
   createdAt: string;
-  threadKind?: number | null;
-  visibility?: number | null;
   parentSessionId?: string | null;
   parentThreadId?: string | null;
-  subAgentName?: string | null;
-  invocationId?: string | null;
-  subAgentSourceKind?: string | null;
-  parentToolCallId?: string | null;
-  contextPolicy?: string | null;
   forkedFrom?: string | null;
   forkedAtMessageId?: string | null;
   forkedAtMessageIndex?: number | null;
@@ -4251,15 +4244,8 @@ export interface HPDAgentThreadUpdatedEvent {
   description?: string | null;
   tags?: Array<string> | null;
   threadMetadata?: unknown;
-  threadKind?: number | null;
-  visibility?: number | null;
   parentSessionId?: string | null;
   parentThreadId?: string | null;
-  subAgentName?: string | null;
-  invocationId?: string | null;
-  subAgentSourceKind?: string | null;
-  parentToolCallId?: string | null;
-  contextPolicy?: string | null;
   forkedFrom?: string | null;
   forkedAtMessageId?: string | null;
   forkedAtMessageIndex?: number | null;
@@ -6242,7 +6228,14 @@ export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1 {
 }
 
 export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1Patch {
-  bindings?: Array<unknown> | null;
+  bindings?: Array<InlineHPDAgentAudioSessionInputEventCommandAnyOf1PatchBindingsItem> | null;
+}
+
+export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf1PatchBindingsItem {
+  componentInstance: string;
+  schema: string;
+  version: number;
+  value: unknown;
 }
 
 export interface InlineHPDAgentAudioSessionInputEventCommandAnyOf2 {
@@ -6675,8 +6668,11 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf0AnnotationsItemAnyO
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf0AnnotationsItemAnyOf1 {
-  annotatedRegions?: Array<unknown> | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem> | null;
   additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem {
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf1 {
@@ -6684,35 +6680,111 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf1 {
   message?: string | null;
   errorCode?: string | null;
   details?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf10 {
   $type: "toolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf10AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf11 {
   $type: "toolResult";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf11AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf12 {
   $type: "inputRequest";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf12AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf13 {
   $type: "inputResponse";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf13AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6720,7 +6792,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14 {
   $type: "toolApprovalRequest";
   toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf5;
   requestId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6730,7 +6802,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf0 {
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6740,14 +6812,52 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1 {
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6755,7 +6865,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3 {
   $type: "codeInterpreterToolCall";
   inputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6763,7 +6873,26 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   $type: "data";
   uri: string;
   name?: string | null;
-  annotations?: unknown;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf0AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6772,43 +6901,359 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   message?: string | null;
   errorCode?: string | null;
   details?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf10 {
   $type: "toolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf11 {
   $type: "toolResult";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf12 {
   $type: "inputRequest";
   requestId?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf13 {
   $type: "inputResponse";
   requestId?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14 {
   $type: "toolApprovalRequest";
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf5;
+  requestId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
   toolCall: unknown;
   requestId: string;
   annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf14ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
   additionalProperties?: unknown;
 }
 
@@ -6818,7 +7263,26 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5;
   reason?: string | null;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6828,7 +7292,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6838,73 +7302,108 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 {
-  $type: "webSearchToolCall";
-  queries?: Array<string> | null;
-  callId: string;
-  annotations?: Array<unknown> | null;
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf10 {
+  $type: "toolCall";
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf16 {
-  $type: "mcpServerToolCall";
-  name: string;
-  serverName?: string | null;
-  arguments?: unknown;
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf11 {
+  $type: "toolResult";
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17 {
-  $type: "mcpServerToolResult";
-  outputs?: Array<unknown> | null;
-  callId: string;
-  annotations?: Array<unknown> | null;
-  additionalProperties?: unknown;
-}
-
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf18 {
-  $type: "imageGenerationToolCall";
-  callId: string;
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19 {
-  $type: "imageGenerationToolResult";
-  outputs?: Array<unknown> | null;
-  callId: string;
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
   annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf2 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf0 {
   $type: "functionCall";
   name: string;
   arguments?: unknown;
@@ -6914,7 +7413,89 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf20 {
   $type: "codeInterpreterToolCall";
   inputs?: unknown;
   callId: string;
@@ -6922,7 +7503,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf21 {
   $type: "codeInterpreterToolResult";
   outputs?: Array<unknown> | null;
   callId: string;
@@ -6930,7 +7511,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf22 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf22 {
   $type: "webSearchToolCall";
   queries?: unknown;
   callId: string;
@@ -6938,7 +7519,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf23 {
   $type: "webSearchToolResult";
   outputs?: Array<unknown> | null;
   callId: string;
@@ -6946,8 +7527,1512 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf24 {
   annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf3InputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf17OutputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf19OutputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf20InputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf21OutputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf23OutputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24 {
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf24AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6955,7 +9040,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   $type: "functionResult";
   result: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6966,21 +9051,21 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   name?: string | null;
   sizeInBytes?: number | null;
   createdAt?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf5 {
   $type: "hostedVectorStore";
   vectorStoreId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf6 {
   $type: "text";
   text?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6988,7 +9073,7 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   $type: "reasoning";
   text?: string | null;
   protectedData?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -6996,37 +9081,95 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3Inpu
   $type: "uri";
   uri: string;
   mediaType?: string | null;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf9 {
   $type: "usage";
-  details: unknown;
-  annotations?: unknown;
+  details: InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf9Details;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf3InputsItemAnyOf9Details {
+  inputTokenCount?: number | null;
+  outputTokenCount?: number | null;
+  totalTokenCount?: number | null;
+  cachedInputTokenCount?: number | null;
+  reasoningTokenCount?: number | null;
+  additionalCounts?: Record<string, number> | null;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf4 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf14ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf15 {
   $type: "toolApprovalResponse";
   approved: boolean;
-  toolCall: unknown;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf5;
   reason?: string | null;
   requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf15ToolCallAnyOf5 {
+  callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
@@ -7037,30 +9180,49 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf16 {
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf17 {
   $type: "mcpServerToolResult";
-  outputs?: unknown;
+  outputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf18 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf19 {
   $type: "imageGenerationToolResult";
-  outputs?: unknown;
+  outputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -7070,11 +9232,174 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf2 {
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf20 {
+  $type: "codeInterpreterToolCall";
+  inputs?: Array<InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf5 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf6 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf7 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf8 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf9 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf10 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf11 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf12 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf13 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf14 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf16 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf17 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf18 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf19 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf20 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf21 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf22 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf23 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf24> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf0 {
+  $type: "data";
+  uri: string;
+  name?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf1 {
+  $type: "error";
+  message?: string | null;
+  errorCode?: string | null;
+  details?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf10 {
+  $type: "toolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf11 {
+  $type: "toolResult";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf12 {
+  $type: "inputRequest";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf13 {
+  $type: "inputResponse";
+  requestId?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf14 {
+  $type: "toolApprovalRequest";
+  toolCall: unknown;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15 {
+  $type: "toolApprovalResponse";
+  approved: boolean;
+  toolCall: InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf5;
+  reason?: string | null;
+  requestId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf0 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf1 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf2 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf3 {
+  $type: "codeInterpreterToolCall";
+  inputs?: unknown;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf4 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf15ToolCallAnyOf5 {
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf16 {
+  $type: "mcpServerToolCall";
+  name: string;
+  serverName?: string | null;
+  arguments?: unknown;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf17 {
+  $type: "mcpServerToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf18 {
+  $type: "imageGenerationToolCall";
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf19 {
+  $type: "imageGenerationToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf2 {
+  $type: "functionCall";
+  name: string;
+  arguments?: unknown;
+  informationalOnly?: boolean | null;
+  callId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf20 {
   $type: "codeInterpreterToolCall";
   inputs?: unknown;
   callId: string;
@@ -7082,15 +9407,15 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf20 {
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf21 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf21 {
   $type: "codeInterpreterToolResult";
-  outputs?: unknown;
+  outputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf22 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf22 {
   $type: "webSearchToolCall";
   queries?: unknown;
   callId: string;
@@ -7098,16 +9423,120 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf22 {
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf23 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf23 {
   $type: "webSearchToolResult";
-  outputs?: unknown;
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf3 {
+  $type: "functionResult";
+  result: unknown;
   callId: string;
   annotations?: unknown;
   additionalProperties?: unknown;
 }
 
-export interface InlineHPDAgentContentAddedEventContentAnyOf24 {
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf4 {
+  $type: "hostedFile";
+  fileId: string;
+  mediaType?: string | null;
+  name?: string | null;
+  sizeInBytes?: number | null;
+  createdAt?: string | null;
   annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf5 {
+  $type: "hostedVectorStore";
+  vectorStoreId: string;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf6 {
+  $type: "text";
+  text?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf7 {
+  $type: "reasoning";
+  text?: string | null;
+  protectedData?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf8 {
+  $type: "uri";
+  uri: string;
+  mediaType?: string | null;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf20InputsItemAnyOf9 {
+  $type: "usage";
+  details: unknown;
+  annotations?: unknown;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf21 {
+  $type: "codeInterpreterToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf22 {
+  $type: "webSearchToolCall";
+  queries?: Array<string> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf23 {
+  $type: "webSearchToolResult";
+  outputs?: Array<unknown> | null;
+  callId: string;
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf24 {
+  annotations?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -7115,7 +9544,26 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf3 {
   $type: "functionResult";
   result: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -7126,21 +9574,78 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf4 {
   name?: string | null;
   sizeInBytes?: number | null;
   createdAt?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf5 {
   $type: "hostedVectorStore";
   vectorStoreId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf5AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf6 {
   $type: "text";
   text?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf6AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -7148,7 +9653,26 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf7 {
   $type: "reasoning";
   text?: string | null;
   protectedData?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf7AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -7156,14 +9680,52 @@ export interface InlineHPDAgentContentAddedEventContentAnyOf8 {
   $type: "uri";
   uri: string;
   mediaType?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf8AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentContentAddedEventContentAnyOf9 {
   $type: "usage";
   details: InlineHPDAgentContentAddedEventContentAnyOf9Details;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf0 | InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentContentAddedEventContentAnyOf9AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9064,8 +11626,11 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1 {
-  annotatedRegions?: Array<unknown> | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem> | null;
   additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem {
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1 {
@@ -9073,35 +11638,111 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   message?: string | null;
   errorCode?: string | null;
   details?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10 {
   $type: "toolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11 {
   $type: "toolResult";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12 {
   $type: "inputRequest";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13 {
   $type: "inputResponse";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9109,7 +11750,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "toolApprovalRequest";
   toolCall: InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf5;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9119,7 +11779,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9129,14 +11789,52 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9144,7 +11842,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "codeInterpreterToolCall";
   inputs?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9477,13 +12194,32 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "webSearchToolCall";
   queries?: Array<string> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf14ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9493,7 +12229,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   toolCall: InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf5;
   reason?: string | null;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9503,7 +12258,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9513,36 +12268,36 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf3 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf4 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf15ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9552,7 +12307,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9560,7 +12315,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "mcpServerToolResult";
   outputs?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf5 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf6 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf7 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf8 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf9 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf10 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf11 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf12 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf13 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf14 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf15 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf16 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf17 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf18 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf19 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf20 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf21 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf22 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf23 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9892,7 +12666,7 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf18 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -9900,7 +12674,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "imageGenerationToolResult";
   outputs?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf5 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf6 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf7 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf8 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf9 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf10 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf11 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf12 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf13 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf14 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf15 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf16 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf17 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf18 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf19 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf20 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf21 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf22 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf23 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10229,21 +13022,40 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   additionalCounts?: Record<string, number> | null;
 }
 
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2 {
   $type: "functionCall";
   name: string;
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf20 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10251,7 +13063,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "codeInterpreterToolResult";
   outputs?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf5 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf6 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf7 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf8 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf9 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf10 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf11 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf12 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf13 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf14 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf15 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf16 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf17 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf18 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf19 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf20 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf21 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf22 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf23 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10582,9 +13413,9 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf22 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10592,7 +13423,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "webSearchToolResult";
   outputs?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf1 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf2 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf3 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf4 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf5 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf6 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf7 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf8 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf9 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf10 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf11 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf12 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf13 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf14 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf15 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf16 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf17 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf18 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf19 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf20 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf21 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf22 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf23 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10922,7 +13772,45 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24 {
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10930,7 +13818,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "functionResult";
   result: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10941,21 +13848,78 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   name?: string | null;
   sizeInBytes?: number | null;
   createdAt?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5 {
   $type: "hostedVectorStore";
   vectorStoreId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6 {
   $type: "text";
   text?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10963,7 +13927,26 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "reasoning";
   text?: string | null;
   protectedData?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -10971,14 +13954,52 @@ export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacement
   $type: "uri";
   uri: string;
   mediaType?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9 {
   $type: "usage";
   details: InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9Details;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0 | InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadHistoryCompactionCheckpointEventReplacementMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11045,8 +14066,11 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf0AnnotationsItemAnyOf1 {
-  annotatedRegions?: Array<unknown> | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem> | null;
   additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem {
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1 {
@@ -11054,35 +14078,111 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   message?: string | null;
   errorCode?: string | null;
   details?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10 {
   $type: "toolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf10AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11 {
   $type: "toolResult";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf11AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12 {
   $type: "inputRequest";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf12AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13 {
   $type: "inputResponse";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf13AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11090,7 +14190,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "toolApprovalRequest";
   toolCall: InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf5;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11100,7 +14219,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11110,14 +14229,52 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11125,7 +14282,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "codeInterpreterToolCall";
   inputs?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11458,13 +14634,32 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "webSearchToolCall";
   queries?: Array<string> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf14ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11474,7 +14669,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   toolCall: InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf5;
   reason?: string | null;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11484,7 +14698,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11494,36 +14708,36 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf3 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf4 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf15ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11533,7 +14747,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   serverName?: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11541,7 +14755,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "mcpServerToolResult";
   outputs?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf5 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf6 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf7 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf8 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf9 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf10 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf11 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf12 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf13 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf14 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf15 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf16 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf17 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf18 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf19 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf20 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf21 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf22 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf23 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf17AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11873,7 +15106,7 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf18 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -11881,7 +15114,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "imageGenerationToolResult";
   outputs?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf5 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf6 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf7 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf8 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf9 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf10 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf11 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf12 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf13 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf14 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf15 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf16 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf17 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf18 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf19 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf20 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf21 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf22 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf23 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf19AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12210,21 +15462,40 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   additionalCounts?: Record<string, number> | null;
 }
 
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2 {
   $type: "functionCall";
   name: string;
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf20 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12232,7 +15503,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "codeInterpreterToolResult";
   outputs?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf5 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf6 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf7 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf8 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf9 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf10 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf11 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf12 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf13 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf14 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf15 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf16 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf17 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf18 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf19 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf20 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf21 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf22 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf23 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf21AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12563,9 +15853,9 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf22 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12573,7 +15863,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "webSearchToolResult";
   outputs?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf1 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf2 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf3 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf4 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf5 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf6 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf7 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf8 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf9 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf10 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf11 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf12 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf13 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf14 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf15 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf16 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf17 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf18 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf19 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf20 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf21 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf22 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf23 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf23AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12903,7 +16212,45 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24 {
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf24AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12911,7 +16258,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "functionResult";
   result: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12922,21 +16288,78 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   name?: string | null;
   sizeInBytes?: number | null;
   createdAt?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5 {
   $type: "hostedVectorStore";
   vectorStoreId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf5AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6 {
   $type: "text";
   text?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf6AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12944,7 +16367,26 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "reasoning";
   text?: string | null;
   protectedData?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf7AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -12952,14 +16394,52 @@ export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItem
   $type: "uri";
   uri: string;
   mediaType?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf8AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9 {
   $type: "usage";
   details: InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9Details;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf0 | InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentThreadMessageReplacedEventReplacementContentsItemAnyOf9AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13064,8 +16544,11 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1 {
-  annotatedRegions?: Array<unknown> | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem> | null;
   additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf0AnnotationsItemAnyOf1AnnotatedRegionsItem {
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1 {
@@ -13073,35 +16556,111 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   message: string | null;
   errorCode?: string | null;
   details?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10 {
   $type: "toolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf10AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11 {
   $type: "toolResult";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf11AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12 {
   $type: "inputRequest";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf12AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13 {
   $type: "inputResponse";
   requestId?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf13AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13109,7 +16668,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "toolApprovalRequest";
   toolCall: InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf5;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13119,7 +16697,7 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13129,14 +16707,52 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   serverName: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13144,7 +16760,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "codeInterpreterToolCall";
   inputs?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf5 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf6 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf7 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf8 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf9 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf10 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf11 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf12 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf13 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf14 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf15 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf16 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf17 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf18 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf19 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf20 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf21 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf22 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf23 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3InputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13477,13 +17112,32 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "webSearchToolCall";
   queries?: Array<string> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf14ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13493,7 +17147,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   toolCall: InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf5;
   reason?: string | null;
   requestId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13503,7 +17176,7 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13513,36 +17186,36 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   serverName: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf2 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf3 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf4 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf15ToolCallAnyOf5 {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13552,7 +17225,7 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   serverName: string | null;
   arguments?: unknown;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13560,7 +17233,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "mcpServerToolResult";
   outputs?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf5 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf6 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf7 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf8 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf9 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf10 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf11 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf12 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf13 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf14 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf15 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf16 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf17 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf18 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf19 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf20 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf21 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf22 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf23 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf17AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13892,7 +17584,7 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf18 {
   $type: "imageGenerationToolCall";
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -13900,7 +17592,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "imageGenerationToolResult";
   outputs?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf5 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf6 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf7 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf8 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf9 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf10 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf11 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf12 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf13 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf14 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf15 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf16 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf17 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf18 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf19 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf20 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf21 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf22 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf23 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf19AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14229,21 +17940,40 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   additionalCounts?: Record<string, number> | null;
 }
 
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf1AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2 {
   $type: "functionCall";
   name: string;
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf1> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf20 {
   $type: "codeInterpreterToolCall";
-  inputs?: unknown;
+  inputs?: Array<unknown> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14251,7 +17981,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "codeInterpreterToolResult";
   outputs?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf5 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf6 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf7 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf8 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf9 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf10 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf11 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf12 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf13 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf14 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf15 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf16 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf17 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf18 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf19 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf20 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf21 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf22 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf23 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf21AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14582,9 +18331,9 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf22 {
   $type: "webSearchToolCall";
-  queries?: unknown;
+  queries?: Array<string> | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14592,7 +18341,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "webSearchToolResult";
   outputs?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf1 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf2 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf3 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf4 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf5 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf6 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf7 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf8 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf9 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf10 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf11 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf12 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf13 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf14 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf15 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf16 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf17 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf18 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf19 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf20 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf21 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf22 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf23 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23OutputsItemAnyOf24> | null;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf23AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14922,7 +18690,45 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24 {
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf24AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf2AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14930,7 +18736,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "functionResult";
   result: unknown;
   callId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf3AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14941,21 +18766,78 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   name?: string | null;
   sizeInBytes?: number | null;
   createdAt?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf4AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5 {
   $type: "hostedVectorStore";
   vectorStoreId: string;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf5AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6 {
   $type: "text";
   text: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf6AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14963,7 +18845,26 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "reasoning";
   text: string | null;
   protectedData?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf7AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -14971,14 +18872,52 @@ export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAny
   $type: "uri";
   uri: string;
   mediaType?: string | null;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf8AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
 export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9 {
   $type: "usage";
   details: InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9Details;
-  annotations?: Array<unknown> | null;
+  annotations?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0 | InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf1> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0 {
+  $type: "citation";
+  title?: string | null;
+  url?: string | null;
+  fileId?: string | null;
+  toolName?: string | null;
+  snippet?: string | null;
+  annotatedRegions?: Array<InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem> | null;
+  additionalProperties?: unknown;
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf0AnnotatedRegionsItem {
+}
+
+export interface InlineHPDAgentUserMessagesInputEventMessagesItemContentsItemAnyOf9AnnotationsItemAnyOf1 {
+  annotatedRegions?: Array<unknown> | null;
   additionalProperties?: unknown;
 }
 
@@ -15361,12 +19300,45 @@ export interface InlineSubAgentRunConfigCollectionItemClientsChat {
   frequencyPenalty?: number | null;
   presencePenalty?: number | null;
   seed?: number | null;
-  stopSequences?: unknown;
-  reasoning?: unknown;
-  provider?: unknown;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemClientsChatReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemClientsChatProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
-  customHeaders?: unknown;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsChatReasoning {
+  effort?: number | null;
+  output?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddings {
@@ -15380,7 +19352,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddings {
 export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEmbeddingsProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurn {
@@ -15393,7 +19387,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurn {
 export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsEndOfTurnProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsHostedFiles {
@@ -15409,7 +19425,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsHostedFiles {
 export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsHostedFilesProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsImageGeneration {
@@ -15431,7 +19469,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationImag
 export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsImageGenerationProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsRealtime {
@@ -15454,7 +19514,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeOutputAudio
 export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsRealtimeTranscription {
@@ -15476,7 +19558,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToText {
 export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsSpeechToTextProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeech {
@@ -15495,7 +19599,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeech {
 export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsTextToSpeechProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivity {
@@ -15508,7 +19634,29 @@ export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivity {
 export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProvider {
   key: string;
   backend?: string | null;
-  authentication?: unknown;
+  authentication?: InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemClientsVoiceActivityProviderAuthenticationAnyOf3 {
+  type: "anonymous";
 }
 
 export interface InlineSubAgentRunConfigCollectionItemCollapsing {
@@ -16093,12 +20241,45 @@ export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClien
   frequencyPenalty?: number | null;
   presencePenalty?: number | null;
   seed?: number | null;
-  stopSequences?: unknown;
-  reasoning?: unknown;
-  provider?: unknown;
+  stopSequences?: Array<string> | null;
+  reasoning?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning | null;
+  provider?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider | null;
   modelName?: string | null;
   endpoint?: string | null;
-  customHeaders?: unknown;
+  customHeaders?: Record<string, string> | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProvider {
+  key: string;
+  backend?: string | null;
+  authentication?: InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 | InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf0 {
+  type: "api-key";
+  secretKey: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf1 {
+  type: "oauth";
+  accountId: string;
+  scopes?: Array<string> | null;
+  authorizationProfile?: string | null;
+  storeKey?: string | null;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf2 {
+  type: "external-identity";
+  credentialName: string;
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientProviderAuthenticationAnyOf3 {
+  type: "anonymous";
+}
+
+export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemClientReasoning {
+  effort?: number | null;
+  output?: number | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemPropagationScopesItemRemainingAnyOf0 {
@@ -16534,414 +20715,6 @@ export interface InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3 {
   type: "anonymous";
 }
 
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostRequestApplicationJson {
-  runConfig: unknown;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse200ApplicationJson {
-  sessionId?: string | null;
-  threadId?: string | null;
-  providerKey?: string | null;
-  modelId?: string | null;
-  contextWindow?: number | null;
-  lastObservedInputTokens?: number | null;
-  estimatedInputTokens?: number | null;
-  effectiveInputTokens?: number | null;
-  usageRatio?: number | null;
-  isEstimate?: boolean | null;
-  source?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse400ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-  errors?: Record<string, Array<string>> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse404ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse409ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdContextUsagePostResponse500ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson {
-  disposition: string;
-  threadExecutionId?: string | null;
-  startedAt?: string | null;
-  activeExecution?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution | null;
-  result?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution {
-  threadExecutionId: string;
-  agentId: string;
-  sessionId: string;
-  threadId: string;
-  status: string;
-  startedAt: string;
-  finishedAt: string | null;
-  error: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError | null;
-  operations: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem>;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError {
-  type: string | null;
-  message: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem {
-  operationId: string;
-  providerOperationId: string | null;
-  name: string;
-  sourceKind: string;
-  providerStatus: string;
-  observationStatus: string;
-  controlKind: string;
-  controlCapabilities: string;
-  controlHandleId: string | null;
-  version: number;
-  registeredAt: string;
-  startedAt: string | null;
-  updatedAt: string;
-  finishedAt: string | null;
-  completionSummary: string | null;
-  artifactReferences: Array<string> | null;
-  failureCode: string | null;
-  failureMessage: string | null;
-  metadata: Record<string, string> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 {
-  type?: "completed" | null;
-  turnResult: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult {
-  text?: string | null;
-  events?: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem> | null;
-  toolCalls?: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem> | null;
-  started?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted | null;
-  finished?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  usage?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage | null;
-  duration?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem {
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: Array<string> | null;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished {
-  messageTurnId: string;
-  conversationId: string;
-  agentId: string;
-  agentName: string;
-  duration: string;
-  usage: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage;
-  kind?: number | null;
-  iteration?: number | null;
-  terminationReason?: string | null;
-  turnMessageCount?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: unknown;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage {
-  operations: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem>;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem {
-  sourceEventId: string;
-  messageTurnId: string;
-  threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId: string | null;
-  attempt: number;
-  operationKind: number;
-  family: number;
-  outcome: number;
-  usage: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage | null;
-  providerKey: string | null;
-  modelId: string | null;
-  responseId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage {
-  inputTokenCount?: number | null;
-  outputTokenCount?: number | null;
-  totalTokenCount?: number | null;
-  cachedInputTokenCount?: number | null;
-  reasoningTokenCount?: number | null;
-  additionalCounts?: Record<string, number> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted {
-  messageTurnId: string;
-  conversationId: string;
-  agentId: string;
-  agentName: string;
-  kind?: number | null;
-  inputMessageCount?: number | null;
-  isResume?: boolean | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: unknown;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem {
-  callId?: string | null;
-  name?: string | null;
-  argumentsJson?: string | null;
-  result?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult | null;
-  text?: string | null;
-  toolHarnessName?: string | null;
-  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult {
-  text?: string | null;
-  json?: unknown;
-  content?: Array<unknown> | null;
-  resultType?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage {
-  operations: unknown;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 {
-  type?: "steered" | null;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 {
-  type?: "control" | null;
-  disposition: number;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 {
-  type?: "audioSession" | null;
-  result: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 {
-  type?: "started" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 {
-  type?: "updateEvaluated" | null;
-  audioSessionId: string;
-  previousRevision: number;
-  currentRevision: number;
-  disposition: "Unchanged" | "Applied";
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 {
-  type?: "rejected" | null;
-  disposition: "RevisionConflict" | "CapabilityNotInstalled" | "SessionNotFound" | "ScopeMismatch" | "CandidateNotFound" | "Unauthorized" | "Unsupported" | "Refused";
-  safeCode: string;
-  currentRevision?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11 {
-  type?: "outcomeUnknown" | null;
-  operationId: string;
-  audioSessionId?: string | null;
-  currentRevision?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 {
-  type?: "inputTurnCommitted" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 {
-  type?: "inputTurnDiscarded" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-  safeCode: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 {
-  type?: "inputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 {
-  type?: "outputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 {
-  type?: "outputInterrupted" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 {
-  type?: "outputAlreadyIdle" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 {
-  type?: "outputInterruptionUnknown" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-  safeCode: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 {
-  type?: "stopped" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 {
-  type?: "responded" | null;
-  result: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result {
-  status: number;
-  requestId: string;
-  message?: string | null;
-  accepted?: boolean | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse400ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-  errors?: Record<string, Array<string>> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse404ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse409ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse500ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
 export interface InlineClientToolHarnessDefinitionSkillsItem {
   name: string;
   description: string;
@@ -17064,6 +20837,57 @@ export interface InlineSessionsSessionIdThreadsThreadIdContentPostRequestMultipa
   file: string;
 }
 
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostRequestApplicationJson {
+  runConfig: unknown;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse200ApplicationJson {
+  sessionId?: string | null;
+  threadId?: string | null;
+  providerKey?: string | null;
+  modelId?: string | null;
+  contextWindow?: number | null;
+  lastObservedInputTokens?: number | null;
+  estimatedInputTokens?: number | null;
+  effectiveInputTokens?: number | null;
+  usageRatio?: number | null;
+  isEstimate?: boolean | null;
+  source?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse400ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+  errors?: Record<string, Array<string>> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse404ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse409ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdContextUsagePostResponse500ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
 export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStream {
   id?: string | null;
   event: "agent-event" | "live-agent-event";
@@ -17139,6 +20963,388 @@ export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecution
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse500ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson {
+  disposition: string;
+  threadExecutionId?: string | null;
+  startedAt?: string | null;
+  activeExecution?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution | null;
+  result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution {
+  threadExecutionId: string;
+  agentId: string;
+  sessionId: string;
+  threadId: string;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  error: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError | null;
+  operations: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem>;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError {
+  type: string | null;
+  message: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem {
+  operationId: string;
+  providerOperationId: string | null;
+  name: string;
+  sourceKind: string;
+  providerStatus: string;
+  observationStatus: string;
+  controlKind: string;
+  controlCapabilities: string;
+  controlHandleId: string | null;
+  version: number;
+  registeredAt: string;
+  startedAt: string | null;
+  updatedAt: string;
+  finishedAt: string | null;
+  completionSummary: string | null;
+  artifactReferences: Array<string> | null;
+  failureCode: string | null;
+  failureMessage: string | null;
+  metadata: Record<string, string> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 {
+  type?: "completed" | null;
+  turnResult: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult;
+  threadExecutionId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult {
+  text?: string | null;
+  events?: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem> | null;
+  toolCalls?: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem> | null;
+  started?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted | null;
+  finished?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  usage?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage | null;
+  duration?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem {
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  channel?: number | null;
+  kind?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
+  exchangeTimestampNs?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata {
+  agentName: string;
+  agentId: string;
+  parentAgentId?: string | null;
+  agentChain?: Array<string> | null;
+  depth?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished {
+  messageTurnId: string;
+  conversationId: string;
+  agentId: string;
+  agentName: string;
+  duration: string;
+  usage: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage;
+  kind?: number | null;
+  iteration?: number | null;
+  terminationReason?: string | null;
+  turnMessageCount?: number | null;
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  channel?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
+  exchangeTimestampNs?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata {
+  agentName: string;
+  agentId: string;
+  parentAgentId?: string | null;
+  agentChain?: Array<string> | null;
+  depth?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage {
+  operations: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem>;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem {
+  sourceEventId: string;
+  messageTurnId: string;
+  threadSequenceNumber: number;
+  operationId: string;
+  logicalOperationId: string | null;
+  attempt: number;
+  operationKind: number;
+  family: number;
+  outcome: number;
+  usage: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage | null;
+  providerKey: string | null;
+  modelId: string | null;
+  responseId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage {
+  inputTokenCount?: number | null;
+  outputTokenCount?: number | null;
+  totalTokenCount?: number | null;
+  cachedInputTokenCount?: number | null;
+  reasoningTokenCount?: number | null;
+  additionalCounts?: Record<string, number> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted {
+  messageTurnId: string;
+  conversationId: string;
+  agentId: string;
+  agentName: string;
+  kind?: number | null;
+  inputMessageCount?: number | null;
+  isResume?: boolean | null;
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  channel?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
+  exchangeTimestampNs?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata {
+  agentName: string;
+  agentId: string;
+  parentAgentId?: string | null;
+  agentChain?: Array<string> | null;
+  depth?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem {
+  callId?: string | null;
+  name?: string | null;
+  argumentsJson?: string | null;
+  result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult | null;
+  text?: string | null;
+  toolHarnessName?: string | null;
+  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult {
+  text?: string | null;
+  json?: unknown;
+  content?: Array<unknown> | null;
+  resultType?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage {
+  operations: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsageOperationsItem>;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsageOperationsItem {
+  sourceEventId: string;
+  messageTurnId: string;
+  threadSequenceNumber: number;
+  operationId: string;
+  logicalOperationId: string | null;
+  attempt: number;
+  operationKind: number;
+  family: number;
+  outcome: number;
+  usage: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsageOperationsItemUsage | null;
+  providerKey: string | null;
+  modelId: string | null;
+  responseId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsageOperationsItemUsage {
+  inputTokenCount?: number | null;
+  outputTokenCount?: number | null;
+  totalTokenCount?: number | null;
+  cachedInputTokenCount?: number | null;
+  reasoningTokenCount?: number | null;
+  additionalCounts?: Record<string, number> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 {
+  type?: "steered" | null;
+  threadExecutionId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 {
+  type?: "control" | null;
+  disposition: number;
+  threadExecutionId: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 {
+  type?: "audioSession" | null;
+  result: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 {
+  type?: "started" | null;
+  audioSessionId: string;
+  revision: number;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 {
+  type?: "updateEvaluated" | null;
+  audioSessionId: string;
+  previousRevision: number;
+  currentRevision: number;
+  disposition: "Unchanged" | "Applied";
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 {
+  type?: "rejected" | null;
+  disposition: "RevisionConflict" | "CapabilityNotInstalled" | "SessionNotFound" | "ScopeMismatch" | "CandidateNotFound" | "Unauthorized" | "Unsupported" | "Refused";
+  safeCode: string;
+  currentRevision?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11 {
+  type?: "outcomeUnknown" | null;
+  operationId: string;
+  audioSessionId?: string | null;
+  currentRevision?: number | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 {
+  type?: "inputTurnCommitted" | null;
+  audioSessionId: string;
+  candidateId: string;
+  revision: number;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 {
+  type?: "inputTurnDiscarded" | null;
+  audioSessionId: string;
+  candidateId: string;
+  revision: number;
+  safeCode: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 {
+  type?: "inputStateChanged" | null;
+  audioSessionId: string;
+  revision: number;
+  enabled: boolean;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 {
+  type?: "outputStateChanged" | null;
+  audioSessionId: string;
+  revision: number;
+  enabled: boolean;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 {
+  type?: "outputInterrupted" | null;
+  audioSessionId: string;
+  revision: number;
+  operationId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 {
+  type?: "outputAlreadyIdle" | null;
+  audioSessionId: string;
+  revision: number;
+  operationId: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 {
+  type?: "outputInterruptionUnknown" | null;
+  audioSessionId: string;
+  revision: number;
+  operationId: string;
+  safeCode: string;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 {
+  type?: "stopped" | null;
+  audioSessionId: string;
+  revision: number;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 {
+  type?: "responded" | null;
+  result: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4Result {
+  status: number;
+  requestId: string;
+  message?: string | null;
+  accepted?: boolean | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse400ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+  errors?: Record<string, Array<string>> | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse404ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse409ApplicationProblemJson {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse500ApplicationProblemJson {
   type?: string | null;
   title?: string | null;
   status?: number | null;
@@ -17761,18 +21967,6 @@ export interface StructuredOutputOptions {
   partialDebounceMs?: number | null;
 }
 
-export interface SubAgentDto {
-  localId: string;
-  role: string;
-  agentId: string;
-  sessionId: string;
-  threadId: string;
-  status: string | null;
-  messageCount: number;
-  providerKey: string | null;
-  modelName: string | null;
-}
-
 export interface SummarizingCompaction {
   summarizer?: InlineSummarizingCompactionSummarizer | null;
   instructions?: string | null;
@@ -17861,15 +22055,8 @@ export interface ThreadDto {
   ancestors: Record<string, string> | null;
   totalForks: number;
   metadata?: unknown;
-  kind?: number | null;
-  visibility?: number | null;
   parentSessionId?: string | null;
   parentThreadId?: string | null;
-  subAgentName?: string | null;
-  invocationId?: string | null;
-  subAgentSourceKind?: string | null;
-  parentToolCallId?: string | null;
-  contextPolicy?: string | null;
 }
 
 export interface ThreadExecutionDto {
@@ -17955,7 +22142,6 @@ export interface ThreadForkResultDto {
 export interface ThreadGraphDto {
   threads: Array<ThreadDto>;
   forkGroups: Array<ThreadForkGroupDto>;
-  runtimeChildren: Array<ThreadRuntimeChildDto>;
 }
 
 export interface ThreadProjectionPolicy {
@@ -17965,29 +22151,9 @@ export interface ThreadProjectionPolicy {
   projectRawInputMedia?: boolean | null;
 }
 
-export interface ThreadRuntimeChildDto {
-  threadId: string;
-  sessionId: string;
-  parentSessionId: string;
-  parentThreadId: string;
-  name: string;
-  kind: number;
-  visibility: number;
-  subAgentName: string | null;
-  subAgentId: string | null;
-  invocationId: string | null;
-  subAgentSourceKind: string | null;
-  parentToolCallId: string | null;
-  contextPolicy: string | null;
-  status: string | null;
-  messageCount: number;
-  createdAt: string;
-  lastActivity: string;
-}
-
 export interface ToolCallContentBase {
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 
@@ -18005,7 +22171,7 @@ export interface ToolCallContentFunctionCallContent {
   arguments?: unknown;
   informationalOnly?: boolean | null;
   callId: string;
-  annotations?: unknown;
+  annotations?: Array<AIAnnotation> | null;
   additionalProperties?: unknown;
 }
 

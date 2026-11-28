@@ -52,7 +52,6 @@ public class AgentThreadServiceTests : IDisposable
         await _sessions.CreateSessionAsync(new CreateSessionRequest("s1"));
 
         var result = await _threads.ForkThreadAsync(
-            "agent-1",
             "s1",
             "main",
             new ForkThreadRequest("alt", null, "Alternative", "Another plan", ["idea"]));

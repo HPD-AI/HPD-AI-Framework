@@ -51,35 +51,6 @@ public sealed class AgentThreadService : IAgentThreadService
         return AgentServiceResult<ThreadGraphDto>.Success(new ThreadGraphDto(dtos, forkGroups));
     }
 
-    public async Task<AgentServiceResult<IReadOnlyList<SubAgentDto>>> ListSubAgentsAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken = default)
-    {
-        var parent = new ThreadKey(sessionId, threadId);
-        if (await _host.Store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
-            return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
-        var children = await _host.Store.GetSubAgentsAsync(parent, cancellationToken).ConfigureAwait(false);
-        if (children is null)
-            return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
-        var results = new List<SubAgentDto>();
-        foreach (var child in children)
-        {
-            // The listed model is the child's current definition, falling back to the runtime's client.
-            var chat = (await _host.Agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
-                ?.Config.Clients.Chat ?? _host.Agent.Config?.Clients.Chat;
-            var descriptor = await _host.Store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
-            results.Add(new SubAgentDto(
-                child.LocalId.Value, child.RoleName, child.ChildAgentId,
-                child.ChildThread.SessionId, child.ChildThread.ThreadId,
-                (await _host.Agent.Executions.GetActivityAsync(child.ChildThread, cancellationToken).ConfigureAwait(false)).Status,
-                descriptor?.MessageCount ?? 0,
-                chat?.Provider?.Key,
-                chat?.ModelName));
-        }
-        return AgentServiceResult<IReadOnlyList<SubAgentDto>>.Success(results);
-    }
-
     public async Task<AgentServiceResult<ThreadDto>> GetThreadAsync(
         string sessionId,
         string threadId,
@@ -137,7 +108,6 @@ public sealed class AgentThreadService : IAgentThreadService
     }
 
     public async Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadAsync(
-        string agentId,
         string sessionId,
         string threadId,
         ForkThreadRequest request,
@@ -145,7 +115,8 @@ public sealed class AgentThreadService : IAgentThreadService
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
             return AgentServiceResult<ThreadForkResultDto>.NotFound;
-        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
+        if (request.AgentId is { } agentId &&
+            !await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
             return AgentServiceResult<ThreadForkResultDto>.NotFound;
 
         if (await _host.Store.GetThreadAsync(
@@ -172,7 +143,7 @@ public sealed class AgentThreadService : IAgentThreadService
                     Metadata = request.Metadata,
                     Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
                     OperationId = request.OperationId,
-                    AgentId = agentId
+                    AgentId = request.AgentId
                 },
                 cancellationToken);
         }

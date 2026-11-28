@@ -1079,21 +1079,20 @@
         <StudioPanel title={`Session ${sessionProjection.id}`} description={sessionProjection.description || "Durable Agent conversation scope."}>
           <div class="flex flex-wrap gap-2">
             <StudioStatusBadge tone="info">{sessionProjection.threads.length} threads</StudioStatusBadge>
-            <StudioStatusBadge>{sessionProjection.threads.filter(item => item.kind === "SubAgent").length} subagent threads</StudioStatusBadge>
+            <StudioStatusBadge>{sessionProjection.threads.filter(item => item.parentThreadId !== null).length} child threads</StudioStatusBadge>
           </div>
           <dl class="grid gap-2 text-body-sm md:grid-cols-2">
             <div><dt class="studio-label">Created</dt><dd>{when(sessionProjection.createdAt) || "Unavailable"}</dd></div>
             <div><dt class="studio-label">Last activity</dt><dd>{when(sessionProjection.lastActivity) || "Unavailable"}</dd></div>
           </dl>
         </StudioPanel>
-        <StudioPanel title="Thread hierarchy" description="Main and subagent threads in this session.">
+        <StudioPanel title="Thread hierarchy" description="Threads in this session and the threads that created them.">
           <div class="grid gap-2">
             {#each sessionProjection.threads as item (item.id)}
               <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3 md:grid-cols-[minmax(0,1fr)_auto]">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <strong>{item.name}</strong>
-                    <StudioStatusBadge tone={item.kind === "SubAgent" ? "warning" : "info"}>{item.kind}</StudioStatusBadge>
                     <StudioStatusBadge>{item.state}</StudioStatusBadge>
                   </div>
                   <p class="mt-1 text-body-sm text-studio-muted">
@@ -1116,10 +1115,8 @@
       {#if threadProjection}
         <StudioPanel title={threadProjection.name}>
           <div class="flex flex-wrap gap-2">
-            <StudioStatusBadge tone={threadProjection.kind === "SubAgent" ? "warning" : "info"}>{threadProjection.kind}</StudioStatusBadge>
             <StudioStatusBadge>{threadProjection.state}</StudioStatusBadge>
             <StudioStatusBadge>{threadProjection.messageCount} messages</StudioStatusBadge>
-            <StudioStatusBadge>{threadProjection.visibility}</StudioStatusBadge>
           </div>
           <dl class="grid gap-2 text-body-sm md:grid-cols-2">
             <div><dt class="studio-label">Session</dt><dd class="font-mono">{threadProjection.sessionId}</dd></div>
@@ -1128,11 +1125,11 @@
           </dl>
         </StudioPanel>
         {#if threadProjection.children.length > 0}
-          <StudioPanel title="Subagent threads" description="Threads created by delegation.">
+          <StudioPanel title="Child threads" description="Threads this thread created.">
             <div class="grid gap-2 md:grid-cols-2">
               {#each threadProjection.children as child (child.id)}
                 <article class="grid gap-2 rounded-studio border border-studio-line bg-studio-panel-soft p-3">
-                  <div class="flex flex-wrap items-center gap-2"><strong>{child.name}</strong><StudioStatusBadge tone="warning">{child.kind}</StudioStatusBadge></div>
+                  <div class="flex flex-wrap items-center gap-2"><strong>{child.name}</strong></div>
                   <p class="text-body-sm text-studio-muted">{child.messageCount} messages · {child.state}</p>
                   <StudioButton class="justify-self-start" size="small" onclick={() => location.assign(studioLink("agent-threads", child.resourceToken))}>Inspect child thread</StudioButton>
                 </article>

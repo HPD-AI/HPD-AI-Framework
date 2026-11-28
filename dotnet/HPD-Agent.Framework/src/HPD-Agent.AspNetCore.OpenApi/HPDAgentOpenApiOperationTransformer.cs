@@ -160,7 +160,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 "CancelThreadExecution" => "Executions",
             "UploadContent" or "ListContent" or "DownloadContent" or "DeleteContent" => "Content",
             "ListThreads" or "GetThreadGraph" or "GetThread" or
-                "ListThreadSubAgents" or "CreateThread" or "ForkThread" or
+                "CreateThread" or "ForkThread" or
                 "UpdateThread" or "DeleteThread" => "Threads",
             "CreateSession" or "ListSessions" or "SearchSessions" or
                 "GetSession" or "UpdateSession" or "DeleteSession" => "Sessions",

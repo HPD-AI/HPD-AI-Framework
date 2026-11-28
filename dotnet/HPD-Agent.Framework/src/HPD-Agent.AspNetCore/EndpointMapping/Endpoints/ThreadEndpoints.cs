@@ -32,11 +32,6 @@ internal static class ThreadEndpoints
             .WithHostName(endpointName, "GetThread")
             .WithSummary("Get thread metadata by ID");
 
-        endpoints.MapGet("/sessions/{sessionId}/threads/{threadId}/subagents", (string sessionId, string threadId, CancellationToken ct) =>
-                ListSubAgents(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threads, ct))
-            .WithHostName(endpointName, "ListThreadSubAgents")
-            .WithSummary("List durable subagents owned by a parent thread");
-
         endpoints.MapPost("/sessions/{sessionId}/threads", (
                 string sessionId,
                 CreateThreadRequest request,
@@ -52,15 +47,13 @@ internal static class ThreadEndpoints
             .WithHostName(endpointName, "CreateThread")
             .WithSummary("Create a new thread in a session");
 
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/fork", (
-                string agentId,
+        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/fork", (
                 string sessionId,
                 string threadId,
                 ForkThreadRequest request,
                 LinkGenerator links,
                 CancellationToken ct) =>
                 ForkThread(
-                    RouteValue.Decode(agentId),
                     RouteValue.Decode(sessionId),
                     RouteValue.Decode(threadId),
                     request,
@@ -135,19 +128,6 @@ internal static class ThreadEndpoints
         }
     }
 
-    private static async Task<Results<Ok<List<SubAgentDto>>, NotFound, ValidationProblem>> ListSubAgents(
-        string sessionId, string threadId, IAgentThreadService threads, CancellationToken ct = default)
-    {
-        try
-        {
-            var result = await threads.ListSubAgentsAsync(sessionId, threadId, ct);
-            return result.Status == AgentServiceStatus.NotFound
-                ? TypedResults.NotFound()
-                : TypedResults.Ok(result.Value!.ToList());
-        }
-        catch (Exception ex) { return Validation("ListSubAgentsError", ex.Message); }
-    }
-
     private static async Task<Results<Created<ThreadDto>, NotFound, Conflict, ValidationProblem>> CreateThread(
         string sessionId,
         CreateThreadRequest request,
@@ -180,7 +160,6 @@ internal static class ThreadEndpoints
     }
 
     private static async Task<Results<Created<ThreadForkResultDto>, NotFound, ValidationProblem>> ForkThread(
-        string agentId,
         string sessionId,
         string threadId,
         ForkThreadRequest request,
@@ -191,7 +170,7 @@ internal static class ThreadEndpoints
     {
         try
         {
-            var result = await threads.ForkThreadAsync(agentId, sessionId, threadId, request, ct);
+            var result = await threads.ForkThreadAsync(sessionId, threadId, request, ct);
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.Created(

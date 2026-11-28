@@ -13,8 +13,6 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
     createdAt: stamp,
     lastActivity: stamp,
     messageCount: 1,
-    kind: 0,
-    visibility: 0,
     childThreads: [],
     totalForks: 0,
     ...overrides,
@@ -26,6 +24,7 @@ function graph(): ThreadGraph {
     threads: [
       thread('main', { childThreads: ['runtime-child'], totalForks: 1 }),
       thread('alt', { forkedFrom: 'main', forkedAtMessageId: 'm1', forkedAtMessageIndex: 0 }),
+      thread('runtime-child', { parentSessionId: 's1', parentThreadId: 'main' }),
       thread('child', {
         forkedFrom: 'alt',
         forkedAtMessageId: 'm2',
@@ -57,22 +56,6 @@ function graph(): ThreadGraph {
         ],
       },
     ],
-    runtimeChildren: [
-      {
-        threadId: 'runtime-child',
-        sessionId: 's1',
-        subAgentId: 'reviewer-agent',
-        parentSessionId: 's1',
-        parentThreadId: 'main',
-        name: 'Reviewer',
-        kind: 1,
-        visibility: 1,
-        subAgentName: 'Reviewer',
-        messageCount: 1,
-        createdAt: stamp,
-        lastActivity: stamp,
-      },
-    ],
   };
 }
 
@@ -83,7 +66,7 @@ function fakeClient(threadGraph = graph()): AgentClient {
 }
 
 describe('createThreadBranchNavigator', () => {
-  it('loads a graph snapshot with current thread, runtime children, and active fork groups', async () => {
+  it('loads a graph snapshot with current thread, its child threads, and active fork groups', async () => {
     const client = fakeClient();
     const navigator = createThreadBranchNavigator({
       client,
@@ -95,16 +78,9 @@ describe('createThreadBranchNavigator', () => {
 
     expect(snapshot.current?.id).toBe('main');
     expect(snapshot.forkGroups.map((group) => group.id)).toEqual(['main@m1', 'alt@m2']);
-    expect(snapshot.runtimeChildren.map((item) => item.threadId)).toEqual(['runtime-child']);
+    expect(snapshot.children.map((item) => item.id)).toEqual(['runtime-child']);
     expect(snapshot.activePathChoices.map((item) => item.group.id)).toEqual(['main@m1']);
     expect(snapshot.activePathChoices[0].next?.threadId).toBe('alt');
-    expect(snapshot.hasRuntimeChildren).toBe(true);
-    expect(navigator.getRuntimeChildScope('runtime-child')).toEqual({
-      agentId: 'reviewer-agent',
-      sessionId: 's1',
-      threadId: 'runtime-child',
-    });
-    expect(navigator.getRuntimeChildScope('missing')).toBeNull();
   });
 
   it('moves within a specific fork group', async () => {
@@ -185,7 +161,6 @@ describe('createThreadBranchNavigator', () => {
           ],
         },
       ],
-      runtimeChildren: [],
     };
     const navigator = createThreadBranchNavigator({
       client: fakeClient(threadGraph),
@@ -259,7 +234,6 @@ describe('createThreadBranchNavigator', () => {
           ],
         },
       ],
-      runtimeChildren: [],
     };
     const navigator = createThreadBranchNavigator({
       client: fakeClient(threadGraph),
@@ -323,7 +297,6 @@ describe('createThreadBranchNavigator', () => {
           ],
         },
       ],
-      runtimeChildren: [],
     };
     const navigator = createThreadBranchNavigator({
       client: fakeClient(threadGraph),

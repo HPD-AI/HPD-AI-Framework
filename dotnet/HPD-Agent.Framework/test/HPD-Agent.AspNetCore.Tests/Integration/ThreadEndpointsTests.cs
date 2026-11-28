@@ -81,7 +81,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             return existing!;
 
         var inputResponse = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StreamTextRequest("Seed fork message"));
         inputResponse.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
@@ -334,7 +334,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         // Assert
@@ -356,7 +356,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         // Assert
@@ -371,7 +371,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var request = new ForkThreadRequest("root-fork", null, "Root Fork", null, null);
 
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -394,7 +394,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         // Assert
@@ -414,7 +414,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         // Assert
@@ -432,7 +432,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/nonexistent/fork",
+            $"/sessions/{sessionId}/threads/nonexistent/fork",
             request);
 
         // Assert
@@ -448,7 +448,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             request);
 
         // Assert
@@ -540,7 +540,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var forkRequest = new ForkThreadRequest("fork-1", forkMessageId, "Fork 1", null, null);
 
         var forkResponse = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+            $"/sessions/{sessionId}/threads/main/fork",
             forkRequest);
         forkResponse.StatusCode.Should().Be(HttpStatusCode.Created);
 
@@ -568,9 +568,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var sessionId = await CreateTestSession();
         var forkMessageId = await EnsureForkMessageAsync(sessionId);
 
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest("fork-1", forkMessageId, null, null, null));
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest("fork-2", forkMessageId, null, null, null));
 
         // Act
@@ -599,9 +599,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var sessionId = await CreateTestSession();
         var forkMessageId = await EnsureForkMessageAsync(sessionId);
 
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest("fork-1", forkMessageId, "First fork", null, null));
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/fork-1/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/fork-1/fork",
             new ForkThreadRequest("fork-2", forkMessageId, "Nested fork", null, null));
 
         // Act
@@ -625,9 +625,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Arrange
         var sessionId = await CreateTestSession();
 
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest("fork-1", null, "First root fork", null, null));
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/fork-1/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/fork-1/fork",
             new ForkThreadRequest("fork-2", null, "Nested root fork", null, null));
 
         // Act
@@ -652,9 +652,9 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var sessionId = await CreateTestSession();
         var forkMessageId = await EnsureForkMessageAsync(sessionId);
 
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest("visible-fork", forkMessageId, "Visible fork", null, null));
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest(
                 "tagged-fork",
                 forkMessageId,

@@ -8,7 +8,6 @@
   import type {
     ThreadForkGroupDto as ThreadForkGroup,
     ThreadForkGroupMemberDto as ThreadForkGroupMember,
-    ThreadRuntimeChildDto as ThreadRuntimeChild,
   } from '@hpd-research/hpd-agent-client';
 
   const stamp = '2026-01-01T00:00:00.000Z';
@@ -47,26 +46,6 @@
     forkedAtMessageIndex: 3,
     choiceMessageIndex: 4,
     members: members(['fork-a', 'fork-a-retry'], 'm4'),
-  };
-
-  const runtimeChild: ThreadRuntimeChild = {
-    threadId: 'subagent-reviewer',
-    sessionId: 's1',
-    defaultAgentId: 'reviewer',
-    parentSessionId: 's1',
-    parentThreadId: 'main',
-    name: 'Reviewer',
-    kind: 1,
-    visibility: 1,
-    subAgentName: 'Reviewer',
-    invocationId: 'invocation-1',
-    subAgentSourceKind: null,
-    parentToolCallId: null,
-    contextPolicy: null,
-    status: 'active',
-    messageCount: 1,
-    createdAt: stamp,
-    lastActivity: stamp,
   };
 
   let selected: BranchId = $state('fork-a');
@@ -113,14 +92,12 @@
       graph: {
         threads: [],
         forkGroups: [topGroup, nestedGroup],
-        runtimeChildren: [runtimeChild],
       },
       current: null,
       threads: [],
       forkGroups: [topGroup, nestedGroup],
       activePathChoices,
-      runtimeChildren: [runtimeChild],
-      hasRuntimeChildren: true,
+      children: [],
     };
   }
 

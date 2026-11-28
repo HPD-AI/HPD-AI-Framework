@@ -123,17 +123,14 @@ describe('createThreadController', () => {
     expect(assistant[0]?.content).toBe('Hello');
   });
 
-  it('runs input naming no agent on the runtime default agent', async () => {
+  it('sends input naming no agent, so the runtime runs its default agent', async () => {
     const client = fakeClient();
     const controller = createThreadController({ client, sessionId: 's1', threadId: 'main' });
 
     await controller.sendMessage({ contents: [{ $type: 'text', text: 'hello' }] });
 
-    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({
-      agentId: 'default-agent',
-      sessionId: 's1',
-      threadId: 'main',
-    }));
+    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', threadId: 'main' }));
+    expect(client.run).not.toHaveBeenCalledWith(expect.objectContaining({ agentId: expect.anything() }));
   });
 
   it('sends a message to the agent running the active execution, so it joins that turn', async () => {

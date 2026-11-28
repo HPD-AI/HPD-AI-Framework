@@ -725,7 +725,7 @@ internal static class SubAgentRuntime
             {
                 children.Add(new SubAgentListItem(
                     listed.LocalId.Value, listed.RoleName, listed.CreatedAt,
-                    (await SubAgentActivityReader.ReadAsync(store, listed.ChildThread, cancellationToken)
+                    (await ThreadActivityReader.ReadAsync(store, listed.ChildThread, cancellationToken)
                         .ConfigureAwait(false)) with { Report = null }));
             }
             return new SubAgentListResult(children);
@@ -1228,7 +1228,7 @@ internal static class SubAgentRuntime
             if (snapshot.TerminalStatus is not null)
             {
                 observations.Add(new SubAgentWaitItem(localId, snapshot.ExecutionId,
-                    (await SubAgentActivityReader.ReadExecutionAsync(store, route, snapshot.ExecutionId, cancellationToken).ConfigureAwait(false)).Status));
+                    (await ThreadActivityReader.ReadExecutionAsync(store, route, snapshot.ExecutionId, cancellationToken).ConfigureAwait(false)).Status));
                 continue;
             }
             var questions = await ParentQuestions.PendingAsync(store, route, snapshot.ExecutionId, cancellationToken).ConfigureAwait(false);
@@ -1326,7 +1326,7 @@ internal static class SubAgentRuntime
             }
             if (observation.Status != ThreadExecutionStatus.Active)
                 return new SubAgentWaitItem(localId, executionId,
-                    (await SubAgentActivityReader.ReadExecutionAsync(store, route, executionId, cancellationToken).ConfigureAwait(false)).Status);
+                    (await ThreadActivityReader.ReadExecutionAsync(store, route, executionId, cancellationToken).ConfigureAwait(false)).Status);
         }
         return new SubAgentWaitItem(localId, executionId, "unavailable");
     }

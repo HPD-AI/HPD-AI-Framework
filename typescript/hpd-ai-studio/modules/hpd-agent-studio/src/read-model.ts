@@ -125,8 +125,6 @@ export interface AgentThreadProjection {
   readonly sessionId: string;
   readonly parentThreadId: string | null;
   readonly name: string;
-  readonly kind: string;
-  readonly visibility: string;
   readonly state: string;
   readonly messageCount: number;
   readonly createdAt: string;
@@ -452,8 +450,6 @@ export function readThread(value: unknown): AgentThreadProjection[] {
     sessionId: text(item.sessionId),
     parentThreadId: text(item.parentThreadId) || null,
     name: text(item.name) || id,
-    kind: text(item.kind) || 'Thread',
-    visibility: text(item.visibility) || 'Unavailable',
     state: text(item.state ?? item.status) || 'Unavailable',
     messageCount: count(item.messageCount),
     createdAt: text(item.createdAt),

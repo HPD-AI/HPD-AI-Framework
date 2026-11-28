@@ -130,12 +130,12 @@ public sealed class AgentExecutions
     /// </summary>
     /// <param name="thread">The thread to inspect, such as a subagent's child thread.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    public Task<SubAgentActivity> GetActivityAsync(
+    public Task<ThreadActivity> GetActivityAsync(
         ThreadKey thread,
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        return SubAgentActivityReader.ReadAsync(_agent.SessionStore, thread, cancellationToken);
+        return ThreadActivityReader.ReadAsync(_agent.SessionStore, thread, cancellationToken);
     }
 
     /// <summary>

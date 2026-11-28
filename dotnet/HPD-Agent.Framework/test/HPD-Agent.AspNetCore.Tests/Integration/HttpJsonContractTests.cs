@@ -21,8 +21,6 @@ public sealed class HttpJsonContractTests : IClassFixture<TestWebApplicationFact
         typeof(ThreadDto),
         typeof(List<ThreadDto>),
         typeof(ThreadGraphDto),
-        typeof(SubAgentDto),
-        typeof(List<SubAgentDto>),
         typeof(ThreadExecutionDto),
         typeof(List<ThreadExecutionDto>),
         typeof(ThreadExecutionCancellationDto),

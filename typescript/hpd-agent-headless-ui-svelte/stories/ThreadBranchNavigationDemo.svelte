@@ -80,14 +80,12 @@
       }),
       thread('subagent-1', {
         name: 'Research subagent',
-        kind: 'SubAgent',
-        visibility: 'Hidden',
+        parentSessionId: 's1',
         parentThreadId: 'main',
-        subAgentName: 'Researcher',
       }),
       thread('audit-1', {
         name: 'Audit worker',
-        visibility: 'Hidden',
+        parentSessionId: 's1',
         parentThreadId: 'main',
       }),
     ];
@@ -114,46 +112,6 @@
             lastActivity: item.lastActivity,
           })),
       }],
-      runtimeChildren: [
-        {
-          threadId: 'subagent-1',
-          sessionId: 's1',
-          defaultAgentId: 'researcher',
-          parentSessionId: 's1',
-          parentThreadId: 'main',
-          name: 'Research subagent',
-          kind: 1,
-          visibility: 1,
-          subAgentName: 'Researcher',
-          invocationId: 'invocation-1',
-          subAgentSourceKind: null,
-          parentToolCallId: null,
-          contextPolicy: null,
-          status: 'completed',
-          messageCount: 6,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          lastActivity: '2026-01-01T00:00:00.000Z',
-        },
-        {
-          threadId: 'audit-1',
-          sessionId: 's1',
-          defaultAgentId: 'auditor',
-          parentSessionId: 's1',
-          parentThreadId: 'main',
-          name: 'Audit worker',
-          kind: 0,
-          visibility: 1,
-          subAgentName: null,
-          invocationId: null,
-          subAgentSourceKind: null,
-          parentToolCallId: null,
-          contextPolicy: null,
-          status: 'completed',
-          messageCount: 6,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          lastActivity: '2026-01-01T00:00:00.000Z',
-        },
-      ],
     };
 
     return {
@@ -180,8 +138,6 @@
       messageCount: 6,
       tags: null,
       ancestors: null,
-      kind: 0,
-      visibility: 0,
       totalForks: 0,
       ...overrides,
     };
@@ -397,11 +353,11 @@
               {/each}
             </div>
           {/each}
-          {#if $navigation.runtimeChildren.length > 0}
-            <h3>Runtime children</h3>
+          {#if $navigation.children.length > 0}
+            <h3>Child threads</h3>
             <div class="tree-row">
-              {#each $navigation.runtimeChildren as child}
-                <button class="tree-node child" onclick={() => navigation.selectThread(child.threadId)}>
+              {#each $navigation.children as child}
+                <button class="tree-node child" onclick={() => navigation.selectThread(child.id)}>
                   {child.name}
                 </button>
               {/each}

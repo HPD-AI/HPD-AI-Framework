@@ -28,9 +28,6 @@ export function installResources<T extends Record<string, any>>(spies: T) {
   });
 
   return Object.assign(spies, {
-    agents: {
-      defaultId: async () => spies.defaultAgentId ?? 'default-agent',
-    },
     sessions: {
       get: async (sessionId: string) => ({
         threads: { get: async (threadId: string) => thread(sessionId, threadId) },
@@ -49,12 +46,12 @@ export function installResources<T extends Record<string, any>>(spies: T) {
       threads: {
         getThread: ({ sessionId, threadId }: any) => spies.getThread(sessionId, threadId),
         getThreadGraph: ({ sessionId }: any) => spies.getThreadGraph(sessionId),
-        forkThread: async ({ sessionId, threadId, agentId, input }: any) => {
-          const { name, description, tags, newThreadId, ...options } = input;
+        forkThread: async ({ sessionId, threadId, input }: any) => {
+          const { name, description, tags, newThreadId, agentId, ...options } = input;
           return {
             target: await spies.forkThread(sessionId, threadId, {
               ...options,
-              agentId,
+              ...(agentId != null ? { agentId } : {}),
               ...(name != null ? { name } : {}),
               ...(description != null ? { description } : {}),
               ...(tags != null ? { tags } : {}),

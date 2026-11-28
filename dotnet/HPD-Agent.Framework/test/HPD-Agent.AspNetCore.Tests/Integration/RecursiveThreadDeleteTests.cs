@@ -89,7 +89,7 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
         var forkMessageId = await EnsureForkMessageAsync(sessionId, sourceThreadId);
         var request = new ForkThreadRequest(newThreadId, forkMessageId, null, null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{sourceThreadId}/fork", request);
+            $"/sessions/{sessionId}/threads/{sourceThreadId}/fork", request);
         response.IsSuccessStatusCode.Should().BeTrue($"fork to {newThreadId} should succeed");
         return (await response.Content.ReadFromJsonAsync<ThreadDto>())!;
     }
@@ -101,7 +101,7 @@ public class RecursiveThreadDeleteTests : IClassFixture<RecursiveDeleteEnabledFa
             return existing!;
 
         var inputResponse = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StreamTextRequest("Seed fork message"));
         inputResponse.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
@@ -352,7 +352,7 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
         var forkMessageId = await EnsureForkMessageAsync(sessionId, sourceThreadId);
         var request = new ForkThreadRequest(newThreadId, forkMessageId, null, null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{sourceThreadId}/fork", request);
+            $"/sessions/{sessionId}/threads/{sourceThreadId}/fork", request);
         response.IsSuccessStatusCode.Should().BeTrue();
         return (await response.Content.ReadFromJsonAsync<ThreadDto>())!;
     }
@@ -364,7 +364,7 @@ public class RecursiveThreadDeleteGuardTests : IClassFixture<TestWebApplicationF
             return existing!;
 
         var inputResponse = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads/{threadId}/inputs",
+            $"/sessions/{sessionId}/threads/{threadId}/inputs",
             new StreamTextRequest("Seed fork message"));
         inputResponse.StatusCode.Should().Be(HttpStatusCode.Accepted);
 

@@ -23,7 +23,7 @@ public sealed class EndpointModuleMappingTests
 
         paths.Should().Contain("/hpd/api/sessions");
         paths.Should().NotContain("/hpd/api/storage");
-        paths.Should().Contain("/hpd/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs");
+        paths.Should().Contain("/hpd/api/sessions/{sessionId}/threads/{threadId}/inputs");
         paths.Should().NotContain("/hpd/api/agents");
 
         paths.Should().Contain("/hpd/client-tools/client-tool-providers");

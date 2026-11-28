@@ -120,9 +120,9 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
 
         // Act - Submit on both threads simultaneously
         var stream1Task = PostInputAsync(
-             $"/agents/test-agent/sessions/{session.Id}/threads/main/inputs", request1);
+             $"/sessions/{session.Id}/threads/main/inputs", request1);
         var stream2Task = PostInputAsync(
-             $"/agents/test-agent/sessions/{session.Id}/threads/thread2/inputs", request2);
+             $"/sessions/{session.Id}/threads/thread2/inputs", request2);
 
         await Task.WhenAll(stream1Task, stream2Task);
 
@@ -141,9 +141,9 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
         var request = CreateInputJson("Long task");
 
         var stream1Task = PostInputAsync(
-             $"/agents/test-agent/sessions/{session!.Id}/threads/main/inputs", request);
+             $"/sessions/{session!.Id}/threads/main/inputs", request);
         var stream2Task = PostInputAsync(
-             $"/agents/test-agent/sessions/{session.Id}/threads/main/inputs", request);
+             $"/sessions/{session.Id}/threads/main/inputs", request);
 
         await Task.WhenAll(stream1Task, stream2Task);
 

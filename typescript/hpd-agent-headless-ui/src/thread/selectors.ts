@@ -1,4 +1,4 @@
-import type { ThreadDto, ThreadRuntimeChildDto } from '@hpd-research/hpd-agent-client';
+import type { ThreadDto } from '@hpd-research/hpd-agent-client';
 import type {
   Message,
   RuntimeRequest,
@@ -30,12 +30,6 @@ export interface TextSubmissionState {
 export interface BranchChoicePosition {
   current: number;
   total: number;
-}
-
-export interface RuntimeChildGroups {
-  subAgents: ThreadRuntimeChildDto[];
-  visible: ThreadRuntimeChildDto[];
-  hidden: ThreadRuntimeChildDto[];
 }
 
 interface ThreadTimelineMessagePosition {
@@ -316,62 +310,13 @@ export function getThreadBranchChoiceControlLabel(control: ThreadBranchChoiceCon
     : `Fork ${control.position.current} / ${control.position.total}`;
 }
 
-export function isSubAgentThread(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): boolean {
-  return thread?.kind === 1;
-}
-
-export function isMainAgentThread(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): boolean {
-  return thread?.kind === 0;
-}
-
-export function isHiddenThread(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): boolean {
-  return thread?.visibility === 1;
-}
-
-export function isVisibleThread(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): boolean {
-  return thread?.visibility === 0;
-}
-
-export function getParentThreadId(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): string | null {
+export function getParentThreadId(thread: ThreadDto | null | undefined): string | null {
   return thread?.parentThreadId ?? null;
 }
 
-export function getThreadDisplayName(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): string {
+export function getThreadDisplayName(thread: ThreadDto | null | undefined): string {
   if (!thread) return '';
-  return thread.name ?? thread.subAgentName ?? ('id' in thread ? thread.id : thread.threadId);
-}
-
-export function getThreadKindLabel(thread: ThreadDto | ThreadRuntimeChildDto | null | undefined): string {
-  if (!thread) return '';
-  return isSubAgentThread(thread) ? 'Subagent' : 'Thread';
-}
-
-export function getSubAgentRuntimeChildren(snapshot: ThreadBranchNavigationSnapshot): ThreadRuntimeChildDto[] {
-  return snapshot.runtimeChildren.filter(isSubAgentThread);
-}
-
-export function getVisibleRuntimeChildren(snapshot: ThreadBranchNavigationSnapshot): ThreadRuntimeChildDto[] {
-  return snapshot.runtimeChildren.filter(isVisibleThread);
-}
-
-export function getInspectableRuntimeChildren(snapshot: ThreadBranchNavigationSnapshot): ThreadRuntimeChildDto[] {
-  return [...snapshot.runtimeChildren];
-}
-
-export function hasSubAgentRuntimeChildren(snapshot: ThreadBranchNavigationSnapshot): boolean {
-  return snapshot.runtimeChildren.some(isSubAgentThread);
-}
-
-export function getSubAgentRuntimeChildCount(snapshot: ThreadBranchNavigationSnapshot): number {
-  return getSubAgentRuntimeChildren(snapshot).length;
-}
-
-export function getRuntimeChildGroups(snapshot: ThreadBranchNavigationSnapshot): RuntimeChildGroups {
-  return {
-    subAgents: getSubAgentRuntimeChildren(snapshot),
-    visible: getVisibleRuntimeChildren(snapshot),
-    hidden: snapshot.runtimeChildren.filter(isHiddenThread),
-  };
+  return thread.name ?? thread.id;
 }
 
 function createThreadBranchChoiceControl(

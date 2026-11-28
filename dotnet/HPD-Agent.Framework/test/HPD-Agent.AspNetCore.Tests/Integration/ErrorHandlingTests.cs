@@ -67,7 +67,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
         // Act - Try to fork from a missing message id
         var forkRequest = new ForkThreadRequest("fork", "missing-message", null, null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{session!.Id}/threads/main/fork",
+            $"/sessions/{session!.Id}/threads/main/fork",
             forkRequest);
 
         // Assert
@@ -162,7 +162,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await PostInputAsync(
-             $"/agents/test-agent/sessions/{session!.Id}/threads/main/inputs",
+             $"/sessions/{session!.Id}/threads/main/inputs",
             streamRequest);
 
         response.StatusCode.Should().Be(HttpStatusCode.Accepted);

@@ -65,7 +65,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         Assert.Contains(typeof(AotFixtureEvent).FullName, eventComponentNames);
 
         var input = document.Paths[
-            "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs"]
+            "/sessions/{sessionId}/threads/{threadId}/inputs"]
             .Operations[HttpMethod.Post];
         Assert.Contains("202", input.Responses.Keys);
         Assert.Contains("400", input.Responses.Keys);
@@ -383,7 +383,7 @@ public sealed class HPDAgentOpenApiDocumentTests
             .WithSummary("Replay durable thread events and observe all live runtime events using SSE");
 
         endpoints.MapPost(
-                "/agents/{agentId}/sessions/{sessionId}/threads/{threadId}/inputs",
+                "/sessions/{sessionId}/threads/{threadId}/inputs",
                 (System.Text.Json.JsonElement input) =>
                     TypedResults.Accepted(string.Empty, new InputSubmissionDto("started")))
             .WithName("SubmitAgentInput")

@@ -70,9 +70,8 @@ await thread.content.delete(content.contentId, requestOptions);
 await thread.executions.list(requestOptions);
 // @ts-expect-error
 await thread.executions.list({ agentId: 'assistant' });
-await thread.contextUsage({ ...requestOptions, agentId: 'assistant' });
+await thread.contextUsage(requestOptions);
 await thread.graph(requestOptions);
-await thread.subagents(requestOptions);
 await thread.update({ name: 'Renamed', description: null, tags: null }, requestOptions);
 await session.update({ metadata: {} }, requestOptions);
 

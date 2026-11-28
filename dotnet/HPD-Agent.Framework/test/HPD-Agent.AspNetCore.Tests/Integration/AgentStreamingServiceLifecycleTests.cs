@@ -15,7 +15,7 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 
 /// <summary>
 /// Integration tests for <see cref="AgentStreamingService.SubmitInputAsync"/> admission and dispatch,
-/// driven through the HTTP input route (<c>POST /agents/{agentId}/sessions/{sid}/threads/{tid}/inputs</c>)
+/// driven through the HTTP input route (<c>POST /sessions/{sid}/threads/{tid}/inputs</c>)
 /// against the runtime <c>AddHPDAgent</c> registers.
 /// </summary>
 public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebApplicationFactory>
@@ -47,9 +47,10 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
         {
+            AgentId = selectedAgent,
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         });
-        var submitted = await SubmitAgentInputAsync(selectedAgent, sessionId, inputJson);
+        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
         submission!.ThreadExecutionId.Should().NotBeNullOrWhiteSpace();
@@ -83,7 +84,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc2-session");
 
-        var first = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var first = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "first")]
         }));
@@ -91,7 +92,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         started!.Disposition.Should().Be("started");
         await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
-        var second = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var second = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "joined")]
         }));
@@ -114,7 +115,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc3-session");
 
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             ThreadExecutionId = "some-execution",
             Messages = [new ChatMessage(ChatRole.User, "hello")]
@@ -134,7 +135,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         // A lease taken directly on the controller is not a turn this runtime can join or wait for.
         await AcquireExecutionAsync(agentId, sessionId);
 
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         }));
@@ -156,7 +157,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
             Command = new AudioSessionCommand.Start()
         };
         var inputJson = InputCodec.Serialize(input);
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, inputJson);
+        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
         var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
@@ -199,7 +200,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         {
             Messages = [new ChatMessage(ChatRole.User, "produce a live delta")]
         });
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, inputJson);
+        var submitted = await SubmitAgentInputAsync(sessionId, inputJson);
         submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
 
         var observed = await observe;
@@ -208,9 +209,9 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
                 "a TextDelta produced by the turn must be delivered to the SSE subscription opened before the runtime existed");
     }
 
-    private Task<HttpResponseMessage> SubmitAgentInputAsync(string agentId, string sessionId, string json) =>
+    private Task<HttpResponseMessage> SubmitAgentInputAsync(string sessionId, string json) =>
         _client.PostAsync(
-            $"/agents/{Uri.EscapeDataString(agentId)}/sessions/{sessionId}/threads/{Thread}/inputs",
+            $"/sessions/{sessionId}/threads/{Thread}/inputs",
             new StringContent(json, Encoding.UTF8, "application/json"));
 
     private static async Task<IReadOnlyList<AgentEvent>> ReadThreadEventsUntilMarkerAsync(

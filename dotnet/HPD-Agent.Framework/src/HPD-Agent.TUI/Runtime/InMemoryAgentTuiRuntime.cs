@@ -434,30 +434,32 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             (graph?.ForkGroups ?? []).Select(group => ToForkGroup(group, threadsById)).ToArray());
     }
 
-    public async Task<IReadOnlyList<AgentTuiSubAgentInfo>> ListSubAgentsAsync(
+    public async Task<IReadOnlyList<AgentTuiChildThreadInfo>> ListChildThreadsAsync(
         string sessionId,
         string threadId,
         CancellationToken cancellationToken = default)
     {
         var store = _agent.Runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
-        var registry = await new SubAgentChildRegistry(store)
-            .ProjectAsync(new ThreadKey(sessionId, threadId), cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-        var results = new List<AgentTuiSubAgentInfo>();
-        foreach (var child in registry.Children.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
+        var parent = new ThreadKey(sessionId, threadId);
+        var children = new List<ThreadDescriptor>();
+        await foreach (var descriptor in store.ListThreadsAsync(sessionId, new ThreadListRequest(), cancellationToken)
+                           .ConfigureAwait(false))
         {
-            // The listed model is the child's current definition, falling back to the runtime's client.
-            var chat = (await _agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
-                ?.Config.Clients.Chat ?? _agent.Config?.Clients.Chat;
-            var descriptor = await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
-            results.Add(new AgentTuiSubAgentInfo(
-                child.LocalId.Value, child.RoleName, child.ChildAgentId,
-                child.ChildThread.SessionId, child.ChildThread.ThreadId,
-                (await SubAgentActivityReader.ReadAsync(store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status,
-                descriptor?.MessageCount ?? 0,
-                chat?.Provider?.Key,
-                chat?.ModelName));
+            if (descriptor.Parent == parent)
+                children.Add(descriptor);
+        }
+
+        var results = new List<AgentTuiChildThreadInfo>(children.Count);
+        foreach (var child in children.OrderBy(static value => value.CreatedAt).ThenBy(static value => value.Key.ThreadId, StringComparer.Ordinal))
+        {
+            var latest = (await _agent.Executions.ListAsync(child.Key, cancellationToken).ConfigureAwait(false))?.LastOrDefault();
+            var activity = latest is null
+                ? null
+                : await _agent.Executions.GetActivityAsync(child.Key, cancellationToken).ConfigureAwait(false);
+            results.Add(new AgentTuiChildThreadInfo(
+                child.Key.SessionId, child.Key.ThreadId, child.Name ?? child.Key.ThreadId,
+                latest?.AgentId, activity?.Status, child.MessageCount));
         }
         return results;
     }

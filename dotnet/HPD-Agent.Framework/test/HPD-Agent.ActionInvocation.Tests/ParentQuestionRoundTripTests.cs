@@ -41,7 +41,7 @@ public sealed class ParentQuestionRoundTripTests
                 var request = Assert.Single(child.GetPendingRequests(childKey).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
                 requestedExecution = request.ThreadExecutionId;
                 Assert.Equal(new ThreadKey("session", "main"), request.Parent);
-                Assert.Equal("waiting for parent", SubAgentActivityReader.ReadAsync(store, childKey).GetAwaiter().GetResult().Status);
+                Assert.Equal("waiting for parent", ThreadActivityReader.ReadAsync(store, childKey).GetAwaiter().GetResult().Status);
                 return Call("SubAgents", "answer", """{"arguments":{"request":{"action":"answer","child":"worker-1","requestId":"REQUEST","outcome":"Answered","answers":[{"questionId":"choice","selectedOptionIds":[],"customText":"staging"}]}}}""".Replace("REQUEST", request.RequestId));
             }
             if (step == 2) return Call("WaitChild", "wait", "{}");
@@ -100,7 +100,7 @@ public sealed class ParentQuestionRoundTripTests
         Assert.Equal(requestedExecution, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ExecutionId);
         Assert.Equal("staging", Assert.Single(history.OfType<QuestionResponseEvent>()).Answers[0].CustomText);
         Assert.Single(history.OfType<ThreadExecutionStartedEvent>());
-        Assert.Equal("completed", (await SubAgentActivityReader.ReadAsync(store, childKey)).Status);
+        Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, childKey)).Status);
         Assert.Empty(RuntimeAgent(parent, "worker").GetPendingRequests(childKey));
     }
 
@@ -155,7 +155,7 @@ public sealed class ParentQuestionRoundTripTests
             var start = Assert.Single(history.OfType<ThreadExecutionStartedEvent>());
             Assert.Equal(start.ThreadExecutionId, Assert.Single(history.OfType<QuestionResponseEvent>()).ThreadExecutionId);
             Assert.Equal(start.ThreadExecutionId, Assert.Single(history.OfType<SubAgentResultSubmittedEvent>()).ExecutionId);
-            Assert.Equal("completed", (await SubAgentActivityReader.ReadAsync(store, key)).Status);
+            Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, key)).Status);
         }
 
         async Task Register(ThreadKey controller, ThreadKey child, string agentId)
