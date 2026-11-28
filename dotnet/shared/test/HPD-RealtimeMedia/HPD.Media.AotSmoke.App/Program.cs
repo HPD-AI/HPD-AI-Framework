@@ -18,6 +18,7 @@ using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
+using HPD.RealtimeMedia;
 
 const string BrowserAudioOffer = """
 v=0
@@ -60,6 +61,7 @@ SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
 SmokeWebRtcAudioInboundPump();
+SmokeWebRtcAudioCall();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
 return 0;
@@ -932,6 +934,53 @@ static void SmokeWebRtcAudioInboundPump()
     Require(
         securedOutbound.ProcessFrame(new AudioFrameView(pcm, pcmFormat, 160), outboundScratch) == WebRtcAudioOutboundStatus.Success,
         "Secured WebRTC audio outbound pump failed.");
+}
+
+static void SmokeWebRtcAudioCall()
+{
+    WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with { BindAddress = IPAddress.Loopback };
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, timeout.Token).GetAwaiter().GetResult();
+    WebRtcAudioCall answerer = WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, timeout.Token).GetAwaiter().GetResult();
+    try
+    {
+        offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
+        Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
+        AudioFormat format = offerer.OutboundAudio!.PreferredFormat!.Value;
+        int samples = format.SampleRate / 50;
+        var frame = new AudioFrame { Data = new byte[samples * format.ChannelCount * 2], Format = format, SamplesPerChannel = samples };
+        AudioReadResult received = default;
+        for (int attempt = 0; attempt < 100 && !received.HasFrame; attempt++)
+        {
+            Require(offerer.OutboundAudio.TryWrite(frame), "The call's outbound sink refused a frame.");
+            ValueTask<AudioReadResult> read = answerer.InboundAudio!.ReadAsync(timeout.Token);
+            Thread.Sleep(20);
+            if (read.IsCompleted)
+            {
+                received = read.GetAwaiter().GetResult();
+            }
+            else
+            {
+                received = read.AsTask().GetAwaiter().GetResult();
+            }
+        }
+
+        Require(received.HasFrame && received.Frame.Format.SampleRate == format.SampleRate, "The call did not carry audio.");
+    }
+    finally
+    {
+        offerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        answerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    string json = System.Text.Json.JsonSerializer.Serialize(
+        new WebRtcOfferResponse { Sdp = "v=0", PcId = "pc_1" },
+        WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse);
+    Require(json.Contains("\"pc_id\":\"pc_1\"", StringComparison.Ordinal), "The endpoint JSON lost its pipecat names.");
+    WebRtcCandidateRequest? candidates = System.Text.Json.JsonSerializer.Deserialize(
+        """{"pc_id":"pc_1","candidates":[{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","sdp_mid":"0","sdp_mline_index":0}]}""",
+        WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest);
+    Require(candidates is { PcId: "pc_1" } && candidates.Candidates[0].SdpMLineIndex == 0, "The endpoint candidate JSON did not parse.");
 }
 
 static WebRtcAudioSessionDescriptionOptions CreateSmokeAudioDescriptionOptions()

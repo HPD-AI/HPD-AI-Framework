@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.RealtimeMedia</RootNamespace>
+    <AssemblyName>HPD.RealtimeMedia</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-RealtimeMedia</PackageId>
+    <Description>One install for WebRTC audio calls with HPD realtime media: the call API with BouncyCastle DTLS and G.711 wired in. Add HPD-Audio.Codecs.Opus for Opus.</Description>
+    <PackageTags>hpd;media;webrtc;audio;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
+  </ItemGroup>
+
+</Project>

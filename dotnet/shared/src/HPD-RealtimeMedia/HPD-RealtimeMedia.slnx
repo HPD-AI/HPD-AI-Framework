@@ -15,6 +15,7 @@
     <Project Path="src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj" />
     <Project Path="src/HPD-Audio.Connections/HPD-Audio.Connections.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
+    <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
   </Folder>
   <Folder Name="/Media/">
     <Project Path="src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj" />

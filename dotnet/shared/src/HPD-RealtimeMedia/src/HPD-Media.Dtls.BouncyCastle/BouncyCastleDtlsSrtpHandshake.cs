@@ -67,6 +67,24 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
     private readonly BouncyCastleDtlsOptions options;
 
     /// <summary>Initializes a new instance of the <see cref="BouncyCastleDtlsSrtpHandshake"/> class.</summary>
+    /// <summary>
+    /// Creates a handshake per call for its DTLS role. As server it lingers for the handshake timeout
+    /// (at least) to answer a retransmitted client final flight; as client it does not linger.
+    /// </summary>
+    /// <param name="options">Base options; the linger is set from the role and the handshake timeout.</param>
+    public static Func<DtlsRole, ISecureHandshake> ForCalls(BouncyCastleDtlsOptions? options = null)
+    {
+        BouncyCastleDtlsOptions baseOptions = options ?? new BouncyCastleDtlsOptions();
+        return role => new BouncyCastleDtlsSrtpHandshake(new BouncyCastleDtlsOptions
+        {
+            HandshakeTimeout = baseOptions.HandshakeTimeout,
+            MaximumDatagramSize = baseOptions.MaximumDatagramSize,
+            ServerRetransmitLinger = role == DtlsRole.Server
+                ? (baseOptions.ServerRetransmitLinger > baseOptions.HandshakeTimeout ? baseOptions.ServerRetransmitLinger : baseOptions.HandshakeTimeout)
+                : TimeSpan.Zero
+        });
+    }
+
     public BouncyCastleDtlsSrtpHandshake(BouncyCastleDtlsOptions? options = null)
     {
         this.options = options ?? new BouncyCastleDtlsOptions();

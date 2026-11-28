@@ -18,7 +18,8 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Codecs"] = ["HPD.Audio.Primitives", "HPD.Buffers"],
             ["HPD.Audio.Codecs.G711"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Diagnostics"],
             ["HPD.Audio.Codecs.Opus"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives"],
-            ["HPD.Audio.WebRTC"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            ["HPD.Audio.WebRTC"] = ["HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
+            ["HPD.RealtimeMedia"] = ["HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
             ["HPD.Media.Transport"] = ["HPD.Buffers"],
             ["HPD.Media.Rtp"] = ["HPD.Buffers", "HPD.Media.Diagnostics"],
             ["HPD.Media.Rtp.Audio"] = ["HPD.Audio.Codecs", "HPD.Media.Rtp"],
@@ -30,7 +31,8 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Sdp"] = [],
             ["HPD.Media.Srtp"] = ["HPD.Media.Diagnostics", "HPD.Media.Transport"],
             ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtp", "HPD.Media.Sdp", "HPD.Media.Transport"],
-            ["HPD.Media.Diagnostics"] = ["HPD-Events"]
+            ["HPD.Media.Dtls.BouncyCastle"] = ["HPD.Media.Transport"],
+            ["HPD.Media.Diagnostics"] = ["HPD.Events"]
         };
 
         Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), projects.Keys.Order(StringComparer.Ordinal));
@@ -55,9 +57,11 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Media.Rtcp", name => name is "HPD.Media.Rtcp.Feedback" or "HPD.Media.Rtcp.Twcc" or "HPD.Media.Rtp.Repair" or "HPD.Media.WebRTC" or "HPD.Media.Srtp" or "HPD.Audio.Codecs");
         AssertNoTransitiveReference(projects, "HPD.Media.Sdp", _ => true);
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
-        AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD-Events");
+        AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
-        AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD-Events");
+        AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Events");
+        AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Media.Dtls.BouncyCastle");
+        AssertNoTransitiveReference(projects, "HPD.Media.Dtls.BouncyCastle", name => name != "HPD.Media.Transport" && name != "HPD.Buffers");
     }
 
     [Fact]
@@ -76,7 +80,7 @@ public sealed class RealtimeMediaDependencyDagTests
     {
         Dictionary<string, ProjectInfo> projects = LoadProjects();
         string[] eventConsumers = projects.Values
-            .Where(project => project.DirectReferences.Contains("HPD-Events", StringComparer.Ordinal))
+            .Where(project => project.DirectReferences.Contains("HPD.Events", StringComparer.Ordinal))
             .Select(project => project.Name)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -170,7 +174,7 @@ public sealed class RealtimeMediaDependencyDagTests
     private static ProjectInfo ReadProject(string projectPath)
     {
         XDocument document = XDocument.Load(projectPath);
-        string name = Path.GetFileNameWithoutExtension(projectPath);
+        string name = ToAssemblyName(Path.GetFileNameWithoutExtension(projectPath));
         string[] directReferences = document
             .Descendants("ProjectReference")
             .Select(element => element.Attribute("Include")?.Value)
@@ -227,8 +231,11 @@ public sealed class RealtimeMediaDependencyDagTests
     {
         string normalized = include.Replace('\\', '/');
         string fileName = normalized[(normalized.LastIndexOf('/') + 1)..];
-        return Path.GetFileNameWithoutExtension(fileName);
+        return ToAssemblyName(Path.GetFileNameWithoutExtension(fileName));
     }
+
+    // Project files are named HPD-Media.Rtp.csproj; their assemblies are HPD.Media.Rtp.
+    private static string ToAssemblyName(string projectFileName) => projectFileName.Replace('-', '.');
 
     private sealed record ProjectInfo(
         string Name,

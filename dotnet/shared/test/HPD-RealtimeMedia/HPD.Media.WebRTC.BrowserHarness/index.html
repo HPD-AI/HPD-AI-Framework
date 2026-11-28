@@ -21,7 +21,7 @@
   <h1>HPD WebRTC harness</h1>
   <p class="muted">The browser sends a 440 Hz tone to HPD's media session and measures the 600 Hz tone HPD sends back.
     "Browser offers" makes HPD the ICE-controlled DTLS client; "HPD offers" makes HPD the ICE-controlling side and,
-    because Chrome answers <code>active</code>, the DTLS server. "Restart ICE" runs <code>pc.restartIce()</code> mid-call.</p>
+    because Chrome answers <code>active</code>, the DTLS server. "Restart ICE" runs <code>pc.restartIce()</code> mid-call and posts the new offer with the call's <code>pc_id</code>.</p>
   <div class="actions">
     <button id="start">Start (browser offers)</button>
     <button id="start-hpd">Start (HPD offers)</button>
@@ -40,6 +40,7 @@ const state = {
 window.harness = state;
 let pc = null;
 let ctx = null;
+let pcId = null;
 
 function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
 function fail(error) { state.error = String(error); render(); }
@@ -97,13 +98,23 @@ async function post(url, body) {
   return response.text();
 }
 
+// pipecat SmallWebRTC signaling: {sdp, type, pc_id}; the pc_id from the first answer renegotiates the same call.
+async function postOffer() {
+  const response = await fetch('/offer' + location.search, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sdp: pc.localDescription.sdp, type: 'offer', pc_id: pcId }) });
+  if (!response.ok) { throw new Error('/offer rejected: ' + await response.text()); }
+  const answer = await response.json();
+  pcId = answer.pc_id;
+  state.pcId = pcId;
+  await pc.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+}
+
 async function startBrowserOffers() {
   state.mode = 'browser offers'; state.phase = 'starting'; render();
   await setUp();
   await pc.setLocalDescription(await pc.createOffer());
   await gathered();
-  const answer = await post('/offer' + location.search, pc.localDescription.sdp);
-  await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+  await postOffer();
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
   render();
@@ -128,8 +139,7 @@ async function restartIce() {
   pc.restartIce();
   await pc.setLocalDescription(await pc.createOffer());
   await gathered();
-  const answer = await post('/renegotiate', pc.localDescription.sdp);
-  await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+  await postOffer();
   const entry = { before, after: null };
   state.restarts.push(entry);
   // Read the outcome a few seconds later, once the new pair carries media.

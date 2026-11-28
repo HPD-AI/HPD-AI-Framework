@@ -285,7 +285,9 @@ public sealed class WebRtcAudioMediaSession : IAsyncDisposable
 
         if (inbound is not null)
         {
-            await inbound.CompleteAsync().ConfigureAwait(false);
+            // Completion lets a reader take what already arrived and then see the end; disposal
+            // does not wait for that reader, which may never come back for the rest.
+            _ = inbound.CompleteAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
         }
 
         receiveStop.Dispose();
