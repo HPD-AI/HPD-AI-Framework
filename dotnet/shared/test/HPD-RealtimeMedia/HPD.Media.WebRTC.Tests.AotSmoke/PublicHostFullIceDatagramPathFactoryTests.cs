@@ -378,33 +378,6 @@ public sealed class PublicHostFullIceDatagramPathFactoryTests
     }
 
     [Fact]
-    public async Task AddRemoteCandidate_RejectsInvalidTurnChannelAttribute()
-    {
-        await using var factory = new PublicHostFullIceDatagramPathFactory(CreateOptions());
-        DrainCandidateEvents(factory);
-        var candidate = new IceCandidate
-        {
-            Foundation = "relay",
-            ComponentId = 1,
-            Transport = "UDP",
-            Priority = 100,
-            EndPoint = new IPEndPoint(IPAddress.Loopback, 41020),
-            CandidateType = IceCandidateType.Relay,
-            ExtensionAttributes = new[]
-            {
-                new IceCandidateAttribute { Name = "turn-channel", Value = "1" }
-            }
-        };
-
-        await factory.AddRemoteCandidateAsync(candidate);
-        IceCandidateEvent? rejected = await factory.ReadCandidateEventAsync();
-
-        Assert.NotNull(rejected);
-        Assert.Equal(IceCandidateEventKind.CandidateRejected, rejected.Value.Kind);
-        Assert.Equal(IceCandidateRejectReason.InvalidSyntax, rejected.Value.RejectReason);
-    }
-
-    [Fact]
     public async Task RestartAsync_RejectsMissingRemoteCredentialsWithoutRotatingLocalCredentials()
     {
         await using var factory = new PublicHostFullIceDatagramPathFactory(CreateOptions());

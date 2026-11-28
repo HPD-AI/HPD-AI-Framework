@@ -197,27 +197,50 @@ internal sealed class IceConnectivityAgentOptions
     /// and the old path's consent keep flowing on the previous pair until the new one is selected.
     /// </summary>
     public IceSocketPath? Previous { get; init; }
+
+    /// <summary>Gets the TURN allocation on the agent's socket, when relay candidates are in use.</summary>
+    public IceRelayTransport? Relay { get; init; }
+}
+
+/// <summary>
+/// A TURN allocation on the agent's own socket. Relay pairs reach each remote candidate through a
+/// ChannelData channel bound on it; with <see cref="RelayOnly"/> nothing direct is checked, answered,
+/// or learned, so peers only ever see the relayed address.
+/// </summary>
+internal sealed class IceRelayTransport
+{
+    public required UdpTurnRelayAllocation Allocation { get; init; }
+
+    public required bool RelayOnly { get; init; }
 }
 
 internal sealed class IceAgentResult
 {
     public required IceCandidate Selected { get; init; }
 
+    /// <summary>Gets a value indicating whether the selected pair goes through the TURN relay.</summary>
+    public bool Relayed { get; init; }
+
+    /// <summary>Gets the ChannelData channel of a relayed selection.</summary>
+    public ushort Channel { get; init; }
+
     /// <summary>Gets DTLS or SRTP datagrams that arrived from the selected endpoint before selection.</summary>
     public required IReadOnlyList<byte[]> EarlyDatagrams { get; init; }
 }
 
 /// <summary>
-/// Runs ICE for one local host candidate until a pair is selected: answers authenticated checks,
-/// sends paced checks with retransmission, learns peer-reflexive candidates, resolves role
-/// conflicts, and nominates (controlling) or waits for nomination (controlled).
+/// Runs ICE for one local socket until a pair is selected: answers authenticated checks, sends
+/// paced checks with retransmission, learns peer-reflexive candidates, resolves role conflicts, and
+/// nominates (controlling) or waits for nomination (controlled). With a TURN allocation on the same
+/// socket it also checks relay pairs: each remote candidate gets a ChannelData channel (binding it
+/// installs the permission), checks and responses travel as ChannelData, and TURN control responses
+/// read from the socket are handed to the allocation.
 /// </summary>
 internal sealed class IceConnectivityAgent
 {
     /// <summary>The PRIORITY of a peer-reflexive candidate learned from our checks (RFC 8445 5.1.2.1).</summary>
     private const uint PeerReflexivePriority = (110u << 24) | (65535u << 8) | 255u;
     private const int MaxEarlyDatagrams = 32;
-    private const string TurnChannelAttributeName = "turn-channel";
     private static readonly TimeSpan InitialRetransmissionTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaxRetransmissionTimeout = TimeSpan.FromMilliseconds(1600);
 
@@ -227,13 +250,16 @@ internal sealed class IceConnectivityAgent
     private readonly Action<IcePathEventKind, string, IPEndPoint?> onPathEvent;
     private readonly Action<IceCandidate> onPeerReflexiveCandidate;
     private readonly object gate = new();
-    private readonly Dictionary<IPEndPoint, CandidatePair> pairs = new();
+    private readonly Dictionary<PairKey, CandidatePair> pairs = new();
+    private readonly Dictionary<ushort, CandidatePair> channelPairs = new();
     private readonly Queue<CandidatePair> triggered = new();
     private readonly Dictionary<StunTransactionId, PendingCheck> pending = new();
-    private readonly List<(IPEndPoint Source, byte[] Datagram)> earlyDatagrams = [];
+    private readonly List<(PairKey Source, byte[] Datagram)> earlyDatagrams = [];
     private readonly List<Task> checks = [];
     private readonly SemaphoreSlim wake = new(0);
     private int peerReflexiveCount;
+    private CancellationToken bindCancellation;
+    private bool running;
 
     public IceConnectivityAgent(
         Socket socket,
@@ -278,11 +304,28 @@ internal sealed class IceConnectivityAgent
             return;
         }
 
+        IceRelayTransport? relay = options.Relay;
         lock (gate)
         {
-            if (!pairs.ContainsKey(candidate.EndPoint))
+            if (relay is not { RelayOnly: true })
             {
-                pairs[candidate.EndPoint] = new CandidatePair(candidate, GetTurnChannel(candidate));
+                var direct = new PairKey(candidate.EndPoint, Relayed: false);
+                pairs.TryAdd(direct, new CandidatePair(candidate, relayed: false));
+            }
+
+            if (relay is not null)
+            {
+                var relayed = new PairKey(candidate.EndPoint, Relayed: true);
+                if (!pairs.TryGetValue(relayed, out CandidatePair? pair))
+                {
+                    pair = new CandidatePair(candidate, relayed: true);
+                    pairs[relayed] = pair;
+                }
+
+                if (running)
+                {
+                    StartBindLocked(pair);
+                }
             }
         }
 
@@ -295,6 +338,20 @@ internal sealed class IceConnectivityAgent
         using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var clock = Stopwatch.StartNew();
         Task receive = ReceiveLoopAsync(run.Token);
+        lock (gate)
+        {
+            // Channel binds need the receive loop: their responses arrive on this socket.
+            bindCancellation = run.Token;
+            running = true;
+            foreach (CandidatePair pair in pairs.Values)
+            {
+                if (pair.Relayed)
+                {
+                    StartBindLocked(pair);
+                }
+            }
+        }
+
         try
         {
             while (true)
@@ -305,7 +362,9 @@ internal sealed class IceConnectivityAgent
                     return new IceAgentResult
                     {
                         Selected = selected!.Remote,
-                        EarlyDatagrams = TakeEarlyDatagrams(selected.Remote.EndPoint!)
+                        Relayed = selected.Relayed,
+                        Channel = selected.Channel,
+                        EarlyDatagrams = TakeEarlyDatagrams(selected.Key)
                     };
                 }
 
@@ -349,7 +408,7 @@ internal sealed class IceConnectivityAgent
         {
             while (triggered.TryDequeue(out CandidatePair? candidate))
             {
-                if (candidate.State == PairState.Waiting)
+                if (candidate.State == PairState.Waiting && candidate.CanSend)
                 {
                     next = candidate;
                     break;
@@ -360,8 +419,7 @@ internal sealed class IceConnectivityAgent
             {
                 foreach (CandidatePair pair in pairs.Values)
                 {
-                    if (pair.State == PairState.Waiting &&
-                        (next is null || pair.Remote.Priority > next.Remote.Priority))
+                    if (pair.State == PairState.Waiting && pair.CanSend && Preferred(pair, next))
                     {
                         next = pair;
                     }
@@ -397,8 +455,7 @@ internal sealed class IceConnectivityAgent
                     return;
                 }
 
-                if (pair.State == PairState.Succeeded &&
-                    (best is null || pair.Remote.Priority > best.Remote.Priority))
+                if (pair.State == PairState.Succeeded && Preferred(pair, best))
                 {
                     best = pair;
                 }
@@ -425,7 +482,7 @@ internal sealed class IceConnectivityAgent
                 bool eligible = controlled
                     ? pair.NominatedByRemote && (pair.State == PairState.Succeeded || !options.SendChecks)
                     : pair.NominationSucceeded;
-                if (eligible && (selected is null || pair.Remote.Priority > selected.Remote.Priority))
+                if (eligible && Preferred(pair, selected))
                 {
                     selected = pair;
                 }
@@ -516,7 +573,7 @@ internal sealed class IceConnectivityAgent
         var completion = new TaskCompletionSource<CheckOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
-            pending[transactionId] = new PendingCheck(pair.Remote.EndPoint!, completion);
+            pending[transactionId] = new PendingCheck(pair.Key, completion);
         }
 
         try
@@ -591,13 +648,31 @@ internal sealed class IceConnectivityAgent
 
             ReadOnlyMemory<byte> raw = buffer.AsMemory(0, result.ReceivedBytes);
             ReadOnlyMemory<byte> datagram = raw;
+            IPEndPoint peer = source;
+            bool relayed = false;
             IceSocketPath? previous = options.Previous;
             bool fromPrevious = previous is not null && previous.RemoteEndPoint.Equals(source);
-            ushort? channel = GetPairTurnChannel(source);
-            if (channel is { } channelNumber)
+            IceRelayTransport? relay = options.Relay;
+            if (relay is not null && relay.Allocation.ServerEndPoint.Equals(source))
             {
-                if (TurnChannelDataMessage.TryParse(datagram.Span, out TurnChannelDataView view) != TurnChannelDataStatus.Success ||
-                    view.ChannelNumber != channelNumber)
+                // RFC 7983 and RFC 8656 section 12: from the server, 0b01 in the top bits is ChannelData
+                // from a peer; anything else is the server's own answer to a TURN request.
+                if ((raw.Span[0] & 0xC0) != 0x40)
+                {
+                    relay.Allocation.DeliverControl(raw.Span);
+                    continue;
+                }
+
+                CandidatePair? channelPair = null;
+                if (TurnChannelDataMessage.TryParse(raw.Span, out TurnChannelDataView view) == TurnChannelDataStatus.Success)
+                {
+                    lock (gate)
+                    {
+                        _ = channelPairs.TryGetValue(view.ChannelNumber, out channelPair);
+                    }
+                }
+
+                if (channelPair is null)
                 {
                     if (fromPrevious)
                     {
@@ -608,7 +683,19 @@ internal sealed class IceConnectivityAgent
                 }
 
                 // ChannelData carries a 4-byte header (channel number, length) before the payload.
-                datagram = datagram.Slice(4, view.Payload.Length);
+                datagram = raw.Slice(4, view.Payload.Length);
+                peer = channelPair.Remote.EndPoint!;
+                relayed = true;
+            }
+            else if (relay is { RelayOnly: true })
+            {
+                // Relay-only: nothing that arrives directly is answered or learned from.
+                if (fromPrevious)
+                {
+                    previous!.Feed(raw.ToArray());
+                }
+
+                continue;
             }
 
             if (IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message))
@@ -616,9 +703,9 @@ internal sealed class IceConnectivityAgent
                 bool handled = message.Class switch
                 {
                     IceStunMessageClass.Request =>
-                        await HandleRequestAsync(datagram, message, source, response, cancellationToken).ConfigureAwait(false),
+                        await HandleRequestAsync(datagram, message, peer, relayed, response, cancellationToken).ConfigureAwait(false),
                     IceStunMessageClass.SuccessResponse or IceStunMessageClass.ErrorResponse =>
-                        HandleResponse(datagram.Span, message, source),
+                        HandleResponse(datagram.Span, message, peer, relayed),
                     _ => false
                 };
 
@@ -640,11 +727,12 @@ internal sealed class IceConnectivityAgent
             DatagramProtocolHint hint = DatagramProtocolClassifier.Classify(datagram.Span);
             if (hint is DatagramProtocolHint.Dtls or DatagramProtocolHint.SrtpOrSrtcp)
             {
+                var key = new PairKey(peer, relayed);
                 lock (gate)
                 {
-                    if (pairs.ContainsKey(source) && earlyDatagrams.Count < MaxEarlyDatagrams)
+                    if (pairs.ContainsKey(key) && earlyDatagrams.Count < MaxEarlyDatagrams)
                     {
-                        earlyDatagrams.Add((source, datagram.ToArray()));
+                        earlyDatagrams.Add((key, datagram.ToArray()));
                     }
                 }
             }
@@ -656,6 +744,7 @@ internal sealed class IceConnectivityAgent
         ReadOnlyMemory<byte> datagram,
         IceStunMessageView message,
         IPEndPoint source,
+        bool relayed,
         byte[] response,
         CancellationToken cancellationToken)
     {
@@ -669,8 +758,14 @@ internal sealed class IceConnectivityAgent
         IceCandidate? learned = null;
         lock (gate)
         {
-            if (!pairs.TryGetValue(source, out pair))
+            if (!pairs.TryGetValue(new PairKey(source, relayed), out pair))
             {
+                if (relayed)
+                {
+                    // A bound channel always has its pair; nothing to learn through the relay.
+                    return true;
+                }
+
                 // RFC 8445 section 7.3.1.3: a valid check from an unknown address is a peer-reflexive candidate.
                 peerReflexiveCount++;
                 var candidate = new IceCandidate
@@ -682,8 +777,8 @@ internal sealed class IceConnectivityAgent
                     EndPoint = source,
                     CandidateType = IceCandidateType.PeerReflexive
                 };
-                pair = new CandidatePair(candidate, turnChannel: null);
-                pairs[source] = pair;
+                pair = new CandidatePair(candidate, relayed: false);
+                pairs[pair.Key] = pair;
                 learned = candidate;
             }
         }
@@ -725,7 +820,7 @@ internal sealed class IceConnectivityAgent
     }
 
     /// <returns>True when the response answers one of this agent's checks.</returns>
-    private bool HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source)
+    private bool HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source, bool relayed)
     {
         PendingCheck check;
         lock (gate)
@@ -742,7 +837,7 @@ internal sealed class IceConnectivityAgent
             return true;
         }
 
-        if (!check.EndPoint.Equals(source))
+        if (!check.Pair.Equals(new PairKey(source, relayed)))
         {
             // RFC 8445 section 7.2.5.2.1: a response from another address fails the check.
             check.Completion.TrySetResult(CheckOutcome.Failed);
@@ -760,32 +855,86 @@ internal sealed class IceConnectivityAgent
 
     private ValueTask<int> SendToPairAsync(CandidatePair pair, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
-        if (pair.TurnChannel is not { } channel)
+        if (!pair.Relayed)
         {
             return socket.SendToAsync(payload, SocketFlags.None, pair.Remote.EndPoint!, cancellationToken);
         }
 
         byte[] framed = new byte[TurnChannelDataMessage.GetEncodedLength(payload.Length)];
-        TurnChannelDataStatus status = TurnChannelDataMessage.TryWrite(channel, payload.Span, framed, out int framedLength);
+        TurnChannelDataStatus status = TurnChannelDataMessage.TryWrite(pair.Channel, payload.Span, framed, out int framedLength);
         return status == TurnChannelDataStatus.Success
-            ? socket.SendToAsync(framed.AsMemory(0, framedLength), SocketFlags.None, pair.Remote.EndPoint!, cancellationToken)
+            ? socket.SendToAsync(framed.AsMemory(0, framedLength), SocketFlags.None, options.Relay!.Allocation.ServerEndPoint, cancellationToken)
             : ValueTask.FromResult(0);
     }
 
-    private ushort? GetPairTurnChannel(IPEndPoint source)
+    /// <summary>Binds a channel to a relay pair's remote candidate; checks on the pair wait for it.</summary>
+    private void StartBindLocked(CandidatePair pair)
     {
-        lock (gate)
+        if (pair.BindStarted)
         {
-            return pairs.TryGetValue(source, out CandidatePair? pair) ? pair.TurnChannel : null;
+            return;
         }
+
+        pair.BindStarted = true;
+        checks.Add(BindAsync(pair, bindCancellation));
     }
 
-    private List<byte[]> TakeEarlyDatagrams(IPEndPoint selected)
+    private async Task BindAsync(CandidatePair pair, CancellationToken cancellationToken)
+    {
+        UdpTurnRelayAllocation allocation = options.Relay!.Allocation;
+        IPEndPoint remote = pair.Remote.EndPoint!;
+        bool bound;
+        ushort channel = 0;
+        try
+        {
+            // RFC 8656 section 12: a ChannelBind also installs the permission for the peer address.
+            bound = allocation.TryGetChannelFor(remote, out channel) &&
+                await allocation.BindChannelAsync(channel, remote, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            if (bound)
+            {
+                pair.Channel = channel;
+                pair.ChannelReady = true;
+                channelPairs[channel] = pair;
+            }
+            else
+            {
+                pair.State = PairState.Failed;
+            }
+        }
+
+        _ = wake.Release();
+    }
+
+    /// <summary>Direct pairs before relayed ones, then higher remote priority (RFC 8445 section 5.1.2).</summary>
+    private static bool Preferred(CandidatePair candidate, CandidatePair? current)
+    {
+        if (current is null)
+        {
+            return true;
+        }
+
+        if (candidate.Relayed != current.Relayed)
+        {
+            return !candidate.Relayed;
+        }
+
+        return candidate.Remote.Priority > current.Remote.Priority;
+    }
+
+    private List<byte[]> TakeEarlyDatagrams(PairKey selected)
     {
         lock (gate)
         {
             List<byte[]> result = [];
-            foreach ((IPEndPoint source, byte[] datagram) in earlyDatagrams)
+            foreach ((PairKey source, byte[] datagram) in earlyDatagrams)
             {
                 if (source.Equals(selected))
                 {
@@ -798,38 +947,33 @@ internal sealed class IceConnectivityAgent
         }
     }
 
-    private static ushort? GetTurnChannel(in IceCandidate candidate)
-    {
-        if (candidate.CandidateType != IceCandidateType.Relay)
-        {
-            return null;
-        }
-
-        foreach (IceCandidateAttribute attribute in candidate.ExtensionAttributes.Span)
-        {
-            if (attribute.Name.Equals(TurnChannelAttributeName, StringComparison.OrdinalIgnoreCase) &&
-                ushort.TryParse(attribute.Value, NumberStyles.None, CultureInfo.InvariantCulture, out ushort channel) &&
-                TurnChannelDataMessage.IsValidChannelNumber(channel))
-            {
-                return channel;
-            }
-        }
-
-        return null;
-    }
-
     private static TimeSpan Min(TimeSpan left, TimeSpan right)
     {
         return left < right ? left : right;
     }
 
-    private readonly record struct PendingCheck(IPEndPoint EndPoint, TaskCompletionSource<CheckOutcome> Completion);
+    private readonly record struct PendingCheck(PairKey Pair, TaskCompletionSource<CheckOutcome> Completion);
 
-    private sealed class CandidatePair(IceCandidate remote, ushort? turnChannel)
+    /// <summary>A pair is its remote candidate and whether it goes through the relay.</summary>
+    private readonly record struct PairKey(IPEndPoint Remote, bool Relayed);
+
+    private sealed class CandidatePair(IceCandidate remote, bool relayed)
     {
         public IceCandidate Remote { get; } = remote;
 
-        public ushort? TurnChannel { get; } = turnChannel;
+        public bool Relayed { get; } = relayed;
+
+        public PairKey Key => new(Remote.EndPoint!, Relayed);
+
+        /// <summary>Gets or sets the bound ChannelData channel of a relay pair.</summary>
+        public ushort Channel { get; set; }
+
+        public bool ChannelReady { get; set; }
+
+        public bool BindStarted { get; set; }
+
+        /// <summary>Gets a value indicating whether checks can be sent: direct pairs always, relay pairs once bound.</summary>
+        public bool CanSend => !Relayed || ChannelReady;
 
         public PairState State { get; set; }
 

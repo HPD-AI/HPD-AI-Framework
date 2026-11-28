@@ -307,50 +307,6 @@ public sealed class IceConnectivityAgentTests
     }
 
     [Fact]
-    public async Task ConnectAsync_ChecksRelayCandidateThroughTurnChannelDataAndFramesMedia()
-    {
-        using var relaySocket = BindLoopbackSocket();
-        const ushort ChannelNumber = 0x4006;
-        await using var factory = new PublicHostFullIceDatagramPathFactory(Options(IceRole.Controlled));
-        IceCandidate local = LocalCandidate(factory);
-        var peerCredentials = new IceCredentials { UsernameFragment = "relayUfrag", Password = "relayPassword" };
-        await factory.SetRemoteCredentialsAsync(peerCredentials);
-        await factory.AddRemoteCandidateAsync(new IceCandidate
-        {
-            Foundation = "relay",
-            ComponentId = 1,
-            Transport = "UDP",
-            Priority = 900,
-            EndPoint = (IPEndPoint)relaySocket.LocalEndPoint!,
-            CandidateType = IceCandidateType.Relay,
-            ExtensionAttributes = new[]
-            {
-                new IceCandidateAttribute { Name = "turn-channel", Value = ChannelNumber.ToString(CultureInfo.InvariantCulture) }
-            }
-        });
-
-        await using IDatagramPath path = await ConnectWithRawPeer(factory, relaySocket, peerCredentials, local, ChannelNumber);
-
-        byte[] outbound = [0x80, 0x61, 0x00, 0x06];
-        await path.SendAsync(outbound);
-        byte[] framed = new byte[64];
-        using var timeout = new CancellationTokenSource(TestTimeout);
-        SocketReceiveFromResult sent = await relaySocket.ReceiveFromAsync(framed, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), timeout.Token);
-        Assert.Equal(TurnChannelDataStatus.Success, TurnChannelDataMessage.TryParse(framed.AsSpan(0, sent.ReceivedBytes), out TurnChannelDataView view));
-        Assert.Equal(ChannelNumber, view.ChannelNumber);
-        Assert.True(view.Payload.SequenceEqual(outbound));
-
-        byte[] inbound = [0x80, 0x61, 0x00, 0x07];
-        byte[] inboundFrame = new byte[32];
-        Assert.Equal(TurnChannelDataStatus.Success, TurnChannelDataMessage.TryWrite(ChannelNumber, inbound, inboundFrame, out int inboundLength));
-        _ = await relaySocket.SendToAsync(inboundFrame.AsMemory(0, inboundLength), SocketFlags.None, local.EndPoint!);
-        byte[] buffer = new byte[1500];
-        DatagramReceiveResult received = await path.ReceiveAsync(buffer, timeout.Token);
-        Assert.Equal(inbound, buffer.AsSpan(0, received.BytesWritten).ToArray());
-        Assert.Equal(DatagramProtocolHint.SrtpOrSrtcp, received.Hint);
-    }
-
-    [Fact]
     public async Task Consent_KeepsPathReadyWhileBothAgentsAnswer()
     {
         await using var controlling = new PublicHostFullIceDatagramPathFactory(ConsentOptions(IceRole.Controlling, degraded: StableConsentDegraded));

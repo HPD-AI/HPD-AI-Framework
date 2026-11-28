@@ -186,7 +186,7 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         await controlling.SetRemoteCredentialsAsync(controlled.LocalCredentials);
         await controlled.SetRemoteCredentialsAsync(controlling.LocalCredentials);
         await controlling.AddRemoteCandidateAsync(controlledCandidate.Candidate);
-        IDatagramPath[] paths = await Task.WhenAll(controlling.ConnectAsync().AsTask(), controlled.ConnectAsync().AsTask()).WaitAsync(TestTimeout);
+        IDatagramPath[] paths = await ConnectBothAsync(controlling, controlled).WaitAsync(TestTimeout);
         await using IDatagramPath clientPath = paths[0];
         await using IDatagramPath serverPath = paths[1];
 
@@ -301,6 +301,57 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         using RSA key = RSA.Create(2048);
         return new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
             .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    /// <summary>
+    /// Connects both agents. A selected path answers its peer's checks only while it is read, so the
+    /// side that connects first keeps reading until the other has connected too.
+    /// </summary>
+    private static async Task<IDatagramPath[]> ConnectBothAsync(IIceDatagramPathFactory first, IIceDatagramPathFactory second)
+    {
+        using var bothConnected = new CancellationTokenSource();
+        var serving = new List<Task>();
+        async Task<IDatagramPath> ConnectAsync(IIceDatagramPathFactory factory)
+        {
+            IDatagramPath path = await factory.ConnectAsync();
+            lock (serving)
+            {
+                serving.Add(ServeAsync(path, bothConnected.Token));
+            }
+
+            return path;
+        }
+
+        try
+        {
+            return await Task.WhenAll(ConnectAsync(first), ConnectAsync(second));
+        }
+        finally
+        {
+            bothConnected.Cancel();
+            Task[] servers;
+            lock (serving)
+            {
+                servers = [.. serving];
+            }
+
+            await Task.WhenAll(servers);
+        }
+    }
+
+    private static async Task ServeAsync(IDatagramPath path, CancellationToken stop)
+    {
+        byte[] buffer = new byte[2048];
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await path.ReceiveAsync(buffer, stop);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private sealed class SrtpFactoryProvider : IWebRtcAudioPacketProtectorFactoryProvider

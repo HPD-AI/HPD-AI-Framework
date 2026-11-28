@@ -23,4 +23,8 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/RelayingTurnServer.cs" Link="Shared/RelayingTurnServer.cs" />
+  </ItemGroup>
+
 </Project>

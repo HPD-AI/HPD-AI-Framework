@@ -1841,18 +1841,6 @@ public interface IIceServerReflexiveCandidateGatherer
 }
 
 /// <summary>
-/// Allocates relay ICE candidates through an explicit TURN provider.
-/// </summary>
-public interface IIceRelayCandidateAllocator
-{
-    /// <summary>Attempts to allocate a relay candidate using one configured ICE server.</summary>
-    ValueTask<IceCandidate?> AllocateAsync(
-        IceServerOptions server,
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken = default);
-}
-
-/// <summary>
 /// Represents an active TURN relay allocation with its control-plane lifecycle.
 /// </summary>
 public interface ITurnRelayAllocation : IAsyncDisposable
@@ -3980,245 +3968,6 @@ public sealed class UdpStunServerReflexiveCandidateGatherer : IIceServerReflexiv
 }
 
 /// <summary>
-/// Allocates relay ICE candidates by sending TURN Allocate requests over UDP.
-/// </summary>
-public sealed class UdpTurnRelayCandidateAllocator : IIceRelayCandidateAllocator
-{
-    private readonly TimeSpan timeout;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="UdpTurnRelayCandidateAllocator"/> class.
-    /// </summary>
-    public UdpTurnRelayCandidateAllocator(TimeSpan? timeout = null)
-    {
-        this.timeout = timeout ?? TimeSpan.FromSeconds(3);
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<IceCandidate?> AllocateAsync(
-        IceServerOptions server,
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(server);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port) ||
-            (!string.IsNullOrEmpty(server.Credential) && !StunSaslPrep.TryPrepare(server.Credential, out _)))
-        {
-            return null;
-        }
-
-        IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
-        IPAddress? address = SelectCompatibleAddress(addresses, localEndPoint.AddressFamily);
-        if (address is null)
-        {
-            return null;
-        }
-
-        using var socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(new IPEndPoint(NormalizeBindAddress(localEndPoint.Address, address.AddressFamily), 0));
-
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
-        StunBindingMessage.CreateTransactionId(transactionId);
-        byte[] request = new byte[576];
-        TurnAllocationStatus requestStatus = TryWriteAllocateRequest(server, request, transactionId, out int requestLength);
-        if (requestStatus != TurnAllocationStatus.Success)
-        {
-            return null;
-        }
-
-        var serverEndPoint = new IPEndPoint(address, port);
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        _ = await socket.SendToAsync(request.AsMemory(0, requestLength), SocketFlags.None, serverEndPoint, timeoutSource.Token)
-            .ConfigureAwait(false);
-
-        byte[] response = new byte[576];
-        EndPoint remote = new IPEndPoint(address.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
-        SocketReceiveFromResult result = await socket.ReceiveFromAsync(
-            response,
-            SocketFlags.None,
-            remote,
-            timeoutSource.Token).ConfigureAwait(false);
-
-        if (result.RemoteEndPoint is not IPEndPoint responseEndPoint ||
-            !IsExpectedTurnServer(responseEndPoint, address, port))
-        {
-            return null;
-        }
-
-        TurnAllocationStatus responseStatus = TurnAllocationMessage.TryParseAllocateSuccessResponse(
-            response.AsSpan(0, result.ReceivedBytes),
-            transactionId,
-            out IPEndPoint relayedEndPoint,
-            out TimeSpan lifetime);
-        if (responseStatus == TurnAllocationStatus.Success &&
-            HasPresetCredentials(server) &&
-            !TurnAllocationMessage.TryVerifyMessageIntegrity(
-                response.AsSpan(0, result.ReceivedBytes),
-                TurnAllocationMessage.CreateLongTermCredentialKey(server.Username!, server.Realm!, server.Credential!)))
-        {
-            return null;
-        }
-
-        if (responseStatus != TurnAllocationStatus.Success)
-        {
-            TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
-                response.AsSpan(0, result.ReceivedBytes),
-                transactionId,
-                out TurnAllocationChallenge challenge);
-            if (challengeStatus is not (TurnAllocationStatus.Unauthorized or TurnAllocationStatus.StaleNonce) ||
-                string.IsNullOrEmpty(server.Username) ||
-                string.IsNullOrEmpty(server.Credential))
-            {
-                return null;
-            }
-
-            StunBindingMessage.CreateTransactionId(transactionId);
-            byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(
-                server.Username,
-                challenge.Realm,
-                server.Credential);
-            requestStatus = TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
-                request,
-                transactionId,
-                server.Username,
-                challenge.Realm,
-                challenge.Nonce,
-                key,
-                out requestLength);
-            if (requestStatus != TurnAllocationStatus.Success)
-            {
-                return null;
-            }
-
-            _ = await socket.SendToAsync(request.AsMemory(0, requestLength), SocketFlags.None, serverEndPoint, timeoutSource.Token)
-                .ConfigureAwait(false);
-
-            result = await socket.ReceiveFromAsync(
-                response,
-                SocketFlags.None,
-                remote,
-                timeoutSource.Token).ConfigureAwait(false);
-
-            if (result.RemoteEndPoint is not IPEndPoint retryResponseEndPoint ||
-                !IsExpectedTurnServer(retryResponseEndPoint, address, port) ||
-                TurnAllocationMessage.TryParseAllocateSuccessResponse(
-                    response.AsSpan(0, result.ReceivedBytes),
-                    transactionId,
-                    out relayedEndPoint,
-                    out lifetime) != TurnAllocationStatus.Success ||
-                !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, result.ReceivedBytes), key))
-            {
-                return null;
-            }
-        }
-
-        return new IceCandidate
-        {
-            Foundation = "relay",
-            ComponentId = 1,
-            Transport = "UDP",
-            Priority = 16_777_215,
-            EndPoint = relayedEndPoint,
-            CandidateType = IceCandidateType.Relay,
-            ExtensionAttributes = new[]
-            {
-                new IceCandidateAttribute { Name = "raddr", Value = localEndPoint.Address.ToString() },
-                new IceCandidateAttribute { Name = "rport", Value = localEndPoint.Port.ToString(CultureInfo.InvariantCulture) },
-                new IceCandidateAttribute { Name = "turn-lifetime", Value = ((uint)lifetime.TotalSeconds).ToString(CultureInfo.InvariantCulture) }
-            }
-        };
-    }
-
-    private static bool TryGetUdpTurnServerEndPoint(Uri uri, out string host, out int port)
-    {
-        host = string.Empty;
-        port = 0;
-        if (!uri.Scheme.Equals("turn", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string server = uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host)
-            ? uri.Host
-            : uri.OriginalString[(uri.Scheme.Length + 1)..];
-        int colon = server.LastIndexOf(':');
-        if (colon >= 0 && int.TryParse(server[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPort))
-        {
-            host = server[..colon];
-            port = parsedPort;
-        }
-        else
-        {
-            host = server;
-            port = 3478;
-        }
-
-        return !string.IsNullOrWhiteSpace(host) && port is >= IPEndPoint.MinPort and <= IPEndPoint.MaxPort;
-    }
-
-    private static bool IsExpectedTurnServer(IPEndPoint responseEndPoint, IPAddress address, int port) =>
-        responseEndPoint.Address.Equals(address) && responseEndPoint.Port == port;
-
-    private static bool HasPresetCredentials(IceServerOptions server) =>
-        !string.IsNullOrEmpty(server.Username) &&
-        !string.IsNullOrEmpty(server.Credential) &&
-        !string.IsNullOrEmpty(server.Realm) &&
-        !string.IsNullOrEmpty(server.Nonce);
-
-    private static TurnAllocationStatus TryWriteAllocateRequest(
-        IceServerOptions server,
-        Span<byte> destination,
-        ReadOnlySpan<byte> transactionId,
-        out int requestLength)
-    {
-        requestLength = 0;
-        if (HasPresetCredentials(server))
-        {
-            byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(server.Username, server.Realm, server.Credential);
-            return TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
-                destination,
-                transactionId,
-                server.Username,
-                server.Realm,
-                server.Nonce,
-                key,
-                out requestLength);
-        }
-
-        return TurnAllocationMessage.TryWriteUdpAllocateRequest(destination, transactionId, out requestLength);
-    }
-
-    private static IPAddress? SelectCompatibleAddress(IPAddress[] addresses, AddressFamily addressFamily)
-    {
-        for (int i = 0; i < addresses.Length; i++)
-        {
-            if (addresses[i].AddressFamily == addressFamily)
-            {
-                return addresses[i];
-            }
-        }
-
-        return addresses.Length == 0 ? null : addresses[0];
-    }
-
-    private static IPAddress NormalizeBindAddress(IPAddress address, AddressFamily addressFamily)
-    {
-        if (addressFamily == AddressFamily.InterNetworkV6)
-        {
-            return address.AddressFamily == AddressFamily.InterNetworkV6 && !address.Equals(IPAddress.IPv6Loopback)
-                ? address
-                : IPAddress.IPv6Any;
-        }
-
-        return address.AddressFamily == AddressFamily.InterNetwork && !address.Equals(IPAddress.Loopback)
-            ? address
-            : IPAddress.Any;
-    }
-}
-
-/// <summary>
 /// Maintains a UDP TURN relay allocation and its authenticated control-plane operations.
 /// </summary>
 public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
@@ -4242,6 +3991,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
     private string realm;
     private string nonce;
     private byte[] longTermCredentialKey;
+    private readonly bool sharedSocket;
+    private readonly Dictionary<IPEndPoint, ushort> assignedChannels = new();
+    private ushort nextChannel = TurnChannelDataMessage.MinimumChannelNumber;
     private int openChannelPaths;
     private PendingControl? pendingControl;
     private TimeSpan expiresAt;
@@ -4258,9 +4010,11 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         string nonce,
         byte[] longTermCredentialKey,
         TimeSpan timeout,
-        TurnRefreshPolicy refreshPolicy)
+        TurnRefreshPolicy refreshPolicy,
+        bool sharedSocket = false)
     {
         this.socket = socket;
+        this.sharedSocket = sharedSocket;
         this.serverEndPoint = serverEndPoint;
         Candidate = candidate;
         RelayedEndPoint = candidate.EndPoint ?? new IPEndPoint(IPAddress.None, 0);
@@ -4329,7 +4083,65 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         try
         {
             socket.Bind(new IPEndPoint(NormalizeBindAddress(localEndPoint.Address, address.AddressFamily), 0));
-            var serverEndPoint = new IPEndPoint(address, port);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+
+        return await AllocateOnSocketAsync(server, socket, ownsSocket: true, new IPEndPoint(address, port), effectiveTimeout, refreshPolicy, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Resolves the server and allocates on an ICE factory's socket, which the allocation does not own.</summary>
+    internal static async ValueTask<UdpTurnRelayAllocation?> AllocateSharedAsync(
+        IceServerOptions server,
+        Socket socket,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port))
+        {
+            return null;
+        }
+
+        IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+        IPAddress? address = SelectCompatibleAddress(addresses, socket.AddressFamily);
+        return address is null
+            ? null
+            : await AllocateOnSocketAsync(server, socket, ownsSocket: false, new IPEndPoint(address, port), TimeSpan.FromSeconds(3), null, cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Allocates on a socket the caller owns, such as an ICE agent's. With <paramref name="ownsSocket"/>
+    /// false the allocation never reads the socket after the Allocate exchange: whoever reads it hands
+    /// TURN control responses to <see cref="DeliverControl"/>, and disposal leaves the socket open.
+    /// </summary>
+    internal static async ValueTask<UdpTurnRelayAllocation?> AllocateOnSocketAsync(
+        IceServerOptions server,
+        Socket socket,
+        bool ownsSocket,
+        IPEndPoint serverEndPoint,
+        TimeSpan effectiveTimeout,
+        TurnRefreshPolicy? refreshPolicy,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(server.Username) ||
+            string.IsNullOrEmpty(server.Credential) ||
+            !StunSaslPrep.TryPrepare(server.Credential, out _))
+        {
+            if (ownsSocket)
+            {
+                socket.Dispose();
+            }
+
+            return null;
+        }
+
+        Socket? owned = ownsSocket ? socket : null;
+        try
+        {
             byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
             byte[] request = new byte[576];
             byte[] response = new byte[576];
@@ -4432,7 +4244,8 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 return null;
             }
 
-            var localSocketEndPoint = (IPEndPoint)socket.LocalEndPoint!;
+            // The related address would reveal the host behind the relay, which relay-only exists to
+            // hide; browsers advertise 0.0.0.0 0 for relay candidates in that mode, and so does HPD.
             var candidate = new IceCandidate
             {
                 Foundation = "relay",
@@ -4443,8 +4256,8 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 CandidateType = IceCandidateType.Relay,
                 ExtensionAttributes = new[]
                 {
-                    new IceCandidateAttribute { Name = "raddr", Value = localSocketEndPoint.Address.ToString() },
-                    new IceCandidateAttribute { Name = "rport", Value = localSocketEndPoint.Port.ToString(CultureInfo.InvariantCulture) },
+                    new IceCandidateAttribute { Name = "raddr", Value = "0.0.0.0" },
+                    new IceCandidateAttribute { Name = "rport", Value = "0" },
                     new IceCandidateAttribute { Name = "turn-lifetime", Value = ((uint)lifetime.TotalSeconds).ToString(CultureInfo.InvariantCulture) }
                 }
             };
@@ -4460,13 +4273,14 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 nonce,
                 key,
                 effectiveTimeout,
-                refreshPolicy ?? new TurnRefreshPolicy());
-            socket = null!;
+                refreshPolicy ?? new TurnRefreshPolicy(),
+                sharedSocket: !ownsSocket);
+            owned = null;
             return allocation;
         }
         finally
         {
-            socket?.Dispose();
+            owned?.Dispose();
         }
     }
 
@@ -4610,7 +4424,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         {
             if (!IsExpired)
             {
-                using var source = new CancellationTokenSource(timeout);
+                // On a shared socket the reader may already be gone, so the delete is sent but not
+                // waited on for long; the server expires the allocation anyway.
+                using var source = new CancellationTokenSource(sharedSocket ? TimeSpan.FromMilliseconds(250) : timeout);
                 _ = await RefreshAsync(TimeSpan.Zero, source.Token).ConfigureAwait(false);
             }
         }
@@ -4621,7 +4437,11 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         {
             disposed = true;
             events.Complete();
-            socket.Dispose();
+            if (!sharedSocket)
+            {
+                socket.Dispose();
+            }
+
             disposal.Dispose();
         }
     }
@@ -4875,7 +4695,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 
         try
         {
-            Task<int> received = Volatile.Read(ref openChannelPaths) > 0
+            Task<int> received = sharedSocket || Volatile.Read(ref openChannelPaths) > 0
                 ? pending.Completion.Task
                 : ReceiveDirectAsync(pending, timeoutSource.Token);
             TimeSpan retransmission = InitialRetransmissionTimeout;
@@ -4927,6 +4747,40 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             }
         }
     }
+
+    /// <summary>Gets the TURN server endpoint the allocation talks to.</summary>
+    internal IPEndPoint ServerEndPoint => serverEndPoint;
+
+    /// <summary>
+    /// Gets the channel number for a peer, stable for the allocation's life, so a reconnect binds the
+    /// same channel to the same peer (a refresh) rather than a second one.
+    /// </summary>
+    internal bool TryGetChannelFor(IPEndPoint peer, out ushort channel)
+    {
+        lock (gate)
+        {
+            if (assignedChannels.TryGetValue(peer, out channel))
+            {
+                return true;
+            }
+
+            if (nextChannel > TurnChannelDataMessage.MaximumChannelNumber)
+            {
+                return false;
+            }
+
+            channel = nextChannel++;
+            assignedChannels[peer] = channel;
+            return true;
+        }
+    }
+
+    /// <summary>Hands the allocation a TURN control response read from the shared socket.</summary>
+    internal void DeliverControl(ReadOnlySpan<byte> datagram) => DispatchControlResponse(datagram);
+
+    /// <summary>Wraps a path to the server in ChannelData for one bound channel, routing control responses back here.</summary>
+    internal IDatagramPath CreateSharedChannelPath(IDatagramPath serverPath, ushort channel) =>
+        new TurnChannelDataDatagramPath(serverPath, channel, maximumPayloadLength: 1500, DispatchControlResponse, onDisposed: null);
 
     private void DispatchControlResponse(ReadOnlySpan<byte> datagram)
     {
@@ -5089,9 +4943,6 @@ public sealed class IceDatagramPathOptions
 
     /// <summary>Gets the explicit STUN provider used to gather server-reflexive candidates.</summary>
     public IIceServerReflexiveCandidateGatherer? ServerReflexiveCandidateGatherer { get; init; }
-
-    /// <summary>Gets the explicit TURN provider used to allocate relay candidates.</summary>
-    public IIceRelayCandidateAllocator? RelayCandidateAllocator { get; init; }
 
     /// <summary>
     /// Gets the ICE role. The offerer is normally controlling and the answerer controlled, so an
@@ -5479,7 +5330,6 @@ public static class IceCandidateParser
             value.Equals("tcptype", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("generation", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("network-id", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("turn-channel", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("network-cost", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -5727,12 +5577,12 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     private readonly ulong tieBreaker = CreateTieBreaker();
     private IceCandidate? selectedRemoteCandidate;
     private IceSocketPath? currentSocketPath;
+    private UdpTurnRelayAllocation? relayAllocation;
     private IceCredentials? remoteCredentials;
     private IceConnectivityAgent? activeAgent;
     private bool disposed;
     private bool remoteCandidatesEnded;
     private readonly List<IceCandidate> acceptedRemoteCandidates = [];
-    private const string TurnChannelAttributeName = "turn-channel";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PublicHostFullIceDatagramPathFactory"/> class.
@@ -5933,7 +5783,14 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                     CheckInterval = options.CheckInterval,
                     PairTimeout = options.DegradedTimeout,
                     ConnectTimeout = options.FailedTimeout,
-                    Previous = previous
+                    Previous = previous,
+                    Relay = relayAllocation is null
+                        ? null
+                        : new IceRelayTransport
+                        {
+                            Allocation = relayAllocation,
+                            RelayOnly = options.GatheringPolicy == IceGatheringPolicy.RelayOnly
+                        }
                 },
                 CreatePriorityOrderedRemoteCandidateSnapshot(),
                 (kind, reason, endPoint) => EnqueuePathEvent(kind, reason, endPoint),
@@ -5975,19 +5832,19 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         EnqueuePathEvent(IcePathEventKind.SelectedPairChanged, "Selected ICE candidate pair changed.", selected.EndPoint);
         EnqueuePathEvent(IcePathEventKind.Ready, "ICE path ready.", selected.EndPoint);
 
-        var socketPath = new IceSocketPath(socket, selected.EndPoint!, previous);
+        // A relayed pair talks to the TURN server in ChannelData on its bound channel; the server
+        // relays to the peer, which only ever sees the relayed address.
+        IPEndPoint pathRemote = result.Relayed ? relayAllocation!.ServerEndPoint : selected.EndPoint!;
+        var socketPath = new IceSocketPath(socket, pathRemote, previous);
         previous?.Retire();
         lock (gate)
         {
             currentSocketPath = socketPath;
         }
 
-        IDatagramPath transport = socketPath;
-        if (selected.CandidateType == IceCandidateType.Relay &&
-            TryGetTurnChannelNumber(selected, out ushort channelNumber))
-        {
-            transport = new TurnChannelDataDatagramPath(transport, channelNumber);
-        }
+        IDatagramPath transport = result.Relayed
+            ? relayAllocation!.CreateSharedChannelPath(socketPath, result.Channel)
+            : socketPath;
 
         IPEndPoint selectedEndPoint = selected.EndPoint!;
         return new IceControlledDatagramPath(
@@ -6059,24 +5916,62 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        UdpTurnRelayAllocation? relay;
         lock (gate)
         {
             if (disposed)
             {
-                return ValueTask.CompletedTask;
+                return;
             }
 
             disposed = true;
+            relay = relayAllocation;
         }
 
         EnqueuePathEvent(IcePathEventKind.Closed, "ICE factory disposed.");
         candidateEvents.Complete();
         pathEvents.Complete();
-        socket.Dispose();
+        if (relay is not null)
+        {
+            // Releases the allocation on the server before the shared socket closes.
+            await relay.DisposeAsync().ConfigureAwait(false);
+        }
 
-        return ValueTask.CompletedTask;
+        socket.Dispose();
+    }
+
+    /// <summary>
+    /// Allocates a TURN relay on this factory's own socket and returns the relay candidate. Call it
+    /// before connecting, while nothing else reads the socket; afterwards the ICE agent and the
+    /// selected path read it and hand TURN control responses to the allocation. One relay per factory.
+    /// </summary>
+    internal async ValueTask<IceCandidate?> AttachRelayAsync(IceServerOptions server, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        lock (gate)
+        {
+            if (relayAllocation is { } existing)
+            {
+                return existing.Candidate;
+            }
+        }
+
+        UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation
+            .AllocateSharedAsync(server, socket, cancellationToken)
+            .ConfigureAwait(false);
+        if (allocation is null)
+        {
+            return null;
+        }
+
+        lock (gate)
+        {
+            relayAllocation = allocation;
+        }
+
+        return allocation.Candidate;
     }
 
     private IceCandidateRejectReason ValidateRemoteCandidate(in IceCandidate candidate)
@@ -6100,8 +5995,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         {
             if (!IsValidCandidateToken(attribute.Name) ||
                 (attribute.Value is null && CandidateAttributeRequiresValue(attribute.Name)) ||
-                (attribute.Value is not null && !IsValidCandidateToken(attribute.Value)) ||
-                IsInvalidTurnChannelAttribute(attribute))
+                (attribute.Value is not null && !IsValidCandidateToken(attribute.Value)))
             {
                 return IceCandidateRejectReason.InvalidSyntax;
             }
@@ -6123,11 +6017,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             return IceCandidateRejectReason.MdnsResolutionFailed;
         }
 
-        if (options.GatheringPolicy == IceGatheringPolicy.RelayOnly && candidate.CandidateType != IceCandidateType.Relay)
-        {
-            return IceCandidateRejectReason.PolicyRejected;
-        }
-
+        // Relay-only limits local candidates; a remote candidate of any type is reached through the relay.
         return IceCandidateRejectReason.None;
     }
 
@@ -6156,15 +6046,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             value.Equals("tcptype", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("generation", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("network-id", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals(TurnChannelAttributeName, StringComparison.OrdinalIgnoreCase) ||
             value.Equals("network-cost", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsInvalidTurnChannelAttribute(in IceCandidateAttribute attribute)
-    {
-        return attribute.Name.Equals(TurnChannelAttributeName, StringComparison.OrdinalIgnoreCase) &&
-            (!ushort.TryParse(attribute.Value, NumberStyles.None, CultureInfo.InvariantCulture, out ushort channelNumber) ||
-             !TurnChannelDataMessage.IsValidChannelNumber(channelNumber));
     }
 
     private static bool ContainsAsciiWhitespace(ReadOnlySpan<char> value)
@@ -6323,22 +6205,6 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
         return string.Equals(left.MdnsHostName, right.MdnsHostName, StringComparison.OrdinalIgnoreCase) &&
             left.Port == right.Port;
-    }
-
-    private static bool TryGetTurnChannelNumber(in IceCandidate candidate, out ushort channelNumber)
-    {
-        foreach (IceCandidateAttribute attribute in candidate.ExtensionAttributes.Span)
-        {
-            if (attribute.Name.Equals(TurnChannelAttributeName, StringComparison.OrdinalIgnoreCase) &&
-                ushort.TryParse(attribute.Value, NumberStyles.None, CultureInfo.InvariantCulture, out channelNumber) &&
-                TurnChannelDataMessage.IsValidChannelNumber(channelNumber))
-            {
-                return true;
-            }
-        }
-
-        channelNumber = 0;
-        return false;
     }
 
     private List<IceCandidate> CreatePriorityOrderedRemoteCandidateSnapshot()
@@ -6547,7 +6413,7 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             }
 
             await GatherServerReflexiveCandidatesAsync(providerLocalEndPoint, cancellationToken).ConfigureAwait(false);
-            await AllocateRelayCandidatesAsync(providerLocalEndPoint, cancellationToken).ConfigureAwait(false);
+            await AllocateRelayCandidatesAsync(cancellationToken).ConfigureAwait(false);
 
             EnqueueCandidateEvent(new IceCandidateEvent
             {
@@ -6590,16 +6456,14 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         }
     }
 
-    private async ValueTask AllocateRelayCandidatesAsync(
-        IPEndPoint localEndPoint,
-        CancellationToken cancellationToken)
+    private async ValueTask AllocateRelayCandidatesAsync(CancellationToken cancellationToken)
     {
-        if (options.GatheringPolicy == IceGatheringPolicy.HostOnly ||
-            options.RelayCandidateAllocator is null)
+        if (options.GatheringPolicy == IceGatheringPolicy.HostOnly)
         {
             return;
         }
 
+        // The relay is allocated on the ICE socket itself, so checks and media really go through it.
         for (int i = 0; i < options.IceServers.Length; i++)
         {
             IceServerOptions server = options.IceServers.Span[i];
@@ -6608,13 +6472,10 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
                 continue;
             }
 
-            IceCandidate? candidate = await options.RelayCandidateAllocator
-                .AllocateAsync(server, localEndPoint, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (candidate is not null)
+            if (await inner.AttachRelayAsync(server, cancellationToken).ConfigureAwait(false) is { } candidate)
             {
-                EnqueueLocalCandidate(candidate.Value);
+                EnqueueLocalCandidate(candidate);
+                return;
             }
         }
     }

@@ -12,6 +12,7 @@ using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
+using HPD.Media.Tests.Shared;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 
@@ -254,6 +255,56 @@ public sealed class WebRtcAudioMediaSessionTests
             }
 
             await sink.WriteAsync(new AudioFrame { Data = pcm, Format = sink.PreferredFormat!.Value, SamplesPerChannel = samples });
+        }
+    }
+
+    [Fact]
+    public async Task RelayOnly_AudioFlowsBothWaysThroughTheTurnServerAndHostsStayHidden()
+    {
+        await using var turn = new RelayingTurnServer();
+        await AssertRelayOnlyCallAsync(turn.Options, bindAddress: null);
+
+        // Every datagram either relay received came from the other relay, never from a host socket.
+        Assert.NotEmpty(turn.PeerSources);
+        Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
+    }
+
+    [TurnServerFact]
+    public async Task RelayOnly_AudioFlowsBothWaysThroughARealTurnServer()
+    {
+        // Both agents bind the address that routes to the server; neither advertises it.
+        using Socket probe = TurnServer.CreatePeerSocket();
+        await AssertRelayOnlyCallAsync(TurnServer.Options!, ((IPEndPoint)probe.LocalEndPoint!).Address);
+    }
+
+    private static async Task AssertRelayOnlyCallAsync(IceServerOptions server, IPAddress? bindAddress)
+    {
+        var codec = Pcmu();
+        await using Peers peers = await Peers.ConnectAsync(codec, relayOnlyThrough: server, bindAddress: bindAddress);
+
+        // Relay-only: the descriptions carry nothing but relay candidates with a hidden related address.
+        foreach (string sdp in new[] { peers.OfferSdp, peers.AnswerSdp })
+        {
+            Assert.Contains("typ relay raddr 0.0.0.0 rport 0", sdp, StringComparison.Ordinal);
+            Assert.DoesNotContain("typ host", sdp, StringComparison.Ordinal);
+        }
+
+        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await StartBothAsync(peers);
+        await using (offerer)
+        await using (answerer)
+        {
+            const int Frames = 100;
+            Task forward = StreamTone(offerer.OutboundAudio!, codec, 440, Frames);
+            Task backward = StreamTone(answerer.OutboundAudio!, codec, 600, Frames);
+            Task<short[]> atAnswerer = ReceiveSamples(answerer.InboundAudio!, codec, Frames);
+            Task<short[]> atOfferer = ReceiveSamples(offerer.InboundAudio!, codec, Frames);
+            await Task.WhenAll(forward, backward).WaitAsync(TestTimeout);
+            AssertTone(await atAnswerer, codec.SampleRate, 440, 1300);
+            AssertTone(await atOfferer, codec.SampleRate, 600, 1500);
+            await AssertEventually(Frames, () => answerer.ReceivedRtpPackets);
+            await AssertEventually(Frames, () => offerer.ReceivedRtpPackets);
+            Assert.Equal(0, answerer.DroppedRtpPackets);
+            Assert.Equal(0, offerer.DroppedRtpPackets);
         }
     }
 
@@ -523,9 +574,13 @@ public sealed class WebRtcAudioMediaSessionTests
         private readonly List<IAsyncDisposable> owned = [];
         private readonly List<IDisposable> certificates = [];
 
-        public PublicHostFullIceDatagramPathFactory OffererIce { get; private set; } = null!;
+        public IIceDatagramPathFactory OffererIce { get; private set; } = null!;
 
-        public PublicHostFullIceDatagramPathFactory AnswererIce { get; private set; } = null!;
+        public IIceDatagramPathFactory AnswererIce { get; private set; } = null!;
+
+        public string OfferSdp { get; private set; } = string.Empty;
+
+        public string AnswerSdp { get; private set; } = string.Empty;
 
         public WebRtcSessionState OffererState { get; private set; } = null!;
 
@@ -549,15 +604,17 @@ public sealed class WebRtcAudioMediaSessionTests
             TimeSpan? rtcpInterval = null,
             IAudioFrameViewSink? offererInboundSink = null,
             IAudioFrameViewSink? answererInboundSink = null,
-            TimeSpan? serverLinger = null)
+            TimeSpan? serverLinger = null,
+            IceServerOptions? relayOnlyThrough = null,
+            IPAddress? bindAddress = null)
         {
             var peers = new Peers();
-            var offererIce = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
-            var answererIce = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlled));
+            IIceDatagramPathFactory offererIce = CreateIce(IceRole.Controlling, relayOnlyThrough, bindAddress);
+            IIceDatagramPathFactory answererIce = CreateIce(IceRole.Controlled, relayOnlyThrough, bindAddress);
             peers.owned.Add(offererIce);
             peers.owned.Add(answererIce);
-            IceCandidate offererCandidate = TakeHostCandidate(offererIce);
-            IceCandidate answererCandidate = TakeHostCandidate(answererIce);
+            IceCandidate offererCandidate = await TakeFirstCandidateAsync(offererIce);
+            IceCandidate answererCandidate = await TakeFirstCandidateAsync(answererIce);
             X509Certificate2 offererCertificate = CreateCertificate("CN=offerer");
             X509Certificate2 answererCertificate = CreateCertificate("CN=answerer");
             peers.certificates.Add(offererCertificate);
@@ -577,10 +634,12 @@ public sealed class WebRtcAudioMediaSessionTests
             Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(
                 peers.OffererDescription, writer, out WebRtcSessionDescription offer, out _));
             Assert.Equal(WebRtcSessionStatus.Success, offererState.ApplyLocalOffer(offer, out string negotiationId));
+            peers.OfferSdp = offer.Sdp;
             Assert.Equal(WebRtcSessionStatus.Success, answererState.ApplyRemoteOffer(offer, negotiationId, out WebRtcParsedSessionDescription parsedOffer));
             Assert.True(WebRtcSessionDescriptionBuilder.TryCreateAnswer(
                 parsedOffer, peers.AnswererDescription, writer, out WebRtcSessionDescription answer, out _));
             Assert.Equal(WebRtcSessionStatus.Success, answererState.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? answererGeneration));
+            peers.AnswerSdp = answer.Sdp;
             Assert.Equal(WebRtcSessionStatus.Success, offererState.ApplyRemoteAnswer(answer, negotiationId, out WebRtcMediaGeneration? offererGeneration));
             Assert.Equal(WebRtcAudioMediaMapStatus.Success, WebRtcAudioMediaMap.TryCreate(offererGeneration!, null, null, out WebRtcAudioMediaMap? offererMap));
             Assert.Equal(WebRtcAudioMediaMapStatus.Success, WebRtcAudioMediaMap.TryCreate(answererGeneration!, null, null, out WebRtcAudioMediaMap? answererMap));
@@ -591,6 +650,14 @@ public sealed class WebRtcAudioMediaSessionTests
             foreach (IceCandidate candidate in offererGeneration.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
             {
                 await offererIce.AddRemoteCandidateAsync(candidate);
+            }
+
+            // Both sides take the other's SDP candidates. Through a relay this is required: a TURN
+            // server drops traffic from any peer without a permission, so nothing can be learned
+            // peer-reflexively there.
+            foreach (IceCandidate candidate in answererGeneration.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
+            {
+                await answererIce.AddRemoteCandidateAsync(candidate);
             }
 
             IDatagramPath[] paths;
@@ -616,8 +683,8 @@ public sealed class WebRtcAudioMediaSessionTests
         }
 
         private static async Task<IDatagramPath[]> ConnectIceAsync(
-            PublicHostFullIceDatagramPathFactory offererIce,
-            PublicHostFullIceDatagramPathFactory answererIce)
+            IIceDatagramPathFactory offererIce,
+            IIceDatagramPathFactory answererIce)
         {
             // A selected path answers the peer's checks only while it is read. Real peers start reading at
             // once; here both sides start together later, so whichever side connects first keeps reading
@@ -648,7 +715,7 @@ public sealed class WebRtcAudioMediaSessionTests
         }
 
         private static async Task<IDatagramPath> ConnectAndServeAsync(
-            PublicHostFullIceDatagramPathFactory ice,
+            IIceDatagramPathFactory ice,
             List<Task> serving,
             CancellationToken bothConnected)
         {
@@ -743,24 +810,33 @@ public sealed class WebRtcAudioMediaSessionTests
             };
         }
 
-        private static IceDatagramPathOptions IceOptions(IceRole role)
+        /// <summary>A host-candidate agent, or with a TURN server a relay-only one that gathers its relay candidate.</summary>
+        private static IIceDatagramPathFactory CreateIce(IceRole role, IceServerOptions? relayOnlyThrough, IPAddress? bindAddress)
         {
-            return new IceDatagramPathOptions
-            {
-                Mode = IceMode.PublicHostFull,
-                BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-                Role = role
-            };
+            var bind = new IPEndPoint(bindAddress ?? IPAddress.Loopback, 0);
+            return relayOnlyThrough is null
+                ? new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions { Mode = IceMode.PublicHostFull, BindEndPoint = bind, Role = role })
+                : new FullIceDatagramPathFactory(new IceDatagramPathOptions
+                {
+                    Mode = IceMode.Full,
+                    BindEndPoint = bind,
+                    Role = role,
+                    GatheringPolicy = IceGatheringPolicy.RelayOnly,
+                    IceServers = new[] { relayOnlyThrough }
+                });
         }
 
-        private static IceCandidate TakeHostCandidate(PublicHostFullIceDatagramPathFactory factory)
+        private static async Task<IceCandidate> TakeFirstCandidateAsync(IIceDatagramPathFactory factory)
         {
-            Assert.True(factory.TryReadCandidateEvent(out IceCandidateEvent candidate));
-            while (factory.TryReadCandidateEvent(out _))
+            IceCandidateEvent? first = await factory.ReadCandidateEventAsync().AsTask().WaitAsync(TestTimeout);
+            Assert.NotNull(first);
+            Assert.Equal(IceCandidateEventKind.LocalCandidateDiscovered, first.Value.Kind);
+            while (await factory.ReadCandidateEventAsync().AsTask().WaitAsync(TestTimeout) is { } next &&
+                next.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
             {
             }
 
-            return candidate.Candidate;
+            return first.Value.Candidate;
         }
 
         private static X509Certificate2 CreateCertificate(string subject)

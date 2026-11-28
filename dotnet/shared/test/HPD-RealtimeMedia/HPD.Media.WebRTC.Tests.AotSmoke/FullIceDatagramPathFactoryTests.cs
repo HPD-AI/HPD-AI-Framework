@@ -1,6 +1,9 @@
 #nullable enable
 
 using System.Net;
+using System.Text;
+using HPD.Media.Tests.Shared;
+using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
@@ -10,17 +13,15 @@ public sealed class FullIceDatagramPathFactoryTests
     [Fact]
     public async Task ReadCandidateEventAsync_GathersHostServerReflexiveRelayAndCompletion()
     {
+        await using var turn = new RelayingTurnServer();
         var stunServer = new IceServerOptions { Uri = new Uri("stun:stun.example.test:3478") };
-        var turnServer = new IceServerOptions { Uri = new Uri("turn:turn.example.test:3478") };
         var srflxGatherer = new FixedServerReflexiveGatherer(new IPEndPoint(IPAddress.Parse("203.0.113.10"), 50000));
-        var relayAllocator = new FixedRelayAllocator(new IPEndPoint(IPAddress.Parse("198.51.100.44"), 55000));
         await using var factory = new FullIceDatagramPathFactory(new IceDatagramPathOptions
         {
             Mode = IceMode.Full,
             BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            IceServers = new[] { stunServer, turnServer },
-            ServerReflexiveCandidateGatherer = srflxGatherer,
-            RelayCandidateAllocator = relayAllocator
+            IceServers = new[] { stunServer, turn.Options },
+            ServerReflexiveCandidateGatherer = srflxGatherer
         });
 
         IceCandidateEvent? host = await factory.ReadCandidateEventAsync();
@@ -38,8 +39,11 @@ public sealed class FullIceDatagramPathFactoryTests
         Assert.StartsWith("candidate:", srflx.Value.SignalingCandidate.Candidate, StringComparison.Ordinal);
         Assert.NotNull(relay);
         Assert.Equal(IceCandidateType.Relay, relay.Value.Candidate.CandidateType);
-        Assert.Equal(turnServer.Uri, relayAllocator.LastServerUri);
+        Assert.Equal(turn.RelayedEndPoints.Single(), relay.Value.Candidate.EndPoint);
         Assert.StartsWith("candidate:", relay.Value.SignalingCandidate.Candidate, StringComparison.Ordinal);
+
+        // The related address would reveal the host behind the relay.
+        Assert.Contains("raddr 0.0.0.0 rport 0", relay.Value.SignalingCandidate.Candidate, StringComparison.Ordinal);
         Assert.NotNull(complete);
         Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete.Value.Kind);
         Assert.False(pendingEnd.IsCompleted);
@@ -51,8 +55,8 @@ public sealed class FullIceDatagramPathFactoryTests
     [Fact]
     public async Task RelayOnlyPolicy_GathersRelayCandidateWithoutHostOrServerReflexiveCandidates()
     {
+        await using var turn = new RelayingTurnServer();
         var srflxGatherer = new FixedServerReflexiveGatherer(new IPEndPoint(IPAddress.Parse("203.0.113.10"), 50000));
-        var relayAllocator = new FixedRelayAllocator(new IPEndPoint(IPAddress.Parse("198.51.100.44"), 55000));
         await using var factory = new FullIceDatagramPathFactory(new IceDatagramPathOptions
         {
             Mode = IceMode.Full,
@@ -61,10 +65,9 @@ public sealed class FullIceDatagramPathFactoryTests
             IceServers = new[]
             {
                 new IceServerOptions { Uri = new Uri("stun:stun.example.test:3478") },
-                new IceServerOptions { Uri = new Uri("turn:turn.example.test:3478") }
+                turn.Options
             },
-            ServerReflexiveCandidateGatherer = srflxGatherer,
-            RelayCandidateAllocator = relayAllocator
+            ServerReflexiveCandidateGatherer = srflxGatherer
         });
 
         IceCandidateEvent? relay = await factory.ReadCandidateEventAsync();
@@ -75,7 +78,7 @@ public sealed class FullIceDatagramPathFactoryTests
         Assert.Equal(IceCandidateEventKind.LocalCandidateDiscovered, relay.Value.Kind);
         Assert.Equal(IceCandidateType.Relay, relay.Value.Candidate.CandidateType);
         Assert.Null(srflxGatherer.LastServerUri);
-        Assert.NotNull(relayAllocator.LastServerUri);
+        Assert.Single(turn.RelayedEndPoints);
         Assert.NotNull(complete);
         Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete.Value.Kind);
         Assert.False(pendingEnd.IsCompleted);
@@ -128,31 +131,111 @@ public sealed class FullIceDatagramPathFactoryTests
         }
     }
 
-    private sealed class FixedRelayAllocator(IPEndPoint endPoint) : IIceRelayCandidateAllocator
+    [Fact]
+    public async Task RelayOnly_TwoPeersConnectThroughTheRelayAndNeverSeeEachOthersHosts()
     {
-        public Uri? LastServerUri { get; private set; }
+        await using var turn = new RelayingTurnServer();
+        await using FullIceDatagramPathFactory offerer = RelayOnlyFactory(turn, IceRole.Controlling);
+        await using FullIceDatagramPathFactory answerer = RelayOnlyFactory(turn, IceRole.Controlled);
+        IceCandidate offererRelay = await ReadRelayCandidateAsync(offerer);
+        IceCandidate answererRelay = await ReadRelayCandidateAsync(answerer);
+        await offerer.SetRemoteCredentialsAsync(answerer.LocalCredentials);
+        await answerer.SetRemoteCredentialsAsync(offerer.LocalCredentials);
+        await offerer.AddRemoteCandidateAsync(answererRelay);
+        await answerer.AddRemoteCandidateAsync(offererRelay);
 
-        public ValueTask<IceCandidate?> AllocateAsync(
-            IceServerOptions server,
-            IPEndPoint localEndPoint,
-            CancellationToken cancellationToken = default)
+        IDatagramPath[] paths = await ConnectBothAsync(offerer, answerer).WaitAsync(TimeSpan.FromSeconds(20));
+        await using IDatagramPath offererPath = paths[0];
+        await using IDatagramPath answererPath = paths[1];
+
+        // Both sides talk to the TURN server, and the server relays between the relayed addresses.
+        Assert.Equal(turn.EndPoint, offererPath.RemoteEndPoint);
+        Assert.Equal(turn.EndPoint, answererPath.RemoteEndPoint);
+        Assert.Equal("to answerer", await ExchangeAsync(offererPath, answererPath, "to answerer"));
+        Assert.Equal("to offerer", await ExchangeAsync(answererPath, offererPath, "to offerer"));
+
+        // Every datagram either relay received came from the other relay, never from a host socket.
+        Assert.NotEmpty(turn.PeerSources);
+        Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
+    }
+
+    private static FullIceDatagramPathFactory RelayOnlyFactory(RelayingTurnServer turn, IceRole role) => new(new IceDatagramPathOptions
+    {
+        Mode = IceMode.Full,
+        BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+        GatheringPolicy = IceGatheringPolicy.RelayOnly,
+        IceServers = new[] { turn.Options },
+        Role = role
+    });
+
+    private static async Task<IceCandidate> ReadRelayCandidateAsync(FullIceDatagramPathFactory factory)
+    {
+        IceCandidateEvent? discovered = await factory.ReadCandidateEventAsync();
+        Assert.NotNull(discovered);
+        Assert.Equal(IceCandidateType.Relay, discovered.Value.Candidate.CandidateType);
+        IceCandidateEvent? complete = await factory.ReadCandidateEventAsync();
+        Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete!.Value.Kind);
+        return discovered.Value.Candidate;
+    }
+
+    /// <summary>Connects both sides; whichever finishes first keeps reading so the other's checks are answered.</summary>
+    private static async Task<IDatagramPath[]> ConnectBothAsync(FullIceDatagramPathFactory first, FullIceDatagramPathFactory second)
+    {
+        using var bothConnected = new CancellationTokenSource();
+        var serving = new List<Task>();
+        async Task<IDatagramPath> ConnectAsync(FullIceDatagramPathFactory factory)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            LastServerUri = server.Uri;
-            return new ValueTask<IceCandidate?>(new IceCandidate
+            IDatagramPath path = await factory.ConnectAsync();
+            lock (serving)
             {
-                Foundation = "relay-1",
-                ComponentId = 1,
-                Transport = "UDP",
-                Priority = 100_000,
-                EndPoint = endPoint,
-                CandidateType = IceCandidateType.Relay,
-                ExtensionAttributes = new[]
-                {
-                    new IceCandidateAttribute { Name = "raddr", Value = localEndPoint.Address.ToString() },
-                    new IceCandidateAttribute { Name = "rport", Value = localEndPoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) }
-                }
-            });
+                serving.Add(ServeAsync(path, bothConnected.Token));
+            }
+
+            return path;
         }
+
+        try
+        {
+            return await Task.WhenAll(ConnectAsync(first), ConnectAsync(second));
+        }
+        finally
+        {
+            bothConnected.Cancel();
+            Task[] servers;
+            lock (serving)
+            {
+                servers = [.. serving];
+            }
+
+            await Task.WhenAll(servers);
+        }
+    }
+
+    private static async Task ServeAsync(IDatagramPath path, CancellationToken stop)
+    {
+        byte[] buffer = new byte[2048];
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await path.ReceiveAsync(buffer, stop);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task<string> ExchangeAsync(IDatagramPath from, IDatagramPath to, string text)
+    {
+        // An SRTP-looking first byte, so the paths classify it as media rather than STUN.
+        byte[] payload = [0x80, .. Encoding.ASCII.GetBytes(text)];
+        byte[] buffer = new byte[2048];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<DatagramReceiveResult> received = to.ReceiveAsync(buffer, timeout.Token).AsTask();
+        await from.SendAsync(payload, timeout.Token);
+        DatagramReceiveResult result = await received;
+        Assert.True(result.HasDatagram);
+        return Encoding.ASCII.GetString(buffer, 1, result.BytesWritten - 1);
     }
 }
