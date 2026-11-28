@@ -236,7 +236,8 @@ public class SubAgentHandoffTests
         {
             Trigger = new TurnCountCompactionTrigger(1), Compaction = SummarySpec with { Strategy = new RemovalCompaction() }
         } }, Engine = new DetectCompactionEngine() };
-        var run = disabled ? Admit(new()).InitialRunConfig! : new AgentRunConfig();
+        // A subagent run carries an explicit compaction policy; one without automatic compaction disables it.
+        var run = disabled ? new AgentRunConfig { Compaction = new CompactionRunPolicy() } : new AgentRunConfig();
         var iteration = context.AsBeforeIteration(0, messages, new(), run);
         if (disabled) await middleware.BeforeIterationAsync(iteration, default);
         else await Assert.ThrowsAsync<CompactionDetected>(() => middleware.BeforeIterationAsync(iteration, default));

@@ -605,6 +605,8 @@ public sealed class McpAgentConfigurationTests
             : domain;
         chat.EnqueueToolCalls(("inline_echo", "invoke", input));
         chat.EnqueueTextResponse("Completed.");
+        // The background operation's terminal notification starts one more turn.
+        chat.EnqueueTextResponse("Noted.");
         var config = new AgentConfig
         {
             Mcp = new AgentMcpConfig { Servers = [new McpServerConfig

@@ -846,6 +846,8 @@ public sealed class AgentOperationTests
             () => registry.Snapshot().Single(value => value.OperationId == receipt.OperationId)
                 .ProviderStatus == AgentOperationProviderStatus.Completed,
             TimeSpan.FromSeconds(5));
+        // The terminal snapshot is published before the owner is released outside the transition lock.
+        await WaitUntilAsync(() => owner.DisposeCount > 0, TimeSpan.FromSeconds(5));
         Assert.Equal(1, owner.DisposeCount);
     }
 

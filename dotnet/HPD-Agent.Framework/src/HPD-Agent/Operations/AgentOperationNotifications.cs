@@ -283,10 +283,11 @@ internal sealed class AgentOperationNotificationDispatcher : IDisposable
         }
     }
 
+    // Queued notifications are durable; suppression decisions are live-only diagnostics.
     private async ValueTask PublishAsync(AgentEvent evt)
     {
         if (_threadEvents is not null && evt.SessionId is not null && evt.ThreadId is not null)
-            await _threadEvents.CommitAndPublishAsync(new ThreadKey(evt.SessionId, evt.ThreadId), evt).ConfigureAwait(false);
+            await _threadEvents.PublishAsync(new ThreadKey(evt.SessionId, evt.ThreadId), evt).ConfigureAwait(false);
         else
             await _events.EmitAsync(evt).ConfigureAwait(false);
     }
