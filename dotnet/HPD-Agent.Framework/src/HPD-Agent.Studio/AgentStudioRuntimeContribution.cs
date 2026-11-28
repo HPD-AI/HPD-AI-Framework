@@ -64,7 +64,6 @@ public sealed class AgentStudioRuntimeContributionFactory(
         AddCreationCommand();
         AddExperimentCommands();
         AddLifecycleCommands();
-        AddThreadActivitySubscription();
         AddEventSubscription();
 
         return StudioModuleRuntimeContribution.Create(module,
@@ -277,32 +276,6 @@ public sealed class AgentStudioRuntimeContributionFactory(
                 producers.Add(new StudioCommandPreviewProducerBinding(previewMethod, producer));
                 producers.Add(new StudioCommandExecuteProducerBinding(executeMethod, producer));
             }
-        }
-
-        void AddThreadActivitySubscription()
-        {
-            StudioNamedTypeContract agent = types.Single(value => value.TypeId == "agent.studio.resource.agent");
-            StudioNamedTypeContract position = Type("agent.studio.journal-position",
-                "{\"kind\":\"integer\",\"minimum\":\"0\",\"maximum\":\"9007199254740991\",\"wire\":\"number\"}");
-            StudioNamedTypeContract invalidationKind = Type("agent.studio.invalidation-kind",
-                "{\"kind\":\"literal\",\"value\":\"invalidation\"}");
-            StudioNamedTypeContract request = Type("agent.thread.activity.subscribe.request", Obj(
-                P("sessionId", text), P("target", agent), P("threadId", text)));
-            StudioNamedTypeContract result = Type("agent.thread.activity.invalidation", Obj(
-                P("kind", invalidationKind), P("sequenceNumber", position),
-                P("threadId", text)));
-            types.AddRange([invalidationKind, position, request, result]);
-            const string endpointId = "agent.studio.thread.activity.subscribe";
-            const string methodId = "agent.studio.subscribe.thread.activity";
-            endpoints.Add(StudioEndpointContract.Create(endpointId, 1, StudioTransportMethod.Get,
-                "/agents/studio/subscriptions/thread-activity", StudioEndpointAudience.ControlPlane,
-                StudioTransportKind.SameOriginHttp, request.TypeId, request.NodeChecksum,
-                result.TypeId, result.NodeChecksum, error.TypeId, error.NodeChecksum,
-                16_384, 16_384, TimeSpan.FromMinutes(2)));
-            methods.Add(StudioMethodBinding.Create(methodId, StudioMethodKind.InvalidationSubscribe,
-                "agents", "agent.workspace", endpointId, request.TypeId, result.TypeId));
-            producers.Add(new StudioSubscriptionProducerBinding(methodId,
-                new AgentStudioThreadActivitySubscriptionProducer(services)));
         }
 
         void AddEventSubscription()

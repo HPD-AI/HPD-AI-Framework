@@ -165,28 +165,6 @@ export interface AgentThreadDetailProjection extends AgentThreadProjection {
   readonly executions: readonly AgentExecutionProjection[];
 }
 
-export interface AgentTranscriptMessageProjection {
-  readonly id: string;
-  readonly role: string;
-  readonly authorName: string;
-  readonly createdAt: string;
-  readonly text: string;
-  readonly contentCount: number;
-}
-
-export interface AgentActivityEventProjection {
-  readonly id: string;
-  readonly type: string;
-  readonly kind: string;
-  readonly channel: string;
-  readonly sequenceNumber: number;
-  readonly occurredAt: string;
-  readonly threadExecutionId: string;
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly parentSpanId: string;
-}
-
 export interface AgentPendingRequestProjection {
   readonly kind: string;
   readonly eventType: string;
@@ -221,19 +199,6 @@ export interface AgentPendingRequestProjection {
       readonly description: string;
     }[];
   }[];
-}
-
-export interface AgentThreadActivityProjection {
-  readonly agentId: string;
-  readonly sessionId: string;
-  readonly threadId: string;
-  readonly sequenceNumber: number;
-  readonly lastActivity: string;
-  readonly messages: readonly AgentTranscriptMessageProjection[];
-  readonly events: readonly AgentActivityEventProjection[];
-  readonly pendingRequests: readonly AgentPendingRequestProjection[];
-  readonly activeExecutionId: string | null;
-  readonly pendingRequestCount: number;
 }
 
 export interface AgentTraceSpanProjection {
@@ -508,26 +473,6 @@ export function readThreadDetail(value: unknown): AgentThreadDetailProjection | 
   };
 }
 
-export function readThreadActivity(value: unknown): AgentThreadActivityProjection | null {
-  const item = record(value);
-  const agentId = text(item?.agentId);
-  const sessionId = text(item?.sessionId);
-  const threadId = text(item?.threadId);
-  if (!item || !agentId || !sessionId || !threadId) return null;
-  return {
-    agentId,
-    sessionId,
-    threadId,
-    sequenceNumber: count(item.sequenceNumber),
-    lastActivity: text(item.lastActivity),
-    messages: list(item.messages).flatMap(readTranscriptMessage),
-    events: list(item.events).flatMap(readActivityEvent),
-    pendingRequests: list(item.pendingRequests).flatMap(readPendingRequest),
-    activeExecutionId: text(item.activeExecutionId) || null,
-    pendingRequestCount: count(item.pendingRequestCount)
-  };
-}
-
 export function readExecution(value: unknown): AgentExecutionProjection[] {
   const item = record(value);
   if (!item) return [];
@@ -651,87 +596,6 @@ export function readEventPayload(value: unknown): AgentEventPayloadProjection | 
     redacted: item.redacted === true,
     payload: text(item.payload) || null
   };
-}
-
-function readTranscriptMessage(value: unknown): AgentTranscriptMessageProjection[] {
-  const item = record(value);
-  const id = text(item?.id);
-  if (!item || !id) return [];
-  return [{
-    id,
-    role: text(item.role) || 'unknown',
-    authorName: text(item.authorName),
-    createdAt: text(item.createdAt),
-    text: text(item.text),
-    contentCount: count(item.contentCount)
-  }];
-}
-
-function readActivityEvent(value: unknown): AgentActivityEventProjection[] {
-  const item = record(value);
-  const id = text(item?.id);
-  if (!item || !id) return [];
-  return [{
-    id,
-    type: text(item.type) || 'Event',
-    kind: text(item.kind),
-    channel: text(item.channel),
-    sequenceNumber: count(item.sequenceNumber),
-    occurredAt: text(item.occurredAt),
-    threadExecutionId: text(item.threadExecutionId),
-    traceId: text(item.traceId),
-    spanId: text(item.spanId),
-    parentSpanId: text(item.parentSpanId)
-  }];
-}
-
-function readPendingRequest(value: unknown): AgentPendingRequestProjection[] {
-  const item = record(value);
-  const kind = text(item?.kind);
-  const requestId = text(item?.requestId);
-  if (!item || !kind || !requestId) return [];
-  return [{
-    kind,
-    eventType: text(item.eventType),
-    requestId,
-    sourceName: text(item.sourceName),
-    functionName: text(item.functionName),
-    action: text(item.action),
-    authority: text(item.authority),
-    reason: text(item.reason),
-    risk: text(item.risk),
-    resource: text(item.resource),
-    currentIteration: count(item.currentIteration),
-    maxIterations: count(item.maxIterations),
-    toolName: text(item.toolName),
-    callId: text(item.callId),
-    description: text(item.description),
-    argumentsJson: text(item.argumentsJson),
-    choices: list(item.choices).flatMap(entry => {
-      const choice = record(entry);
-      const id = text(choice?.id);
-      return id ? [{ id, label: text(choice?.label) || id, kind: text(choice?.kind) }] : [];
-    }),
-    questions: list(item.questions).flatMap(entry => {
-      const question = record(entry);
-      const id = text(question?.id);
-      if (!question || !id) return [];
-      return [{
-        id,
-        text: text(question.text),
-        header: text(question.header),
-        multiple: question.multiple === true,
-        recommendedOptionId: text(question.recommendedOptionId),
-        options: list(question.options).flatMap(optionValue => {
-          const option = record(optionValue);
-          const optionId = text(option?.id);
-          return optionId
-            ? [{ id: optionId, label: text(option?.label) || optionId, description: text(option?.description) }]
-            : [];
-        })
-      }];
-    })
-  }];
 }
 
 function readSpan(value: unknown): AgentTraceSpanProjection[] {

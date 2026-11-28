@@ -43,8 +43,6 @@ const componentAbiChecksum = studioSha256("9b256fa00bf2b97c3d4ee8c50a89cb476c6ff
 const operations: readonly StudioOperation[] = Object.freeze([
   operation("agent.get", "agents/{agentId}"),
   operation("agent.list", "agents"),
-  operation("agent.sessions.list", "agents/{agentId}/sessions"),
-  operation("agent.thread.activity", "agents/{agentId}/sessions/{sessionId}/threads/{threadId}/activity"),
   operation("event.get", "events/{eventId}"),
   operation("events.list", "events"),
   operation("execution.get", "sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),
@@ -199,12 +197,6 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
       principalGeneration: context.principalGeneration.toString(),
       listAgents: (signal?: AbortSignal) => read("agent.list", "agents", signal),
       getAgent: (agentId: string, signal?: AbortSignal) => read("agent.get", `agents/${encodeURIComponent(agentId)}`, signal),
-      listAgentSessions: (agentId: string, signal?: AbortSignal) =>
-        read("agent.sessions.list", `agents/${encodeURIComponent(agentId)}/sessions`, signal),
-      getThreadActivity: (agentId: string, sessionId: string, threadId: string, signal?: AbortSignal) =>
-        read("agent.thread.activity",
-          `agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/activity`,
-          signal),
       listSessions: (signal?: AbortSignal) => read("session.list", "sessions", signal),
       getSession: (sessionId: string, signal?: AbortSignal) => read("session.get", `sessions/${encodeURIComponent(sessionId)}`, signal),
       listThreads: (sessionId: string, signal?: AbortSignal) => read("thread.list", `sessions/${encodeURIComponent(sessionId)}/threads`, signal),
@@ -273,10 +265,6 @@ export async function activateStudioModule(context: StudioModuleActivationContex
     agentClient,
     applicationId: context.applicationId,
     principalGeneration: binding.client.principalGeneration,
-    subscribeThreadActivity(target: unknown, sessionId: string, threadId: string, signal?: AbortSignal) {
-      return realtime.subscribe("agent.studio.subscribe.thread.activity",
-        Object.freeze({ target, sessionId, threadId }), signal);
-    },
     subscribeEvents(signal?: AbortSignal) {
       return realtime.subscribe("agent.studio.subscribe.events", Object.freeze({}), signal);
     }
@@ -330,7 +318,7 @@ function previewOperation(operationId: string, relativePathTemplate: string): St
 
 function isAgentClient(value: object): value is AgentStudioClient {
   const candidate = value as Record<string, unknown>;
-  return ["listAgents", "getAgent", "listAgentSessions", "getThreadActivity", "listSessions", "getSession", "listThreads", "getThread", "listExecutions",
+  return ["listAgents", "getAgent", "listSessions", "getSession", "listThreads", "getThread", "listExecutions",
     "getExecution", "getFunction", "getFunctionAction", "listHarnesses", "getHarness", "observabilitySummary",
     "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
     .every(name => typeof candidate[name] === "function");

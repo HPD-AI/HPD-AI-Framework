@@ -41,8 +41,6 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
     [
         Operation("agent.get", "agents/{agentId}"),
         Operation("agent.list", "agents"),
-        Operation("agent.sessions.list", "agents/{agentId}/sessions"),
-        Operation("agent.thread.activity", "agents/{agentId}/sessions/{sessionId}/threads/{threadId}/activity"),
         Operation("event.get", "events/{eventId}"),
         Operation("events.list", "events"),
         Operation("execution.get", "sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),

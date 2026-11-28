@@ -58,13 +58,12 @@ public sealed class AgentStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(35, runtime.Producers.Length);
+        Assert.Equal(34, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);
-        Assert.Contains(runtime.Methods, value =>
-            value.RegisteredMethodId == "agent.studio.subscribe.thread.activity" &&
-            value.Kind == StudioMethodKind.InvalidationSubscribe);
+        Assert.DoesNotContain(runtime.Methods, value =>
+            value.RegisteredMethodId == "agent.studio.subscribe.thread.activity");
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.subscribe.events" &&
             value.Kind == StudioMethodKind.InvalidationSubscribe);

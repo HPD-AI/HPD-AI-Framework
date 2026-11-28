@@ -4,8 +4,6 @@ export interface AgentStudioClient {
   readonly principalGeneration: string;
   listAgents(signal?: AbortSignal): Promise<unknown>;
   getAgent(agentId: string, signal?: AbortSignal): Promise<unknown>;
-  listAgentSessions(agentId: string, signal?: AbortSignal): Promise<unknown>;
-  getThreadActivity(agentId: string, sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
   listSessions(signal?: AbortSignal): Promise<unknown>;
   getSession(sessionId: string, signal?: AbortSignal): Promise<unknown>;
   listThreads(sessionId: string, signal?: AbortSignal): Promise<unknown>;
@@ -33,12 +31,6 @@ export interface AgentStudioRuntimeContext {
   readonly agentClient: AgentClient | null;
   readonly applicationId: string;
   readonly principalGeneration: string;
-  subscribeThreadActivity(
-    target: unknown,
-    sessionId: string,
-    threadId: string,
-    signal?: AbortSignal
-  ): AsyncIterable<unknown>;
   subscribeEvents(signal?: AbortSignal): AsyncIterable<unknown>;
 }
 
