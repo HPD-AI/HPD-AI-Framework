@@ -291,6 +291,8 @@ public sealed class DtlsSrtpKeyingTests
     {
         public AudioFormat OutputFormat { get; } = outputFormat;
 
+        public AudioDecoderCapabilities Capabilities => AudioDecoderCapabilities.None;
+
         public AudioCodecStatus Decode(in AudioDecodeInputView input, IAudioFrameViewSink sink)
         {
             Span<byte> pcm = stackalloc byte[320];

@@ -14,6 +14,7 @@
     <Project Path="src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj" />
     <Project Path="src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj" />
     <Project Path="src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj" />
+    <Project Path="src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj" />
     <Project Path="src/HPD-Audio.Calls/HPD-Audio.Calls.csproj" />
     <Project Path="src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
@@ -52,6 +53,7 @@
   <Folder Name="/Tests/Audio/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Tests.Allocation/HPD.Audio.Codecs.Tests.Allocation.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Opus.Tests/HPD.Audio.Codecs.Opus.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Resampling.Tests/HPD.Audio.Resampling.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Pump.Tests.Allocation/HPD.Audio.Pump.Tests.Allocation.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Rtp.Tests.Pipeline/HPD.Audio.Rtp.Tests.Pipeline.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Calls.Tests/HPD.Audio.Calls.Tests.csproj" />

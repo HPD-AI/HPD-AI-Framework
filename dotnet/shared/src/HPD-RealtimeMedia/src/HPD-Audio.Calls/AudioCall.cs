@@ -103,7 +103,7 @@ public abstract record AudioCallOptions
 {
     /// <summary>
     /// Gets a sink that receives decoded inbound frames directly, with no copy and no queue, on the
-    /// receive loop; frames are valid only during the call. When set, <see cref="AudioCall.InboundAudio"/> is null.
+    /// call's media loop; frames are valid only during the call. When set, <see cref="AudioCall.InboundAudio"/> is null.
     /// </summary>
     public IAudioFrameViewSink? InboundAudioSink { get; init; }
 
@@ -125,11 +125,16 @@ public abstract record AudioCallOptions
 /// <see cref="ReadStateChangesAsync"/> can be read by any number of readers at once; each starts at
 /// the current state and ends after <see cref="AudioCallState.Closed"/>.
 /// </para>
+/// <para>
+/// <see cref="ReadDtmfAsync"/> delivers the DTMF digits the peer presses, to any number of readers.
+/// <see cref="SendDtmfAsync"/> sends digits when the call kind can (<see cref="CanSendDtmf"/>).
+/// </para>
 /// </remarks>
 public abstract class AudioCall : IAsyncDisposable
 {
     private readonly object gate = new();
     private readonly List<Channel<AudioCallState>> subscribers = [];
+    private readonly List<Channel<DtmfEvent>> dtmfSubscribers = [];
     private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private AudioCallState current = AudioCallState.New;
@@ -139,6 +144,11 @@ public abstract class AudioCall : IAsyncDisposable
     private IAudioFrameViewSink? inboundSink;
     private OutboundProxy? outbound;
     private Task? closing;
+
+    private const int DtmfReaderCapacity = 64;
+    private static readonly TimeSpan DefaultDtmfToneDuration = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MinDtmfToneDuration = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan MaxDtmfToneDuration = TimeSpan.FromSeconds(5);
 
     /// <summary>Initializes the call.</summary>
     protected AudioCall(string id, AudioCallOptions options)
@@ -198,6 +208,9 @@ public abstract class AudioCall : IAsyncDisposable
     /// <summary>Gets the media counters.</summary>
     public abstract AudioCallStatistics Statistics { get; }
 
+    /// <summary>Gets a value indicating whether <see cref="SendDtmfAsync"/> can send digits on this call.</summary>
+    public virtual bool CanSendDtmf => false;
+
     /// <summary>Gets the options the call was created with.</summary>
     protected AudioCallOptions Options { get; }
 
@@ -251,6 +264,102 @@ public abstract class AudioCall : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Reads the DTMF digits received from the peer, from the moment of the call on, until the call
+    /// closes. Any number of readers may read at once; each sees every digit received while it reads.
+    /// </summary>
+    /// <remarks>
+    /// Digits received before the call are not replayed. Each reader holds up to 64 unread digits;
+    /// beyond that its oldest unread digit is dropped. A reader that starts after the call closed ends
+    /// at once.
+    /// </remarks>
+    public async IAsyncEnumerable<DtmfEvent> ReadDtmfAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        Channel<DtmfEvent> channel = Channel.CreateBounded<DtmfEvent>(new BoundedChannelOptions(DtmfReaderCapacity)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true
+        });
+        lock (gate)
+        {
+            if (current == AudioCallState.Closed)
+            {
+                channel.Writer.TryComplete();
+            }
+            else
+            {
+                dtmfSubscribers.Add(channel);
+            }
+        }
+
+        try
+        {
+            await foreach (DtmfEvent dtmf in channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                yield return dtmf;
+            }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                dtmfSubscribers.Remove(channel);
+            }
+        }
+    }
+
+    /// <summary>Sends DTMF digits to the peer, one tone per digit, in order.</summary>
+    /// <param name="digits">The keypad characters to send: <c>0</c>-<c>9</c>, <c>*</c>, <c>#</c>, or <c>A</c>-<c>D</c> in either case.</param>
+    /// <param name="toneDuration">How long each tone lasts, from 40 ms to 5 s; 100 ms when null.</param>
+    /// <param name="cancellationToken">Stops sending the remaining digits.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="digits"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="digits"/> is empty or holds a character that is not a keypad character.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="toneDuration"/> is shorter than 40 ms or longer than 5 s.</exception>
+    /// <exception cref="NotSupportedException">The call kind cannot send DTMF (<see cref="CanSendDtmf"/> is false).</exception>
+    /// <exception cref="AudioCallException">The call is not connected; the reason is <see cref="AudioCallFailure.InvalidState"/>.</exception>
+    public ValueTask SendDtmfAsync(string digits, TimeSpan? toneDuration = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(digits);
+        if (digits.Length == 0)
+        {
+            throw new ArgumentException("At least one DTMF digit is required.", nameof(digits));
+        }
+
+        var parsed = new DtmfDigit[digits.Length];
+        for (int i = 0; i < digits.Length; i++)
+        {
+            if (!DtmfDigits.TryParse(digits[i], out parsed[i]))
+            {
+                throw new ArgumentException($"'{digits[i]}' at index {i} is not a DTMF digit; use 0-9, *, #, or A-D.", nameof(digits));
+            }
+        }
+
+        TimeSpan tone = toneDuration ?? DefaultDtmfToneDuration;
+        if (tone < MinDtmfToneDuration || tone > MaxDtmfToneDuration)
+        {
+            throw new ArgumentOutOfRangeException(nameof(toneDuration), tone, "A DTMF tone lasts from 40 ms to 5 s.");
+        }
+
+        if (!CanSendDtmf)
+        {
+            throw new NotSupportedException("This call cannot send DTMF.");
+        }
+
+        if (State != AudioCallState.Connected)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "DTMF can be sent only while the call is connected.");
+        }
+
+        return SendDtmfCoreAsync(parsed, tone, cancellationToken);
+    }
+
+    /// <summary>
+    /// Drops the outbound audio written but not yet sent, such as speech the listener interrupted.
+    /// Completes at once when the call does not send or its outbound path keeps no queue.
+    /// </summary>
+    public ValueTask ClearOutboundAudioAsync(CancellationToken cancellationToken = default) =>
+        outbound?.ClearAsync(cancellationToken) ?? ValueTask.CompletedTask;
 
     /// <summary>Waits until the call has connected, or throws an <see cref="AudioCallException"/> saying why it could not.</summary>
     public Task WaitForConnectedAsync(CancellationToken cancellationToken = default) =>
@@ -332,6 +441,7 @@ public abstract class AudioCall : IAsyncDisposable
     protected void Transition(AudioCallState next)
     {
         Channel<AudioCallState>[] targets;
+        Channel<DtmfEvent>[] dtmfTargets = [];
         lock (gate)
         {
             if (current == next || current is AudioCallState.Closed ||
@@ -345,7 +455,14 @@ public abstract class AudioCall : IAsyncDisposable
             if (next == AudioCallState.Closed)
             {
                 subscribers.Clear();
+                dtmfTargets = [.. dtmfSubscribers];
+                dtmfSubscribers.Clear();
             }
+        }
+
+        foreach (Channel<DtmfEvent> target in dtmfTargets)
+        {
+            target.Writer.TryComplete();
         }
 
         foreach (Channel<AudioCallState> target in targets)
@@ -362,6 +479,32 @@ public abstract class AudioCall : IAsyncDisposable
             ended.TrySetResult();
         }
     }
+
+    /// <summary>
+    /// Delivers a received DTMF digit to every <see cref="ReadDtmfAsync"/> reader. Does nothing once
+    /// the call has closed.
+    /// </summary>
+    protected void PublishDtmf(in DtmfEvent dtmf)
+    {
+        lock (gate)
+        {
+            foreach (Channel<DtmfEvent> subscriber in dtmfSubscribers)
+            {
+                subscriber.Writer.TryWrite(dtmf);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends validated DTMF digits. <see cref="SendDtmfAsync"/> calls it only while the call is
+    /// connected and <see cref="CanSendDtmf"/> is true. Call kinds that override
+    /// <see cref="CanSendDtmf"/> override this; the default throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    /// <param name="digits">The digits, in order; at least one.</param>
+    /// <param name="toneDuration">How long each tone lasts, from 40 ms to 5 s.</param>
+    /// <param name="cancellationToken">Stops sending the remaining digits.</param>
+    protected virtual ValueTask SendDtmfCoreAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This call cannot send DTMF.");
 
     /// <summary>Throws <see cref="ObjectDisposedException"/> once the call is ending.</summary>
     protected void ThrowIfClosing() => ObjectDisposedException.ThrowIf(IsClosing, this);
@@ -403,12 +546,16 @@ public abstract class AudioCall : IAsyncDisposable
             Format = frame.Format,
             SamplesPerChannel = frame.SamplesPerChannel,
             RecoveryKind = frame.RecoveryKind,
+            Flags = frame.Flags,
             ObservedAt = DateTimeOffset.UtcNow
         });
     }
 
-    /// <summary>The call's outbound sink: frames go to the attached sink once connected and are dropped before.</summary>
-    private sealed class OutboundProxy(AudioFormat format) : IAudioSink
+    /// <summary>
+    /// The call's outbound sink: frames go to the attached sink once connected and are dropped before.
+    /// Queue reporting, clearing, and backpressure come from the attached sink.
+    /// </summary>
+    private sealed class OutboundProxy(AudioFormat format) : IClearableAudioSink
     {
         private IAudioSink? target;
         private volatile bool completed;
@@ -417,6 +564,8 @@ public abstract class AudioCall : IAsyncDisposable
         public AudioFormat? PreferredFormat => format;
 
         public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
+
+        public TimeSpan QueuedDuration => Volatile.Read(ref target) is IClearableAudioSink clearable ? clearable.QueuedDuration : TimeSpan.Zero;
 
         public void Attach(IAudioSink? sink) => Volatile.Write(ref target, sink);
 
@@ -434,15 +583,21 @@ public abstract class AudioCall : IAsyncDisposable
         public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!TryWrite(frame))
+            if (completed || disposed)
             {
-                throw new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size, and that the call is still running.");
+                throw new InvalidOperationException("The outbound audio cannot be written because the call has ended.");
             }
 
-            return ValueTask.CompletedTask;
+            // Before the call connects the frame is dropped; after, the attached sink applies backpressure.
+            return Volatile.Read(ref target) is { } sink ? sink.WriteAsync(frame, cancellationToken) : ValueTask.CompletedTask;
         }
 
-        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask ClearAsync(CancellationToken cancellationToken = default) =>
+            Volatile.Read(ref target) is IClearableAudioSink clearable ? clearable.ClearAsync(cancellationToken) : ValueTask.CompletedTask;
+
+        // Waits until the attached sink has sent what it queued; before connect nothing is queued.
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default) =>
+            Volatile.Read(ref target) is { } sink ? sink.FlushAsync(cancellationToken) : ValueTask.CompletedTask;
 
         public ValueTask CompleteAsync(CancellationToken cancellationToken = default)
         {

@@ -48,9 +48,6 @@ public interface IProtectedRtpPacketSink
 }
 
 /// <summary>
-/// Moves one outbound PCM frame through realtime encode, RTP write, in-place SRTP protect, and protected packet output.
-/// </summary>
-/// <summary>
 /// What an RTCP Sender Report needs from the sending side (RFC 3550 section 6.4.1).
 /// </summary>
 public readonly struct RtpSenderStatistics
@@ -71,6 +68,9 @@ public readonly struct RtpSenderStatistics
     public required int ClockRate { get; init; }
 }
 
+/// <summary>
+/// Moves one outbound PCM frame through realtime encode, RTP write, in-place SRTP protect, and protected packet output.
+/// </summary>
 public sealed class RtpAudioOutboundPump
 {
     private readonly IRealtimeAudioEncoder encoder;
@@ -187,6 +187,83 @@ public sealed class RtpAudioOutboundPump
         return encodedSink.Status;
     }
 
+    /// <summary>Gets the RTP clock rate of the sending payload type, or 0 when the map does not carry it.</summary>
+    internal int ClockRate =>
+        payloadType <= 127 && formatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding)
+            ? binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate
+            : 0;
+
+    /// <summary>
+    /// Encodes one PCM frame and hands each encoded access unit to <paramref name="encoded"/> without
+    /// packetizing it; <see cref="WritePayload"/> sends them later.
+    /// </summary>
+    internal RtpAudioOutboundStatus Encode(in AudioFrameView frame, IEncodedAudioFrameViewSink encoded)
+    {
+        if (formatMap.Version != formatMapVersion)
+        {
+            return RtpAudioOutboundStatus.FormatMapChanged;
+        }
+
+        if (payloadType > 127 ||
+            !formatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
+            !FormatsMatch(encoder.OutputFormat, binding.EncodedFormat))
+        {
+            return RtpAudioOutboundStatus.UnsupportedFormat;
+        }
+
+        if (!FormatsMatch(frame.Format, encoder.InputFormat) || frame.Data.IsEmpty || frame.SamplesPerChannel <= 0)
+        {
+            return RtpAudioOutboundStatus.InvalidFrame;
+        }
+
+        AudioCodecStatus encodeStatus = encoder.Encode(frame, encoded);
+        return encodeStatus switch
+        {
+            AudioCodecStatus.Success => RtpAudioOutboundStatus.Success,
+            AudioCodecStatus.SinkBackpressure => RtpAudioOutboundStatus.SinkBackpressure,
+            AudioCodecStatus.InvalidInput or AudioCodecStatus.UnsupportedFormat => RtpAudioOutboundStatus.InvalidFrame,
+            _ => RtpAudioOutboundStatus.EncodeFailed
+        };
+    }
+
+    /// <summary>
+    /// Packetizes, protects, and writes one encoded access unit with the next sequence number.
+    /// </summary>
+    /// <param name="payload">The encoded access unit.</param>
+    /// <param name="durationUnits">Its duration in RTP timestamp units; the timestamp after it advances by this much.</param>
+    /// <param name="marker">The RTP marker bit: true on the first packet of a talkspurt (RFC 3551 section 4.1).</param>
+    /// <param name="timestampJump">RTP timestamp units of silence to skip before this packet.</param>
+    /// <param name="packetScratch">Where the packet is built and protected.</param>
+    internal RtpAudioOutboundStatus WritePayload(
+        ReadOnlySpan<byte> payload,
+        uint durationUnits,
+        bool marker,
+        uint timestampJump,
+        Span<byte> packetScratch)
+    {
+        if (formatMap.Version != formatMapVersion)
+        {
+            return RtpAudioOutboundStatus.FormatMapChanged;
+        }
+
+        if (payloadType > 127 || !formatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding))
+        {
+            return RtpAudioOutboundStatus.UnsupportedFormat;
+        }
+
+        if (durationUnits == 0)
+        {
+            return RtpAudioOutboundStatus.InvalidFrame;
+        }
+
+        uint timestamp = unchecked(nextTimestamp + timestampJump);
+        return WritePacket(payload, nextSequenceNumber, timestamp, durationUnits, marker, packetScratch, binding);
+    }
+
+    /// <summary>Converts an access unit's duration to RTP timestamp units at the sending clock rate.</summary>
+    internal static bool TryGetTimestampUnits(TimeSpan duration, in EncodedAudioFormat format, out uint timestampUnits) =>
+        TryConvertDurationToTimestampUnits(duration, format, out timestampUnits);
+
     private RtpAudioOutboundStatus WriteEncodedFrame(in EncodedAudioFrameView frame, Memory<byte> packetScratch, in RtpAudioFormatBinding binding)
     {
         if (!FormatsMatch(frame.Format, binding.EncodedFormat))
@@ -207,20 +284,33 @@ public sealed class RtpAudioOutboundPump
 
         ushort sequenceNumber = frame.RtpSequenceNumber ?? nextSequenceNumber;
         uint timestamp = frame.RtpTimestamp ?? nextTimestamp;
+        return WritePacket(frame.Data, sequenceNumber, timestamp, timestampUnits, marker: false, packetScratch.Span, binding);
+    }
+
+    private RtpAudioOutboundStatus WritePacket(
+        ReadOnlySpan<byte> payload,
+        ushort sequenceNumber,
+        uint timestamp,
+        uint timestampUnits,
+        bool marker,
+        Span<byte> packetScratch,
+        in RtpAudioFormatBinding binding)
+    {
         var header = new RtpHeader
         {
             PayloadType = payloadType,
             SequenceNumber = sequenceNumber,
             Timestamp = timestamp,
-            Ssrc = ssrc
+            Ssrc = ssrc,
+            Marker = marker
         };
 
         RtpPacketStatus writeStatus = RtpPacketWriter.TryWrite(
             header,
             ReadOnlySpan<uint>.Empty,
-            frame.Data,
+            payload,
             ReadOnlySpan<byte>.Empty,
-            packetScratch.Span,
+            packetScratch,
             out int rtpLength);
         if (writeStatus == RtpPacketStatus.DestinationTooSmall)
         {
@@ -232,7 +322,7 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.InvalidFrame;
         }
 
-        PacketProtectionStatus protectStatus = rtpProtector.Protect(packetScratch.Span, rtpLength, out int protectedLength);
+        PacketProtectionStatus protectStatus = rtpProtector.Protect(packetScratch, rtpLength, out int protectedLength);
         if (protectStatus == PacketProtectionStatus.DestinationTooSmall)
         {
             return RtpAudioOutboundStatus.DestinationTooSmall;
@@ -243,7 +333,7 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.PacketProtectionFailed;
         }
 
-        if (!sink.TryWrite(packetScratch.Span[..protectedLength]))
+        if (!sink.TryWrite(packetScratch[..protectedLength]))
         {
             return RtpAudioOutboundStatus.SinkBackpressure;
         }
@@ -253,7 +343,7 @@ public sealed class RtpAudioOutboundPump
         unchecked
         {
             packetCount++;
-            octetCount += (uint)frame.Data.Length;
+            octetCount += (uint)payload.Length;
         }
 
         lastTimestamp = timestamp;

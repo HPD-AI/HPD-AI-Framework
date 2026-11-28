@@ -9,6 +9,7 @@ using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
+using HPD.Audio.Resampling;
 using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
@@ -66,6 +67,9 @@ SmokeLibOpus();
 SmokeRtpAudioPumps();
 SmokeDtlsSrtpRtpAudioSessions();
 SmokePlainRtpAudioSessions();
+SmokeL16RtpAudioSessions();
+SmokeJitterBufferAndPacingRtpAudioSessions();
+SmokeResampler();
 SmokeWebRtcAudioCall();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
@@ -988,12 +992,127 @@ static void SmokePlainRtpAudioSessions()
     }
 }
 
-static void RunRtpAudioSessionPair(IDatagramPath leftPath, IRtpKeying leftKeying, IDatagramPath rightPath, IRtpKeying rightKeying, string label)
+static void SmokeL16RtpAudioSessions()
+{
+    // L16 over plain RTP: 16 kHz mono on payload type 96, and 48 kHz stereo split into four packets per frame.
+    foreach (RtpAudioCodec codec in new[] { RtpAudioCodec.L16(16000), RtpAudioCodec.L16(48000, 2) })
+    {
+        (IDatagramPath left, IDatagramPath right) = SmokeInMemoryDatagramPath.CreatePair();
+        RunRtpAudioSessionPair(left, RtpKeying.None, right, RtpKeying.None, $"L16/{codec.RtpMap.ClockRate}", codec);
+    }
+}
+
+static void SmokeJitterBufferAndPacingRtpAudioSessions()
+{
+    // A plain-RTP pair with the jitter buffer and pacing on: a 200 ms burst is paced out, played
+    // through the jitter buffer, and a cleared queue stops sending.
+    (IDatagramPath leftPath, IDatagramPath rightPath) = SmokeInMemoryDatagramPath.CreatePair();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    RtpAudioCodec codec = RtpAudioCodec.Pcmu();
+    RtpAudioMediaMap map = CreateSmokeMediaMap(codec);
+    RtpAudioSessionOptions Options(IDatagramPath path) => new()
+    {
+        Path = path,
+        Keying = RtpKeying.None,
+        MediaMap = map,
+        Codecs = RtpAudioCodec.Combine([codec]),
+        RtcpInterval = TimeSpan.FromMilliseconds(200),
+        JitterBuffer = new RtpJitterBufferOptions(),
+        Pacing = new RtpPacingOptions()
+    };
+
+    Task<RtpAudioSession> leftStart = RtpAudioSession.StartAsync(Options(leftPath), timeout.Token).AsTask();
+    Task<RtpAudioSession> rightStart = RtpAudioSession.StartAsync(Options(rightPath), timeout.Token).AsTask();
+    RtpAudioSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
+    try
+    {
+        IClearableAudioSink outbound = sessions[0].OutboundAudio!;
+        AudioFormat format = outbound.PreferredFormat!.Value;
+        var frame = new AudioFrame { Data = new byte[320], Format = format, SamplesPerChannel = 160 };
+        for (int i = 0; i < 10; i++)
+        {
+            Require(outbound.TryWrite(frame), "The paced session refused a frame of a 200 ms burst.");
+        }
+
+        Require(outbound.QueuedDuration > TimeSpan.Zero, "The paced session sent a burst without queueing it.");
+        outbound.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(outbound.QueuedDuration == TimeSpan.Zero, "Flushing the paced session left frames queued.");
+
+        AudioReadResult read = sessions[1].InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(read.HasFrame && read.Frame.SamplesPerChannel == 160, "The jitter buffer did not play a 20 ms frame.");
+        while (sessions[1].JitterBufferStatistics!.Value.PlayedPackets < 10)
+        {
+            Require(!timeout.IsCancellationRequested, "The jitter buffer did not play the paced packets.");
+            Thread.Sleep(10);
+        }
+
+        Require(sessions[1].ReceivedRtpPackets == 10 && sessions[1].DroppedRtpPackets == 0, "The jitter buffer session miscounted the paced packets.");
+
+        for (int i = 0; i < 10; i++)
+        {
+            outbound.TryWrite(frame);
+        }
+
+        outbound.ClearAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(outbound.QueuedDuration == TimeSpan.Zero, "Clearing the paced session left frames queued.");
+    }
+    finally
+    {
+        sessions[0].DisposeAsync().AsTask().GetAwaiter().GetResult();
+        sessions[1].DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+static void SmokeResampler()
+{
+    // A 1 kHz tone 8 kHz -> 48 kHz -> 8 kHz in 20 ms frames keeps its level within 0.1 dB.
+    short[] tone = new short[8000];
+    for (int i = 0; i < tone.Length; i++)
+    {
+        tone[i] = (short)Math.Round(16000 * Math.Sin(2 * Math.PI * 1000 * i / 8000));
+    }
+
+    var up = new AudioResampler(8000, 48000, 1);
+    var down = new AudioResampler(48000, 8000, 1);
+    short[] wide = new short[up.GetMaxOutputLength(160)];
+    short[] narrow = new short[down.GetMaxOutputLength(960)];
+    var result = new List<short>(8000);
+    for (int offset = 0; offset < tone.Length; offset += 160)
+    {
+        int widened = up.Process(tone.AsSpan(offset, 160), wide);
+        Require(widened == 960, "The resampler did not turn 20 ms at 8 kHz into 20 ms at 48 kHz.");
+        int narrowed = down.Process(wide.AsSpan(0, widened), narrow);
+        Require(narrowed == 160, "The resampler did not turn 20 ms at 48 kHz into 20 ms at 8 kHz.");
+        result.AddRange(narrow.AsSpan(0, narrowed).ToArray());
+    }
+
+    double gain = 20 * Math.Log10(SmokeRms(result.ToArray().AsSpan(800, 6400)) / SmokeRms(tone.AsSpan(800, 6400)));
+    Require(Math.Abs(gain) <= 0.1, $"The resampler round trip changed the level by {gain:F3} dB.");
+
+    var target = new SmokeCountingViewSink();
+    var viewSink = new ResamplingFrameViewSink(target, 16000, AudioResamplerQuality.LowLatency);
+    var format = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
+    Require(viewSink.TryWrite(new AudioFrameView(new byte[320], format, 160)) && target.LastSamples == 320, "The resampling view sink did not resample a frame.");
+}
+
+static double SmokeRms(ReadOnlySpan<short> samples)
+{
+    double sum = 0;
+    foreach (short sample in samples)
+    {
+        sum += (double)sample * sample;
+    }
+
+    return Math.Sqrt(sum / samples.Length);
+}
+
+static void RunRtpAudioSessionPair(IDatagramPath leftPath, IRtpKeying leftKeying, IDatagramPath rightPath, IRtpKeying rightKeying, string label, RtpAudioCodec? codec = null)
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    RtpAudioMediaMap map = CreateSmokePcmuMediaMap();
-    Task<RtpAudioSession> leftStart = RtpAudioSession.StartAsync(SmokeSessionOptions(leftPath, leftKeying, map), timeout.Token).AsTask();
-    Task<RtpAudioSession> rightStart = RtpAudioSession.StartAsync(SmokeSessionOptions(rightPath, rightKeying, map), timeout.Token).AsTask();
+    RtpAudioCodec resolved = codec ?? RtpAudioCodec.Pcmu();
+    RtpAudioMediaMap map = CreateSmokeMediaMap(resolved);
+    Task<RtpAudioSession> leftStart = RtpAudioSession.StartAsync(SmokeSessionOptions(leftPath, leftKeying, map, resolved), timeout.Token).AsTask();
+    Task<RtpAudioSession> rightStart = RtpAudioSession.StartAsync(SmokeSessionOptions(rightPath, rightKeying, map, resolved), timeout.Token).AsTask();
     RtpAudioSession[] sessions = Task.WhenAll(leftStart, rightStart).GetAwaiter().GetResult();
     try
     {
@@ -1028,27 +1147,29 @@ static bool CarriesAudio(IAudioSink outbound, IAudioSource inbound, Cancellation
     return received.HasFrame && received.Frame.Format.SampleRate == format.SampleRate;
 }
 
-static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying keying, RtpAudioMediaMap map) => new()
+static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying keying, RtpAudioMediaMap map, RtpAudioCodec? codec = null) => new()
 {
     Path = path,
     Keying = keying,
     MediaMap = map,
-    Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
+    Codecs = RtpAudioCodec.Combine([codec ?? RtpAudioCodec.Pcmu()]),
     RtcpInterval = TimeSpan.FromMilliseconds(200)
 };
 
-static RtpAudioMediaMap CreateSmokePcmuMediaMap()
+static RtpAudioMediaMap CreateSmokePcmuMediaMap() => CreateSmokeMediaMap(RtpAudioCodec.Pcmu());
+
+static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 {
     var local = new SdpAudioOfferOptions
     {
-        PayloadTypes = new byte[] { 0 },
-        RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+        PayloadTypes = new byte[] { codec.RtpMap.PayloadType },
+        RtpMaps = new[] { codec.RtpMap }
     };
     SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(local, "RTP/AVP");
-    Require(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer), "The PCMU audio offer was not answered.");
+    Require(SdpAudioNegotiation.TryAnswer(offer, local, "RTP/AVP", out SdpMediaSection answer), $"The {codec.RtpMap.EncodingName} audio offer was not answered.");
     Require(
         RtpAudioMediaMap.TryCreate(answer, answer.Direction, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success,
-        "The PCMU audio media map was not created.");
+        $"The {codec.RtpMap.EncodingName} audio media map was not created.");
     return map!;
 }
 
@@ -1282,9 +1403,22 @@ internal sealed class SmokeNoOpPacketProtector : IPacketProtector
     }
 }
 
+internal sealed class SmokeCountingViewSink : IAudioFrameViewSink
+{
+    public int LastSamples { get; private set; }
+
+    public bool TryWrite(in AudioFrameView frame)
+    {
+        LastSamples = frame.SamplesPerChannel;
+        return true;
+    }
+}
+
 internal sealed class SmokeRealtimeDecoder(AudioFormat outputFormat) : IRealtimeAudioDecoder
 {
     public AudioFormat OutputFormat { get; } = outputFormat;
+
+    public AudioDecoderCapabilities Capabilities => AudioDecoderCapabilities.None;
 
     public int DecodeCount { get; private set; }
 

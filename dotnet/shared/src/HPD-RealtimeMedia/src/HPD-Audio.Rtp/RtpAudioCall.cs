@@ -5,6 +5,7 @@ using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
+using HPD.Media.Rtp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
@@ -53,6 +54,40 @@ public sealed record RtpAudioCodec
         RtpMap = new SdpRtpMap { PayloadType = 8, EncodingName = "PCMA", ClockRate = 8000 },
         Factory = new G711CodecFactory()
     };
+
+    /// <summary>
+    /// Linear 16-bit PCM (L16, RFC 3551 section 4.5.11). Without <paramref name="payloadType"/>, 44.1 kHz
+    /// uses its static payload type (10 for stereo, 11 for mono) and every other rate the dynamic
+    /// payload type 96. An answer takes the offer's payload type. Frames larger than 1200 bytes go out
+    /// as several packets, so every datagram fits in 1500 bytes.
+    /// </summary>
+    /// <param name="sampleRate">The sample rate and RTP clock rate, 8000 or more.</param>
+    /// <param name="channelCount">The number of channels: 1 or 2.</param>
+    /// <param name="payloadType">A dynamic payload type (96-127), or the matching static one.</param>
+    public static RtpAudioCodec L16(int sampleRate = 16000, int channelCount = 1, byte? payloadType = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(sampleRate, 8000);
+        ArgumentOutOfRangeException.ThrowIfLessThan(channelCount, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(channelCount, 2);
+        byte? staticPayloadType = sampleRate == 44100 ? (byte)(channelCount == 2 ? 10 : 11) : null;
+        byte resolved = payloadType ?? staticPayloadType ?? 96;
+        if (resolved is < 96 or > 127 && resolved != staticPayloadType)
+        {
+            throw new ArgumentOutOfRangeException(nameof(payloadType), payloadType, "The payload type must be dynamic (96-127) or the static L16 payload type for this rate and channel count.");
+        }
+
+        return new RtpAudioCodec
+        {
+            RtpMap = new SdpRtpMap
+            {
+                PayloadType = resolved,
+                EncodingName = "L16",
+                ClockRate = sampleRate,
+                ChannelCount = channelCount == 2 ? 2 : null
+            },
+            Factory = new L16CodecFactory()
+        };
+    }
 
     /// <summary>Combines codecs into one factory: the first available codec that can make a format wins.</summary>
     public static IAudioCodecFactory Combine(IReadOnlyList<RtpAudioCodec> codecs)
@@ -115,6 +150,20 @@ public abstract record RtpAudioCallOptions : AudioCallOptions
 
     /// <summary>Gets the mean RTCP report interval.</summary>
     public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets the jitter buffer for inbound audio, or null to decode each packet as it arrives. Off by
+    /// default. Turn it on when the call plays received audio out in real time, such as a bridge to
+    /// another call; a consumer such as speech recognition gets the lowest latency without it.
+    /// </summary>
+    public RtpJitterBufferOptions? JitterBuffer { get; init; }
+
+    /// <summary>
+    /// Gets how outbound audio is paced, or null to send each frame as it is written. On by default:
+    /// audio written faster than real time, such as synthesized speech, goes out one frame duration
+    /// apart, and <see cref="AudioCall.ClearOutboundAudioAsync"/> drops what is still queued.
+    /// </summary>
+    public RtpPacingOptions? Pacing { get; init; } = new();
 }
 
 /// <summary>A call whose audio runs on an <see cref="RtpAudioSession"/>.</summary>

@@ -13,8 +13,11 @@ namespace HPD.Media.Rtp.Audio.Sdp;
 public static class SdpRtpAudioFormatMapBuilder
 {
     /// <summary>
-    /// Attempts to build an RTP audio format map from one parsed SDP audio media section.
+    /// Attempts to build an RTP audio format map from one parsed SDP audio media section. Each payload
+    /// type the media line lists resolves through its rtpmap, or through its RFC 3551 static
+    /// assignment when it has none; payload types without a supported encoding are left out.
     /// </summary>
+    /// <returns>False when no listed payload type resolves, or when one has two usable rtpmaps.</returns>
     public static bool TryBuild(
         in SdpMediaSection media,
         ulong version,
@@ -26,20 +29,23 @@ public static class SdpRtpAudioFormatMapBuilder
             return false;
         }
 
-        var bindings = new List<RtpAudioFormatBinding>(media.RtpMaps.Length);
-        foreach (SdpRtpMap rtpMap in media.RtpMaps.Span)
+        var bindings = new List<RtpAudioFormatBinding>(media.PayloadTypes.Length);
+        foreach (byte payloadType in media.PayloadTypes.Span)
         {
-            if (!IsUsableRtpMap(rtpMap))
+            if (payloadType > 127 || ContainsPayloadType(bindings, payloadType))
             {
                 continue;
             }
 
-            if (!IsListedPayloadType(media.PayloadTypes.Span, rtpMap.PayloadType))
+            RtpMapResolution resolution = ResolveRtpMap(media.RtpMaps.Span, payloadType, out SdpRtpMap rtpMap);
+            if (resolution == RtpMapResolution.Conflict)
             {
-                continue;
+                formatMap = null!;
+                return false;
             }
 
-            if (!TryMapEncoding(rtpMap.EncodingName, out AudioEncoding encoding))
+            if (resolution == RtpMapResolution.None ||
+                !TryMapEncoding(rtpMap.EncodingName, out AudioEncoding encoding))
             {
                 continue;
             }
@@ -51,12 +57,6 @@ public static class SdpRtpAudioFormatMapBuilder
             TimeSpan? packetTime = TryGetPacketTime(media, parameters, out TimeSpan parsedPacketTime)
                 ? parsedPacketTime
                 : null;
-
-            if (ContainsPayloadType(bindings, rtpMap.PayloadType))
-            {
-                formatMap = null!;
-                return false;
-            }
 
             bindings.Add(new RtpAudioFormatBinding
             {
@@ -90,11 +90,55 @@ public static class SdpRtpAudioFormatMapBuilder
             "PCMU" => AudioEncoding.Pcmu,
             "PCMA" => AudioEncoding.Pcma,
             "G722" => AudioEncoding.G722,
-            "L16" => AudioEncoding.Pcm16,
+            "L16" => AudioEncoding.L16,
             _ => (AudioEncoding)(-1)
         };
 
         return encoding != (AudioEncoding)(-1);
+    }
+
+    /// <summary>
+    /// Finds the one usable rtpmap for a listed payload type, or its RFC 3551 static assignment when
+    /// the description has no rtpmap line for it.
+    /// </summary>
+    private static RtpMapResolution ResolveRtpMap(ReadOnlySpan<SdpRtpMap> rtpMaps, byte payloadType, out SdpRtpMap resolved)
+    {
+        resolved = default;
+        bool declared = false;
+        bool found = false;
+        foreach (SdpRtpMap candidate in rtpMaps)
+        {
+            if (candidate.PayloadType != payloadType)
+            {
+                continue;
+            }
+
+            declared = true;
+            if (!IsUsableRtpMap(candidate) || !TryMapEncoding(candidate.EncodingName, out _))
+            {
+                continue;
+            }
+
+            if (found)
+            {
+                return RtpMapResolution.Conflict;
+            }
+
+            resolved = candidate;
+            found = true;
+        }
+
+        if (found)
+        {
+            return RtpMapResolution.Resolved;
+        }
+
+        if (!declared && SdpAudioNegotiation.TryResolveRtpMap(ReadOnlySpan<SdpRtpMap>.Empty, payloadType, out resolved))
+        {
+            return RtpMapResolution.Resolved;
+        }
+
+        return RtpMapResolution.None;
     }
 
     private static bool IsUsableRtpMap(in SdpRtpMap rtpMap)
@@ -102,19 +146,6 @@ public static class SdpRtpAudioFormatMapBuilder
         return rtpMap.PayloadType <= 127 &&
             rtpMap.ClockRate > 0 &&
             rtpMap.ChannelCount is null or > 0;
-    }
-
-    private static bool IsListedPayloadType(ReadOnlySpan<byte> payloadTypes, byte payloadType)
-    {
-        foreach (byte listedPayloadType in payloadTypes)
-        {
-            if (listedPayloadType == payloadType)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool ContainsPayloadType(List<RtpAudioFormatBinding> bindings, byte payloadType)
@@ -192,6 +223,13 @@ public static class SdpRtpAudioFormatMapBuilder
 
         result = TimeSpan.FromMilliseconds(milliseconds);
         return true;
+    }
+
+    private enum RtpMapResolution
+    {
+        None,
+        Resolved,
+        Conflict
     }
 
     private static ReadOnlySpan<RtpAudioFormatBinding> CollectionsMarshalAsSpan(List<RtpAudioFormatBinding> bindings)

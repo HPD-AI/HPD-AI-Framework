@@ -1,17 +1,20 @@
 #nullable enable
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using HPD.Audio.Primitives;
 using HPD.Media.Diagnostics;
 
 namespace HPD.Audio.Codecs.G711;
 
 /// <summary>
-/// Managed G.711 decoder using an instance-owned scratch buffer.
+/// Managed G.711 decoder using an instance-owned scratch buffer. It conceals lost packets with a
+/// <see cref="PcmLossConcealer"/> and crossfades the first good frame after a loss.
 /// </summary>
 public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
 {
     private readonly byte[] pcmScratch;
+    private readonly PcmLossConcealer? concealer;
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
     private bool disposed;
@@ -55,6 +58,9 @@ public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
         this.telemetry = telemetry;
         this.hasTelemetry = hasTelemetry;
         pcmScratch = new byte[checked(maxPayloadBytes * 2)];
+        concealer = inputFormat.SampleRate >= 8000 && inputFormat.ChannelCount <= 2
+            ? new PcmLossConcealer(inputFormat.SampleRate, inputFormat.ChannelCount)
+            : null;
     }
 
     /// <summary>Gets the decoder input format.</summary>
@@ -64,34 +70,19 @@ public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
     public AudioFormat OutputFormat { get; }
 
     /// <inheritdoc />
+    /// <remarks>Concealment needs a sample rate of 8 kHz or more and one or two channels; other formats report <see cref="AudioDecoderCapabilities.None"/>.</remarks>
+    public AudioDecoderCapabilities Capabilities =>
+        concealer is null ? AudioDecoderCapabilities.None : AudioDecoderCapabilities.ConcealLoss;
+
+    /// <inheritdoc />
     public AudioCodecStatus Decode(in AudioDecodeInput input, IAudioFrameSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
-        if (disposed)
-        {
-            return AudioCodecStatus.Disposed;
-        }
-
-        if (!IsInputFormatSupported(input.Format))
-        {
-            return AudioCodecStatus.UnsupportedFormat;
-        }
-
-        if (!IsSupportedDecodeMode(input.Mode))
-        {
-            return AudioCodecStatus.InvalidInput;
-        }
-
         long started = Stopwatch.GetTimestamp();
-        AudioCodecStatus status = G711Codec.Decode(input.Payload.Span, input.Format.Encoding, pcmScratch, out int bytesWritten);
-        if (status != AudioCodecStatus.Success)
+        AudioCodecStatus status = DecodeCore(input.Format, input.Mode, input.Duration, input.Payload.Span, out int bytesWritten);
+        if (status != AudioCodecStatus.Success || bytesWritten == 0)
         {
             return status;
-        }
-
-        if (bytesWritten == 0)
-        {
-            return AudioCodecStatus.Success;
         }
 
         var frame = new AudioFrame
@@ -117,31 +108,11 @@ public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
     public AudioCodecStatus Decode(in AudioDecodeInputView input, IAudioFrameViewSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
-        if (disposed)
-        {
-            return AudioCodecStatus.Disposed;
-        }
-
-        if (!IsInputFormatSupported(input.Format))
-        {
-            return AudioCodecStatus.UnsupportedFormat;
-        }
-
-        if (!IsSupportedDecodeMode(input.Mode))
-        {
-            return AudioCodecStatus.InvalidInput;
-        }
-
         long started = Stopwatch.GetTimestamp();
-        AudioCodecStatus status = G711Codec.Decode(input.Payload, input.Format.Encoding, pcmScratch, out int bytesWritten);
-        if (status != AudioCodecStatus.Success)
+        AudioCodecStatus status = DecodeCore(input.Format, input.Mode, input.Duration, input.Payload, out int bytesWritten);
+        if (status != AudioCodecStatus.Success || bytesWritten == 0)
         {
             return status;
-        }
-
-        if (bytesWritten == 0)
-        {
-            return AudioCodecStatus.Success;
         }
 
         var frame = new AudioFrameView(
@@ -168,6 +139,71 @@ public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// Decodes a primary payload into the scratch buffer and adds it to the concealment history, or
+    /// synthesizes <paramref name="duration"/> of concealment for a lost packet.
+    /// </summary>
+    private AudioCodecStatus DecodeCore(
+        in EncodedAudioFormat format,
+        DecodeMode mode,
+        TimeSpan duration,
+        ReadOnlySpan<byte> payload,
+        out int bytesWritten)
+    {
+        bytesWritten = 0;
+        if (disposed)
+        {
+            return AudioCodecStatus.Disposed;
+        }
+
+        if (!IsInputFormatSupported(format))
+        {
+            return AudioCodecStatus.UnsupportedFormat;
+        }
+
+        if (mode == DecodeMode.ConcealLoss)
+        {
+            if (concealer is null)
+            {
+                return AudioCodecStatus.InvalidInput;
+            }
+
+            long samples = (long)Math.Round(duration.TotalSeconds * OutputFormat.SampleRate);
+            if (samples <= 0)
+            {
+                return AudioCodecStatus.InvalidInput;
+            }
+
+            long bytes = samples * OutputFormat.ChannelCount * 2;
+            if (bytes > pcmScratch.Length)
+            {
+                return AudioCodecStatus.DestinationTooSmall;
+            }
+
+            concealer.Conceal(MemoryMarshal.Cast<byte, short>(pcmScratch.AsSpan(0, (int)bytes)));
+            bytesWritten = (int)bytes;
+            return AudioCodecStatus.Success;
+        }
+
+        if (mode != DecodeMode.Primary)
+        {
+            return AudioCodecStatus.InvalidInput;
+        }
+
+        if (payload.Length % OutputFormat.ChannelCount != 0)
+        {
+            return AudioCodecStatus.InvalidInput;
+        }
+
+        AudioCodecStatus status = G711Codec.Decode(payload, format.Encoding, pcmScratch, out bytesWritten);
+        if (status == AudioCodecStatus.Success && bytesWritten != 0)
+        {
+            concealer?.ApplyGood(MemoryMarshal.Cast<byte, short>(pcmScratch.AsSpan(0, bytesWritten)));
+        }
+
+        return status;
+    }
+
     private bool IsInputFormatSupported(EncodedAudioFormat format)
     {
         return G711Codec.IsUsableEncodedFormat(format) &&
@@ -175,11 +211,6 @@ public sealed class G711Decoder : IAudioDecoder, IRealtimeAudioDecoder
             format.SampleRate == InputFormat.SampleRate &&
             format.ChannelCount == InputFormat.ChannelCount &&
             (format.RtpClockRate ?? format.SampleRate) == (InputFormat.RtpClockRate ?? InputFormat.SampleRate);
-    }
-
-    private static bool IsSupportedDecodeMode(DecodeMode mode)
-    {
-        return mode is DecodeMode.Primary or DecodeMode.ConcealLoss;
     }
 
     private void EmitTiming(long started, int inputBytes, int outputBytes)

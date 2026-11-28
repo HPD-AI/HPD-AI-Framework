@@ -223,14 +223,16 @@ public static class SdpAudioNegotiation
             }
         }
 
-        (string? name, int clockRate) = payloadType switch
+        (string? name, int clockRate, int? channelCount) = payloadType switch
         {
-            0 => ("PCMU", 8000),
-            8 => ("PCMA", 8000),
-            9 => ("G722", 8000),
-            13 => ("CN", 8000),
-            18 => ("G729", 8000),
-            _ => ((string?)null, 0)
+            0 => ("PCMU", 8000, (int?)null),
+            8 => ("PCMA", 8000, null),
+            9 => ("G722", 8000, null),
+            10 => ("L16", 44100, 2),
+            11 => ("L16", 44100, null),
+            13 => ("CN", 8000, null),
+            18 => ("G729", 8000, null),
+            _ => ((string?)null, 0, null)
         };
 
         if (name is null)
@@ -239,7 +241,7 @@ public static class SdpAudioNegotiation
             return false;
         }
 
-        map = new SdpRtpMap { PayloadType = payloadType, EncodingName = name, ClockRate = clockRate };
+        map = new SdpRtpMap { PayloadType = payloadType, EncodingName = name, ClockRate = clockRate, ChannelCount = channelCount };
         return true;
     }
 

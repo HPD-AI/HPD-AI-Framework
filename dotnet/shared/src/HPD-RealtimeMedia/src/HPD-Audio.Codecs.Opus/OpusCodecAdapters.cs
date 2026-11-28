@@ -178,6 +178,10 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
     public AudioFormat OutputFormat { get; }
 
     /// <inheritdoc />
+    public AudioDecoderCapabilities Capabilities =>
+        AudioDecoderCapabilities.ConcealLoss | AudioDecoderCapabilities.ForwardErrorCorrection;
+
+    /// <inheritdoc />
     public AudioCodecStatus Decode(in AudioDecodeInput input, IAudioFrameSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);

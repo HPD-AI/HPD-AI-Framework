@@ -18,6 +18,7 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Codecs"] = ["HPD.Audio.Primitives", "HPD.Buffers"],
             ["HPD.Audio.Codecs.G711"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Media.Diagnostics"],
             ["HPD.Audio.Codecs.Opus"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives"],
+            ["HPD.Audio.Resampling"] = ["HPD.Audio.Primitives"],
             ["HPD.Audio.Rtp"] = ["HPD.Audio.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Transport"],
             ["HPD.Audio.WebRTC"] = ["HPD.Audio.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.RealtimeMedia"] = ["HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
@@ -62,6 +63,7 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
+        AssertNoTransitiveReference(projects, "HPD.Audio.Resampling", name => name is not ("HPD.Audio.Primitives" or "HPD.Buffers"));
         AssertNoTransitiveReference(projects, "HPD.Audio.Calls", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Audio.Rtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Audio.Codecs.Opus");
         AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Events");

@@ -26,6 +26,19 @@ public sealed class WebRtcAudioCallLibraryGapTests
     };
 
     [Fact]
+    public async Task MediaOptions_OutOfRangeAreRefusedBeforeTheCallStarts()
+    {
+        var badBuffer = Options with
+        {
+            JitterBuffer = new HPD.Media.Rtp.RtpJitterBufferOptions { MinDelay = TimeSpan.FromMilliseconds(100), MaxDelay = TimeSpan.FromMilliseconds(50) }
+        };
+        var badPacing = Options with { Pacing = new RtpPacingOptions { MaxQueuedDuration = TimeSpan.Zero } };
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WebRtcAudioCall.OfferAsync(badBuffer));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => WebRtcAudioCall.OfferAsync(badPacing));
+    }
+
+    [Fact]
     public async Task Ports_ARangeOfTwoAdmitsTwoCallsAndRefusesTheThirdWithIceFailed()
     {
         UdpPortRange range = CallTestPorts.FreeRange(2);

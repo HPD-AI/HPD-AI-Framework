@@ -8,10 +8,24 @@ using System.Threading.Channels;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtcp;
+using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
 
 namespace HPD.Audio.Rtp;
+
+/// <summary>
+/// Configures how <see cref="RtpAudioSession"/> paces outbound audio: frames written faster than
+/// real time, such as a speech synthesizer's burst, are queued and sent one frame duration apart.
+/// </summary>
+public sealed record RtpPacingOptions
+{
+    /// <summary>
+    /// Gets how much encoded audio the queue holds. Beyond it <see cref="IAudioFrameSink.TryWrite"/>
+    /// returns false and <see cref="IAudioSink.WriteAsync"/> waits for room. The default is 2 s.
+    /// </summary>
+    public TimeSpan MaxQueuedDuration { get; init; } = TimeSpan.FromSeconds(2);
+}
 
 /// <summary>
 /// Configures <see cref="RtpAudioSession"/>.
@@ -44,9 +58,9 @@ public sealed class RtpAudioSessionOptions
 
     /// <summary>
     /// Gets a sink that receives decoded inbound frames directly, without a copy or a queue. Frames
-    /// are written on the session's receive loop and are valid only during the call, so the sink
-    /// must be quick and copy anything it keeps. When set, <see cref="RtpAudioSession.InboundAudio"/>
-    /// is null.
+    /// are written on the session's media loop (the receive loop, or the playout loop with
+    /// <see cref="JitterBuffer"/>) and are valid only during the call, so the sink must be quick and
+    /// copy anything it keeps. When set, <see cref="RtpAudioSession.InboundAudio"/> is null.
     /// </summary>
     /// <remarks>
     /// <see cref="RtpAudioSession.InboundAudio"/> copies each frame into memory the reader
@@ -62,6 +76,30 @@ public sealed class RtpAudioSessionOptions
     /// times this value, and the first report comes after half of one (RFC 3550 section 6.3).
     /// </summary>
     public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets the jitter buffer for inbound audio, or null to decode each packet as it arrives.
+    /// </summary>
+    /// <remarks>
+    /// With a jitter buffer, packets are checked and buffered on arrival and decoded on a 10 ms
+    /// playout loop: reordered packets play in order, a lost packet is recovered from forward error
+    /// correction or concealed by the decoder, and a transmission gap plays the decoder's fading
+    /// concealment (silence for a decoder without concealment). The first frame after the remote
+    /// stream changes or restarts carries <see cref="AudioFrameFlags.Discontinuity"/>.
+    /// </remarks>
+    public RtpJitterBufferOptions? JitterBuffer { get; init; }
+
+    /// <summary>
+    /// Gets how outbound audio is paced, or null to send each frame as it is written.
+    /// </summary>
+    /// <remarks>
+    /// With pacing, a frame written on time goes out at once; frames written ahead of time wait in a
+    /// queue and go out one frame duration apart. When the queue runs dry for more than 30 ms, the next
+    /// frame starts a new talkspurt: its RTP timestamp skips the pause and its marker bit is set
+    /// (RFC 3551 section 4.1). <see cref="RtpAudioSession.OutboundAudio"/> is an
+    /// <see cref="IClearableAudioSink"/> whose <see cref="IClearableAudioSink.ClearAsync"/> drops the queue.
+    /// </remarks>
+    public RtpPacingOptions? Pacing { get; init; }
 }
 
 /// <summary>
@@ -84,6 +122,11 @@ public sealed class RtpAudioSessionOptions
 /// recommended).
 /// </para>
 /// <para>
+/// With <see cref="RtpAudioSessionOptions.JitterBuffer"/>, inbound packets are buffered and played
+/// out on a 10 ms media loop; with <see cref="RtpAudioSessionOptions.Pacing"/>, outbound frames
+/// written ahead of real time are queued and sent one frame duration apart.
+/// </para>
+/// <para>
 /// RTCP is multiplexed on the same path (RFC 5761). Inbound RTCP passes the keying's protection;
 /// Sender Reports feed the reception statistics and report blocks about the local stream give
 /// <see cref="RoundTripTime"/>. The session sends a protected SR (or RR before it has sent) with
@@ -102,6 +145,7 @@ public sealed class RtpAudioSession : IAsyncDisposable
     private readonly object gate = new();
     private readonly object mediaGate = new();
     private const int SendQueueCapacity = 128;
+    private static readonly TimeSpan PlayoutPeriod = TimeSpan.FromMilliseconds(10);
 
     private readonly BoundedAudioFramePipe? inbound;
     private readonly IAudioFrameViewSink? inboundSink;
@@ -124,6 +168,11 @@ public sealed class RtpAudioSession : IAsyncDisposable
     private long receivedRtpPackets;
     private long droppedRtpPackets;
     private long receivedRtcpPackets;
+    private RtpJitterBuffer? jitterBuffer;
+    private PeriodicTimer? playoutTimer;
+    private Task playoutLoop = Task.CompletedTask;
+    private long countedLatePackets;
+    private bool pendingDiscontinuity;
 
     private RtpAudioSession(RtpAudioSessionOptions options)
     {
@@ -156,8 +205,14 @@ public sealed class RtpAudioSession : IAsyncDisposable
     /// <summary>Gets decoded audio from the remote peer, or null when the session does not receive.</summary>
     public IAudioSource? InboundAudio => inbound;
 
-    /// <summary>Gets the sink for audio to send, or null when the session does not send.</summary>
-    public IAudioSink? OutboundAudio => outbound;
+    /// <summary>
+    /// Gets the sink for audio to send, or null when the session does not send. With
+    /// <see cref="RtpAudioSessionOptions.Pacing"/> it queues frames written ahead of real time,
+    /// <see cref="IAudioSink.WriteAsync"/> waits while the queue is full, <see cref="IAudioSink.FlushAsync"/>
+    /// waits until the queue is sent, and <see cref="IClearableAudioSink.ClearAsync"/> drops it; without
+    /// pacing nothing is queued.
+    /// </summary>
+    public IClearableAudioSink? OutboundAudio => outbound;
 
     /// <summary>Gets the keying that protects the session, such as <c>DtlsSrtpKeying</c>, whose result says what it negotiated.</summary>
     public IRtpKeying Keying => options.Keying;
@@ -177,11 +232,36 @@ public sealed class RtpAudioSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Gets the number of RTP packets accepted by the inbound pump.</summary>
+    /// <summary>Gets the number of RTP packets accepted by the inbound pump, counted on arrival.</summary>
     public long ReceivedRtpPackets => Interlocked.Read(ref receivedRtpPackets);
 
-    /// <summary>Gets the number of RTP packets dropped (protection, format, or backpressure).</summary>
+    /// <summary>
+    /// Gets the number of RTP packets dropped: failed protection or format checks, inbound
+    /// backpressure, and with a jitter buffer duplicates and packets that arrived after their playout time.
+    /// </summary>
     public long DroppedRtpPackets => Interlocked.Read(ref droppedRtpPackets);
+
+    /// <summary>
+    /// Gets the jitter buffer's delay and counters, or null when
+    /// <see cref="RtpAudioSessionOptions.JitterBuffer"/> is not set. Counters start afresh when the
+    /// remote stream's RTP clock rate changes.
+    /// </summary>
+    public RtpJitterBufferStatistics? JitterBufferStatistics
+    {
+        get
+        {
+            if (options.JitterBuffer is not { } jitter)
+            {
+                return null;
+            }
+
+            lock (mediaGate)
+            {
+                return jitterBuffer?.Statistics ??
+                    new RtpJitterBufferStatistics(jitter.InitialDelay, TimeSpan.Zero, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+        }
+    }
 
     /// <summary>Gets the number of RTCP packets received and accepted.</summary>
     public long ReceivedRtcpPackets => Interlocked.Read(ref receivedRtcpPackets);
@@ -214,6 +294,11 @@ public sealed class RtpAudioSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options.Codecs);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.InboundFrameCapacity);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.RtcpInterval, TimeSpan.Zero);
+        options.JitterBuffer?.Validate();
+        if (options.Pacing is { } pacing)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pacing.MaxQueuedDuration, TimeSpan.Zero, "options.Pacing.MaxQueuedDuration");
+        }
 
         var session = new RtpAudioSession(options);
         session.receiveLoop = session.ReceiveLoopAsync(session.path, session.receiveStop.Token);
@@ -243,9 +328,13 @@ public sealed class RtpAudioSession : IAsyncDisposable
         await stop.CancelAsync().ConfigureAwait(false);
         sendQueue.Writer.TryComplete();
         keyingView.Complete();
+
+        // Disposing the timer ends the playout loop's wait; the loop takes no token so that its
+        // wait stays allocation-free.
+        playoutTimer?.Dispose();
         try
         {
-            await Task.WhenAll(receiveLoop, sendLoop, rtcpLoop).ConfigureAwait(false);
+            await Task.WhenAll(receiveLoop, sendLoop, rtcpLoop, playoutLoop).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -369,6 +458,7 @@ public sealed class RtpAudioSession : IAsyncDisposable
                 {
                     inboundStream.Dispose();
                     inboundStream = null;
+                    jitterBuffer?.Reset();
                 }
             }
 
@@ -392,6 +482,12 @@ public sealed class RtpAudioSession : IAsyncDisposable
         {
             outbound = sink;
             sendLoop = SendLoopAsync(stop.Token);
+        }
+
+        if (options.JitterBuffer is not null && inboundSink is not null)
+        {
+            playoutTimer = new PeriodicTimer(PlayoutPeriod);
+            playoutLoop = PlayoutLoopAsync(playoutTimer);
         }
 
         uint localSsrc = outbound?.Ssrc ?? options.LocalSsrc ?? BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
@@ -510,6 +606,12 @@ public sealed class RtpAudioSession : IAsyncDisposable
             return;
         }
 
+        if (jitterBuffer is { } buffer)
+        {
+            BufferPacketLocked(stream, buffer, datagram, length);
+            return;
+        }
+
         // The RTP header stays in the clear under SRTP; read it before the pump unprotects in place.
         ushort sequenceNumber = BinaryPrimitives.ReadUInt16BigEndian(datagram.AsSpan(2, 2));
         uint rtpTimestamp = BinaryPrimitives.ReadUInt32BigEndian(datagram.AsSpan(4, 4));
@@ -526,6 +628,134 @@ public sealed class RtpAudioSession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Checks one packet on arrival (unprotect, parse, payload type), so replay and rollover state
+    /// stay in arrival order and forged packets are never buffered, then copies it into the jitter buffer.
+    /// </summary>
+    private void BufferPacketLocked(InboundStream stream, RtpJitterBuffer buffer, byte[] datagram, int length)
+    {
+        RtpAudioInboundStatus status = stream.Pump.TryAccept(
+            datagram,
+            length,
+            out RtpHeader header,
+            out ReadOnlySpan<byte> payload,
+            out RtpAudioFormatBinding binding);
+        if (status != RtpAudioInboundStatus.Success)
+        {
+            Interlocked.Increment(ref droppedRtpPackets);
+            return;
+        }
+
+        Interlocked.Increment(ref receivedRtpPackets);
+        stream.Binding = binding;
+        EncodedAudioFormat format = binding.EncodedFormat;
+        rtcp?.OnRtpReceived(header.Ssrc, header.SequenceNumber, header.Timestamp, format.RtpClockRate ?? format.SampleRate);
+        RtpJitterBufferInsertResult result = buffer.Insert(header, payload, Stopwatch.GetTimestamp());
+        if (result == RtpJitterBufferInsertResult.Duplicate)
+        {
+            Interlocked.Increment(ref droppedRtpPackets);
+        }
+
+        CountLatePacketsLocked(buffer);
+    }
+
+    private async Task PlayoutLoopAsync(PeriodicTimer timer)
+    {
+        while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+        {
+            lock (mediaGate)
+            {
+                PlayOutLocked(Stopwatch.GetTimestamp());
+            }
+        }
+    }
+
+    /// <summary>Decodes every playout step that is due into the inbound sink.</summary>
+    private void PlayOutLocked(long now)
+    {
+        if (jitterBuffer is not { } buffer || inboundStream is not { } stream)
+        {
+            return;
+        }
+
+        RtpAudioInboundPump pump = stream.Pump;
+        RtpAudioFormatBinding binding = stream.Binding;
+        while (buffer.TryDequeue(now, out RtpPlayoutItem item))
+        {
+            TimeSpan duration = TimeSpan.FromTicks(item.DurationUnits * TimeSpan.TicksPerSecond / buffer.ClockRate);
+            if (item.Kind == RtpPlayoutKind.Discard)
+            {
+                // Decoded so the decoder's state follows the stream; nothing is played for it.
+                _ = pump.DecodeDiscarded(item.Payload, item.Header, binding, duration);
+                continue;
+            }
+
+            AudioFrameFlags flags = item.IsDiscontinuity || pendingDiscontinuity ? AudioFrameFlags.Discontinuity : AudioFrameFlags.None;
+            pendingDiscontinuity = false;
+            switch (item.Kind)
+            {
+                case RtpPlayoutKind.Packet:
+                    if (pump.Decode(item.Payload, item.Header, binding, duration, flags) != RtpAudioInboundStatus.Success)
+                    {
+                        Interlocked.Increment(ref droppedRtpPackets);
+                    }
+
+                    break;
+                case RtpPlayoutKind.Loss:
+                    if (pump.Conceal(binding, duration, item.NextPayload, flags, out bool recovered) == RtpAudioInboundStatus.Success && recovered)
+                    {
+                        buffer.ReportFecRecovered();
+                    }
+
+                    break;
+                default:
+                    _ = pump.PlayGap(binding, duration, flags);
+                    break;
+            }
+        }
+
+        CountLatePacketsLocked(buffer);
+    }
+
+    /// <summary>Adds the packets the jitter buffer dropped as late since the last count to <see cref="DroppedRtpPackets"/>.</summary>
+    private void CountLatePacketsLocked(RtpJitterBuffer buffer)
+    {
+        long late = buffer.Statistics.LatePackets;
+        if (late != countedLatePackets)
+        {
+            Interlocked.Add(ref droppedRtpPackets, late - countedLatePackets);
+            countedLatePackets = late;
+        }
+    }
+
+    /// <summary>
+    /// Readies the jitter buffer for a new remote stream: the same buffer reset when the clock rate
+    /// stays, so the next frame is marked as a discontinuity, or a new buffer for a new clock rate.
+    /// </summary>
+    private void PrepareJitterBufferLocked(in RtpAudioFormatBinding binding)
+    {
+        if (options.JitterBuffer is not { } jitter)
+        {
+            return;
+        }
+
+        int clockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
+        if (jitterBuffer is { } current && current.ClockRate == clockRate)
+        {
+            current.Reset();
+            return;
+        }
+
+        if (jitterBuffer is { } previous)
+        {
+            CountLatePacketsLocked(previous);
+            pendingDiscontinuity = previous.Statistics.PlayedPackets > 0;
+        }
+
+        jitterBuffer = new RtpJitterBuffer(jitter, clockRate, ReceiveBufferBytes);
+        countedLatePackets = 0;
+    }
+
     private InboundStream? GetInboundStream(uint ssrc, byte payloadType)
     {
         if (inboundStream is { } current && current.Ssrc == ssrc && current.PayloadType == payloadType)
@@ -533,8 +763,13 @@ public sealed class RtpAudioSession : IAsyncDisposable
             return current;
         }
 
-        inboundStream?.Dispose();
-        inboundStream = null;
+        if (inboundStream is not null)
+        {
+            inboundStream.Dispose();
+            inboundStream = null;
+            jitterBuffer?.Reset();
+        }
+
         if (protectors is null ||
             !mediaMap.FormatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
             !options.Codecs.TryCreateDecoder(binding.EncodedFormat, out IAudioDecoder decoder))
@@ -556,6 +791,7 @@ public sealed class RtpAudioSession : IAsyncDisposable
             realtime,
             inboundSink!);
         inboundStream = new InboundStream(ssrc, payloadType, binding, pump, decoder);
+        PrepareJitterBufferLocked(binding);
         return inboundStream;
     }
 
@@ -593,7 +829,7 @@ public sealed class RtpAudioSession : IAsyncDisposable
             payloadType,
             sequence,
             timestamp);
-        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding);
+        sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, options.Pacing);
         return true;
     }
 
@@ -691,7 +927,8 @@ public sealed class RtpAudioSession : IAsyncDisposable
 
         public byte PayloadType { get; } = payloadType;
 
-        public RtpAudioFormatBinding Binding { get; } = binding;
+        /// <summary>Gets or sets the binding of the latest accepted packet.</summary>
+        public RtpAudioFormatBinding Binding { get; set; } = binding;
 
         public RtpAudioInboundPump Pump { get; } = pump;
 
@@ -709,6 +946,7 @@ public sealed class RtpAudioSession : IAsyncDisposable
                 Format = frame.Format,
                 SamplesPerChannel = frame.SamplesPerChannel,
                 RecoveryKind = frame.RecoveryKind,
+                Flags = frame.Flags,
                 ObservedAt = DateTimeOffset.UtcNow
             });
         }
@@ -782,14 +1020,21 @@ public sealed class RtpAudioSession : IAsyncDisposable
         public void Return(PacketSlot slot) => free.Enqueue(slot);
     }
 
-    /// <summary>Encodes, packetizes, and protects frames written by the application.</summary>
-    private sealed class OutboundAudioSink(
-        AudioFormat format,
-        RtpAudioOutboundPump pump,
-        IAudioEncoder encoder,
-        byte payloadType,
-        RtpAudioFormatBinding binding) : IAudioSink
+    /// <summary>
+    /// Encodes, packetizes, and protects frames written by the application. Without pacing each frame
+    /// is sent as it is written. With pacing, encoded access units wait in a queue of reused slots and
+    /// the pacer stamps, protects, and sends them one frame duration apart.
+    /// </summary>
+    private sealed class OutboundAudioSink : IClearableAudioSink
     {
+        private static readonly long DueToleranceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(1));
+        private static readonly long CatchUpTicks = StopwatchTicks(TimeSpan.FromMilliseconds(60));
+        private static readonly long IdleTicks = StopwatchTicks(TimeSpan.FromMilliseconds(30));
+        private static readonly TimeSpan PacerPeriod = TimeSpan.FromMilliseconds(10);
+
+        private readonly AudioFormat format;
+        private readonly RtpAudioOutboundPump pump;
+        private readonly IAudioEncoder encoder;
         private readonly byte[] scratch = new byte[MaxDatagramBytes];
         private readonly object gate = new();
         private long lastSentTimestamp;
@@ -797,11 +1042,73 @@ public sealed class RtpAudioSession : IAsyncDisposable
         private bool completed;
         private bool sending = true;
 
-        public byte PayloadType { get; } = payloadType;
+        // Pacing state, all under the gate.
+        private readonly bool paced;
+        private readonly int clockRate;
+        private readonly long maxQueuedUnits;
+        private readonly EncodeQueueSink enqueue;
+        private readonly PeriodicTimer? pacerTimer;
+        private readonly Task pacerLoop = Task.CompletedTask;
+        private QueuedUnit[] queue = [];
+        private int queueHead;
+        private int queueCount;
+        private long queuedUnits;
+        private bool idle = true;
+        private bool hasSent;
+        private long nextDue;
+        private TaskCompletionSource? progress;
 
-        public RtpAudioFormatBinding Binding { get; } = binding;
+        public OutboundAudioSink(
+            AudioFormat format,
+            RtpAudioOutboundPump pump,
+            IAudioEncoder encoder,
+            byte payloadType,
+            RtpAudioFormatBinding binding,
+            RtpPacingOptions? pacing)
+        {
+            this.format = format;
+            this.pump = pump;
+            this.encoder = encoder;
+            PayloadType = payloadType;
+            Binding = binding;
+            clockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
+            enqueue = new EncodeQueueSink(this);
+            if (pacing is not null)
+            {
+                paced = true;
+                maxQueuedUnits = (long)Math.Round(pacing.MaxQueuedDuration.TotalSeconds * clockRate);
+                pacerTimer = new PeriodicTimer(PacerPeriod);
+                pacerLoop = PacerLoopAsync(pacerTimer);
+            }
+        }
+
+        private enum WriteResult
+        {
+            Accepted,
+            Full,
+            Rejected
+        }
+
+        public byte PayloadType { get; }
+
+        public RtpAudioFormatBinding Binding { get; }
 
         public uint Ssrc => pump.Ssrc;
+
+        public AudioFormat? PreferredFormat => format;
+
+        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
+
+        public TimeSpan QueuedDuration
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return TimeSpan.FromTicks(queuedUnits * TimeSpan.TicksPerSecond / clockRate);
+                }
+            }
+        }
 
         public bool TryGetSenderStatistics(out RtpSenderStatistics statistics, out TimeSpan sinceLastSent)
         {
@@ -821,54 +1128,81 @@ public sealed class RtpAudioSession : IAsyncDisposable
             }
         }
 
-        public AudioFormat? PreferredFormat => format;
-
-        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
-
         public bool TryWrite(in AudioFrame frame)
         {
             lock (gate)
             {
-                if (disposed || completed)
-                {
-                    return false;
-                }
-
-                if (!sending)
-                {
-                    // The renegotiated direction does not send; drop quietly rather than fail the caller.
-                    return true;
-                }
-
-                var view = new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel);
-                if (pump.ProcessFrame(view, scratch) != RtpAudioOutboundStatus.Success)
-                {
-                    return false;
-                }
-
-                lastSentTimestamp = Stopwatch.GetTimestamp();
-                return true;
+                return TryWriteLocked(frame) == WriteResult.Accepted;
             }
         }
 
-        public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+        public async ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!TryWrite(frame))
+            while (true)
             {
-                throw new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size.");
-            }
+                Task wait;
+                lock (gate)
+                {
+                    WriteResult result = TryWriteLocked(frame);
+                    if (result == WriteResult.Accepted)
+                    {
+                        return;
+                    }
 
-            return ValueTask.CompletedTask;
+                    if (result == WriteResult.Rejected)
+                    {
+                        throw disposed || completed
+                            ? new InvalidOperationException("The outbound audio cannot be written because the sink is completed or disposed.")
+                            : new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size.");
+                    }
+
+                    // The pacing queue is full: wait until the pacer sends something.
+                    wait = WaitForProgressLocked();
+                }
+
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
-        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public async ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        {
+            while (true)
+            {
+                Task wait;
+                lock (gate)
+                {
+                    if (queueCount == 0 || disposed)
+                    {
+                        return;
+                    }
+
+                    wait = WaitForProgressLocked();
+                }
+
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         public ValueTask CompleteAsync(CancellationToken cancellationToken = default)
         {
             lock (gate)
             {
                 completed = true;
+            }
+
+            return FlushAsync(cancellationToken);
+        }
+
+        public ValueTask ClearAsync(CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                ClearQueueLocked();
+
+                // What follows is a new talkspurt: marker bit set, timestamp moved past the pause.
+                idle = true;
+                SignalProgressLocked();
             }
 
             return ValueTask.CompletedTask;
@@ -879,9 +1213,250 @@ public sealed class RtpAudioSession : IAsyncDisposable
             lock (gate)
             {
                 disposed = true;
+                ClearQueueLocked();
+                SignalProgressLocked();
+            }
+
+            if (pacerTimer is not null)
+            {
+                pacerTimer.Dispose();
+                await pacerLoop.ConfigureAwait(false);
             }
 
             await encoder.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private WriteResult TryWriteLocked(in AudioFrame frame)
+        {
+            if (disposed || completed)
+            {
+                return WriteResult.Rejected;
+            }
+
+            if (!sending)
+            {
+                // The renegotiated direction does not send; drop quietly rather than fail the caller.
+                return WriteResult.Accepted;
+            }
+
+            var view = new AudioFrameView(frame.Data.Span, frame.Format, frame.SamplesPerChannel);
+            if (!paced)
+            {
+                if (pump.ProcessFrame(view, scratch) != RtpAudioOutboundStatus.Success)
+                {
+                    return WriteResult.Rejected;
+                }
+
+                lastSentTimestamp = Stopwatch.GetTimestamp();
+                return WriteResult.Accepted;
+            }
+
+            if (frame.Format.SampleRate <= 0)
+            {
+                return WriteResult.Rejected;
+            }
+
+            // A frame always fits an empty queue, so one longer than the bound still goes out.
+            long frameUnits = (long)Math.Round((double)frame.SamplesPerChannel * clockRate / frame.Format.SampleRate);
+            if (queueCount > 0 && queuedUnits + frameUnits > maxQueuedUnits)
+            {
+                return WriteResult.Full;
+            }
+
+            long now = Stopwatch.GetTimestamp();
+            bool wasEmpty = queueCount == 0;
+            if (pump.Encode(view, enqueue) != RtpAudioOutboundStatus.Success)
+            {
+                return WriteResult.Rejected;
+            }
+
+            // The fast path: a frame written on time is sent now, on the caller's thread. With
+            // nothing queued ahead of it, a frame up to three quarters of its duration early is
+            // a real-time producer slightly ahead of the schedule: it is sent now and the schedule
+            // moves to it, rather than waiting for the pacer's next tick.
+            SendDueLocked(now, inline: wasEmpty);
+            return WriteResult.Accepted;
+        }
+
+        private async Task PacerLoopAsync(PeriodicTimer timer)
+        {
+            // No token: disposing the timer ends the wait, which keeps the wait allocation-free.
+            TimeSpan period = PacerPeriod;
+            while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+            {
+                TimeSpan next;
+                lock (gate)
+                {
+                    if (disposed)
+                    {
+                        return;
+                    }
+
+                    long now = Stopwatch.GetTimestamp();
+                    SendDueLocked(now, inline: false);
+
+                    // Aim the next tick at the next frame's slot, so frames leave on time rather
+                    // than on a fixed 10 ms grid that would round each one to the following tick.
+                    next = queueCount == 0
+                        ? PacerPeriod
+                        : TimeSpan.FromTicks(Math.Clamp(
+                            (nextDue - now) * TimeSpan.TicksPerSecond / Stopwatch.Frequency,
+                            TimeSpan.TicksPerMillisecond,
+                            PacerPeriod.Ticks));
+                }
+
+                if (next != period)
+                {
+                    timer.Period = next;
+                    period = next;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Sends every queued access unit that is due at <paramref name="now"/>; with
+        /// <paramref name="inline"/>, the first may be up to three quarters of its duration early,
+        /// and the schedule moves to it.
+        /// </summary>
+        private void SendDueLocked(long now, bool inline)
+        {
+            if (queueCount == 0 && !idle && now - nextDue > IdleTicks)
+            {
+                // The producer stopped: the next frame begins a new talkspurt.
+                idle = true;
+            }
+
+            bool progressed = false;
+            while (queueCount > 0)
+            {
+                bool marker = false;
+                uint jump = 0;
+                if (idle)
+                {
+                    if (hasSent && now > nextDue)
+                    {
+                        // RFC 3551 section 4.1: the timestamp carries the pause, so the receiver plays it as silence.
+                        jump = (uint)Math.Min(uint.MaxValue / 2, Math.Round((double)(now - nextDue) * clockRate / Stopwatch.Frequency));
+                    }
+
+                    marker = true;
+                    idle = false;
+                    nextDue = now;
+                }
+                else if (now < nextDue - DueToleranceTicks)
+                {
+                    if (!inline || now < nextDue - (queue[queueHead].Units * Stopwatch.Frequency * 3 / (4L * clockRate)))
+                    {
+                        break;
+                    }
+
+                    nextDue = now;
+                }
+                else if (now - nextDue > CatchUpTicks)
+                {
+                    // Too far behind to catch up without a burst: move the schedule up instead.
+                    nextDue = now;
+                }
+
+                QueuedUnit unit = queue[queueHead];
+                queueHead = (queueHead + 1) % queue.Length;
+                queueCount--;
+                queuedUnits -= unit.Units;
+                if (pump.WritePayload(unit.Data.AsSpan(0, unit.Length), unit.Units, marker, jump, scratch) == RtpAudioOutboundStatus.Success)
+                {
+                    // The packet's RTP timestamp belongs to its slot in the schedule, not to the
+                    // timer tick that sent it, so Sender Reports extrapolate from the schedule.
+                    lastSentTimestamp = nextDue;
+                    hasSent = true;
+                }
+
+                nextDue += unit.Units * Stopwatch.Frequency / clockRate;
+                progressed = true;
+                inline = false;
+            }
+
+            if (progressed)
+            {
+                SignalProgressLocked();
+            }
+        }
+
+        /// <summary>Copies one encoded access unit into the next queue slot, growing the slots when they are all in use.</summary>
+        private bool EnqueueLocked(in EncodedAudioFrameView frame)
+        {
+            if (frame.Data.Length > MaxDatagramBytes ||
+                !RtpAudioOutboundPump.TryGetTimestampUnits(frame.Duration, Binding.EncodedFormat, out uint units))
+            {
+                return false;
+            }
+
+            if (queueCount == queue.Length)
+            {
+                GrowQueueLocked();
+            }
+
+            QueuedUnit unit = queue[(queueHead + queueCount) % queue.Length];
+            frame.Data.CopyTo(unit.Data);
+            unit.Length = frame.Data.Length;
+            unit.Units = units;
+            queueCount++;
+            queuedUnits += units;
+            return true;
+        }
+
+        private void GrowQueueLocked()
+        {
+            var grown = new QueuedUnit[Math.Max(16, queue.Length * 2)];
+            for (int i = 0; i < queueCount; i++)
+            {
+                grown[i] = queue[(queueHead + i) % queue.Length];
+            }
+
+            for (int i = queueCount; i < grown.Length; i++)
+            {
+                grown[i] = new QueuedUnit();
+            }
+
+            queue = grown;
+            queueHead = 0;
+        }
+
+        private void ClearQueueLocked()
+        {
+            queueHead = 0;
+            queueCount = 0;
+            queuedUnits = 0;
+        }
+
+        private Task WaitForProgressLocked() =>
+            (progress ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
+        private void SignalProgressLocked()
+        {
+            if (progress is { } waiting)
+            {
+                progress = null;
+                waiting.TrySetResult();
+            }
+        }
+
+        private static long StopwatchTicks(TimeSpan duration) =>
+            (long)(duration.TotalSeconds * Stopwatch.Frequency);
+
+        /// <summary>One encoded access unit waiting to be sent, in a reused buffer.</summary>
+        private sealed class QueuedUnit
+        {
+            public byte[] Data { get; } = new byte[MaxDatagramBytes];
+
+            public int Length { get; set; }
+
+            public uint Units { get; set; }
+        }
+
+        /// <summary>Receives the encoder's access units into the pacing queue.</summary>
+        private sealed class EncodeQueueSink(OutboundAudioSink owner) : IEncodedAudioFrameViewSink
+        {
+            public bool TryWrite(in EncodedAudioFrameView frame) => owner.EnqueueLocked(frame);
         }
     }
 

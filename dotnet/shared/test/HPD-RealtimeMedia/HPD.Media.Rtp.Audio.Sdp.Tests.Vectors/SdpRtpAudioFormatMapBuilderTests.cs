@@ -347,4 +347,73 @@ a=fmtp:111 useinbandfec=2;usedtx=-1;stereo=0;minptime=0;maxptime=-20;maxplayback
 
         Assert.False(built);
     }
+
+    [Fact]
+    public void TryBuild_ResolvesStaticL16PayloadTypesWithoutRtpMaps()
+    {
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+m=audio 9 RTP/AVP 11 10 0 13
+""";
+        var parser = new SdpParser();
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription description));
+
+        bool built = SdpRtpAudioFormatMapBuilder.TryBuild(description.MediaSections.Span[0], version: 18, out RtpAudioFormatMap map);
+
+        Assert.True(built);
+        Assert.True(map.TryGetFormat(11, out RtpAudioFormatBinding mono));
+        Assert.Equal(AudioEncoding.L16, mono.EncodedFormat.Encoding);
+        Assert.Equal(44100, mono.EncodedFormat.SampleRate);
+        Assert.Equal(44100, mono.EncodedFormat.RtpClockRate);
+        Assert.Equal(1, mono.EncodedFormat.ChannelCount);
+        Assert.True(map.TryGetFormat(10, out RtpAudioFormatBinding stereo));
+        Assert.Equal(AudioEncoding.L16, stereo.EncodedFormat.Encoding);
+        Assert.Equal(2, stereo.EncodedFormat.ChannelCount);
+        Assert.True(map.TryGetFormat(0, out RtpAudioFormatBinding pcmu));
+        Assert.Equal(AudioEncoding.Pcmu, pcmu.EncodedFormat.Encoding);
+        Assert.False(map.TryGetFormat(13, out _));
+    }
+
+    [Fact]
+    public void TryBuild_MapsDynamicL16ToNetworkByteOrderL16()
+    {
+        const string Sdp = """
+v=0
+o=- 1 1 IN IP4 127.0.0.1
+s=-
+t=0 0
+m=audio 9 RTP/AVP 96 97
+a=rtpmap:96 L16/16000
+a=rtpmap:97 L16/48000/2
+""";
+        var parser = new SdpParser();
+        Assert.Equal(SdpStatus.Success, parser.TryParse(Sdp, out SdpSessionDescription description));
+
+        Assert.True(SdpRtpAudioFormatMapBuilder.TryBuild(description.MediaSections.Span[0], version: 19, out RtpAudioFormatMap map));
+        Assert.True(map.TryGetFormat(96, out RtpAudioFormatBinding wideband));
+        Assert.Equal(AudioEncoding.L16, wideband.EncodedFormat.Encoding);
+        Assert.Equal(16000, wideband.EncodedFormat.SampleRate);
+        Assert.Equal(1, wideband.EncodedFormat.ChannelCount);
+        Assert.True(map.TryGetFormat(97, out RtpAudioFormatBinding stereo));
+        Assert.Equal(48000, stereo.EncodedFormat.SampleRate);
+        Assert.Equal(2, stereo.EncodedFormat.ChannelCount);
+    }
+
+    [Fact]
+    public void TryBuild_AnExplicitRtpMapOverridesTheStaticAssignment()
+    {
+        var media = new SdpMediaSection
+        {
+            Kind = SdpMediaKind.Audio,
+            PayloadTypes = new byte[] { 11 },
+            RtpMaps = new SdpRtpMap[] { new() { PayloadType = 11, EncodingName = "L16", ClockRate = 16000 } }
+        };
+
+        Assert.True(SdpRtpAudioFormatMapBuilder.TryBuild(media, version: 20, out RtpAudioFormatMap map));
+        Assert.True(map.TryGetFormat(11, out RtpAudioFormatBinding binding));
+        Assert.Equal(16000, binding.EncodedFormat.SampleRate);
+    }
 }

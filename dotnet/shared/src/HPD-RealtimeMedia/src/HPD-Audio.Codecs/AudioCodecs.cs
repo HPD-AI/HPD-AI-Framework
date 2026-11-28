@@ -11,11 +11,39 @@ namespace HPD.Audio.Codecs;
 /// </summary>
 public enum AudioEncoding
 {
-    Pcm16 = 1,
+    /// <summary>Linear 16-bit PCM in network (big-endian) byte order: SDP <c>L16</c> over RTP (RFC 3551 section 4.5.11).</summary>
+    L16 = 1,
+
+    /// <summary>Opus (RFC 6716).</summary>
     Opus = 2,
+
+    /// <summary>G.711 mu-law.</summary>
     Pcmu = 3,
+
+    /// <summary>G.711 A-law.</summary>
     Pcma = 4,
-    G722 = 5
+
+    /// <summary>G.722.</summary>
+    G722 = 5,
+
+    /// <summary>Linear 16-bit PCM in little-endian byte order, as carrier media WebSockets send it.</summary>
+    L16LittleEndian = 6
+}
+
+/// <summary>
+/// Declares the loss-recovery decode modes a realtime decoder supports beyond <see cref="DecodeMode.Primary"/>.
+/// </summary>
+[Flags]
+public enum AudioDecoderCapabilities
+{
+    /// <summary>The decoder supports only primary decoding.</summary>
+    None = 0,
+
+    /// <summary>The decoder synthesizes audio for a lost packet with <see cref="DecodeMode.ConcealLoss"/>.</summary>
+    ConcealLoss = 1,
+
+    /// <summary>The decoder recovers a lost packet from the next packet's in-band FEC with <see cref="DecodeMode.RecoverPreviousFromFec"/>.</summary>
+    ForwardErrorCorrection = 2
 }
 
 /// <summary>
@@ -282,6 +310,9 @@ public interface IRealtimeAudioDecoder
 {
     /// <summary>Gets the decoder output format.</summary>
     AudioFormat OutputFormat { get; }
+
+    /// <summary>Gets the loss-recovery decode modes the decoder supports.</summary>
+    AudioDecoderCapabilities Capabilities { get; }
 
     /// <summary>Decodes one stack-only operation and writes zero or more PCM frame views to <paramref name="sink"/>.</summary>
     AudioCodecStatus Decode(in AudioDecodeInputView input, IAudioFrameViewSink sink);

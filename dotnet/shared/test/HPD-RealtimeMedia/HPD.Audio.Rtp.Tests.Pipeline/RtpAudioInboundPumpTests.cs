@@ -187,6 +187,8 @@ public sealed class RtpAudioInboundPumpTests
     {
         public AudioFormat OutputFormat { get; } = outputFormat;
 
+        public AudioDecoderCapabilities Capabilities => AudioDecoderCapabilities.None;
+
         public int DecodeCount { get; private set; }
 
         public TimeSpan LastDuration { get; private set; }

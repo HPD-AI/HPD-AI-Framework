@@ -210,10 +210,11 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Media.Rtcp.Twcc
   HPD.Media.Transport
   HPD.Media.Diagnostics
-  HPD.Audio.Codecs
+  HPD.Audio.Codecs             codec contracts, L16, PcmLossConcealer
   HPD.Audio.Codecs.G711
   HPD.Audio.Codecs.Opus
   HPD.Audio.Codecs.Opus.Native libopus 1.5.2 built from pinned upstream source, per RID
+  HPD.Audio.Resampling         AudioResampler and the resampling sink, source, and view sink
   HPD.Audio.Primitives
   HPD.Buffers
 ```
@@ -225,6 +226,7 @@ dotnet/shared/test/HPD-RealtimeMedia/
   HPD.Buffers.Tests.Ownership
   HPD.Audio.Codecs.Tests.Allocation
   HPD.Audio.Codecs.Opus.Tests
+  HPD.Audio.Resampling.Tests
   HPD.Audio.Pump.Tests.Allocation
   HPD.Audio.Calls.Tests
   HPD.Audio.Rtp.Tests.Pipeline
@@ -292,7 +294,10 @@ It covers WebRTC signaling JSON, SDP parse/write and typed negotiation,
 SDP-to-RTP-audio payload mapping, STUN and TURN messages, RTP/RTCP parse/write,
 SRTP protect/unprotect, the DTLS-SRTP handshake and key schedule, WebRTC audio
 SDP/ICE setup, the RTP-audio pumps, `RtpAudioSession` pairs keyed with
-`DtlsSrtpKeying` (including a refused fingerprint) and with `RtpKeying.None`, and a
+`DtlsSrtpKeying` (including a refused fingerprint) and with `RtpKeying.None`, L16
+session pairs (16 kHz mono, and 48 kHz stereo split into several packets per frame), a
+session pair with the jitter buffer and pacing on, the
+resampler (a 1 kHz tone 8 kHz to 48 kHz and back within 0.1 dB), and a
 full `WebRtcAudioCall` over loopback through `AudioCallHost` and
 `WebRtcAudioCallEndpoint` with the endpoint JSON.
 

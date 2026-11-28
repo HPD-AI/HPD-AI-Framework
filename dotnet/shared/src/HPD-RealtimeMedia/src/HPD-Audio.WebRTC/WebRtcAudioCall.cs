@@ -357,6 +357,14 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             throw new ArgumentException("At least one available codec is required.", nameof(options));
         }
 
+        // Media options are checked here, where a bad value is the caller's mistake, rather than when
+        // the session starts after ICE, where it would read as a failed connection.
+        options.JitterBuffer?.Validate();
+        if (options.Pacing is { } pacing)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pacing.MaxQueuedDuration, TimeSpan.Zero, "options.Pacing.MaxQueuedDuration");
+        }
+
         FullIceDatagramPathFactory ice;
         try
         {
@@ -581,7 +589,9 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
                 RtcpInterval = options.RtcpInterval,
-                InboundAudioSink = InboundFrameSink
+                InboundAudioSink = InboundFrameSink,
+                JitterBuffer = options.JitterBuffer,
+                Pacing = options.Pacing
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

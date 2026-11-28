@@ -376,6 +376,23 @@ public interface IAudioSink : IAsyncDisposable, IAudioFrameSink
 }
 
 /// <summary>
+/// An audio sink that queues accepted frames before playing or sending them, and can report and
+/// drop that queue.
+/// </summary>
+/// <remarks>
+/// Clearing is how a caller cuts off audio it already handed over, such as speech the listener
+/// interrupted. The sink stays open after a clear and accepts new frames.
+/// </remarks>
+public interface IClearableAudioSink : IAudioSink
+{
+    /// <summary>Gets the duration of the frames accepted but not yet played or sent.</summary>
+    TimeSpan QueuedDuration { get; }
+
+    /// <summary>Drops every frame accepted but not yet played or sent, and leaves the sink open.</summary>
+    ValueTask ClearAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Pumps a bounded amount of realtime media work without using async state machines in the inner loop.
 /// </summary>
 public interface IRealtimeMediaPump

@@ -7,6 +7,7 @@ HPD.Buffers.Tests.Ownership
 HPD.Audio.Calls.Tests                 AudioCallHost admission, handler lifetime, call state
 HPD.Audio.Codecs.Tests.Allocation
 HPD.Audio.Codecs.Opus.Tests
+HPD.Audio.Resampling.Tests            AudioResampler response, streaming, and the adapters
 HPD.Audio.Pump.Tests.Allocation
 HPD.Audio.Rtp.Tests.Pipeline          RtpAudioSession, the RTP audio pumps, RTCP
 HPD.Media.Architecture.Tests

@@ -13,6 +13,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Rtp.Tests.Pipeline" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.G711\HPD-Audio.Codecs.G711.csproj" />
