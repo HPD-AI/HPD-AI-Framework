@@ -290,11 +290,9 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             new DirectAgentTuiExecutionTarget(scope),
             new UserMessagesInputEvent
             {
-                Delivery = AgentInputDelivery.Steer,
                 AgentId = scope.AgentId,
                 SessionId = scope.SessionId,
-                ThreadId = scope.ThreadId,
-                ThreadExecutionId = "stale-execution"
+                ThreadId = scope.ThreadId
             });
 
         result.Disposition.Should().Be(AgentInputDisposition.NoActiveExecution);

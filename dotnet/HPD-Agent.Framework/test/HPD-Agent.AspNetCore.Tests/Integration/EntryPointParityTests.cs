@@ -56,7 +56,7 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
     }
 
     [Fact]
-    public async Task BusyThread_IsRejectedWithTheActiveExecutionThroughBothEntryPoints()
+    public async Task BusyThread_RejectsOtherWorkWithTheActiveExecutionThroughBothEntryPoints()
     {
         _factory.FakeChatClient.Clear();
         var gate = new TaskCompletionSource();
@@ -66,9 +66,9 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
         var active = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
 
         var direct = _agent.RunAsync(
-            Message(session, "second"),
+            Compaction(session),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
-        var hosted = await _client.PostAsync(InputsRoute(session), Json(Message(session, "second")));
+        var hosted = await _client.PostAsync(InputsRoute(session), Json(Compaction(session)));
 
         var busy = Assert.IsType<AgentRunStart.Busy>(await direct.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         busy.ActiveThreadExecutionId.Should().Be(active.ThreadExecutionId);
@@ -97,6 +97,21 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
             (await _client.GetAsync($"/sessions/{session}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
     }
+
+    // A message joins the running turn; compaction is work that waits for it or is rejected.
+    private static CompactThreadInputEvent Compaction(string sessionId) => new()
+    {
+        SessionId = sessionId,
+        ThreadId = Thread,
+        Request = new ThreadCompactionRequest
+        {
+            Compaction = new CompactionSpecification
+            {
+                Point = new CompactAtCurrentHead(),
+                Strategy = new SummarizingCompaction()
+            }
+        }
+    };
 
     private static UserMessagesInputEvent Message(string sessionId, string text) => new()
     {

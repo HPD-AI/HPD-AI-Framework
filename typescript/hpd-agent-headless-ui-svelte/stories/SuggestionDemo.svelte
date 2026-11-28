@@ -111,7 +111,7 @@
       pendingRuntimeRequests: [],
       textSubmissionState: canSubmitText
         ? { canSubmit: true, reason: null }
-        : { canSubmit: false, reason: 'busy' },
+        : { canSubmit: false, reason: 'not-sendable' },
       canSubmitText,
       loading: false,
       connected: true,

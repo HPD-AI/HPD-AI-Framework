@@ -74,7 +74,7 @@ public sealed class RunConfigComposerTests
     }
 
     [Fact]
-    public async Task SubmittedPrompt_WhenRunIsActive_QueuesLocallyUntilEscapeSteers()
+    public async Task SubmittedPrompt_WhenRunIsActive_SendsImmediatelySoItJoinsTheRunningTurn()
     {
         var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
         var runtime = new CapturingRuntime(scope);
@@ -97,207 +97,12 @@ public sealed class RunConfigComposerTests
             CancellationToken.None);
         InvokePrivate(app, "SubmitPrompt", "hello".AsMemory());
 
-        runtime.SubmitCount.Should().Be(0);
-        GetPrivateField<HPD.Agent.TUI.Application.AgentTuiSessionState>(app, "_state")
-            .Shell.PromptStatusText.Should().Be("state: running | follow-up queued | Alt+↑ edit | Esc steer now");
-
-        InvokePrivate(app, "TryExecuteShortcut", new KeyEvent(KeyCode.Escape));
         await runtime.Submitted.Task.WaitAsync(TimeSpan.FromSeconds(2));
         runtime.SubmitCount.Should().Be(1);
-        var steering = runtime.LastInput.Should().BeOfType<UserMessagesInputEvent>().Subject;
-        steering.Delivery.Should().Be(AgentInputDelivery.Steer);
-        steering.ThreadExecutionId.Should().Be("run-1");
+        var message = runtime.LastInput.Should().BeOfType<UserMessagesInputEvent>().Subject;
+        message.Messages.Should().ContainSingle().Which.Text.Should().Be("hello");
+        message.ThreadExecutionId.Should().BeNull();
     }
-
-    [Fact]
-    public async Task QueuedPrompt_WhenActiveExecutionFinishes_SubmitsOrdinaryWork()
-    {
-        var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var runtime = new CapturingRuntime(scope);
-        await using var app = HpdAgentTuiApp.Create(
-            runtime,
-            new DirectAgentTuiExecutionTarget(scope),
-            static builder => builder.AddAgentTuiDefaults(),
-            new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", new DirectAgentTuiExecutionTarget(scope), "Connected.");
-        await InvokePrivateAsync(
-            app,
-            "OnAgentEventAsync",
-            new ThreadExecutionStartedEvent("run-1", scope.AgentId, DateTimeOffset.UtcNow)
-            {
-                SessionId = scope.SessionId,
-                ThreadId = scope.ThreadId
-            },
-            AgentTuiEventDeliveryMode.Live,
-            CancellationToken.None);
-        InvokePrivate(app, "SubmitPrompt", "follow up".AsMemory());
-
-        await InvokePrivateAsync(
-            app,
-            "OnAgentEventAsync",
-            new ThreadExecutionFinishedEvent(
-                "run-1",
-                scope.AgentId,
-                ThreadExecutionOutcome.Succeeded,
-                DateTimeOffset.UtcNow)
-            {
-                SessionId = scope.SessionId,
-                ThreadId = scope.ThreadId
-            },
-            AgentTuiEventDeliveryMode.Live,
-            CancellationToken.None);
-
-        await runtime.Submitted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        runtime.SubmitCount.Should().Be(1);
-        runtime.LastInput.Should().BeOfType<UserMessagesInputEvent>();
-        PendingPrompts(app, scope).Count.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task EscapeSteering_WhenRejected_PreservesPendingFollowUp()
-    {
-        var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var runtime = new CapturingRuntime(scope)
-        {
-            ActiveControlDisposition = AgentInputDisposition.ActiveExecutionMismatch,
-            ActiveExecution = new AgentTuiThreadExecution(
-                "run-1",
-                scope.AgentId,
-                scope.SessionId,
-                scope.ThreadId,
-                "active",
-                DateTimeOffset.UtcNow)
-        };
-        await using var app = HpdAgentTuiApp.Create(
-            runtime,
-            new DirectAgentTuiExecutionTarget(scope),
-            static builder => builder.AddAgentTuiDefaults(),
-            new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", new DirectAgentTuiExecutionTarget(scope), "Connected.");
-        await InvokePrivateAsync(
-            app,
-            "OnAgentEventAsync",
-            new ThreadExecutionStartedEvent("run-1", scope.AgentId, DateTimeOffset.UtcNow)
-            {
-                SessionId = scope.SessionId,
-                ThreadId = scope.ThreadId
-            },
-            AgentTuiEventDeliveryMode.Live,
-            CancellationToken.None);
-        InvokePrivate(app, "SubmitPrompt", "keep this".AsMemory());
-        var state = GetPrivateField<HPD.Agent.TUI.Application.AgentTuiSessionState>(app, "_state");
-        await InvokePrivateAsync(app, "PromotePendingPromptToSteeringAsync", new DirectAgentTuiExecutionTarget(scope), state);
-        PendingPrompts(app, scope).Snapshot()
-            .Should().ContainSingle().Which.Text.Should().Be("keep this");
-    }
-
-    [Fact]
-    public async Task AltUp_PopsLatestQueuedFollowUpBackIntoComposer()
-    {
-        var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var runtime = new CapturingRuntime(scope);
-        await using var app = HpdAgentTuiApp.Create(
-            runtime, new DirectAgentTuiExecutionTarget(scope), static builder => builder.AddAgentTuiDefaults(), new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", new DirectAgentTuiExecutionTarget(scope), "Connected.");
-        await StartExecutionAsync(app, scope);
-        InvokePrivate(app, "SubmitPrompt", "first".AsMemory());
-        InvokePrivate(app, "SubmitPrompt", "second".AsMemory());
-
-        InvokePrivate<bool>(app, "TryExecuteShortcut", new KeyEvent(KeyCode.UpArrow, Modifiers: KeyModifiers.Alt))
-            .Should().BeTrue();
-
-        GetPrivateField<HPD.TUI.Views.PromptView>(app, "_prompt").Model.Text.ToString().Should().Be("second");
-        PendingPrompts(app, scope).Snapshot().Should().ContainSingle().Which.Text.Should().Be("first");
-    }
-
-    [Fact]
-    public async Task AltUp_DoesNotOverwriteExistingDraft()
-    {
-        var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var runtime = new CapturingRuntime(scope);
-        await using var app = HpdAgentTuiApp.Create(
-            runtime, new DirectAgentTuiExecutionTarget(scope), static builder => builder.AddAgentTuiDefaults(), new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", new DirectAgentTuiExecutionTarget(scope), "Connected.");
-        await StartExecutionAsync(app, scope);
-        InvokePrivate(app, "SubmitPrompt", "queued".AsMemory());
-        GetPrivateField<HPD.TUI.Views.PromptView>(app, "_prompt").Model.SetText("current draft");
-
-        InvokePrivate<bool>(app, "TryExecuteShortcut", new KeyEvent(KeyCode.UpArrow, Modifiers: KeyModifiers.Alt))
-            .Should().BeTrue();
-
-        GetPrivateField<HPD.TUI.Views.PromptView>(app, "_prompt").Model.Text.ToString().Should().Be("current draft");
-        PendingPrompts(app, scope).Snapshot().Should().ContainSingle().Which.Text.Should().Be("queued");
-    }
-
-    [Fact]
-    public async Task QueuedFollowUp_SubmissionFailure_RestoresComposerInsteadOfLosingInput()
-    {
-        var scope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var runtime = new CapturingRuntime(scope) { SubmissionError = new InvalidOperationException("offline") };
-        await using var app = HpdAgentTuiApp.Create(
-            runtime, new DirectAgentTuiExecutionTarget(scope), static builder => builder.AddAgentTuiDefaults(), new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", new DirectAgentTuiExecutionTarget(scope), "Connected.");
-        await StartExecutionAsync(app, scope);
-        InvokePrivate(app, "SubmitPrompt", "do not lose me".AsMemory());
-        await FinishExecutionAsync(app, scope);
-        await runtime.Submitted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-        GetPrivateField<HPD.TUI.Views.PromptView>(app, "_prompt").Model.Text.ToString().Should().Be("do not lose me");
-        PendingPrompts(app, scope).Count.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task RebuildShell_PreservesIndependentQueuesPerScope()
-    {
-        var firstScope = new AgentTuiRuntimeScope("agent-a", "session-a", "main");
-        var secondScope = new AgentTuiRuntimeScope("agent-a", "session-b", "main");
-        var firstTarget = new DirectAgentTuiExecutionTarget(firstScope);
-        var secondTarget = new DirectAgentTuiExecutionTarget(secondScope);
-        var runtime = new CapturingRuntime(firstScope);
-        await using var app = HpdAgentTuiApp.Create(
-            runtime, firstTarget, static builder => builder.AddAgentTuiDefaults(), new TestTerminal(80, 24));
-
-        InvokePrivate(app, "RebuildShell", firstTarget, "First");
-        await StartExecutionAsync(app, firstScope);
-        InvokePrivate(app, "SubmitPrompt", "first scope".AsMemory());
-        InvokePrivate(app, "RebuildShell", secondTarget, "Second");
-        await StartExecutionAsync(app, secondScope);
-        InvokePrivate(app, "SubmitPrompt", "second scope".AsMemory());
-        InvokePrivate(app, "RebuildShell", firstTarget, "First again");
-
-        PendingPrompts(app, firstTarget).Snapshot().Should().ContainSingle().Which.Text.Should().Be("first scope");
-        PendingPrompts(app, secondTarget).Snapshot().Should().ContainSingle().Which.Text.Should().Be("second scope");
-    }
-
-    [Fact]
-    public void PendingPromptPreview_BoundsVisibleItemsAndShowsControls()
-    {
-        var queue = new PendingPromptQueue();
-        queue.Enqueue("first");
-        queue.Enqueue("second");
-        queue.Enqueue("third");
-        queue.Enqueue("fourth");
-
-        var rendered = TuiCapture.RenderToString(
-            new PendingPromptPreview(queue), width: 60, height: 8, trimTrailingBlankLines: true);
-
-        rendered.Should().Contain("Queued follow-ups");
-        rendered.Should().Contain("first").And.Contain("second").And.Contain("third");
-        rendered.Should().NotContain("fourth");
-        rendered.Should().Contain("1 more");
-        rendered.Should().Contain("Alt+↑ edit latest · Esc steer next");
-    }
-
-    private static PendingPromptQueue PendingPrompts(HpdAgentTuiApp app, AgentTuiRuntimeScope scope)
-        => PendingPrompts(app, new DirectAgentTuiExecutionTarget(scope));
-
-    private static PendingPromptQueue PendingPrompts(HpdAgentTuiApp app, AgentTuiExecutionTarget target)
-        => InvokePrivate<PendingPromptQueue>(app, "PendingPrompts", target);
 
     private static Task StartExecutionAsync(HpdAgentTuiApp app, AgentTuiRuntimeScope scope)
         => InvokePrivateAsync(
@@ -375,8 +180,6 @@ public sealed class RunConfigComposerTests
 
         public AgentInputEvent? LastInput { get; private set; }
         public int SubmitCount { get; private set; }
-        public AgentInputDisposition ActiveControlDisposition { get; init; } = AgentInputDisposition.Accepted;
-        public Exception? SubmissionError { get; init; }
         public AgentTuiThreadExecution? ActiveExecution { get; init; }
         public TaskCompletionSource Submitted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -411,11 +214,8 @@ public sealed class RunConfigComposerTests
             SubmitCount++;
             LastInput = input;
             Submitted.TrySetResult();
-            if (SubmissionError is not null) throw SubmissionError;
             return Task.FromResult(new AgentTuiSubmitResult(
-                input is UserMessagesInputEvent { Delivery: AgentInputDelivery.Steer }
-                    ? ActiveControlDisposition
-                    : AgentInputDisposition.Queued,
+                AgentInputDisposition.Started,
                 input.ThreadExecutionId ?? "run",
                 new AgentTuiThreadExecution("run", scope.AgentId, scope.SessionId, scope.ThreadId, "active", DateTimeOffset.UtcNow)));
         }

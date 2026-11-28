@@ -339,7 +339,7 @@ describe('thread selectors', () => {
     }))).toBe(true);
   });
 
-  it('only allows text submission when the snapshot can send and is not busy', () => {
+  it('allows text submission whenever the snapshot can send, including while busy', () => {
     expect(canSubmitText(snapshot())).toBe(true);
     expect(canSubmitText(snapshot({ canSend: false }))).toBe(false);
     expect(canSubmitText(snapshot({
@@ -353,14 +353,14 @@ describe('thread selectors', () => {
         openByDefault: true,
         parts: [],
       }],
-    }))).toBe(false);
+    }))).toBe(true);
     expect(canSubmitText(snapshot({
       threadExecution: {
         threadExecutionId: 'run1',
         agentId: 'agent',
         status: 'active',
       },
-    }))).toBe(false);
+    }))).toBe(true);
   });
 
   it('explains text submission state for adapters', () => {
@@ -380,10 +380,7 @@ describe('thread selectors', () => {
         openByDefault: true,
         parts: [],
       }],
-    }))).toEqual({
-      canSubmit: false,
-      reason: 'busy',
-    });
+    }))).toEqual({ canSubmit: true, reason: null });
     expect(getTextSubmissionState(snapshot({
       pendingRuntimeRequests: [{
         id: 'r1',

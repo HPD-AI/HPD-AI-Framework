@@ -80,7 +80,7 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
   let rejectObservation!: (error: unknown) => void;
   const listThreads = overrides.listThreads ?? vi.fn(async () => [{ id: 'hpd-thread-1' }]);
   const getThread = overrides.getThread ?? vi.fn(async () => ({ messages: [] }));
-  const emit = async (event: any, cursor?: { generation: number; sequence: number }) => {
+  const emit = async (event: any, cursor?: { sequence: number }) => {
     const delivery = { event, cursor };
     await options.handlers?.[event.type]?.(delivery);
     await options.onEvent?.(delivery);
@@ -89,7 +89,7 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
   const thread = {
     id: 'hpd-thread-1',
     state: async () => ({ observedCursor: {
-      generation: 1, sequenceNumber: (await getThread()).messages.length * 2,
+      sequenceNumber: (await getThread()).messages.length * 2,
     } }),
     observe: vi.fn(async (observeOptions: any) => {
       options = observeOptions;
@@ -102,9 +102,9 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
         let sequence = 0;
         for (const message of (await getThread()).messages) {
           await emit({ type: 'TEXT_MESSAGE_START', messageId: message.id, role: message.role },
-            { generation: 1, sequence: ++sequence });
+            { sequence: ++sequence });
           await emit({ type: 'TEXT_DELTA', messageId: message.id, text: message.contents[0].text },
-            { generation: 1, sequence: ++sequence });
+            { sequence: ++sequence });
         }
       }
       return { done, close: vi.fn(async () => {}) };
@@ -118,7 +118,7 @@ function makeMockClient(overrides: Partial<MockClient> = {}) {
           onError: rejectObservation,
         }, { signal: options.signal, runConfig })).catch(rejectObservation);
       } else await complete();
-      return { status: 'queued', execution: { id: 'e', cancel: vi.fn(async () => {}) } };
+      return { status: 'started', execution: { id: 'e', cancel: vi.fn(async () => {}) } };
     }),
     respond: vi.fn(async () => ({ accepted: true })),
   };

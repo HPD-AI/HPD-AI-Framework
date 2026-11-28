@@ -1069,22 +1069,19 @@ internal static class SubAgentRuntime
 
         var controller = ThreadExecutionControllerRegistry.For(store);
         var active = await controller.FindActiveAsync(childThread, cancellationToken).ConfigureAwait(false);
-        if (input is UserMessagesInputEvent { Delivery: AgentInputDelivery.Steer } steering)
-        {
-            if (!active.IsActive || active.ThreadExecutionId is null)
-                return new SubAgentContinuationSubmission(AgentInputDisposition.NoActiveExecution, null);
-            var steered = await controller.SteerAsync(
-                childThread,
-                active.ThreadExecutionId,
-                steering with { ThreadExecutionId = active.ThreadExecutionId },
-                cancellationToken).ConfigureAwait(false);
-            return new SubAgentContinuationSubmission(steered.Disposition, steered.ActiveThreadExecutionId);
-        }
-
         if (active.IsActive)
+        {
+            // A message for a running child joins its running turn; other input waits for it to finish.
+            if (input is UserMessagesInputEvent { Messages.Count: > 0 } message && active.ThreadExecutionId is { } runningId)
+            {
+                var joined = await controller.SteerAsync(childThread, runningId, message, cancellationToken)
+                    .ConfigureAwait(false);
+                return new SubAgentContinuationSubmission(joined.Disposition, joined.ActiveThreadExecutionId);
+            }
             return new SubAgentContinuationSubmission(
                 AgentInputDisposition.ActiveExecutionMismatch,
                 active.ThreadExecutionId);
+        }
 
         var executionId = input.ThreadExecutionId ?? Guid.NewGuid().ToString("N");
         var reservation = await TryReserveExecutionAsync(
@@ -1120,7 +1117,7 @@ internal static class SubAgentRuntime
                 exception, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
-        return new SubAgentContinuationSubmission(AgentInputDisposition.Queued, executionId);
+        return new SubAgentContinuationSubmission(AgentInputDisposition.Started, executionId);
     }
 
     private static async Task<string?> RunControlledContinuationAsync(

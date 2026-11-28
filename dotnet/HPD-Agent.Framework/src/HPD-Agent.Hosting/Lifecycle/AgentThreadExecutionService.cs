@@ -7,9 +7,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
     private readonly HPDAgentHost _host;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ThreadExecutionProjectionCache> _projections = new();
 
-    // Threads whose last execution was cancelled through this service; reported until queued work is started.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<ThreadKey, string> _pausedAfterCancellation = new();
-
     public AgentThreadExecutionService(HPDAgentHost host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -64,10 +61,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 new ThreadExecutionCancellationDto(
                     threadExecutionId,
                     projected.Value.Status,
-                    CancellationApplied: false,
-                    _pausedAfterCancellation.ContainsKey(new ThreadKey(sessionId, threadId))
-                        ? "pausedAfterCancellation"
-                        : "running"));
+                    CancellationApplied: false));
         }
 
         var active = await HostedThreadExecutions.FindActiveAsync(
@@ -81,7 +75,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 "The execution is no longer owned by the addressed active runtime.");
         }
 
-        _pausedAfterCancellation[new ThreadKey(sessionId, threadId)] = threadExecutionId;
         var cancelled = await _host.Agent.RunAsync(
                 new CancelInputEvent
                 {
@@ -115,35 +108,11 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                     new ThreadExecutionCancellationDto(
                         threadExecutionId,
                         observed.Value.Status,
-                        CancellationApplied: observed.Value.Status == ThreadExecutionStatus.Cancelled,
-                        "pausedAfterCancellation"));
+                        CancellationApplied: observed.Value.Status == ThreadExecutionStatus.Cancelled));
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    public async Task<AgentServiceResult<ThreadExecutionDto>> StartQueuedWorkAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!_pausedAfterCancellation.TryRemove(new ThreadKey(sessionId, threadId), out _))
-        {
-            return AgentServiceResult<ThreadExecutionDto>.ConflictWith(
-                "QueuePromotionNotPaused",
-                "The thread is not paused after cancellation.");
-        }
-
-        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-        if (executions is null)
-            return AgentServiceResult<ThreadExecutionDto>.NotFound;
-        var latest = executions.OrderByDescending(static execution => execution.StartedAt).FirstOrDefault();
-        return latest is null
-            ? AgentServiceResult<ThreadExecutionDto>.NotFound
-            : AgentServiceResult<ThreadExecutionDto>.Success(latest);
     }
 
     private async Task<IReadOnlyList<ThreadExecutionDto>?> LoadProjectedExecutionsAsync(

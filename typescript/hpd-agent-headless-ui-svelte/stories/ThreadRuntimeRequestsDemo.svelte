@@ -105,7 +105,7 @@
       pendingRuntimeRequests: requests,
       textSubmissionState: requests.length === 0
         ? { canSubmit: true, reason: null }
-        : { canSubmit: false, reason: 'busy' },
+        : { canSubmit: false, reason: 'runtime-request' },
       canSubmitText: requests.length === 0,
       loading: false,
       connected: true,

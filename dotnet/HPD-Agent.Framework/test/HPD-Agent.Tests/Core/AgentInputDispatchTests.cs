@@ -23,14 +23,6 @@ public class AgentInputDispatchTests
     }
 
     [Fact]
-    public void UserMessagesInputEvent_DefaultsToQueueAndAllowsExplicitSteer()
-    {
-        new UserMessagesInputEvent().Delivery.Should().Be(AgentInputDelivery.Queue);
-        new UserMessagesInputEvent { Delivery = AgentInputDelivery.Steer }
-            .Delivery.Should().Be(AgentInputDelivery.Steer);
-    }
-
-    [Fact]
     public async Task AudioSessionInput_RejectsWhenCapabilityIsNotInstalled()
     {
         var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]));

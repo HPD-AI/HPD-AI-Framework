@@ -110,7 +110,7 @@ function snapshot(options: {
     activeTools,
     pendingRuntimeRequests,
     textSubmissionState: busy || options.error
-      ? { canSubmit: false, reason: options.error ? 'error' : 'busy' }
+      ? { canSubmit: false, reason: options.error ? 'error' : 'not-sendable' }
       : { canSubmit: true, reason: null },
     canSubmitText: !busy && !options.error,
     loading: options.loading ?? false,
@@ -212,9 +212,9 @@ describe('ThreadStatus', () => {
     });
 
     const metrics = target.querySelector('[data-hpd-thread-status-metrics]');
-    expect(metrics?.getAttribute('data-blocked-reason')).toBe('busy');
+    expect(metrics?.getAttribute('data-blocked-reason')).toBe('not-sendable');
     expect(metrics?.textContent).toContain('1 tool');
-    expect(metrics?.textContent).toContain('busy');
+    expect(metrics?.textContent).toContain('not-sendable');
 
     await unmount(component);
     target.remove();

@@ -1106,8 +1106,9 @@ function refreshSnapshot(snapshot: ThreadProjectionSnapshot): ThreadProjectionSn
   return {
     ...snapshot,
     activity,
-    canSend: (activity.status === 'idle' || activity.status === 'cancelled') &&
-      snapshot.error === null,
+    // A message can be sent while the agent runs (it joins the running turn), but not while a
+    // request waits for an answer or the thread is in error.
+    canSend: activity.status !== 'requesting' && snapshot.error === null,
   };
 }
 

@@ -27,7 +27,6 @@ export type ThreadComposerBlockedReason =
   | 'disabled'
   | 'error'
   | 'runtime-request'
-  | 'busy'
   | 'not-sendable'
   | null;
 

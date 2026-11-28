@@ -178,7 +178,6 @@ public sealed class AgentStudioRuntimeContributionFactory(
                 AgentStudioExperimentContracts.ForkThread,
                 AgentStudioExperimentContracts.PermissionRespond,
                 AgentStudioExperimentContracts.QuestionRespond,
-                AgentStudioExperimentContracts.SteerInput,
                 AgentStudioExperimentContracts.SubmitInput,
             ];
             foreach (StudioCommandRegistration command in module.Commands.Where(value =>

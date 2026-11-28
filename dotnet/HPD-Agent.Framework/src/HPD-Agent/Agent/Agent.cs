@@ -1553,51 +1553,112 @@ public sealed partial class Agent : IAsyncDisposable
         return result;
     }
 
-    private async ValueTask<AgentInputResult> TrySteerAsync(
-        UserMessagesInputEvent steering,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Adds a user message to its thread's running turn when that turn can take more input.
+    /// </summary>
+    /// <returns>The joined result, or null when the message starts a turn of its own.</returns>
+    private AgentInputResult.Steered? TryJoinRunningTurn(UserMessagesInputEvent input)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (steering.Messages.Count == 0 || steering.Messages.Any(static message => message is null))
-            throw new ArgumentException("Steering requires at least one non-null message.", nameof(steering));
-        if (steering.Messages.Any(static message => message.Role != ChatRole.User))
-            throw new ArgumentException("Steering currently accepts only user-role messages.", nameof(steering));
+        // Reserved work and resume requests carry their own execution; they never join another turn.
+        if (input.WorkIdentityAuthority == AgentWorkIdentityAuthority.CoordinatorAssigned ||
+            !string.IsNullOrWhiteSpace(input.ThreadExecutionId) ||
+            input.Messages.Count == 0 ||
+            input.Messages.Any(static message => message is null || message.Role != ChatRole.User))
+            return null;
 
-        AgentInputResult? result = null;
-        var startOrdinaryTurn = false;
         lock (_runtimeLock)
         {
-            var activeInput = ActiveInputFor(steering.SessionId, steering.ThreadId);
-            if (activeInput is null)
-            {
-                if (string.IsNullOrWhiteSpace(steering.ThreadExecutionId))
-                    startOrdinaryTurn = true;
-                else
-                    result = ControlResult(AgentInputDisposition.NoActiveExecution, steering.ThreadExecutionId);
-            }
-            else if (!string.IsNullOrWhiteSpace(steering.ThreadExecutionId) &&
-                     !string.Equals(activeInput.ThreadExecutionId, steering.ThreadExecutionId, StringComparison.Ordinal))
-                result = ControlResult(AgentInputDisposition.ActiveExecutionMismatch, activeInput.ThreadExecutionId);
-            else if (activeInput.Input is not UserMessagesInputEvent)
-                result = ControlResult(AgentInputDisposition.ActiveInputNotSteerable, activeInput.ThreadExecutionId);
-            else if (activeInput.State != ActiveRuntimeInputState.Accepting)
-                result = ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
-            else if (!activeInput.Continuations.Writer.TryWrite(
-                         new AcceptedTurnContinuation(steering.Messages, steering.ClientInputId)))
-                result = ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
-            else
-                result = new AgentInputResult.Steered(activeInput.ThreadExecutionId);
+            var activeInput = ActiveInputFor(input.SessionId, input.ThreadId);
+            if (activeInput is null || !CanJoin(activeInput) ||
+                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
+                return null;
+            return new AgentInputResult.Steered(activeInput.ThreadExecutionId);
         }
+    }
 
-        if (startOrdinaryTurn)
+    /// <summary>
+    /// Adds messages to the named running execution only. Subagent control uses this to guide a
+    /// running child without starting a turn.
+    /// </summary>
+    internal AgentInputResult JoinRunningExecution(UserMessagesInputEvent input, string threadExecutionId)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
+        if (input.Messages.Count == 0 || input.Messages.Any(static message => message is null))
+            throw new ArgumentException("Joining a running execution requires at least one non-null message.", nameof(input));
+        if (input.Messages.Any(static message => message.Role != ChatRole.User))
+            throw new ArgumentException("Joining a running execution accepts only user-role messages.", nameof(input));
+
+        lock (_runtimeLock)
         {
-            return await RunCapturedInputAsync(
-                    steering with { Delivery = AgentInputDelivery.Queue },
-                    cancellationToken)
-                .ConfigureAwait(false);
+            var activeInput = ActiveInputFor(input.SessionId, input.ThreadId);
+            if (activeInput is null)
+                return ControlResult(AgentInputDisposition.NoActiveExecution, threadExecutionId);
+            if (!string.Equals(activeInput.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
+                return ControlResult(AgentInputDisposition.ActiveExecutionMismatch, activeInput.ThreadExecutionId);
+            if (activeInput.Input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent))
+                return ControlResult(AgentInputDisposition.ActiveInputNotSteerable, activeInput.ThreadExecutionId);
+            if (activeInput.State != ActiveRuntimeInputState.Accepting ||
+                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
+                return ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
+            return new AgentInputResult.Steered(activeInput.ThreadExecutionId);
+        }
+    }
+
+    // Callers hold _runtimeLock.
+    private static bool CanJoin(ActiveRuntimeInput activeInput) =>
+        activeInput.State == ActiveRuntimeInputState.Accepting &&
+        activeInput.Input is UserMessagesInputEvent or AgentOperationNotificationInputEvent;
+
+    /// <summary>
+    /// Answers input a turn accepted but never read, after that turn ended without reading it:
+    /// user messages together in one follow-up turn, and each notification as it was first delivered.
+    /// </summary>
+    private void SubmitUnreadContinuations(AgentInputEvent endedInput, IReadOnlyList<AcceptedTurnContinuation> unread)
+    {
+        var messages = unread.Where(static item => item.OperationNotification is null).ToArray();
+        if (messages.Length > 0)
+        {
+            ResubmitRuntimeInput(new UserMessagesInputEvent
+            {
+                AgentId = endedInput.AgentId,
+                SessionId = endedInput.SessionId,
+                ThreadId = endedInput.ThreadId,
+                ClientInputId = messages[0].ClientInputId,
+                RunConfig = endedInput.RunConfig,
+                Messages = messages.SelectMany(static item => item.Messages).ToArray()
+            });
         }
 
-        return result!;
+        foreach (var notification in unread.Select(static item => item.OperationNotification).OfType<AgentOperationNotificationInputEvent>())
+        {
+            ResubmitRuntimeInput(notification with
+            {
+                ThreadExecutionId = null,
+                WorkIdentityAuthority = default,
+                WorkIdentityReservation = null,
+                WorkIdentityValidated = false,
+                RunStart = null
+            });
+        }
+    }
+
+    private void ResubmitRuntimeInput(AgentInputEvent input) => _ = ResubmitRuntimeInputAsync(input);
+
+    private async Task ResubmitRuntimeInputAsync(AgentInputEvent input)
+    {
+        try
+        {
+            using var _ = await SubmitRuntimeInputAsync(input, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex) when (!IsRunning)
+        {
+            _agentLogger?.LogDebug(ex, "Unread input was not resubmitted because the runtime is stopping.");
+        }
+        catch (Exception ex)
+        {
+            _agentLogger?.LogError(ex, "Unread input could not be resubmitted to thread {ThreadId}.", input.ThreadId);
+        }
     }
 
     private PreparedAgentWorkAdmission PrepareOperationNotificationAdmission(
@@ -2177,9 +2238,12 @@ public sealed partial class Agent : IAsyncDisposable
         }
         finally
         {
+            var unread = new List<AcceptedTurnContinuation>();
             lock (_runtimeLock)
             {
                 activeInput.State = ActiveRuntimeInputState.Finished;
+                while (activeInput.Continuations.Reader.TryRead(out var continuation))
+                    unread.Add(continuation);
                 activeInput.Continuations.Writer.TryComplete(runError);
                 if (_activeRuntimeInputs.TryGetValue(RuntimeThreadOf(input), out var current) &&
                     ReferenceEquals(current, activeInput))
@@ -2189,6 +2253,10 @@ public sealed partial class Agent : IAsyncDisposable
                     completion.TrySetResult(new AgentRuntimeInputOutcome(result, runCancelled, runError));
                 }
             }
+
+            // A turn ended by cancellation or failure loses nothing the user sent into it.
+            if (unread.Count > 0 && !cancellationToken.IsCancellationRequested)
+                SubmitUnreadContinuations(input, unread);
         }
     }
 
@@ -2566,7 +2634,7 @@ public sealed partial class Agent : IAsyncDisposable
             child,
             input with { AgentId = null },
             cancellationToken).ConfigureAwait(false);
-        if (submission.Disposition == AgentInputDisposition.Queued && submission.ThreadExecutionId is { } executionId)
+        if (submission.Disposition == AgentInputDisposition.Started && submission.ThreadExecutionId is { } executionId)
             signal.Started(executionId, DateTimeOffset.UtcNow);
         return new AgentInputResult.Control(submission.Disposition, submission.ThreadExecutionId);
     }
@@ -2617,8 +2685,8 @@ public sealed partial class Agent : IAsyncDisposable
         {
             var registration = _inputDispatcher.GetRegistration(input.GetType());
 
-            if (input is UserMessagesInputEvent { Delivery: AgentInputDelivery.Steer } steering)
-                return await TrySteerAsync(steering, cancellationToken).ConfigureAwait(false);
+            if (input is UserMessagesInputEvent message && TryJoinRunningTurn(message) is { } joined)
+                return joined;
 
             if (registration.RoutingClass == AgentInputRoutingClass.Work)
                 input = await AdmitWorkScopeAsync(input, cancellationToken).ConfigureAwait(false);

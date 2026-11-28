@@ -62,12 +62,9 @@
   const isUploadingAttachments = $derived(attachments?.isUploading ?? false);
   const hasAttachmentError = $derived(attachments?.hasError ?? false);
   const isEmpty = $derived(value.trim().length === 0 && !hasAttachments);
-  const isBusy = $derived(snapshot.textSubmissionState.reason === 'busy' || isSubmitting || isUploadingAttachments);
-  const canInterrupt = $derived(
-    snapshot.activity.streaming ||
-    snapshot.activity.reasoning ||
-    snapshot.textSubmissionState.reason === 'busy',
-  );
+  const threadWorking = $derived(snapshot.activity.status === 'working' || snapshot.activity.status === 'requesting');
+  const isBusy = $derived(threadWorking || isSubmitting || isUploadingAttachments);
+  const canInterrupt = $derived(snapshot.activity.streaming || snapshot.activity.reasoning || threadWorking);
   const blockedReason = $derived.by<ThreadComposerBlockedReason>(() : ThreadComposerBlockedReason => {
     if (disabled) return 'disabled';
     if (isUploadingAttachments) return 'attachments-uploading';

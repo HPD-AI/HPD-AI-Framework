@@ -152,29 +152,28 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
             : new ActiveThreadExecutionLookup(false, null));
     }
 
-    public async ValueTask<ThreadExecutionSteerResult> SteerAsync(
+    public ValueTask<ThreadExecutionSteerResult> SteerAsync(
         ThreadKey thread,
         string expectedThreadExecutionId,
         UserMessagesInputEvent input,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!_active.TryGetValue(thread, out var active))
-            return new(false, null, AgentInputDisposition.NoActiveExecution);
+            return ValueTask.FromResult(new ThreadExecutionSteerResult(false, null, AgentInputDisposition.NoActiveExecution));
         if (!string.Equals(active.ThreadExecutionId, expectedThreadExecutionId, StringComparison.Ordinal))
-            return new(false, active.ThreadExecutionId, AgentInputDisposition.ActiveExecutionMismatch);
-        var result = await active.Agent.RunAsync(input with
+            return ValueTask.FromResult(new ThreadExecutionSteerResult(false, active.ThreadExecutionId, AgentInputDisposition.ActiveExecutionMismatch));
+        var result = active.Agent.JoinRunningExecution(input with
         {
             SessionId = thread.SessionId,
-            ThreadId = thread.ThreadId,
-            ThreadExecutionId = expectedThreadExecutionId,
-            Delivery = AgentInputDelivery.Steer
-        }, cancellationToken).ConfigureAwait(false);
-        return result switch
+            ThreadId = thread.ThreadId
+        }, expectedThreadExecutionId);
+        return ValueTask.FromResult(result switch
         {
-            AgentInputResult.Steered => new(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
-            AgentInputResult.Control control => new(false, control.ThreadExecutionId, control.Disposition),
-            _ => new(false, expectedThreadExecutionId, AgentInputDisposition.ActiveInputNotSteerable)
-        };
+            AgentInputResult.Steered => new ThreadExecutionSteerResult(true, expectedThreadExecutionId, AgentInputDisposition.Accepted),
+            AgentInputResult.Control control => new ThreadExecutionSteerResult(false, control.ThreadExecutionId, control.Disposition),
+            _ => new ThreadExecutionSteerResult(false, expectedThreadExecutionId, AgentInputDisposition.ActiveInputNotSteerable)
+        });
     }
 
     public ValueTask<ThreadExecutionCancelResult> CancelAsync(

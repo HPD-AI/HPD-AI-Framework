@@ -105,7 +105,7 @@
       pendingRuntimeRequests,
       textSubmissionState: mode === 'ready'
         ? { canSubmit: true, reason: null }
-        : { canSubmit: false, reason: error ? 'error' : 'busy' },
+        : { canSubmit: false, reason: error ? 'error' : 'not-sendable' },
       canSubmitText: mode === 'ready',
       loading,
       connected,

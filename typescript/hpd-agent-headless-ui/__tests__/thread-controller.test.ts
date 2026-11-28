@@ -93,6 +93,36 @@ describe('createThreadController', () => {
     });
   });
 
+  it('connects after the rehydrated head so history is projected once', async () => {
+    const client = fakeClient();
+    const scope = { sessionId: 's1', threadId: 'main' };
+    const journal = [
+      { type: EventTypes.TEXT_MESSAGE_START, messageId: 'a1', role: 'assistant', source: 'AssistantOutput', visibility: 'Transcript', threadSequenceNumber: 1, ...scope },
+      { type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'Hel', threadSequenceNumber: 2, ...scope },
+      { type: EventTypes.TEXT_DELTA, messageId: 'a1', text: 'lo', threadSequenceNumber: 3, ...scope },
+      { type: EventTypes.TEXT_MESSAGE_END, messageId: 'a1', threadSequenceNumber: 4, ...scope },
+    ];
+    client.getThreadState.mockResolvedValue({
+      observedCursor: { sequenceNumber: 4 },
+      activeExecution: null,
+      pendingRequests: [],
+    });
+    // Like the hosted stream: every observation replays the journal after its cursor.
+    client.start.mockImplementation(async ({ after }: { after: { sequenceNumber: number } }) => {
+      client.connected = true;
+      for (const event of journal.filter(item => item.threadSequenceNumber > after.sequenceNumber))
+        await client.__emit(event as never);
+    });
+    const controller = createThreadController({ client, ...scope });
+
+    await controller.start();
+
+    expect(client.start).toHaveBeenLastCalledWith(expect.objectContaining({ after: { sequenceNumber: 4 } }));
+    const assistant = controller.projection.getSnapshot().transcriptMessages.filter(message => message.id === 'a1');
+    expect(assistant).toHaveLength(1);
+    expect(assistant[0]?.content).toBe('Hello');
+  });
+
   it('runs input naming no agent on the runtime default agent', async () => {
     const client = fakeClient();
     const controller = createThreadController({ client, sessionId: 's1', threadId: 'main' });
@@ -106,23 +136,20 @@ describe('createThreadController', () => {
     }));
   });
 
-  it('steers the agent running the active execution, not the run agent', async () => {
+  it('sends a message to the agent running the active execution, so it joins that turn', async () => {
     const client = fakeClient();
-    client.getThreadState.mockResolvedValue({
-      observedCursor: { sequenceNumber: 0 },
-      activeExecution: { threadExecutionId: 'exec-b', agentId: 'agent-b', sessionId: 's1', threadId: 'main', status: 'active', startedAt: 'now', operations: [] },
-      pendingRequests: [],
-    });
     const controller = createThreadController({ client, runAgentId: 'agent-a', sessionId: 's1', threadId: 'main' });
-
-    await controller.steer('also check the refund');
-
-    expect(client.getThreadState).toHaveBeenCalledWith('s1', 'main');
-    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({
-      agentId: 'agent-b',
+    controller.projection.project({
+      type: EventTypes.THREAD_EXECUTION_STARTED,
       threadExecutionId: 'exec-b',
-      delivery: 'Steer',
-    }));
+      agentId: 'agent-b',
+      startedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    await controller.sendMessage({ contents: [{ $type: 'text', text: 'also check the refund' }] });
+
+    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-b', type: 'USER_MESSAGES_INPUT' }));
+    expect(client.run).not.toHaveBeenCalledWith(expect.objectContaining({ threadExecutionId: expect.anything() }));
   });
 
   it('stamps sendMessage inputs with thread scope', async () => {
@@ -304,7 +331,7 @@ describe('createThreadController', () => {
     });
   });
 
-  it('blocks sendMessage locally while the thread is busy', async () => {
+  it('sends while the thread is busy instead of blocking', async () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,
@@ -320,9 +347,8 @@ describe('createThreadController', () => {
       startedAt: '2026-01-01T00:00:00.000Z',
     });
 
-    await expect(controller.sendMessage({ contents: [{ $type: 'text', text: 'busy submit' }] }))
-      .rejects.toThrow('Thread message submission is blocked: busy.');
-    expect(client.run).not.toHaveBeenCalled();
+    await controller.sendMessage({ contents: [{ $type: 'text', text: 'busy submit' }] });
+    expect(client.run).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent', type: 'USER_MESSAGES_INPUT' }));
   });
 
   it('responds to pending client-tool requests with stamped thread scope', async () => {
@@ -367,7 +393,7 @@ describe('createThreadController', () => {
     });
   });
 
-  it('allows runtime request responses while normal text submission is busy-blocked', async () => {
+  it('allows runtime request responses while text submission waits on a request', async () => {
     const client = fakeClient();
     const controller = createThreadController({
       client,

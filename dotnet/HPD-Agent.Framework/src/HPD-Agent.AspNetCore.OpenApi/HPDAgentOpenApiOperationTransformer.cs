@@ -100,14 +100,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 break;
             case "CancelThreadExecution":
                 await DescribeTypedResponseAsync<ThreadExecutionCancellationDto>(
-                        operation, context, "200", "Cancellation decision and queue state.", cancellationToken)
-                    .ConfigureAwait(false);
-                await AddCommonErrorsAsync(operation, context, includeNotFound: true, includeConflict: true, cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-                break;
-            case "StartQueuedThreadWork":
-                await DescribeTypedResponseAsync<ThreadExecutionDto>(
-                        operation, context, "200", "Promoted or remaining queued execution.", cancellationToken)
+                        operation, context, "200", "Cancellation decision.", cancellationToken)
                     .ConfigureAwait(false);
                 await AddCommonErrorsAsync(operation, context, includeNotFound: true, includeConflict: true, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -168,7 +161,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             "CreateAgent" or "ListAgents" or "GetAgent" or
                 "UpdateAgent" or "DeleteAgent" => "Agents",
             "ListThreadExecutions" or "GetThreadExecution" or
-                "CancelThreadExecution" or "StartQueuedThreadWork" => "Executions",
+                "CancelThreadExecution" => "Executions",
             "UploadContent" or "ListContent" or "DownloadContent" or "DeleteContent" => "Content",
             "ListThreads" or "GetThreadGraph" or "GetThread" or
                 "ListThreadSubAgents" or "CreateThread" or "ForkThread" or
@@ -184,7 +177,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             _ when path.Contains("client-tool-providers", StringComparison.OrdinalIgnoreCase) => "Client Tools",
             _ when path.Contains("/content", StringComparison.OrdinalIgnoreCase) => "Content",
             _ when path.Contains("/executions", StringComparison.OrdinalIgnoreCase) => "Executions",
-            _ when path.Contains("/queue/", StringComparison.OrdinalIgnoreCase) => "Executions",
             _ when path.Contains("/responses", StringComparison.OrdinalIgnoreCase) => "Agent Interactions",
             _ when path.EndsWith("/events", StringComparison.OrdinalIgnoreCase) => "Agent Events",
             _ when path.EndsWith("/event-catalog", StringComparison.OrdinalIgnoreCase) => "Agent Events",

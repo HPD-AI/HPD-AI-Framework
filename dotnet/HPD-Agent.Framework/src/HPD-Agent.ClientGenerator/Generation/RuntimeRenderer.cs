@@ -271,7 +271,6 @@ internal sealed class RuntimeRenderer(
             "SubmitAgentInput",
             "GetAgentThreadRuntimeState",
             "CancelThreadExecution",
-            "StartQueuedThreadWork",
             "ListThreadExecutions",
             "GetThreadExecution"
         };
@@ -312,11 +311,8 @@ internal sealed class RuntimeRenderer(
             string.Equals(operation.OperationId, "GetAgentThreadRuntimeState", StringComparison.Ordinal));
         var cancelOperation = ir.Operations.Single(static operation =>
             string.Equals(operation.OperationId, "CancelThreadExecution", StringComparison.Ordinal));
-        var queueOperation = ir.Operations.Single(static operation =>
-            string.Equals(operation.OperationId, "StartQueuedThreadWork", StringComparison.Ordinal));
         var stateService = ServiceName(stateOperation);
         var cancelService = ServiceName(cancelOperation);
-        var queueService = ServiceName(queueOperation);
         var executionsService = ServiceName(ir.Operations.Single(static operation =>
             string.Equals(operation.OperationId, "ListThreadExecutions", StringComparison.Ordinal)));
         var executionService = ServiceName(ir.Operations.Single(static operation =>
@@ -330,7 +326,6 @@ internal sealed class RuntimeRenderer(
         var userType = names.ForComponent(userVariant.ComponentId);
         var goalType = names.ForComponent(goalVariant.ComponentId);
         var compactType = names.ForComponent(compactVariant.ComponentId);
-        var userDeliveryType = names.MapPropertyType(userVariant.ComponentId, "delivery").TrimEnd('?');
         var userProperties = names.PropertyNames(userVariant.ComponentId);
         var goalProperties = names.PropertyNames(goalVariant.ComponentId);
         var compactProperties = names.PropertyNames(compactVariant.ComponentId);
@@ -346,7 +341,6 @@ internal sealed class RuntimeRenderer(
             : "JsonElement";
         var stateType = names.ReferencedModelName(stateOperation.SuccessType) ?? "JsonElement";
         var cancelType = names.ReferencedModelName(cancelOperation.SuccessType) ?? "JsonElement";
-        var queueType = names.ReferencedModelName(queueOperation.SuccessType) ?? "JsonElement";
 
         builder
             .AppendLine()
@@ -575,32 +569,22 @@ internal sealed class RuntimeRenderer(
             .AppendLine("        return new HpdAgentChatLiveSubscription(state, cursor, completion, lifetime);")
             .AppendLine("    }")
             .AppendLine()
+            .AppendLine("    /// <summary>Sends a message; it joins the running turn or starts one.</summary>")
             .AppendLine("    public async Task<HpdAgentInputSubmissionResult> SendTextAsync(")
             .AppendLine("        string text,")
-            .AppendLine("        string delivery = \"Queue\",")
             .AppendLine("        AgentRunConfig? runConfig = null,")
             .AppendLine("        CancellationToken cancellationToken = default)")
             .AppendLine("    {")
             .AppendLine("        if (string.IsNullOrWhiteSpace(text))")
             .AppendLine("            throw new ArgumentException(\"Message text is required.\", nameof(text));")
             .AppendLine("        return await SendMessagesAsync(")
-            .AppendLine("            [HpdAgentChatContent.UserMessage(text)], delivery, runConfig, cancellationToken)")
+            .AppendLine("            [HpdAgentChatContent.UserMessage(text)], runConfig, cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
             .AppendLine("    }")
             .AppendLine()
+            .AppendLine("    /// <summary>Sends messages; they join the running turn or start one.</summary>")
             .AppendLine("    public async Task<HpdAgentInputSubmissionResult> SendMessagesAsync(")
             .AppendLine("        IEnumerable<JsonElement> messages,")
-            .AppendLine("        string delivery = \"Queue\",")
-            .AppendLine("        AgentRunConfig? runConfig = null,")
-            .AppendLine("        CancellationToken cancellationToken = default)")
-            .AppendLine("        => await SendMessageAsync(")
-            .AppendLine("            messages, delivery, threadExecutionId: null, runConfig, cancellationToken)")
-            .AppendLine("            .ConfigureAwait(false);")
-            .AppendLine()
-            .AppendLine("    public async Task<HpdAgentInputSubmissionResult> SendMessageAsync(")
-            .AppendLine("        IEnumerable<JsonElement> messages,")
-            .AppendLine("        string delivery = \"Queue\",")
-            .AppendLine("        string? threadExecutionId = null,")
             .AppendLine("        AgentRunConfig? runConfig = null,")
             .AppendLine("        CancellationToken cancellationToken = default)")
             .AppendLine("    {")
@@ -608,9 +592,6 @@ internal sealed class RuntimeRenderer(
             .AppendLine("        var messageList = messages.ToList();")
             .AppendLine("        if (messageList.Count == 0)")
             .AppendLine("            throw new ArgumentException(\"At least one message is required.\", nameof(messages));")
-            .AppendLine("        if (string.Equals(delivery, \"Steer\", StringComparison.OrdinalIgnoreCase) &&")
-            .AppendLine("            string.IsNullOrWhiteSpace(threadExecutionId))")
-            .AppendLine("            throw new ArgumentException(\"Steering requires a thread execution ID.\", nameof(threadExecutionId));")
             .AppendLine("        var input = new " + userType)
             .AppendLine("        {")
             .AppendLine("            AgentId = AgentId,")
@@ -624,20 +605,13 @@ internal sealed class RuntimeRenderer(
                 ? "Messages = messageList"
                 : "Messages = messageList.Select(message => JsonSerializer.Deserialize(message, HpdAgentJsonContext.Default." +
                   CSharpNames.TypeInfoName(messageType) + ")!).ToList()");
-        AppendInitializerIfPresent(
-            builder,
-            userProperties,
-            "threadExecutionId",
-            "ThreadExecutionId = threadExecutionId");
-        AppendInitializerIfPresent(builder, userProperties, "delivery", "Delivery = new " + userDeliveryType + "(delivery)");
         AppendInitializerIfPresent(builder, userProperties, "runConfig", "RunConfig = runConfig");
         builder
             .AppendLine("        };")
             .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
             .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
-            .AppendLine("        if (result.Disposition is null ||")
-            .AppendLine("            (string.Equals(delivery, \"Queue\", StringComparison.OrdinalIgnoreCase) && !result.IsQueued))")
+            .AppendLine("        if (!result.IsStarted && !result.IsSteered)")
             .AppendLine("            throw new InvalidOperationException(")
             .AppendLine("                $\"Backend returned non-submission disposition '{result.Disposition ?? \"<missing>\"}'.\");")
             .AppendLine("        return result;")
@@ -648,7 +622,6 @@ internal sealed class RuntimeRenderer(
             builder
                 .AppendLine("    public async Task<HpdAgentInputSubmissionResult> SendTypedMessagesAsync(")
                 .Append("        IEnumerable<").Append(messageType).AppendLine("> messages,")
-                .AppendLine("        string delivery = \"Queue\",")
                 .AppendLine("        AgentRunConfig? runConfig = null,")
                 .AppendLine("        CancellationToken cancellationToken = default)")
                 .AppendLine("    {")
@@ -659,7 +632,6 @@ internal sealed class RuntimeRenderer(
                 .AppendLine("            SessionId = SessionId,")
                 .AppendLine("            ThreadId = ThreadId,");
             AppendInitializerIfPresent(builder, userProperties, "messages", "Messages = messages.ToList()");
-            AppendInitializerIfPresent(builder, userProperties, "delivery", "Delivery = new " + userDeliveryType + "(delivery)");
             AppendInitializerIfPresent(builder, userProperties, "runConfig", "RunConfig = runConfig");
             builder
                 .AppendLine("        };")
@@ -711,7 +683,7 @@ internal sealed class RuntimeRenderer(
             .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
             .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
-            .AppendLine("        if (!result.IsQueued)")
+            .AppendLine("        if (!result.IsStarted)")
             .AppendLine("            throw new InvalidOperationException(\"Backend returned a non-submission result for compaction.\");")
             .AppendLine("        return result;")
             .AppendLine("    }")
@@ -737,46 +709,13 @@ internal sealed class RuntimeRenderer(
                 .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
                 .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
                 .AppendLine("            .ConfigureAwait(false);")
-                .AppendLine("        if (!result.IsQueued)")
+                .AppendLine("        if (!result.IsStarted)")
                 .AppendLine("            throw new InvalidOperationException(\"Backend returned a non-submission result for compaction.\");")
                 .AppendLine("        return result;")
                 .AppendLine("    }")
                 .AppendLine();
         }
         builder
-            .AppendLine("    public async Task<HpdAgentInputSubmissionResult> SteerTextAsync(")
-            .AppendLine("        string text,")
-            .AppendLine("        CancellationToken cancellationToken = default)")
-            .AppendLine("    {")
-            .AppendLine("        var activeExecutionId = await GetActiveExecutionIdAsync(cancellationToken)")
-            .AppendLine("            .ConfigureAwait(false);")
-            .AppendLine("        if (activeExecutionId is null)")
-            .AppendLine("            return HpdAgentInputSubmissionResult.NoActiveExecution();")
-            .AppendLine("        var input = new " + userType)
-            .AppendLine("        {")
-            .AppendLine("            AgentId = AgentId,")
-            .AppendLine("            SessionId = SessionId,")
-            .AppendLine("            ThreadId = ThreadId,")
-            .AppendLine("            ThreadExecutionId = activeExecutionId,");
-        AppendInitializerIfPresent(
-            builder,
-            userProperties,
-            "messages",
-            messagesAreJson
-                ? "Messages = [HpdAgentChatContent.UserMessage(text)]"
-                : "Messages = [JsonSerializer.Deserialize(HpdAgentChatContent.UserMessage(text), HpdAgentJsonContext.Default." +
-                  CSharpNames.TypeInfoName(messageType) + ")!]");
-        AppendInitializerIfPresent(builder, userProperties, "delivery", "Delivery = new " + userDeliveryType + "(\"Steer\")");
-        builder
-            .AppendLine("        };")
-            .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-            .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
-            .AppendLine("            .ConfigureAwait(false);")
-            .AppendLine("        if (result.Disposition is null)")
-            .AppendLine("            throw new InvalidOperationException(\"Backend returned a non-input result for steering.\");")
-            .AppendLine("        return result;")
-            .AppendLine("    }")
-            .AppendLine()
             .AppendLine("    public async Task<" + cancelType + "?> CancelActiveTurnAsync(")
             .AppendLine("        CancellationToken cancellationToken = default)")
             .AppendLine("    {")
@@ -788,10 +727,6 @@ internal sealed class RuntimeRenderer(
             .AppendLine("            sessionId: SessionId, threadExecutionId: activeExecutionId, threadId: ThreadId, cancellationToken: cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
             .AppendLine("    }")
-            .AppendLine()
-            .Append("    public Task<" + queueType + "> StartQueuedWorkAsync(CancellationToken cancellationToken = default) =>")
-            .Append("        _client.").Append(queueService).AppendLine(".StartQueuedThreadWorkAsync(")
-            .AppendLine("            sessionId: SessionId, threadId: ThreadId, cancellationToken: cancellationToken);")
             .AppendLine()
             .Append("    public Task<List<ThreadExecutionDto>> ListExecutionsAsync(CancellationToken cancellationToken = default) =>")
             .Append("        _client.").Append(executionsService).AppendLine(".ListThreadExecutionsAsync(")

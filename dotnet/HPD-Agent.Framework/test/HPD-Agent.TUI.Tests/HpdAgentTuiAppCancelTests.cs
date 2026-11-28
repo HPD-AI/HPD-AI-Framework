@@ -770,7 +770,7 @@ public sealed class HpdAgentTuiAppCancelTests
                 return DelayedSubmission.Task;
             }
             return Task.FromResult(new AgentTuiSubmitResult(
-                AgentInputDisposition.Queued,
+                AgentInputDisposition.Started,
                 (ActiveExecution?.ThreadExecutionId ?? "run"),
                 ActiveExecution ?? new AgentTuiThreadExecution("run", scope.AgentId, scope.SessionId, scope.ThreadId, "active", DateTimeOffset.UtcNow)));
         }
@@ -789,7 +789,7 @@ public sealed class HpdAgentTuiAppCancelTests
 
         public void CompleteSubmission(string threadExecutionId)
             => DelayedSubmission.SetResult(new AgentTuiSubmitResult(
-                AgentInputDisposition.Queued,
+                AgentInputDisposition.Started,
                 threadExecutionId,
                 new AgentTuiThreadExecution(
                     threadExecutionId,

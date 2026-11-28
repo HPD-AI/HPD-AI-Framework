@@ -31,7 +31,7 @@ test('session input and observation resume from the last applied anchor event', 
         const input = JSON.parse(init.body);
         assert.equal(input.version, '1.0');
         assert.deepEqual(input.messages[0].contents, [{ $type: 'text', text: 'Hello' }]);
-        return Response.json({ disposition: 'queued', threadExecutionId: 'e' });
+        return Response.json({ disposition: 'started', threadExecutionId: 'e' });
       }
       if (url.pathname.endsWith('/executions/e')) return Response.json({ status: 'succeeded', finishedAt: 'now' });
       const after = url.searchParams.get('after');
@@ -54,7 +54,7 @@ test('session input and observation resume from the last applied anchor event', 
     },
   });
   const result = await thread.send('Hello');
-  assert.equal(result.status, 'queued');
+  assert.equal(result.status, 'started');
   assert.equal((await result.execution.wait()).status, 'succeeded');
   await observation.done;
   assert.deepEqual(observation.appliedCursor, { sequence: 2 });
@@ -78,15 +78,17 @@ test('a failed handler leaves the event unapplied and stops observation', async 
   assert.deepEqual(observation.appliedCursor, { sequence: 0 });
 });
 
-test('the hosted execution conflict maps to a busy result', async () => {
+test('a message sent while the thread runs joins the running turn', async () => {
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
       ? Response.json({ id: 's' })
-      : Response.json({ ThreadExecutionActive: ['Thread is busy'] }, { status: 409 }),
+      : Response.json({ disposition: 'steered', threadExecutionId: 'running' }, { status: 202 }),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
-  assert.deepEqual(await thread.send('Hello'), { status: 'busy' });
+  const result = await thread.send('also check the refund');
+  assert.equal(result.status, 'steered');
+  assert.equal(result.execution.id, 'running');
 });
 
 test('unknown events are delivered with their route', async () => {
@@ -295,7 +297,7 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
   ]);
 });
 
-test('thread reads name no agent; steering runs on the execution\'s own agent', async () => {
+test('thread reads and execution control name no agent', async () => {
   const requests = [];
   const client = new AgentClient({
     baseUrl: 'https://example.test',
@@ -315,7 +317,6 @@ test('thread reads name no agent; steering runs on the execution\'s own agent', 
       }
       if (pathname.endsWith('/responses')) return Response.json({ accepted: true });
       if (pathname.endsWith('/cancel')) return Response.json({ threadExecutionId: 'e1', status: 'cancelled', cancellationApplied: true });
-      if (pathname.endsWith('/inputs')) return Response.json({ disposition: 'queued', threadExecutionId: 'e1' }, { status: 202 });
       throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${pathname}`);
     },
   });
@@ -326,16 +327,12 @@ test('thread reads name no agent; steering runs on the execution\'s own agent', 
   await thread.executions.list();
   await thread.respond({ type: 'PERMISSION_RESPONSE', requestId: 'r1', sourceName: 'permission', choiceId: 'allow_once' });
   const execution = await thread.executions.get('e1');
-  await execution.steer('also check the refund');
   await execution.cancel();
 
   assert.deepEqual(requests, [
     'GET /sessions/s/threads/main/state',
     'GET /sessions/s/threads/main/executions',
     'POST /sessions/s/threads/main/responses',
-    // Steering learns the running agent from the execution, then submits to it.
-    'GET /sessions/s/threads/main/executions/e1',
-    'POST /agents/billing/sessions/s/threads/main/inputs',
     'POST /sessions/s/threads/main/executions/e1/cancel',
   ]);
 });

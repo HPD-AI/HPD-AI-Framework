@@ -60,7 +60,7 @@ public sealed class ParentQuestionRoundTripTests
             {
                 var submission = await SubAgentRuntime.SubmitControlledInputAsync(store, parent.RuntimeCatalog!.Resolver, new("session", "main"), new("worker-1"),
                     "worker", childKey, new UserMessagesInputEvent { Messages = [new(ChatRole.User, "Do work")] }, token);
-                Assert.Equal(AgentInputDisposition.Queued, submission.Disposition);
+                Assert.Equal(AgentInputDisposition.Started, submission.Disposition);
                 return (SubAgentActionResult)new SubAgentOperationResult { Status = SubAgentOperationStatus.Running, ThreadExecutionId = submission.ThreadExecutionId };
             }, new HPDAIFunctionFactoryOptions
             {

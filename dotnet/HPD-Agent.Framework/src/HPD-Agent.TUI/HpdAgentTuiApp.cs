@@ -58,8 +58,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeInteractionCancellations = new(StringComparer.Ordinal);
     private readonly HashSet<string> _sessionTitleUpdates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _completedThreadExecutionIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<AgentTuiExecutionTarget, PendingPromptQueue> _pendingPromptsByTarget = [];
-    private PendingPrompt? _queuedPromptBeingSubmitted;
     private string? _activeThreadExecutionId;
     private string? _cancelConfirmationExecutionId;
     private DateTimeOffset _cancelConfirmationExpiresAt;
@@ -268,7 +266,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         _state.Shell.SwitchTargetAsync = SwitchTargetAsync;
         _state.Shell.SetPromptDraftAsync = SetPromptDraftAsync;
         _state.Shell.ReopenQuestionsAsync = ReopenQuestionsAsync;
-        _state.Shell.AboveEditor.Add(new PendingPromptPreview(PendingPrompts(target)));
         var autocomplete = new AutocompleteController()
             .Register(new AgentTuiAutocompleteProviderAdapter(_registry, () => _state));
         _prompt = _registry.PromptFactory.Create(
@@ -392,15 +389,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             return;
         }
 
-        if (_activeThreadExecutionId is not null)
-        {
-            var pendingPrompts = PendingPrompts(_target!);
-            pendingPrompts.Enqueue(text);
-            _state.Shell.PromptStatusText = PendingPromptFooter(pendingPrompts.Count);
-            RequestRender();
-            return;
-        }
-
         if (_inputSubmissionPending)
         {
             return;
@@ -452,55 +440,32 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         _inputSubmissionPending = true;
         _state.Shell.PromptStatusText = "state: submitting";
         RequestRender();
-        _ = SubmitInputWithQueuedPromptAsync(
+        // While the agent runs, the message joins its running turn.
+        _ = SubmitInputAsync(
             _target ?? throw new InvalidOperationException("The TUI execution target is unavailable."),
             new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, text)],
                 AgentId = _scope.AgentId,
                 SessionId = _scope.SessionId,
                 ThreadId = _scope.ThreadId,
-                ClientInputId = _queuedPromptBeingSubmitted?.ClientInputId ?? Guid.NewGuid().ToString("N"),
+                ClientInputId = Guid.NewGuid().ToString("N"),
                 RunConfig = runConfig?.RunConfig,
                 SubAgentRunConfigs = runConfig?.SubAgentRunConfigs
             },
-            text,
-            _queuedPromptBeingSubmitted);
+            text);
     }
 
     private async Task SubmitInputAsync(
         AgentTuiExecutionTarget target,
         AgentInputEvent input,
         string? sessionTitleText = null)
-        => await SubmitInputWithQueuedPromptAsync(target, input, sessionTitleText, queuedPrompt: null)
+        => _ = await SubmitInputCoreAsync(target, input, sessionTitleText, restoreRejectedDraft: true)
             .ConfigureAwait(false);
-
-    private async Task SubmitInputWithQueuedPromptAsync(
-        AgentTuiExecutionTarget target,
-        AgentInputEvent input,
-        string? sessionTitleText = null,
-        PendingPrompt? queuedPrompt = null)
-    {
-        _ = await SubmitInputCoreWithQueuedPromptAsync(target, input, sessionTitleText, restoreRejectedDraft: true, queuedPrompt)
-            .ConfigureAwait(false);
-    }
 
     private async Task<AgentTuiSubmitResult?> SubmitInputCoreAsync(
         AgentTuiExecutionTarget target,
         AgentInputEvent input,
         string? sessionTitleText,
         bool restoreRejectedDraft)
-        => await SubmitInputCoreWithQueuedPromptAsync(
-            target,
-            input,
-            sessionTitleText,
-            restoreRejectedDraft,
-            queuedPrompt: null).ConfigureAwait(false);
-
-    private async Task<AgentTuiSubmitResult?> SubmitInputCoreWithQueuedPromptAsync(
-        AgentTuiExecutionTarget target,
-        AgentInputEvent input,
-        string? sessionTitleText,
-        bool restoreRejectedDraft,
-        PendingPrompt? queuedPrompt)
     {
         var scope = target.Scope;
         var rejectedDraft = restoreRejectedDraft
@@ -550,15 +515,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 return null;
 
             _inputSubmissionPending = false;
-            if (submitted.Disposition is AgentInputDisposition.Accepted or AgentInputDisposition.Completed or AgentInputDisposition.Queued)
-            {
-                if (queuedPrompt is not null)
-                {
-                    PendingPrompts(target).Remove(queuedPrompt.ClientInputId);
-                    RequestRender();
-                }
-            }
-            if (submitted.Disposition == AgentInputDisposition.Queued &&
+            if (submitted.Disposition == AgentInputDisposition.Started &&
                 submitted.ActiveExecution is { } queuedExecution &&
                 !_completedThreadExecutionIds.Remove(queuedExecution.ThreadExecutionId))
             {
@@ -567,11 +524,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             else if (submitted.Disposition != AgentInputDisposition.Accepted &&
                      submitted.Disposition != AgentInputDisposition.Completed)
             {
-                if (queuedPrompt is not null && input is UserMessagesInputEvent)
-                {
-                    PendingPrompts(target).Remove(queuedPrompt.ClientInputId);
-                    RequestRender();
-                }
                 if (!string.IsNullOrEmpty(rejectedDraft) &&
                     _prompt is not null &&
                     _prompt.Model.Text.Length == 0)
@@ -602,12 +554,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 return null;
             }
 
-            if (queuedPrompt is not null && input is UserMessagesInputEvent)
-            {
-                PendingPrompts(target).Remove(queuedPrompt.ClientInputId);
-                if (_prompt is not null && _prompt.Model.Text.Length == 0)
-                    _prompt.Model.SetText(queuedPrompt.Text);
-            }
             _state.Shell.Transcript.AddFinal(new TranscriptEntry(
                 Id: $"submit-error-{Guid.NewGuid():N}",
                 EntryKey: null,
@@ -643,26 +589,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             return true;
         }
 
-        if (key.Key == KeyCode.UpArrow && key.Modifiers == KeyModifiers.Alt)
-        {
-            var pendingPrompts = PendingPrompts(_target!);
-            if (pendingPrompts.Count == 0) return false;
-            if (_prompt is null || _prompt.Model.Text.Length != 0)
-            {
-                _state.Shell.PromptStatusText = "state: running | clear the current draft to edit a queued follow-up";
-                RequestRender();
-                return true;
-            }
-
-            if (pendingPrompts.PopNewest() is { } pending)
-                _prompt.Model.SetText(pending.Text);
-            _state.Shell.PromptStatusText = pendingPrompts.Count == 0
-                ? "state: running"
-                : PendingPromptFooter(pendingPrompts.Count);
-            RequestRender();
-            return true;
-        }
-
         if (key.Key == KeyCode.Escape &&
             key.Modifiers == KeyModifiers.None &&
             _prompt is not null &&
@@ -691,12 +617,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             if (_prompt?.Controller.Autocomplete is { SuggestionCount: > 0 })
             {
                 return false;
-            }
-
-            if (_activeThreadExecutionId is not null && PendingPrompts(_target!).Count > 0)
-            {
-                _ = PromotePendingPromptToSteeringAsync(_target!, _state);
-                return true;
             }
 
             _ = ConfirmCancelActiveExecutionAsync(_scope, _state);
@@ -1215,8 +1135,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             AgentTuiEventScope.CurrentThread.Includes(evt, _scope))
         {
             TrackThreadExecution(evt);
-            if (evt is ThreadExecutionFinishedEvent)
-                SubmitNextPendingPrompt();
         }
 
         if (deliveryMode != AgentTuiEventDeliveryMode.Historical && evt is IAgentRequestEvent)
@@ -1634,87 +1552,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
 
         _inputSubmissionPending = false;
     }
-
-    private async Task PromotePendingPromptToSteeringAsync(
-        AgentTuiExecutionTarget target,
-        AgentTuiSessionState state)
-    {
-        if (_activeThreadExecutionId is not { } activeExecutionId ||
-            PendingPrompts(target).Count == 0 ||
-            _inputSubmissionPending)
-        {
-            return;
-        }
-
-        var pendingPrompts = PendingPrompts(target);
-        var pending = pendingPrompts.PeekOldest()!;
-        var text = pending.Text;
-        _inputSubmissionPending = true;
-        state.Shell.PromptStatusText = "state: steering";
-        RequestRender();
-        var submitted = await SubmitInputCoreAsync(
-            target,
-            new UserMessagesInputEvent
-            {
-                Delivery = AgentInputDelivery.Steer,
-                AgentId = target.Scope.AgentId,
-                SessionId = target.Scope.SessionId,
-                ThreadId = target.Scope.ThreadId,
-                ThreadExecutionId = activeExecutionId,
-                ClientInputId = pending.ClientInputId,
-                Messages = [new ChatMessage(ChatRole.User, text)]
-            },
-            sessionTitleText: null,
-            restoreRejectedDraft: false).ConfigureAwait(false);
-
-        if (submitted?.Disposition == AgentInputDisposition.Accepted &&
-            pendingPrompts.PeekOldest()?.ClientInputId == pending.ClientInputId)
-        {
-            pendingPrompts.Remove(pending.ClientInputId);
-        }
-
-        if (_state == state && _activeThreadExecutionId is null)
-            SubmitNextPendingPrompt();
-
-        if (_state == state && pendingPrompts.Count > 0)
-        {
-            state.Shell.PromptStatusText = PendingPromptFooter(pendingPrompts.Count);
-            RequestRender();
-        }
-    }
-
-    private void SubmitNextPendingPrompt()
-    {
-        if (_activeThreadExecutionId is not null ||
-            PendingPrompts(_target!).Count == 0 ||
-            _inputSubmissionPending)
-        {
-            return;
-        }
-
-        var pending = PendingPrompts(_target!).PeekOldest()!;
-        _queuedPromptBeingSubmitted = pending;
-        try
-        {
-            SubmitPrompt(pending.Text.AsMemory());
-        }
-        finally
-        {
-            _queuedPromptBeingSubmitted = null;
-        }
-    }
-
-    private PendingPromptQueue PendingPrompts(AgentTuiExecutionTarget target)
-    {
-        if (!_pendingPromptsByTarget.TryGetValue(target, out var queue))
-            _pendingPromptsByTarget[target] = queue = new PendingPromptQueue();
-        return queue;
-    }
-
-    private static string PendingPromptFooter(int count)
-        => count == 1
-            ? "state: running | follow-up queued | Alt+↑ edit | Esc steer now"
-            : $"state: running | {count} follow-ups queued | Alt+↑ edit latest | Esc steer next";
 
     private async ValueTask ReconcileThreadPresentationAsync(
         AgentTuiThreadState threadState,

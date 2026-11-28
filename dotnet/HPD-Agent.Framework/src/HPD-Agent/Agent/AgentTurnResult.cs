@@ -58,10 +58,10 @@ public sealed record AgentTurnResult
 /// <summary>Describes how a semantic agent input was admitted or completed.</summary>
 public enum AgentInputDisposition
 {
-    /// <summary>Compatibility projection for a completed transport submission.</summary>
+    /// <summary>The input ran to completion.</summary>
     Completed,
-    /// <summary>Compatibility projection for admitted detached hosted work.</summary>
-    Queued,
+    /// <summary>The input started an execution.</summary>
+    Started,
     /// <summary>The active execution accepted the control input.</summary>
     Accepted,
     /// <summary>No runtime input is currently active.</summary>

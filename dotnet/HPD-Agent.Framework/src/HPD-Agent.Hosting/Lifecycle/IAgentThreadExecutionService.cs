@@ -21,8 +21,4 @@ public interface IAgentThreadExecutionService
         string threadExecutionId,
         CancellationToken cancellationToken = default);
 
-    Task<AgentServiceResult<ThreadExecutionDto>> StartQueuedWorkAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken = default);
 }

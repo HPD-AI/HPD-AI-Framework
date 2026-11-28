@@ -918,7 +918,7 @@ public sealed class ExecuteCommandTuiLifecycleTests
             AgentInputEvent input,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new AgentTuiSubmitResult(
-                AgentInputDisposition.Queued,
+                AgentInputDisposition.Started,
                 "run",
                 new AgentTuiThreadExecution("run", target.Scope.AgentId, target.Scope.SessionId, target.Scope.ThreadId, "active", DateTimeOffset.UtcNow)));
 

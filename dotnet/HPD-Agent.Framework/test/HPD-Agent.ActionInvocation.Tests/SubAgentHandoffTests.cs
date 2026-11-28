@@ -96,7 +96,7 @@ public class SubAgentHandoffTests
         await using var agent = await Build();
         await agent.CreateSessionAsync("session");
         var store = agent.Runtime.SessionStore!;
-        var context = new SubAgentContextReceivedEvent("context", "BACKGROUND", new("session", "main"), new(1, 1));
+        var context = new SubAgentContextReceivedEvent("context", "BACKGROUND", new("session", "main"), new(1));
         await SubAgentRuntime.CreateEmptyThreadAsync(agent, "session", "child", null, default, context);
         var child = (await store.ProjectThreadAsync("session", "child", ThreadProjectionPurpose.ModelContext))!;
         var summary = new FakeChatClient(); summary.EnqueueTextResponse("NEW SUMMARY");

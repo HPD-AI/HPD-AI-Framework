@@ -198,10 +198,10 @@ describe('ThreadComposer', () => {
     target.remove();
   });
 
-  it('blocks empty and busy submissions', async () => {
+  it('blocks empty and unsendable submissions', async () => {
     const target = mountTarget();
     const thread = fakeThread(snapshot({
-      textSubmissionState: { canSubmit: false, reason: 'busy' },
+      textSubmissionState: { canSubmit: false, reason: 'not-sendable' },
       canSubmitText: false,
     }));
     const component = mount(ThreadComposer, {
@@ -212,13 +212,13 @@ describe('ThreadComposer', () => {
     const textarea = target.querySelector('textarea') as HTMLTextAreaElement;
     const form = target.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
-    input(textarea, 'still busy');
+    input(textarea, 'not sendable');
     form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
     await tick();
 
     expect(thread.sendMessage).not.toHaveBeenCalled();
     expect(target.querySelector('[data-hpd-thread-composer]')?.getAttribute('data-blocked-reason'))
-      .toBe('busy');
+      .toBe('not-sendable');
 
     await unmount(component);
     target.remove();
@@ -385,9 +385,13 @@ describe('ThreadComposer', () => {
   it('delegates interrupt to ThreadState.interrupt', async () => {
     const target = mountTarget();
     const thread = fakeThread(snapshot({
-      streaming: true,
-      textSubmissionState: { canSubmit: false, reason: 'busy' },
-      canSubmitText: false,
+      activity: {
+        status: 'working',
+        streaming: true,
+        reasoning: false,
+        activeToolCount: 0,
+        pendingRequestCount: 0,
+      },
     }));
     const component = mount(ThreadComposerChildHarness, {
       target,

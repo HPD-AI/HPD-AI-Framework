@@ -132,7 +132,7 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task ConcurrentInputs_OnSameThread_ReturnsConflictForSecondRun()
+    public async Task ConcurrentMessages_OnSameThread_AreBothAccepted()
     {
         // Arrange
         var createResponse = await _client.PostAsync("/sessions", null);
@@ -149,7 +149,7 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
 
         new[] { stream1Task.Result.StatusCode, stream2Task.Result.StatusCode }
             .Should()
-            .BeEquivalentTo([HttpStatusCode.Accepted, HttpStatusCode.Conflict]);
+            .BeEquivalentTo([HttpStatusCode.Accepted, HttpStatusCode.Accepted]);
     }
 
     [Fact]

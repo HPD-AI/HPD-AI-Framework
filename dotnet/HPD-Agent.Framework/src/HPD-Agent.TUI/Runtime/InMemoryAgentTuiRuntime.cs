@@ -874,6 +874,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
 
         if (!TryReserveExecution(reservationId))
         {
+            if (scopedInput is UserMessagesInputEvent)
+                return await SendMessageToRunningThreadAsync(scope, scopedInput, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException(
                 $"Thread '{scope.ThreadId}' in session '{scope.SessionId}' already has an active execution.");
         }
@@ -898,13 +900,40 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 throw new InvalidOperationException($"Thread execution '{executionId}' lost its reserved ownership before activation.");
 
             _ = CompleteSubmittedInputAsync(run, executionId, cancellationToken);
-            return new AgentTuiSubmitResult(AgentInputDisposition.Queued, executionId, activeExecution);
+            return new AgentTuiSubmitResult(AgentInputDisposition.Started, executionId, activeExecution);
         }
         catch
         {
             ReleaseExecution(reservationId);
             throw;
         }
+    }
+
+    /// <summary>A message for a running thread joins its running turn, or starts the turn after it.</summary>
+    private async Task<AgentTuiSubmitResult> SendMessageToRunningThreadAsync(
+        AgentTuiRuntimeScope scope,
+        AgentInputEvent message,
+        CancellationToken cancellationToken)
+    {
+        var run = _agent.RunAsync(message, cancellationToken);
+        var start = await run.Started.ConfigureAwait(false);
+        if (start is AgentRunStart.Started started)
+        {
+            var next = new AgentTuiThreadExecution(
+                started.ThreadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", started.StartedAt);
+            lock (_gate)
+                _activeExecution = next;
+            _ = CompleteSubmittedInputAsync(run, started.ThreadExecutionId, cancellationToken);
+            return new AgentTuiSubmitResult(AgentInputDisposition.Started, started.ThreadExecutionId, next);
+        }
+
+        var result = await run.ConfigureAwait(false);
+        var steered = result as AgentInputResult.Steered
+            ?? throw new InvalidOperationException($"A message for a running thread returned '{result.GetType().Name}'.");
+        AgentTuiThreadExecution? current;
+        lock (_gate)
+            current = _activeExecution;
+        return new AgentTuiSubmitResult(AgentInputDisposition.Accepted, steered.ThreadExecutionId, current);
     }
 
     public Task<AgentTuiSubmitResult> CancelExecutionAsync(

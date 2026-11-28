@@ -75,7 +75,7 @@ function fakeClient(messages: ThreadMessage[] = transcript()): AgentClient {
     getThreadEvents: vi.fn(async () => []),
     getThreadExecutions: vi.fn(async () => []),
     getThreadState: vi.fn(async () => ({
-      observedCursor: { generation: 1, sequenceNumber: 0 },
+      observedCursor: { sequenceNumber: 0 },
       activeExecution: null,
       pendingRequests: [],
     })),
@@ -296,7 +296,7 @@ describe('createThreadRevisionState', () => {
     expect(client.start).toHaveBeenCalledWith({
       sessionId: 's1',
       threadId: 'fork-1',
-      after: { generation: 1, sequenceNumber: 0 },
+      after: { sequenceNumber: 0 },
       signal: undefined,
     });
     expect(threadState.getSnapshot().connected).toBe(true);

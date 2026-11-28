@@ -94,10 +94,11 @@ public sealed class HpdAgentInputSubmissionResult
     [JsonPropertyName("activeExecution")]
     public JsonElement? ActiveExecution { get; init; }
 
-    public bool IsQueued =>
-        string.Equals(Disposition, "queued", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Gets whether the input started an execution.</summary>
+    public bool IsStarted =>
+        string.Equals(Disposition, "started", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Creates a convenience result for local short-circuit decisions.</summary>
-    public static HpdAgentInputSubmissionResult NoActiveExecution() =>
-        new() { Disposition = "no_active_execution" };
+    /// <summary>Gets whether the message joined the thread's running execution.</summary>
+    public bool IsSteered =>
+        string.Equals(Disposition, "steered", StringComparison.OrdinalIgnoreCase);
 }

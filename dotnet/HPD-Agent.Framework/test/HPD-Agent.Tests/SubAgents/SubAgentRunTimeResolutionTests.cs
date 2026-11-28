@@ -118,7 +118,7 @@ public sealed class SubAgentRunTimeResolutionTests
             AgentId = "test/worker"
         }, new AgentRunOptions { Controller = ParentThread });
 
-        Assert.Equal(AgentInputDisposition.Queued, Assert.IsType<AgentInputResult.Control>(result).Disposition);
+        Assert.Equal(AgentInputDisposition.Started, Assert.IsType<AgentInputResult.Control>(result).Disposition);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (!harness.CallsOn("child").Any())
             await Task.Delay(20, timeout.Token);

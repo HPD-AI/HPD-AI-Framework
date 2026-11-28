@@ -32,7 +32,7 @@ public sealed class AgentRunTests
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var second = agent.RunAsync(
-            Message(sessionId, "second"),
+            Compaction(sessionId),
             new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject });
 
         var busy = Assert.IsType<AgentRunStart.Busy>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -54,7 +54,7 @@ public sealed class AgentRunTests
         var firstStart = Assert.IsType<AgentRunStart.Started>(await first.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        var second = agent.RunAsync(Message(sessionId, "second"));
+        var second = agent.RunAsync(Compaction(sessionId));
         await Task.Delay(100);
         Assert.False(second.Started.IsCompleted);
 
@@ -79,6 +79,21 @@ public sealed class AgentRunTests
         Assert.IsType<AgentInputResult.Responded>(await run);
     }
 
+    // A message joins the running turn; compaction is work that waits for it or is rejected.
+    private static CompactThreadInputEvent Compaction(string sessionId) => new()
+    {
+        SessionId = sessionId,
+        ThreadId = "main",
+        Request = new ThreadCompactionRequest
+        {
+            Compaction = new CompactionSpecification
+            {
+                Point = new CompactAtCurrentHead(),
+                Strategy = new SummarizingCompaction()
+            }
+        }
+    };
+
     private static UserMessagesInputEvent Message(string sessionId, string text) => new()
     {
         SessionId = sessionId,
@@ -87,7 +102,7 @@ public sealed class AgentRunTests
     };
 
     private static Task<Agent> BuildAsync(IChatClient client) =>
-        new AgentBuilder(new AgentConfig { Name = "agent-run-test" })
+        new AgentBuilder(new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() })
             .WithChatClient(client)
             .WithEventApplicationIdentity("HPD-Agent")
             .BuildAsync();

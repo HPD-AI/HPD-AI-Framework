@@ -87,7 +87,7 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
     getThreadEvents: vi.fn(async () => events),
     getThreadExecutions: vi.fn(async () => []),
     getThreadState: vi.fn(async () => ({
-      observedCursor: { generation: 1, sequenceNumber: events.length },
+      observedCursor: { sequenceNumber: events.length },
       activeExecution: null,
       pendingRequests: [],
     })),

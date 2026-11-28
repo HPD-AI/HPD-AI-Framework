@@ -214,7 +214,7 @@ public sealed class AgentCapabilityRequestTuiTests
             AgentInputEvent input,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new AgentTuiSubmitResult(
-                AgentInputDisposition.Queued,
+                AgentInputDisposition.Started,
                 "run",
                 new AgentTuiThreadExecution(
                     "run", target.Scope.AgentId, target.Scope.SessionId,

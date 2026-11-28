@@ -152,12 +152,12 @@ export function createBridge(
 
     const thread = await (await client.sessions.get(session.hpdSessionId)).threads.get(session.hpdThreadId);
     const state = await thread.state();
-    const { generation, sequenceNumber } = state.observedCursor;
-    if (generation != null && sequenceNumber != null && sequenceNumber > 0) {
+    const { sequenceNumber } = state.observedCursor;
+    if (sequenceNumber != null && sequenceNumber > 0) {
       const controller = new AbortController();
       const roles = new Map<string, string>();
       const observation = await thread.observe({
-        after: { generation, sequence: 0 },
+        after: { sequence: 0 },
         signal: controller.signal,
         onEvent({ event, cursor }) {
           if (event.type === 'TEXT_MESSAGE_START' && (event.visibility == null || event.visibility === 0)) {
@@ -206,8 +206,8 @@ export function createBridge(
     try {
       const thread = await (await client.sessions.get(session.hpdSessionId)).threads.get(session.hpdThreadId);
       const state = await thread.state();
-      const { generation, sequenceNumber } = state.observedCursor;
-      if (generation == null || sequenceNumber == null) throw new Error('Missing thread cursor');
+      const { sequenceNumber } = state.observedCursor;
+      if (sequenceNumber == null) throw new Error('Missing thread cursor');
       let finishExecution!: (value: { id: string; outcome: string }) => void;
       const finished = new Promise<{ id: string; outcome: string }>(resolve => { finishExecution = resolve; });
       let rejectInteraction!: (error: unknown) => void;
@@ -217,7 +217,7 @@ export function createBridge(
       const respond = (input: HpdAgentResponseInput) => thread.respond(input);
 
       observation = await thread.observe({
-        after: { generation, sequence: sequenceNumber },
+        after: { sequence: sequenceNumber },
         signal: controller.signal,
         onEvent: ({ event }) => {
           const update = hpdEventToAcpUpdate(event);
@@ -269,7 +269,6 @@ export function createBridge(
           resetClientState: true,
         } } },
       });
-      if (result.status === 'busy') throw new Error('Thread already has an active execution');
       session.execution = result.execution;
       if (controller.signal.aborted) {
         await result.execution.cancel();

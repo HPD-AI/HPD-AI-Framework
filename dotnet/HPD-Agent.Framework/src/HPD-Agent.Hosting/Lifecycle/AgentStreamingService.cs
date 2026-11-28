@@ -61,10 +61,6 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (!_inputComposition.IsPublic(input.GetType()))
             return AgentServiceResult<InputSubmissionDto>.Validation("InternalInput", "This input is reserved for the internal runtime.");
 
-        if (input is UserMessagesInputEvent { Delivery: AgentInputDelivery.Steer })
-            return await SubmitActiveControlAsync(agentId, sessionId, threadId, input, cancellationToken)
-                .ConfigureAwait(false);
-
         var routingClass = AgentInputEvent.GetRoutingClass(input.GetType());
         if (routingClass == AgentInputRoutingClass.ActiveControl)
             return await SubmitActiveControlAsync(agentId, sessionId, threadId, input, cancellationToken)
@@ -78,17 +74,30 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
-        // The run outlives the request; a busy thread is a conflict, not a wait.
+        if (input is UserMessagesInputEvent { ThreadExecutionId: not null })
+            return AgentServiceResult<InputSubmissionDto>.Validation(
+                "ThreadExecutionIdNotAllowed",
+                "A user message names no execution; it joins the running turn or starts one.");
+
+        // The run outlives the request. A user message joins the running turn or starts the next
+        // one; other work on a busy thread is a conflict, not a wait.
+        var message = input is UserMessagesInputEvent;
         var run = _host.Agent.RunAsync(
             ApplyRouteScope(input, agentId, sessionId, threadId),
-            new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
+            message ? null : new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
             CancellationToken.None);
         _ = ObserveExecutionAsync(run);
         var start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (message && start is AgentRunStart.NoExecution &&
+            await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false) is AgentInputResult.Steered steered)
+        {
+            return AgentServiceResult<InputSubmissionDto>.Success(
+                new InputSubmissionDto("steered", steered.ThreadExecutionId));
+        }
         return start switch
         {
             AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("queued", started.ThreadExecutionId, started.StartedAt)),
+                new InputSubmissionDto("started", started.ThreadExecutionId, started.StartedAt)),
             AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
                 $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
@@ -256,7 +265,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
     private static string ToWireDisposition(AgentInputDisposition disposition) => disposition switch
     {
         AgentInputDisposition.Completed => "completed",
-        AgentInputDisposition.Queued => "queued",
+        AgentInputDisposition.Started => "started",
         AgentInputDisposition.Accepted => "accepted",
         AgentInputDisposition.NoActiveExecution => "no_active_execution",
         AgentInputDisposition.ActiveExecutionMismatch => "active_execution_mismatch",

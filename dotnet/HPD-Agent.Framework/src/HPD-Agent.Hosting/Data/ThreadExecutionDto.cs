@@ -14,8 +14,7 @@ public sealed record ThreadExecutionDto(
 public sealed record ThreadExecutionCancellationDto(
     string ThreadExecutionId,
     string Status,
-    bool CancellationApplied,
-    string QueuePromotion);
+    bool CancellationApplied);
 
 public sealed record ThreadExecutionErrorDto(
     string? Type,

@@ -494,7 +494,6 @@ export interface ThreadController {
   dispose(): Promise<void>;
 
   sendMessage(input: SendMessageInput, options?: SendMessageOptions): Promise<void>;
-  steer(text: string, options?: SendMessageOptions): Promise<InputSubmissionResult>;
   run(input: AgentRunInputEvent): Promise<InputSubmissionResult>;
   respond(input: AgentResponseInput): Promise<RespondResult>;
   interrupt(options?: InterruptOptions): Promise<InputSubmissionResult>;

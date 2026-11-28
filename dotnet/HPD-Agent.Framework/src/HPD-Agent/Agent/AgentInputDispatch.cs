@@ -437,7 +437,6 @@ internal sealed class AudioSessionInputHandler : IAgentInputHandler<AudioSession
                     SessionId = input.SessionId,
                     ThreadId = input.ThreadId,
                     ClientInputId = committed.DurableSemanticOperationId,
-                    Delivery = AgentInputDelivery.Queue,
                     Messages = [message]
                 }, null, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
                 await runtime.AcknowledgeSemanticAsync(

@@ -20,7 +20,6 @@ export type MessageStatus = 'streaming' | 'thinking' | 'executing' | 'complete';
 export type TextSubmissionBlockedReason =
   | 'error'
   | 'runtime-request'
-  | 'busy'
   | 'not-sendable';
 
 export interface TextSubmissionState {
@@ -226,8 +225,9 @@ export function isThreadBusy(snapshot: ThreadProjectionSnapshot): boolean {
   return snapshot.activity.status === 'working' || snapshot.activity.status === 'requesting';
 }
 
+/** A message can be sent while the agent runs; it joins the running turn. */
 export function canSubmitText(snapshot: ThreadProjectionSnapshot): boolean {
-  return snapshot.canSend && !isThreadBusy(snapshot);
+  return snapshot.canSend;
 }
 
 export function getTextSubmissionState(snapshot: ThreadProjectionSnapshot): TextSubmissionState {
@@ -237,10 +237,6 @@ export function getTextSubmissionState(snapshot: ThreadProjectionSnapshot): Text
 
   if (hasPendingRuntimeRequests(snapshot)) {
     return { canSubmit: false, reason: 'runtime-request' };
-  }
-
-  if (isThreadBusy(snapshot)) {
-    return { canSubmit: false, reason: 'busy' };
   }
 
   if (!snapshot.canSend) {

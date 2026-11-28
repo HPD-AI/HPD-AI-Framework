@@ -233,7 +233,8 @@ export interface ThreadObserveOptions extends ObserveOptions {
   };
 }
 
-export type SendResult = { status: 'queued'; execution: Execution } | { status: 'busy' };
+/** A message joins the running turn (`steered`) or starts one (`started`); it is never refused for being busy. */
+export type SendResult = { status: 'started' | 'steered'; execution: Execution };
 export type ThreadRuntimeState = Awaited<
   ReturnType<EndpointClient['agentRuntime']['getAgentThreadRuntimeState']>
 >;
@@ -248,9 +249,6 @@ export type RespondResult = Awaited<
 >;
 export type ExecutionCancellationResult = Awaited<
   ReturnType<EndpointClient['executions']['cancelThreadExecution']>
->;
-export type StartQueuedWorkResult = Awaited<
-  ReturnType<EndpointClient['executions']['startQueuedThreadWork']>
 >;
 
 export type ScopeOptions = RequestOptions & { agentId?: string };
@@ -379,23 +377,17 @@ export class Thread {
 
   async send(input: string | readonly MessageContent[], options: SendOptions = {}): Promise<SendResult> {
     const scope = await this.scope(options.agentId, options);
-    try {
-      const result = await this.api.agentRuntime.submitAgentInput(
-        { ...scope, input: messageInput(input, options.runConfig) },
-        options);
-      if (result.disposition !== 'queued' || !result.threadExecutionId) {
-        throw new HpdStreamError('Unexpected message admission result');
-      }
-      return {
-        status: 'queued',
-        execution: new Execution(this.api, this.threadScope(), result.threadExecutionId, scope.agentId),
-      };
-    } catch (error) {
-      if (error instanceof HpdApiError && error.status === 409
-        && typeof error.problem === 'object' && error.problem !== null
-        && Object.hasOwn(error.problem, 'ThreadExecutionActive')) return { status: 'busy' };
-      throw error;
+    const result = await this.api.agentRuntime.submitAgentInput(
+      { ...scope, input: messageInput(input, options.runConfig) },
+      options);
+    const status = result.disposition;
+    if ((status !== 'started' && status !== 'steered') || !result.threadExecutionId) {
+      throw new HpdStreamError('Unexpected message admission result');
     }
+    return {
+      status,
+      execution: new Execution(this.api, this.threadScope(), result.threadExecutionId, scope.agentId),
+    };
   }
 
   /** Answers a pending request. The runtime routes it to the agent that raised the request. */
@@ -562,10 +554,6 @@ export class ThreadExecutions {
     return this.api.executions.listThreadExecutions(this.thread, options);
   }
 
-  startQueuedWork(options: RequestOptions = {}): Promise<StartQueuedWorkResult> {
-    return this.api.executions.startQueuedThreadWork(this.thread, options);
-  }
-
   get(threadExecutionId: string, _options: RequestOptions = {}): Promise<Execution> {
     return Promise.resolve(new Execution(this.api, this.thread, threadExecutionId, this.agentId));
   }
@@ -599,18 +587,6 @@ export class Execution {
       }
       await waitForRetry(500, options.signal);
     }
-  }
-
-  /** Adds messages to this execution. Steering goes to the agent running it. */
-  async steer(input: string | readonly MessageContent[], options: RequestOptions = {}): Promise<AdmissionResult> {
-    this.agentId ??= (await this.get(options)).agentId;
-    return this.api.agentRuntime.submitAgentInput(
-      {
-        ...this.thread,
-        agentId: this.agentId,
-        input: { ...messageInput(input), delivery: 'Steer', threadExecutionId: this.id },
-      },
-      options);
   }
 
   cancel(options: RequestOptions = {}): Promise<ExecutionCancellationResult> {

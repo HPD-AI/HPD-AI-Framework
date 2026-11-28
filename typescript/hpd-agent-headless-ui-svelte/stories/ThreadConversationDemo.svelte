@@ -123,7 +123,7 @@
       reason: 'original',
       messages: createScenarioMessages(scenario),
     }];
-    value = scenario === 'busy' ? 'This waits until the thread is ready.' : '';
+    value = scenario === 'busy' ? 'This joins the running turn.' : '';
     submittedCount = 0;
     interruptedCount = 0;
     lastRunConfig = 'none';
@@ -315,7 +315,7 @@
   }
 
   function createSnapshot(): ThreadStateSnapshot {
-    const blocked = scenario === 'busy' || pendingRuntimeRequests.length > 0;
+    const blocked = pendingRuntimeRequests.length > 0;
     const activity = {
       status: pendingRuntimeRequests.length > 0
         ? 'requesting' as const
@@ -366,7 +366,7 @@
       activeTools: [],
       pendingRuntimeRequests,
       textSubmissionState: blocked
-        ? { canSubmit: false, reason: 'busy' }
+        ? { canSubmit: false, reason: 'runtime-request' }
         : { canSubmit: true, reason: null },
       canSubmitText: !blocked,
       loading: false,

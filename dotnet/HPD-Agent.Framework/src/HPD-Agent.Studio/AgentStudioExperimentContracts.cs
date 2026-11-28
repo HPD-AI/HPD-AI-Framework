@@ -13,7 +13,6 @@ internal static class AgentStudioExperimentContracts
     internal const string ContinuationRespond = "agent.continuation.respond";
     internal const string PermissionRespond = "agent.permission.respond";
     internal const string QuestionRespond = "agent.question.respond";
-    internal const string SteerInput = "agent.input.steer";
     internal const string SubmitInput = "agent.input.submit";
     internal const string CancelExecution = "agent.execution.cancel";
     internal const string DeleteSession = "agent.session.delete";
@@ -29,9 +28,6 @@ internal static class AgentStudioExperimentContracts
     private static readonly StudioNamedTypeContract SubmitInputInput = Node("agent.experiment.input-submit-input",
         Obj(P("sessionId", "agent.studio.text"), P("text", "agent.studio.message-text"),
             P("threadId", "agent.studio.text")));
-    private static readonly StudioNamedTypeContract SteerInputInput = Node("agent.experiment.input-steer-input",
-        Obj(P("sessionId", "agent.studio.text"), P("text", "agent.studio.message-text"),
-            P("threadExecutionId", "agent.studio.text"), P("threadId", "agent.studio.text")));
     private static readonly StudioNamedTypeContract CancelExecutionInput = Node("agent.experiment.execution-cancel-input",
         Obj(P("sessionId", "agent.studio.text"), P("threadExecutionId", "agent.studio.text"),
             P("threadId", "agent.studio.text")));
@@ -70,14 +66,9 @@ internal static class AgentStudioExperimentContracts
         PN("disposition", "agent.studio.optional-text"), PN("sessionId", "agent.studio.optional-text"),
         PN("startedAt", "agent.studio.optional-text"), PN("threadExecutionId", "agent.studio.optional-text"),
         PN("threadId", "agent.studio.optional-text"));
-    private static readonly StudioNamedTypeContract SteerInputResult = ResultNode(
-        "agent.experiment.input-steer-result",
-        PN("disposition", "agent.studio.optional-text"), PN("sessionId", "agent.studio.optional-text"),
-        PN("startedAt", "agent.studio.optional-text"), PN("threadExecutionId", "agent.studio.optional-text"),
-        PN("threadId", "agent.studio.optional-text"));
     private static readonly StudioNamedTypeContract CancelExecutionResult = ResultNode(
         "agent.experiment.execution-cancel-result",
-        PN("cancellationApplied", "agent.studio.boolean"), PN("queuePromotion", "agent.studio.optional-text"),
+        PN("cancellationApplied", "agent.studio.boolean"),
         PN("sessionId", "agent.studio.optional-text"), PN("status", "agent.studio.optional-text"),
         PN("threadExecutionId", "agent.studio.optional-text"), PN("threadId", "agent.studio.optional-text"));
     private static readonly StudioNamedTypeContract PermissionRespondResult = ResultNode(
@@ -116,7 +107,6 @@ internal static class AgentStudioExperimentContracts
         ClientToolRespond => ClientToolRespondInput,
         PermissionRespond => PermissionRespondInput,
         QuestionRespond => QuestionRespondInput,
-        SteerInput => SteerInputInput,
         SubmitInput => SubmitInputInput,
         CancelExecution => CancelExecutionInput,
         DeleteSession => EmptyInput,
@@ -133,7 +123,6 @@ internal static class AgentStudioExperimentContracts
         ClientToolRespond => ClientToolRespondResult,
         PermissionRespond => PermissionRespondResult,
         QuestionRespond => QuestionRespondResult,
-        SteerInput => SteerInputResult,
         SubmitInput => SubmitInputResult,
         CancelExecution => CancelExecutionResult,
         DeleteSession => DeleteResult,

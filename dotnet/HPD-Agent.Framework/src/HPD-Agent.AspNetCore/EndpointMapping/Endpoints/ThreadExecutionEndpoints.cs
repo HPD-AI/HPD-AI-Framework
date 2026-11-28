@@ -33,11 +33,6 @@ internal static class ThreadExecutionEndpoints
             .WithHostName(endpointName, "CancelThreadExecution")
             .WithSummary("Cancel one exact runtime-owned thread execution and await its terminal fact");
 
-        endpoints.MapPost("/sessions/{sessionId}/threads/{threadId}/queue/start",
-                (string sessionId, string threadId, CancellationToken ct) =>
-                    StartQueuedWork(RouteValue.Decode(sessionId), RouteValue.Decode(threadId), threadExecutions, ct))
-            .WithHostName(endpointName, "StartQueuedThreadWork")
-            .WithSummary("Resume promotion after an accepted hosted cancellation");
     }
 
     private static async Task<Results<Ok<List<ThreadExecutionDto>>, NotFound, ValidationProblem>> ListExecutions(
@@ -99,26 +94,6 @@ internal static class ThreadExecutionEndpoints
             _ => Validation(
                 result.ErrorCode ?? "CancelThreadExecutionError",
                 result.ErrorMessage ?? "Cancellation was refused.")
-        };
-    }
-
-    private static async Task<IResult> StartQueuedWork(
-        string sessionId,
-        string threadId,
-        IAgentThreadExecutionService threadExecutions,
-        CancellationToken ct)
-    {
-        var result = await threadExecutions.StartQueuedWorkAsync(sessionId, threadId, ct).ConfigureAwait(false);
-        return result.Status switch
-        {
-            AgentServiceStatus.Success => TypedResults.Ok(result.Value),
-            AgentServiceStatus.NotFound => TypedResults.NotFound(),
-            AgentServiceStatus.Conflict => Conflict(
-                result.ErrorCode ?? "StartQueuedWorkError",
-                result.ErrorMessage ?? "Queue promotion was refused."),
-            _ => Validation(
-                result.ErrorCode ?? "StartQueuedWorkError",
-                result.ErrorMessage ?? "Queue promotion was refused.")
         };
     }
 

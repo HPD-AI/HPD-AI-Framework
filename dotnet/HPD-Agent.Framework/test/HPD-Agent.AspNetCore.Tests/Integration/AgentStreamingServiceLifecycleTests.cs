@@ -74,71 +74,73 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
-    public async Task SubmitInputAsync_RoutesSteeringBeforeNewWorkReservation()
+    public async Task SubmitInputAsync_MessageSentWhileTheTurnRuns_JoinsThatTurn()
     {
         _factory.FakeChatClient.Clear();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _factory.FakeChatClient.EnqueueGatedTextResponse(release.Task, "first answer");
+        _factory.FakeChatClient.EnqueueTextResponse("second answer");
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc2-session");
 
-        // The thread is owned by an execution that has no running (steerable) turn yet.
-        var execution = await AcquireExecutionAsync(agentId, sessionId);
-
-        var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
+        var first = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
-            Delivery = AgentInputDelivery.Steer,
-            ThreadExecutionId = execution.ThreadExecutionId,
-            Messages = [new ChatMessage(ChatRole.User, "steer")]
-        });
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, inputJson);
+            Messages = [new ChatMessage(ChatRole.User, "first")]
+        }));
+        var started = await first.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        started!.Disposition.Should().Be("started");
+        await WaitUntilAsync(() => _factory.FakeChatClient.CapturedRequests.Count >= 1);
 
-        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var result = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        result!.Disposition.Should().Be("no_active_execution");
-        result.ActiveExecution!.ThreadExecutionId.Should().Be(execution.ThreadExecutionId);
+        var second = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, "joined")]
+        }));
+        second.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var steered = await second.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        steered!.Disposition.Should().Be("steered");
+        steered.ThreadExecutionId.Should().Be(started.ThreadExecutionId);
+
+        release.SetResult();
+        (await WaitForInactiveExecutionAsync(sessionId)).Should().BeTrue();
+        _factory.FakeChatClient.CapturedRequests.Should().HaveCount(2);
+        _factory.FakeChatClient.CapturedRequests[1]
+            .Should().Contain(message => message.Role == ChatRole.User && message.Text == "joined");
     }
 
     [Fact]
-    public async Task SubmitInputAsync_ReturnsMismatchForStaleSteeringExecutionId()
+    public async Task SubmitInputAsync_RejectsMessageThatNamesAnExecution()
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc3-session");
 
-        var execution = await AcquireExecutionAsync(agentId, sessionId);
-
-        var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
-            Delivery = AgentInputDelivery.Steer,
-            ThreadExecutionId = "stale-execution",
-            Messages = [new ChatMessage(ChatRole.User, "steer")]
-        });
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, inputJson);
+            ThreadExecutionId = "some-execution",
+            Messages = [new ChatMessage(ChatRole.User, "hello")]
+        }));
 
-        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
-        var result = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
-        result!.Disposition.Should().Be("active_execution_mismatch");
-        result.ActiveExecution!.ThreadExecutionId.Should().Be(execution.ThreadExecutionId);
+        submitted.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await submitted.Content.ReadAsStringAsync()).Should().Contain("ThreadExecutionIdNotAllowed");
     }
 
     [Fact]
-    public async Task SubmitInputAsync_QueuedWorkStillConflictsWithActiveExecution()
+    public async Task SubmitInputAsync_MessageConflictsWithExecutionHeldOutsideThisRuntime()
     {
         _factory.FakeChatClient.Clear();
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc4-session");
 
-        var execution = await AcquireExecutionAsync(agentId, sessionId);
+        // A lease taken directly on the controller is not a turn this runtime can join or wait for.
+        await AcquireExecutionAsync(agentId, sessionId);
 
-        var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
+        var submitted = await SubmitAgentInputAsync(agentId, sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
-            Delivery = AgentInputDelivery.Queue,
-            Messages = [new ChatMessage(ChatRole.User, "queue")]
-        });
-        var submitted = await SubmitAgentInputAsync(agentId, sessionId, inputJson);
+            Messages = [new ChatMessage(ChatRole.User, "hello")]
+        }));
 
         submitted.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        var body = await submitted.Content.ReadAsStringAsync();
-        body.Should().Contain("ThreadExecutionActive");
+        (await submitted.Content.ReadAsStringAsync()).Should().Contain("ThreadExecutionActive");
     }
 
     [Fact]
@@ -296,6 +298,17 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     private async Task<bool> IsExecutionActiveAsync(string sessionId) =>
         (await ThreadExecutionControllerRegistry.For(_host.Store)
             .FindActiveAsync(new ThreadKey(sessionId, Thread))).IsActive;
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
+        while (!condition())
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+                throw new TimeoutException("The condition was not met in time.");
+            await Task.Delay(20);
+        }
+    }
 
     private async Task<bool> WaitForInactiveExecutionAsync(string sessionId)
     {

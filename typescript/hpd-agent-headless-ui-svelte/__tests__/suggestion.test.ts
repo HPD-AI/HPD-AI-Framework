@@ -23,7 +23,7 @@ function snapshot(options: {
   reason?: ThreadStateSnapshot['textSubmissionState']['reason'];
 } = {}): ThreadStateSnapshot {
   const canSubmitText = options.canSubmitText ?? true;
-  const reason = canSubmitText ? null : options.reason ?? 'busy';
+  const reason = canSubmitText ? null : options.reason ?? 'not-sendable';
   const projection: ThreadProjectionSnapshot = {
     thread: null,
     timeline: [],
@@ -226,7 +226,7 @@ describe('Suggestion', () => {
 
   it('disables send suggestions when the thread cannot submit text', async () => {
     const target = mountTarget();
-    const thread = fakeThread(snapshot({ canSubmitText: false, reason: 'busy' }));
+    const thread = fakeThread(snapshot({ canSubmitText: false, reason: 'not-sendable' }));
     const component = mount(Suggestion, {
       target,
       props: {
@@ -238,7 +238,7 @@ describe('Suggestion', () => {
 
     const button = target.querySelector<HTMLButtonElement>('[data-hpd-suggestion]');
     expect(button?.disabled).toBe(true);
-    expect(button?.getAttribute('data-blocked-reason')).toBe('busy');
+    expect(button?.getAttribute('data-blocked-reason')).toBe('not-sendable');
 
     button?.click();
     await Promise.resolve();

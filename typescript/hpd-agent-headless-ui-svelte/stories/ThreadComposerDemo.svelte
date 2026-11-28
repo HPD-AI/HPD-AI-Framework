@@ -108,10 +108,8 @@
       pendingRuntimeRequests,
       textSubmissionState: options.requesting
         ? { canSubmit: false, reason: 'runtime-request' }
-        : options.busy
-          ? { canSubmit: false, reason: 'busy' }
-          : { canSubmit: true, reason: null },
-      canSubmitText: !options.busy && !options.requesting,
+        : { canSubmit: true, reason: null },
+      canSubmitText: !options.requesting,
       loading: false,
       connected: true,
       error: null,

@@ -1846,12 +1846,6 @@ import type {
   InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse404ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse409ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse500ApplicationProblemJson,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonError,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonOperationsItem,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse404ApplicationProblemJson,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse409ApplicationProblemJson,
-  InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse500ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse200ApplicationJson,
   InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse404ApplicationProblemJson,
   InlineSessionsSessionIdThreadsThreadIdResponsesPostResponse409ApplicationProblemJson,
@@ -3036,11 +3030,6 @@ export type ExecutionsServiceListThreadExecutionsArgs = {
   threadId: string;
 };
 
-export type ExecutionsServiceStartQueuedThreadWorkArgs = {
-  sessionId: string;
-  threadId: string;
-};
-
 export class ExecutionsService {
   public constructor(private readonly transport: HpdTransport) {}
 
@@ -3060,12 +3049,6 @@ export class ExecutionsService {
     const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/executions`;
     const query = new URLSearchParams();
     return this.transport.requestJson<Array<ThreadExecutionDto>>('GET', path, query, undefined, false, options);
-  }
-
-  public async startQueuedThreadWork(args: ExecutionsServiceStartQueuedThreadWorkArgs, options: RequestOptions = {}): Promise<InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson> {
-    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/queue/start`;
-    const query = new URLSearchParams();
-    return this.transport.requestJson<InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson>('POST', path, query, undefined, false, options);
   }
 
 }

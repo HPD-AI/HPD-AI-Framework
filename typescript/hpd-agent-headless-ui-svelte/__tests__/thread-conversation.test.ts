@@ -109,7 +109,7 @@ function snapshot(
     activeTools: [],
     pendingRuntimeRequests: requests,
     textSubmissionState: blocked
-      ? { canSubmit: false, reason: 'busy' }
+      ? { canSubmit: false, reason: 'not-sendable' }
       : { canSubmit: true, reason: null },
     canSubmitText: !blocked,
     loading: false,

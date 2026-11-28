@@ -72,23 +72,6 @@ public sealed class EndpointModuleMappingTests
             .Should().Be($"/hpd/api/sessions/{session.Id}/threads/custom-thread");
     }
 
-    [Fact]
-    public async Task QueuePromotionWithoutPausedQueue_ReturnsConflict()
-    {
-        using var server = CreateServer(applyAuthorization: false);
-        using var client = server.CreateClient();
-        var session = await client.PostAsJsonAsync("/hpd/api/sessions", new CreateSessionRequest());
-        var created = await session.Content.ReadFromJsonAsync<SessionDto>();
-
-        using var response = await client.PostAsync(
-            $"/hpd/api/sessions/{created!.Id}/threads/main/queue/start",
-            null);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
-        errors.Should().ContainKey("QueuePromotionNotPaused");
-    }
-
     private static TestServer CreateServer(bool applyAuthorization)
     {
         var builder = new WebHostBuilder()

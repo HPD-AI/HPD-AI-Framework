@@ -55,7 +55,7 @@ internal sealed class SampleAgentTuiRuntime : IHpdAgentTuiRuntime, IAsyncDisposa
             () => RunSampleTurnAsync(scope, input, executionId, startedAt, cancellationToken),
             CancellationToken.None);
         return Task.FromResult(new AgentTuiSubmitResult(
-            AgentInputDisposition.Queued,
+            AgentInputDisposition.Started,
             executionId,
             _activeExecution));
     }

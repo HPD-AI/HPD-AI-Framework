@@ -861,7 +861,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         {
             activeExecution = ParseThreadExecution(activeElement);
         }
-        else if (disposition == AgentInputDisposition.Queued && threadExecutionId is not null)
+        else if (disposition == AgentInputDisposition.Started && threadExecutionId is not null)
         {
             activeExecution = new AgentTuiThreadExecution(
                 threadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", startedAt);
@@ -903,8 +903,9 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     private static AgentInputDisposition ParseInputDisposition(string value) => value switch
     {
         "completed" => AgentInputDisposition.Completed,
-        "queued" => AgentInputDisposition.Queued,
+        "started" => AgentInputDisposition.Started,
         "accepted" => AgentInputDisposition.Accepted,
+        "steered" => AgentInputDisposition.Accepted,
         "no_active_execution" => AgentInputDisposition.NoActiveExecution,
         "active_execution_mismatch" => AgentInputDisposition.ActiveExecutionMismatch,
         "active_input_not_steerable" => AgentInputDisposition.ActiveInputNotSteerable,

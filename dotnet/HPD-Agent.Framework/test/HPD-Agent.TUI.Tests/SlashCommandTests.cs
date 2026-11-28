@@ -231,7 +231,7 @@ public sealed class SlashCommandTests
             => Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start, null, []));
 
         private static AgentTuiSubmitResult Submitted(AgentTuiRuntimeScope scope) => new(
-            AgentInputDisposition.Queued,
+            AgentInputDisposition.Started,
             "run",
             new AgentTuiThreadExecution("run", scope.AgentId, scope.SessionId, scope.ThreadId, "active", DateTimeOffset.UtcNow));
     }

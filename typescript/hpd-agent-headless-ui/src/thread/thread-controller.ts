@@ -89,7 +89,12 @@ class ThreadControllerImpl implements ThreadController {
         client: this.client,
         ...this.scope,
       }, options);
-      this.appliedCursor = { sequenceNumber: 0 };
+      // Live observation resumes after everything the snapshot already projected.
+      const lastRead = snapshot.events.reduce(
+        (last, event) => Math.max(last, event.threadSequenceNumber ?? 0),
+        snapshot.observedCursor.sequenceNumber,
+      );
+      this.appliedCursor = { sequenceNumber: lastRead };
       this.projection.rehydrate(snapshot);
     } catch (error) {
       this._error = error instanceof Error ? error.message : String(error);
@@ -173,6 +178,9 @@ class ThreadControllerImpl implements ThreadController {
 
     const clientInputId = `client:user:${Date.now()}:${this.optimisticInputIndex++}`;
     this.projectOptimisticUserMessage(contents, clientInputId, input.additionalProperties);
+    // While an execution runs, the message joins it, so it goes to the agent running it.
+    const running = this.projection.getSnapshot().threadExecution;
+    const runningAgentId = running?.status === 'active' ? running.agentId : undefined;
 
     await this.run({
       type: 'USER_MESSAGES_INPUT',
@@ -185,7 +193,7 @@ class ThreadControllerImpl implements ThreadController {
       }],
       runConfig: options.runConfig,
       clientInputId,
-    });
+    }, runningAgentId);
   }
 
   /** Submits input to `agentId`, or to this controller's run agent, or to the runtime's default agent. */
@@ -202,21 +210,6 @@ class ThreadControllerImpl implements ThreadController {
   async respond(input: AgentResponseInput): Promise<RespondResult> {
     this.throwIfDisposed();
     return this.client.api.agentInteractions.respondToAgentRequest({ ...this.scope, input: { ...input, version: '1.0' } });
-  }
-
-  async steer(text: string, options: SendMessageOptions = {}): Promise<InputSubmissionResult> {
-    this.throwIfDisposed();
-    if (!text.trim()) throw new Error('steer() requires non-empty text.');
-    options.signal?.throwIfAborted();
-    const state = await this.client.api.agentRuntime.getAgentThreadRuntimeState(this.scope);
-    if (!state.activeExecution) return { disposition: 'no_active_execution', activeExecution: null };
-    // Steering goes to the agent running the active execution.
-    return this.run({
-      type: 'USER_MESSAGES_INPUT',
-      threadExecutionId: state.activeExecution.threadExecutionId,
-      delivery: 'Steer',
-      messages: [{ role: 'user', contents: [{ $type: 'text', text }] }],
-    }, state.activeExecution.agentId);
   }
 
   async interrupt(options: InterruptOptions = {}): Promise<InputSubmissionResult> {

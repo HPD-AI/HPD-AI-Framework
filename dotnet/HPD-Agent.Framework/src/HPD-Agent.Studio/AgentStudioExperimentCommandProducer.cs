@@ -257,19 +257,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     .Any(value => StringComparer.Ordinal.Equals(value.RequestId, requestId)) == true;
         }
 
-        if (commandId == AgentStudioExperimentContracts.SteerInput)
-        {
-            if (!TryInputText(input, "text", out string? text) || text!.Length > MaximumTextLength ||
-                !TryInputText(input, "threadExecutionId", out string? executionId) ||
-                scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
-                return false;
-            AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
-                    .ConfigureAwait(false);
-            return state.Status == AgentServiceStatus.Success &&
-                StringComparer.Ordinal.Equals(state.Value?.ActiveExecution?.ThreadExecutionId, executionId);
-        }
-
         if (commandId == AgentStudioExperimentContracts.SubmitInput)
         {
             if (!TryInputText(input, "text", out string? text) || text!.Length > MaximumTextLength) return false;
@@ -277,7 +264,8 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
             AgentServiceResult<ThreadRuntimeStateDto> state =
                 await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
                     .ConfigureAwait(false);
-            return state.Status == AgentServiceStatus.Success && state.Value?.ActiveExecution is null;
+            // A message can be sent while the agent runs; it joins the running turn.
+            return state.Status == AgentServiceStatus.Success;
         }
 
         if (commandId == AgentStudioExperimentContracts.CancelExecution)
@@ -448,38 +436,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     $"client-tool.respond\n{requestId}\n{outcome}\n{answer.Status}",
                     ResponseFields(answer));
             }
-            case AgentStudioExperimentContracts.SteerInput:
-            {
-                if (!TryInputText(preview.Input, "sessionId", out string? sessionId) ||
-                    !TryInputText(preview.Input, "threadId", out string? threadId) ||
-                    !TryInputText(preview.Input, "text", out string? text) ||
-                    !TryInputText(preview.Input, "threadExecutionId", out string? executionId) ||
-                    scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
-                    return CommandResult.Rejected;
-                AgentServiceResult<InputSubmissionDto> result = await streaming.SubmitInputAsync(
-                    target.AgentId, sessionId!, threadId!,
-                    new UserMessagesInputEvent
-                    {
-                        Messages = [new ChatMessage(ChatRole.User, text!)],
-                        Delivery = AgentInputDelivery.Steer,
-                        ClientInputId = preview.ClientInputId,
-                        ThreadExecutionId = executionId,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-                if (result.Status != AgentServiceStatus.Success || result.Value is null)
-                    return CommandResult.Rejected;
-                InputSubmissionDto submission = result.Value;
-                return CommandResult.Success(
-                    $"input.steer\n{sessionId}\n{threadId}\n{submission.Disposition}\n{submission.ThreadExecutionId}",
-                    Fields(
-                        ("disposition", writer => writer.WriteString("disposition", submission.Disposition)),
-                        ("sessionId", writer => writer.WriteString("sessionId", sessionId)),
-                        ("startedAt", writer => WriteOptional(writer, "startedAt",
-                            submission.StartedAt is { } startedAt ? Time(startedAt) : null)),
-                        ("threadExecutionId", writer => WriteOptional(writer, "threadExecutionId",
-                            submission.ThreadExecutionId)),
-                        ("threadId", writer => writer.WriteString("threadId", threadId))));
-            }
             case AgentStudioExperimentContracts.SubmitInput:
             {
                 if (!TryInputText(preview.Input, "sessionId", out string? sessionId) ||
@@ -528,8 +484,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     Fields(
                         ("cancellationApplied", writer =>
                             writer.WriteBoolean("cancellationApplied", cancellation.CancellationApplied)),
-                        ("queuePromotion", writer =>
-                            writer.WriteString("queuePromotion", cancellation.QueuePromotion)),
                         ("sessionId", writer => writer.WriteString("sessionId", sessionId)),
                         ("status", writer => writer.WriteString("status", cancellation.Status)),
                         ("threadExecutionId", writer =>
@@ -706,12 +660,10 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 AgentStudioExperimentContracts.ContinuationRespond or
                 AgentStudioExperimentContracts.ClientToolRespond =>
                 ["message", "requestId", "status"],
-            AgentStudioExperimentContracts.SteerInput =>
-                ["disposition", "sessionId", "startedAt", "threadExecutionId", "threadId"],
             AgentStudioExperimentContracts.SubmitInput =>
                 ["disposition", "sessionId", "startedAt", "threadExecutionId", "threadId"],
             AgentStudioExperimentContracts.CancelExecution =>
-                ["cancellationApplied", "queuePromotion", "sessionId", "status", "threadExecutionId", "threadId"],
+                ["cancellationApplied", "sessionId", "status", "threadExecutionId", "threadId"],
             _ => [],
         };
         foreach (string name in fieldNames)

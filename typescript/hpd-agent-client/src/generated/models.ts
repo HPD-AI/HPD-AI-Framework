@@ -4717,7 +4717,6 @@ export interface HPDAgentUserMessageEvent {
 export interface HPDAgentUserMessagesInputEvent {
   type: "USER_MESSAGES_INPUT";
   messages?: Array<InlineHPDAgentUserMessagesInputEventMessagesItem> | null;
-  delivery?: "Queue" | "Steer" | null;
   clientInputId?: string | null;
   sessionId?: string | null;
   threadId?: string | null;
@@ -17931,7 +17930,6 @@ export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecution
   threadExecutionId: string;
   status: string;
   cancellationApplied: boolean;
-  queuePromotion: string;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse404ApplicationProblemJson {
@@ -17951,69 +17949,6 @@ export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecution
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdExecutionsThreadExecutionIdCancelPostResponse500ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJson {
-  threadExecutionId: string;
-  agentId: string;
-  sessionId: string;
-  threadId: string;
-  status: string;
-  startedAt: string;
-  finishedAt: string | null;
-  error: InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonError | null;
-  operations: Array<InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonOperationsItem>;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonError {
-  type: string | null;
-  message: string | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse200ApplicationJsonOperationsItem {
-  operationId: string;
-  providerOperationId: string | null;
-  name: string;
-  sourceKind: string;
-  providerStatus: string;
-  observationStatus: string;
-  controlKind: string;
-  controlCapabilities: string;
-  controlHandleId: string | null;
-  version: number;
-  registeredAt: string;
-  startedAt: string | null;
-  updatedAt: string;
-  finishedAt: string | null;
-  completionSummary: string | null;
-  artifactReferences: Array<string> | null;
-  failureCode: string | null;
-  failureMessage: string | null;
-  metadata: Record<string, string> | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse404ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse409ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdQueueStartPostResponse500ApplicationProblemJson {
   type?: string | null;
   title?: string | null;
   status?: number | null;

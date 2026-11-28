@@ -26,10 +26,10 @@ public sealed class AgentStudioModuleRegistryTests
             module.Resources.Select(static value => value.Kind));
         Assert.Equal(7, module.Links.Length);
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
-        Assert.Equal(13, module.Commands.Length);
+        Assert.Equal(12, module.Commands.Length);
         Assert.Equal(
             ["agent.client-tool.respond", "agent.continuation.respond", "agent.create",
-             "agent.execution.cancel", "agent.input.steer", "agent.input.submit",
+             "agent.execution.cancel", "agent.input.submit",
              "agent.permission.respond", "agent.question.respond", "agent.session.create",
              "agent.session.delete", "agent.thread.create", "agent.thread.delete", "agent.thread.fork"],
             module.Commands.Select(static value => value.CommandId));
@@ -37,8 +37,6 @@ public sealed class AgentStudioModuleRegistryTests
             module.Commands.Single(value => value.CommandId == "agent.session.create").ActionClass);
         Assert.Equal(StudioActionClass.Routine,
             module.Commands.Single(value => value.CommandId == "agent.input.submit").ActionClass);
-        Assert.Equal(StudioActionClass.OperationalTransition,
-            module.Commands.Single(value => value.CommandId == "agent.input.steer").ActionClass);
         Assert.Equal(StudioActionClass.OperationalTransition,
             module.Commands.Single(value => value.CommandId == "agent.thread.fork").ActionClass);
         Assert.Equal(StudioActionClass.Routine,
@@ -60,7 +58,7 @@ public sealed class AgentStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(37, runtime.Producers.Length);
+        Assert.Equal(35, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);
