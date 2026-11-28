@@ -1,20 +1,22 @@
-// A manual interop harness: a browser's own WebRTC stack calls HPD through WebRtcAudioCall.
+// A manual interop harness: Chrome calls HPD through the TypeScript client and the ASP.NET Core
+// mapping, both built from the same signaling contract.
+// Build the client first: (cd typescript/hpd-realtime-media-client && npm install && npm run build)
 // Usage: dotnet run -- [--port 5199] [--libopus /path/to/libopus.dylib] [--address 10.0.0.29]
-// Open http://localhost:<port>/ and press Start (browser offers) or Start (HPD offers); Restart ICE
-// posts the browser's pc.restartIce() offer to /offer with the call's pc_id. Add ?srtp=gcm for AES-GCM only.
+// Open http://localhost:<port>/; add ?srtp=gcm for AES-GCM only.
 
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Text;
 using System.Text.Json;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
+using HPD.RealtimeMedia.AspNetCore;
+using Microsoft.Extensions.FileProviders;
 
 int port = 5199;
 string? libOpusPath = null;
@@ -36,7 +38,6 @@ if (libOpusPath is not null && !LibOpusCodecProviderFactory.TryCreate(new LibOpu
     Console.WriteLine($"libopus unavailable ({opusError}); offering PCMU only.");
 }
 
-// Everything HPD-specific about the call is these options and the endpoint calls below.
 WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
 {
     AdvertisedAddress = address,
@@ -44,92 +45,56 @@ WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
     Codecs = opus is null ? [WebRtcAudioCodec.Pcmu()] : [WebRtcAudioCodec.Opus(new OpusCodecFactory(opus)), WebRtcAudioCodec.Pcmu()]
 };
 var probe = new Probe();
-await using var calls = new WebRtcAudioCallEndpoint(options, probe.RunAsync);
-await using var gcmCalls = new WebRtcAudioCallEndpoint(options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] }, probe.RunAsync);
+Func<WebRtcAudioCall, Task> browserCall = call => { probe.Mode = "browser offers"; return probe.RunAsync(call); };
+await using var calls = new WebRtcAudioCallEndpoint(options, browserCall);
+await using var gcmCalls = new WebRtcAudioCallEndpoint(options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] }, browserCall);
 WebRtcAudioCall? offered = null;
 
-using var listener = new HttpListener();
-listener.Prefixes.Add($"http://localhost:{port}/");
-listener.Start();
-Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {(opus is null ? "PCMU" : opus.Version)})");
+WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
+builder.WebHost.UseUrls($"http://localhost:{port}");
+builder.Services.AddWebRtcAudioCallOpenApi();
+WebApplication app = builder.Build();
 
-while (true)
-{
-    HttpListenerContext context = await listener.GetContextAsync();
-    _ = Task.Run(() => HandleAsync(context));
-}
+// The browser side: the built client, straight from the TypeScript package.
+string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media-client", "dist");
+app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
+app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
 
-async Task HandleAsync(HttpListenerContext context)
+// The whole server side of a browser call.
+app.MapWebRtcAudioCalls(calls);
+app.MapWebRtcAudioCalls(gcmCalls, "/gcm/offer");
+app.MapOpenApi();
+
+// HPD as offerer, outside the client's scope: the page answers by hand.
+app.MapGet("/hpd-offer", async () =>
 {
-    try
+    probe.Mode = "HPD offers";
+    offered = await WebRtcAudioCall.OfferAsync(options);
+    return Results.Text(offered.LocalDescription, "application/sdp");
+});
+app.MapPost("/hpd-answer", async (HttpRequest request) =>
+{
+    WebRtcAudioCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
+    await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
+    _ = Task.Run(async () => { await probe.RunAsync(call); await call.DisposeAsync(); });
+    return Results.Text("ok");
+});
+app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
+
+Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {(opus is null ? "PCMU" : opus.Version)}, client {client})");
+await app.RunAsync();
+
+static string FindRepository()
+{
+    for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
     {
-        string path = context.Request.Url!.AbsolutePath;
-        WebRtcAudioCallEndpoint endpoint = context.Request.QueryString["srtp"] == "gcm" ? gcmCalls : calls;
-        switch (path, context.Request.HttpMethod)
+        if (Directory.Exists(Path.Combine(directory.FullName, "typescript", "hpd-realtime-media-client")))
         {
-            case ("/" or "/index.html", _):
-                using (Stream page = Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!)
-                {
-                    context.Response.ContentType = "text/html; charset=utf-8";
-                    await page.CopyToAsync(context.Response.OutputStream);
-                    context.Response.Close();
-                }
-
-                break;
-            case ("/offer", "POST"):
-                WebRtcOfferRequest offer = (await JsonSerializer.DeserializeAsync(context.Request.InputStream, WebRtcAudioCallJsonContext.Default.WebRtcOfferRequest))!;
-                probe.Mode = offer.PcId is null ? "browser offers" : "browser renegotiates";
-                WebRtcOfferResponse answer = await endpoint.HandleOfferAsync(offer);
-                await WriteAsync(context, 200, "application/json", JsonSerializer.Serialize(answer, WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse));
-                break;
-            case ("/offer", "PATCH"):
-                await endpoint.HandleCandidatesAsync((await JsonSerializer.DeserializeAsync(context.Request.InputStream, WebRtcAudioCallJsonContext.Default.WebRtcCandidateRequest))!);
-                await WriteAsync(context, 200, "text/plain", "ok");
-                break;
-            case ("/hpd-offer", "GET"):
-                probe.Mode = "HPD offers";
-                offered = await WebRtcAudioCall.OfferAsync(options);
-                await WriteAsync(context, 200, "application/sdp", offered.LocalDescription);
-                break;
-            case ("/hpd-answer", "POST"):
-                WebRtcAudioCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
-                await call.AcceptAnswerAsync(await new StreamReader(context.Request.InputStream, Encoding.UTF8).ReadToEndAsync());
-                _ = Task.Run(async () => { await probe.RunAsync(call); await call.DisposeAsync(); });
-                await WriteAsync(context, 200, "text/plain", "ok");
-                break;
-            case ("/status", _):
-                await WriteAsync(context, 200, "application/json", probe.Status());
-                break;
-            default:
-                await WriteAsync(context, 404, "text/plain", "not found");
-                break;
+            return directory.FullName;
         }
     }
-    catch (WebRtcAudioCallException ex)
-    {
-        probe.Error = $"{ex.Reason}: {ex.Message}";
-        await WriteAsync(context, ex.Reason switch
-        {
-            WebRtcAudioCallFailure.UnknownCall => 404,
-            WebRtcAudioCallFailure.Busy or WebRtcAudioCallFailure.InvalidState => 409,
-            _ => 400
-        }, "text/plain", probe.Error);
-    }
-    catch (Exception ex)
-    {
-        probe.Error = ex.ToString();
-        Console.WriteLine(ex);
-        await WriteAsync(context, 500, "text/plain", ex.Message);
-    }
-}
 
-static async Task WriteAsync(HttpListenerContext context, int code, string type, string body)
-{
-    context.Response.StatusCode = code;
-    context.Response.ContentType = type;
-    context.Response.Headers["Cache-Control"] = "no-store";
-    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(body));
-    context.Response.Close();
+    throw new DirectoryNotFoundException("Could not locate typescript/hpd-realtime-media-client.");
 }
 
 static IPAddress FindLanAddress()
@@ -164,7 +129,7 @@ internal sealed class Probe
     private WebRtcAudioCall? current;
     private int sampleRate;
 
-    public string? Mode { get; set; }
+    public string? Mode { get; set; } = "browser offers";
 
     public string? Error { get; set; }
 

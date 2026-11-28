@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>HPD.RealtimeMedia.Sdk.TypeScript</RootNamespace>
+    <AssemblyName>HPD.RealtimeMedia.Sdk.TypeScript</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-RealtimeMedia.SDK.Contract/HPD-RealtimeMedia.SDK.Contract.csproj" />
+  </ItemGroup>
+
+  <!-- The hand-written runtime lives in the client package and is copied into every generation. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/http.ts" LogicalName="SdkSource.src/http.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/call.ts" LogicalName="SdkSource.src/call.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/index.ts" LogicalName="SdkSource.src/index.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/call.test.mjs" LogicalName="SdkSource.test/call.test.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/fake-webrtc.mjs" LogicalName="SdkSource.test/fake-webrtc.mjs" />
+  </ItemGroup>
+
+</Project>

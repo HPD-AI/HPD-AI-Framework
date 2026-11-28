@@ -1,0 +1,285 @@
+{
+  "openapi": "3.1.2",
+  "info": {
+    "title": "HPD Realtime Media signaling",
+    "description": "Offer/answer and candidate trickle for WebRtcAudioCallEndpoint, in the JSON shape of pipecat\u0027s SmallWebRTC.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/offer": {
+      "post": {
+        "tags": [
+          "WebRtcAudioCalls"
+        ],
+        "summary": "Answers a new call, or renegotiates the call named by pc_id.",
+        "operationId": "SendOffer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRtcOfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcOfferResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "WebRtcAudioCalls"
+        ],
+        "summary": "Adds trickled ICE candidates to the call named by pc_id.",
+        "operationId": "SendCandidates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRtcCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WebRtcAudioCallFailure": {
+        "enum": [
+          "offer_rejected",
+          "answer_rejected",
+          "no_common_codec",
+          "ice_failed",
+          "dtls_failed",
+          "renegotiation_rejected",
+          "invalid_state",
+          "unknown_call",
+          "busy",
+          "invalid_request"
+        ],
+        "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
+      },
+      "WebRtcAudioCallProblem": {
+        "required": [
+          "type",
+          "title",
+          "status",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Gets the problem type: \u0060urn:hpd:realtime-media:\u0060 followed by the reason."
+          },
+          "title": {
+            "type": "string",
+            "description": "Gets a short summary of the problem type."
+          },
+          "status": {
+            "type": "integer",
+            "description": "Gets the HTTP status code.",
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets what went wrong with this request."
+          },
+          "reason": {
+            "description": "Gets why the request was refused.",
+            "$ref": "#/components/schemas/WebRtcAudioCallFailure"
+          }
+        },
+        "description": "The \u0060application/problem\u002Bjson\u0060 body (RFC 9457) for a refused signaling request. Clients\nbranch on \u0060reason\u0060; the other members are for people."
+      },
+      "WebRtcCandidate": {
+        "required": [
+          "candidate"
+        ],
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "type": "string",
+            "description": "Gets the \u0060candidate:\u0060 line; empty marks the end of candidates."
+          },
+          "sdp_mid": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the media id."
+          },
+          "sdp_mline_index": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Gets the m-line index.",
+            "format": "int32"
+          }
+        },
+        "description": "One trickled candidate, as \u0060RTCIceCandidate.toJSON()\u0060 gives it in snake case."
+      },
+      "WebRtcCandidateRequest": {
+        "required": [
+          "pc_id",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "pc_id": {
+            "type": "string",
+            "description": "Gets the call id."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebRtcCandidate"
+            },
+            "description": "Gets the candidates."
+          }
+        },
+        "description": "Trickled candidates for a call: \u0060{\u0022pc_id\u0022, \u0022candidates\u0022: [...]}\u0060."
+      },
+      "WebRtcOfferRequest": {
+        "required": [
+          "sdp"
+        ],
+        "type": "object",
+        "properties": {
+          "sdp": {
+            "type": "string",
+            "description": "Gets the offer SDP."
+          },
+          "type": {
+            "type": "string",
+            "description": "Gets the description type; \u0060offer\u0060."
+          },
+          "pc_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gets the call this offer renegotiates, or null for a new call."
+          },
+          "restart_pc": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Gets a value indicating whether to replace the call with a new one under the same id."
+          }
+        },
+        "description": "An offer posted by a client: \u0060{\u0022sdp\u0022, \u0022type\u0022, \u0022pc_id\u0022}\u0060, as pipecat\u0027s SmallWebRTC sends it."
+      },
+      "WebRtcOfferResponse": {
+        "required": [
+          "sdp",
+          "pc_id"
+        ],
+        "type": "object",
+        "properties": {
+          "sdp": {
+            "type": "string",
+            "description": "Gets the answer SDP."
+          },
+          "type": {
+            "type": "string",
+            "description": "Gets the description type; \u0060answer\u0060."
+          },
+          "pc_id": {
+            "type": "string",
+            "description": "Gets the call id to send with later offers and candidates."
+          }
+        },
+        "description": "The answer returned to the client."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "WebRtcAudioCalls"
+    }
+  ]
+}

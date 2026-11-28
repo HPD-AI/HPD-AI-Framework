@@ -3,6 +3,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
@@ -112,35 +113,49 @@ public enum WebRtcAudioCallState
     Closed
 }
 
-/// <summary>Why a call operation failed.</summary>
+/// <summary>Why a call operation failed. On the wire each reason is a snake_case string, such as <c>unknown_call</c>.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WebRtcAudioCallFailure>))]
 public enum WebRtcAudioCallFailure
 {
     /// <summary>The remote offer could not be parsed or applied.</summary>
+    [JsonStringEnumMemberName("offer_rejected")]
     OfferRejected,
 
     /// <summary>The remote answer could not be parsed or applied.</summary>
+    [JsonStringEnumMemberName("answer_rejected")]
     AnswerRejected,
 
     /// <summary>The peer offered no audio codec this call accepts.</summary>
+    [JsonStringEnumMemberName("no_common_codec")]
     NoCommonCodec,
 
     /// <summary>ICE found no working candidate pair.</summary>
+    [JsonStringEnumMemberName("ice_failed")]
     IceFailed,
 
     /// <summary>The DTLS-SRTP handshake or the certificate fingerprint check failed.</summary>
+    [JsonStringEnumMemberName("dtls_failed")]
     DtlsFailed,
 
     /// <summary>A renegotiation asked for something a running call cannot change, such as the sending codec.</summary>
+    [JsonStringEnumMemberName("renegotiation_rejected")]
     RenegotiationRejected,
 
     /// <summary>The operation does not fit the call's current state.</summary>
+    [JsonStringEnumMemberName("invalid_state")]
     InvalidState,
 
     /// <summary>An endpoint request named a call it does not have.</summary>
+    [JsonStringEnumMemberName("unknown_call")]
     UnknownCall,
 
     /// <summary>An endpoint in single-call mode already has a call.</summary>
-    Busy
+    [JsonStringEnumMemberName("busy")]
+    Busy,
+
+    /// <summary>A signaling request was not valid JSON or lacked a required member.</summary>
+    [JsonStringEnumMemberName("invalid_request")]
+    InvalidRequest
 }
 
 /// <summary>A failed call operation, with the reason.</summary>

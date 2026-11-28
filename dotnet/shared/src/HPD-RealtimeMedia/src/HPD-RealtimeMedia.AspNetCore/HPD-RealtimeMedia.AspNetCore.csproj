@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.RealtimeMedia.AspNetCore</RootNamespace>
+    <AssemblyName>HPD.RealtimeMedia.AspNetCore</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-RealtimeMedia.AspNetCore</PackageId>
+    <Description>Maps WebRtcAudioCallEndpoint into ASP.NET Core: POST and PATCH /offer, ProblemDetails with the failure reason, and the OpenAPI document the HPD realtime media clients are generated from.</Description>
+    <PackageTags>hpd;media;webrtc;audio;realtime-media;aspnetcore;openapi</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- Compile-time handlers for the minimal-API routes, so they are trim- and AOT-safe. -->
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The consuming application owns the XML-comment source generator. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

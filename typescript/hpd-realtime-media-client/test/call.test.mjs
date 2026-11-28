@@ -1,0 +1,215 @@
+// Hand-written runtime tests against a scripted peer connection and server.
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { RealtimeAudioCall, RealtimeMediaError } from '../dist/index.js';
+import { FakePeerConnection, FakeStream, answeringServer, fakeServer, tick } from './fake-webrtc.mjs';
+
+globalThis.MediaStream = FakeStream;
+
+function options(server, extra = {}) {
+  return {
+    endpoint: '/offer',
+    fetch: server.fetch,
+    microphone: false,
+    gatheringTimeoutMs: 50,
+    reconnect: false,
+    createPeerConnection: configuration => new FakePeerConnection(configuration),
+    ...extra,
+  };
+}
+
+const pcs = () => FakePeerConnection.instances;
+beforeEach(() => { FakePeerConnection.instances = []; });
+
+test('connect posts the offer as pipecat JSON and applies the answer', async () => {
+  const server = answeringServer('pc_1');
+  const call = await RealtimeAudioCall.connect(options(server, { iceServers: [{ urls: 'stun:stun.example' }] }));
+
+  assert.equal(server.requests.length, 1);
+  const [offer] = server.requests;
+  assert.equal(offer.method, 'POST');
+  assert.equal(offer.url, '/offer');
+  assert.equal(offer.body.type, 'offer');
+  assert.equal(offer.body.pc_id, null);
+  assert.match(offer.body.sdp, /a=candidate:1 1 udp/);
+  assert.equal(call.pcId, 'pc_1');
+  assert.equal(pcs()[0].remoteDescription.type, 'answer');
+  assert.deepEqual(pcs()[0].configuration.iceServers, [{ urls: 'stun:stun.example' }]);
+  assert.equal(pcs()[0].transceivers[0].init.direction, 'recvonly');
+  assert.equal(call.state, 'connecting');
+});
+
+test('candidates gathered into the offer are not trickled; later ones are, then the end marker', async () => {
+  const server = answeringServer();
+  await RealtimeAudioCall.connect(options(server));
+  const pc = pcs()[0];
+  pc.candidate('candidate:2 1 udp 1686052607 203.0.113.5 40000 typ srflx raddr 0.0.0.0 rport 0');
+  pc.candidate(null);
+  await tick();
+  await tick();
+
+  const patches = server.requests.filter(request => request.method === 'PATCH');
+  const sent = patches.flatMap(request => request.body.candidates);
+  assert.ok(patches.every(request => request.body.pc_id === 'pc_test'));
+  assert.deepEqual(sent, [
+    { candidate: 'candidate:2 1 udp 1686052607 203.0.113.5 40000 typ srflx raddr 0.0.0.0 rport 0', sdp_mid: '0', sdp_mline_index: 0 },
+    { candidate: '', sdp_mid: null, sdp_mline_index: null },
+  ]);
+});
+
+test('a candidate found while the offer is in flight is queued and sent after the answer', async () => {
+  const server = fakeServer(request => {
+    if (request.method === 'POST') {
+      pcs()[0].candidate('candidate:3 1 udp 1 198.51.100.7 41000 typ host');
+      return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_q' } };
+    }
+    return { status: 204 };
+  });
+  await RealtimeAudioCall.connect(options(server));
+  await tick();
+
+  assert.equal(server.requests[1].method, 'PATCH');
+  assert.equal(server.requests[1].body.pc_id, 'pc_q');
+  assert.equal(server.requests[1].body.candidates[0].candidate, 'candidate:3 1 udp 1 198.51.100.7 41000 typ host');
+});
+
+test('a refusal rejects connect with the server reason and cleans up', async () => {
+  const server = fakeServer(() => ({
+    status: 409,
+    contentType: 'application/problem+json',
+    body: { type: 'urn:hpd:realtime-media:busy', title: 'busy', status: 409, detail: 'A call is already in progress.', reason: 'busy' },
+  }));
+  const microphone = new FakeStream();
+  await assert.rejects(
+    RealtimeAudioCall.connect(options(server, { microphone: true, getUserMedia: async () => microphone })),
+    error => error instanceof RealtimeMediaError && error.reason === 'busy' && error.status === 409 && error.message === 'A call is already in progress.',
+  );
+  assert.ok(pcs()[0].closed);
+  assert.ok(microphone.getTracks()[0].stopped, 'a microphone the call opened is stopped');
+});
+
+test('a microphone stream passed in is sent but never stopped by the call', async () => {
+  const microphone = new FakeStream();
+  const call = await RealtimeAudioCall.connect(options(answeringServer(), { microphone }));
+  assert.deepEqual(pcs()[0].tracks, microphone.getTracks());
+  await call.close();
+  assert.equal(microphone.getTracks()[0].stopped, false);
+  assert.equal(call.state, 'closed');
+});
+
+test('state follows the peer connection and is emitted once per change', async () => {
+  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  const seen = [];
+  call.on('state', state => seen.push(state));
+  pcs()[0].setConnectionState('connecting');
+  pcs()[0].setConnectionState('connected');
+  pcs()[0].setConnectionState('connected');
+  await call.close();
+  assert.deepEqual(seen, ['connected', 'closed']);
+});
+
+test('restart restarts ICE and renegotiates the same call id', async () => {
+  const server = answeringServer('pc_r');
+  const call = await RealtimeAudioCall.connect(options(server));
+  await call.restart();
+
+  assert.equal(pcs().length, 1, 'the same peer connection');
+  assert.equal(pcs()[0].restarts, 1);
+  const posts = server.requests.filter(request => request.method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].body.pc_id, 'pc_r');
+  assert.equal(posts[1].body.restart_pc, undefined);
+});
+
+test('when the server lost the call, restart starts over under the same id with restart_pc', async () => {
+  const server = fakeServer((request, index) => {
+    if (request.method !== 'POST') return { status: 204 };
+    if (index === 1) {
+      return { status: 404, contentType: 'application/problem+json', body: { type: 'x', title: 'unknown call', status: 404, reason: 'unknown_call' } };
+    }
+    return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: request.body.pc_id ?? 'pc_lost' } };
+  });
+  const call = await RealtimeAudioCall.connect(options(server));
+  await call.restart();
+
+  const posts = server.requests.filter(request => request.method === 'POST');
+  assert.equal(posts.length, 3);
+  assert.deepEqual([posts[2].body.pc_id, posts[2].body.restart_pc], ['pc_lost', true]);
+  assert.equal(pcs().length, 2, 'a new peer connection, since the DTLS session died with the call');
+  assert.ok(pcs()[0].closed);
+  assert.equal(call.pcId, 'pc_lost');
+});
+
+test('a failed connection restarts automatically, and fails after the attempts run out', async () => {
+  let restartsAllowed = 1;
+  const server = fakeServer((request, index) => {
+    if (request.method !== 'POST') return { status: 204 };
+    if (index > 0 && restartsAllowed-- <= 0) {
+      return { status: 500, contentType: 'application/problem+json', body: { type: 'x', title: 'ice failed', status: 500, reason: 'ice_failed' } };
+    }
+    return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_auto' } };
+  });
+  const call = await RealtimeAudioCall.connect(options(server, { reconnect: { attempts: 2, delayMs: 1 } }));
+  const errors = [];
+  call.on('error', error => errors.push(error.reason));
+  const states = [];
+  call.on('state', state => states.push(state));
+
+  pcs()[0].setConnectionState('failed');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(pcs()[0].restarts, 1, 'the first drop restarts once and succeeds');
+
+  pcs()[0].setConnectionState('connected');
+  pcs()[0].setConnectionState('failed');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual(errors, ['ice_failed', 'ice_failed']);
+  assert.equal(call.state, 'failed');
+  assert.equal(states.at(-1), 'failed');
+});
+
+test('a short disconnection recovers on its own without a restart', async () => {
+  const call = await RealtimeAudioCall.connect(options(answeringServer(), { reconnect: { disconnectedGraceMs: 20, delayMs: 1 } }));
+  pcs()[0].setConnectionState('connected');
+  pcs()[0].setConnectionState('disconnected');
+  pcs()[0].setConnectionState('connected');
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(pcs()[0].restarts, 0);
+  assert.equal(call.state, 'connected');
+  await call.close();
+});
+
+test('stats reads round-trip time, loss, jitter, counts, and the codec', async () => {
+  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  pcs()[0].stats = new Map([
+    ['r', { type: 'remote-inbound-rtp', kind: 'audio', roundTripTime: 0.012 }],
+    ['i', { type: 'inbound-rtp', kind: 'audio', packetsLost: 2, jitter: 0.003, packetsReceived: 500, codecId: 'c' }],
+    ['o', { type: 'outbound-rtp', kind: 'audio', packetsSent: 480 }],
+    ['c', { type: 'codec', mimeType: 'audio/opus' }],
+    ['v', { type: 'inbound-rtp', kind: 'video', packetsLost: 99 }],
+  ]);
+  assert.deepEqual(await call.stats(), { roundTripTime: 0.012, packetsLost: 2, jitter: 0.003, packetsReceived: 500, packetsSent: 480, codec: 'audio/opus' });
+});
+
+test('the remote track is exposed and announced', async () => {
+  const call = await RealtimeAudioCall.connect(options(answeringServer()));
+  const announced = [];
+  call.on('track', stream => announced.push(stream));
+  const remote = new FakeStream();
+  pcs()[0].track(remote);
+  assert.equal(call.remoteAudio, remote);
+  assert.deepEqual(announced, [remote]);
+});
+
+test('headers are sent with every request, including from a function', async () => {
+  const server = answeringServer();
+  await RealtimeAudioCall.connect(options(server, { headers: async () => ({ Authorization: 'Bearer t' }) }));
+  assert.equal(server.requests[0].headers.Authorization, 'Bearer t');
+});
+
+test('a network failure is a typed error', async () => {
+  const fetch = async () => { throw new TypeError('connection refused'); };
+  await assert.rejects(
+    RealtimeAudioCall.connect(options({ fetch })),
+    error => error instanceof RealtimeMediaError && error.reason === 'network',
+  );
+});

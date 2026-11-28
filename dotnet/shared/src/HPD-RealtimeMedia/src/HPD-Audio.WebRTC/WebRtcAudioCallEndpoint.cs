@@ -174,7 +174,15 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
 
         foreach (WebRtcCandidate candidate in request.Candidates)
         {
-            await call.AddRemoteCandidateAsync(candidate.Candidate, candidate.SdpMid, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await call.AddRemoteCandidateAsync(candidate.Candidate, candidate.SdpMid, cancellationToken).ConfigureAwait(false);
+            }
+            catch (ArgumentException)
+            {
+                // A candidate this side cannot use, such as an unresolved mDNS name, is ignored
+                // (RFC 8445 section 5.1.3); the rest of the batch still applies.
+            }
         }
     }
 

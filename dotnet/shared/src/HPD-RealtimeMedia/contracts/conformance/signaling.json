@@ -1,0 +1,215 @@
+{
+  "description": "Signaling conformance fixtures for hpd-realtime-media-v1. Every client language runs these, and the server's tests check them against WebRtcAudioCallEndpoint and WebRtcAudioCallProblem.",
+  "contractVersion": "1.0.0",
+  "fixtures": [
+    {
+      "kind": "request",
+      "name": "a new call posts the offer without a call id",
+      "operation": "SendOffer",
+      "endpoint": "/offer",
+      "input": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": null
+      },
+      "expectedMethod": "POST",
+      "expectedBody": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": null
+      },
+      "responseStatus": 200,
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "expectedResult": {
+        "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "type": "answer",
+        "pc_id": "pc_0123456789abcdef"
+      }
+    },
+    {
+      "kind": "request",
+      "name": "a renegotiation sends the call id it was given",
+      "operation": "SendOffer",
+      "endpoint": "/calls/offer",
+      "input": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef"
+      },
+      "expectedMethod": "POST",
+      "expectedBody": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef"
+      },
+      "responseStatus": 200,
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "expectedResult": {
+        "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "type": "answer",
+        "pc_id": "pc_0123456789abcdef"
+      }
+    },
+    {
+      "kind": "request",
+      "name": "restart_pc replaces a lost call under the same id",
+      "operation": "SendOffer",
+      "endpoint": "/offer",
+      "input": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef",
+        "restart_pc": true
+      },
+      "expectedMethod": "POST",
+      "expectedBody": {
+        "sdp": "v=0\r\n",
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef",
+        "restart_pc": true
+      },
+      "responseStatus": 200,
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "expectedResult": {
+        "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "type": "answer",
+        "pc_id": "pc_0123456789abcdef"
+      }
+    },
+    {
+      "kind": "request",
+      "name": "trickled candidates end with an empty candidate",
+      "operation": "SendCandidates",
+      "endpoint": "/offer",
+      "input": {
+        "pc_id": "pc_0123456789abcdef",
+        "candidates": [
+          {
+            "candidate": "candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host",
+            "sdp_mid": "0",
+            "sdp_mline_index": 0
+          },
+          {
+            "candidate": "",
+            "sdp_mid": null,
+            "sdp_mline_index": null
+          }
+        ]
+      },
+      "expectedMethod": "PATCH",
+      "expectedBody": {
+        "pc_id": "pc_0123456789abcdef",
+        "candidates": [
+          {
+            "candidate": "candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host",
+            "sdp_mid": "0",
+            "sdp_mline_index": 0
+          },
+          {
+            "candidate": "",
+            "sdp_mid": null,
+            "sdp_mline_index": null
+          }
+        ]
+      },
+      "responseStatus": 204,
+      "expectedResult": null
+    },
+    {
+      "kind": "refusal",
+      "name": "offer_rejected is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:offer_rejected\", \"title\": \"offer rejected\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"offer_rejected\"}",
+      "expectedReason": "offer_rejected"
+    },
+    {
+      "kind": "refusal",
+      "name": "answer_rejected is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:answer_rejected\", \"title\": \"answer rejected\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"answer_rejected\"}",
+      "expectedReason": "answer_rejected"
+    },
+    {
+      "kind": "refusal",
+      "name": "no_common_codec is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:no_common_codec\", \"title\": \"no common codec\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"no_common_codec\"}",
+      "expectedReason": "no_common_codec"
+    },
+    {
+      "kind": "refusal",
+      "name": "ice_failed is HTTP 500 with the reason",
+      "status": 500,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:ice_failed\", \"title\": \"ice failed\", \"status\": 500, \"detail\": \"Refused.\", \"reason\": \"ice_failed\"}",
+      "expectedReason": "ice_failed"
+    },
+    {
+      "kind": "refusal",
+      "name": "dtls_failed is HTTP 500 with the reason",
+      "status": 500,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:dtls_failed\", \"title\": \"dtls failed\", \"status\": 500, \"detail\": \"Refused.\", \"reason\": \"dtls_failed\"}",
+      "expectedReason": "dtls_failed"
+    },
+    {
+      "kind": "refusal",
+      "name": "renegotiation_rejected is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:renegotiation_rejected\", \"title\": \"renegotiation rejected\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"renegotiation_rejected\"}",
+      "expectedReason": "renegotiation_rejected"
+    },
+    {
+      "kind": "refusal",
+      "name": "invalid_state is HTTP 409 with the reason",
+      "status": 409,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:invalid_state\", \"title\": \"invalid state\", \"status\": 409, \"detail\": \"Refused.\", \"reason\": \"invalid_state\"}",
+      "expectedReason": "invalid_state"
+    },
+    {
+      "kind": "refusal",
+      "name": "unknown_call is HTTP 404 with the reason",
+      "status": 404,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:unknown_call\", \"title\": \"unknown call\", \"status\": 404, \"detail\": \"Refused.\", \"reason\": \"unknown_call\"}",
+      "expectedReason": "unknown_call"
+    },
+    {
+      "kind": "refusal",
+      "name": "busy is HTTP 409 with the reason",
+      "status": 409,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:busy\", \"title\": \"busy\", \"status\": 409, \"detail\": \"Refused.\", \"reason\": \"busy\"}",
+      "expectedReason": "busy"
+    },
+    {
+      "kind": "refusal",
+      "name": "invalid_request is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:invalid_request\", \"title\": \"invalid request\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"invalid_request\"}",
+      "expectedReason": "invalid_request"
+    },
+    {
+      "kind": "refusal",
+      "name": "a reason this client does not know is an unexpected response",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:future\", \"title\": \"future\", \"status\": 400, \"reason\": \"a_future_reason\"}",
+      "expectedReason": "unexpected_response"
+    },
+    {
+      "kind": "refusal",
+      "name": "a non-problem error page is an unexpected response",
+      "status": 502,
+      "contentType": "text/html",
+      "body": "<html>Bad Gateway</html>",
+      "expectedReason": "unexpected_response"
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+#nullable enable
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HPD.Audio.WebRTC;
+using HPD.RealtimeMedia.AspNetCore;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HPD.RealtimeMedia.AspNetCore.Tests;
+
+/// <summary>The ASP.NET Core mapping, its refusals, and the OpenAPI contract the clients are generated from.</summary>
+public sealed class WebRtcAudioCallHttpTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    private static WebRtcAudioCallOptions Options => WebRtcAudioCallDefaults.Options with { BindAddress = IPAddress.Loopback };
+
+    [Fact]
+    public async Task PostOffer_AnswersACallThatConnects()
+    {
+        await using Host host = await Host.StartAsync(_ => Task.Delay(Timeout));
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonObject answer = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("answer", (string?)answer["type"]);
+        Assert.StartsWith("pc_", (string?)answer["pc_id"], StringComparison.Ordinal);
+
+        await client.AcceptAnswerAsync((string)answer["sdp"]!);
+        await client.WaitForConnectedAsync().WaitAsync(Timeout);
+        Assert.Equal(1, host.Calls.ActiveCalls);
+    }
+
+    [Fact]
+    public async Task PatchForAnUnknownCall_IsA404ProblemWithTheReason()
+    {
+        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/offer")
+        {
+            Content = JsonContent.Create(new { pc_id = "pc_missing", candidates = Array.Empty<object>() })
+        };
+        using HttpResponseMessage response = await host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("unknown_call", (string?)problem["reason"]);
+        Assert.Equal("urn:hpd:realtime-media:unknown_call", (string?)problem["type"]);
+        Assert.Equal(404, (int?)problem["status"]);
+    }
+
+    [Fact]
+    public async Task TwoMappings_CanServeSideBySide()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddWebRtcAudioCallOpenApi();
+        await using WebApplication app = builder.Build();
+        await using var first = new WebRtcAudioCallEndpoint(Options, _ => Task.CompletedTask);
+        await using var second = new WebRtcAudioCallEndpoint(Options, _ => Task.CompletedTask);
+        app.MapWebRtcAudioCalls(first);
+        app.MapWebRtcAudioCalls(second, "/gcm/offer");
+        await app.StartAsync();
+        using HttpClient client = app.GetTestClient();
+
+        foreach (string path in new[] { "/offer", "/gcm/offer" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(new { pc_id = "pc_none", candidates = Array.Empty<object>() }) };
+            using HttpResponseMessage response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"type\":\"offer\"}")]
+    [InlineData("")]
+    public async Task MalformedOffers_AreA400InvalidRequest(string body)
+    {
+        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        using HttpResponseMessage response = await host.Client.PostAsync("/offer", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("invalid_request", (string?)problem["reason"]);
+    }
+
+    [Fact]
+    public async Task AnOfferThatIsNotSdp_IsA400OfferRejected()
+    {
+        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = "not sdp", type = "offer" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("offer_rejected", (string?)problem["reason"]);
+    }
+
+    [Fact]
+    public void EveryReason_HasASnakeCaseWireNameAndAStatus()
+    {
+        foreach (WebRtcAudioCallFailure reason in Enum.GetValues<WebRtcAudioCallFailure>())
+        {
+            WebRtcAudioCallProblem problem = WebRtcAudioCallProblem.From(new WebRtcAudioCallException(reason, "x"));
+            Assert.Matches("^[a-z]+(_[a-z]+)*$", problem.Type["urn:hpd:realtime-media:".Length..]);
+            Assert.InRange(problem.Status, 400, 599);
+        }
+    }
+
+    /// <summary>
+    /// The served document must equal the committed contract every client is generated from. After an
+    /// intended change, rewrite the committed file with <c>HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1</c> on net11.0.
+    /// </summary>
+    [Fact]
+    public async Task OpenApiDocument_MatchesTheCommittedContract()
+    {
+        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        string served = await host.Client.GetStringAsync($"/openapi/{WebRtcAudioCallServiceCollectionExtensions.OpenApiDocumentName}.json");
+        string canonical = JsonNode.Parse(served)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+
+        JsonNode document = JsonNode.Parse(served)!;
+        Assert.StartsWith("3.1", (string?)document["openapi"], StringComparison.Ordinal);
+        Assert.Equal(["/offer"], document["paths"]!.AsObject().Select(path => path.Key));
+        Assert.Equal("SendOffer", (string?)document["paths"]!["/offer"]!["post"]!["operationId"]);
+        Assert.Equal("SendCandidates", (string?)document["paths"]!["/offer"]!["patch"]!["operationId"]);
+        string[] reasons = [.. Enum.GetValues<WebRtcAudioCallFailure>().Select(reason => WebRtcAudioCallProblem.From(new WebRtcAudioCallException(reason, "x")).Type["urn:hpd:realtime-media:".Length..])];
+        Assert.Equal(reasons.Order(), document["components"]!["schemas"]!["WebRtcAudioCallFailure"]!["enum"]!.AsArray().Select(value => (string)value!).Order());
+
+        string path = ContractPath();
+        if (Environment.GetEnvironmentVariable("HPD_REALTIME_MEDIA_UPDATE_CONTRACT") == "1")
+        {
+            await File.WriteAllTextAsync(path, canonical);
+        }
+
+        Assert.True(File.Exists(path), $"Missing committed contract {path}; run with HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1.");
+        string committed = (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n");
+
+        // net10.0 writes OpenAPI 3.1.1 and net11.0 writes 3.1.2 for the same document; the
+        // committed contract comes from net11.0, and the patch number is all that may differ.
+        string committedVersion = (string)JsonNode.Parse(committed)!["openapi"]!;
+        Assert.StartsWith("3.1.", committedVersion, StringComparison.Ordinal);
+        JsonNode servedNode = JsonNode.Parse(canonical)!;
+        servedNode["openapi"] = committedVersion;
+        Assert.Equal(committed, servedNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    private static string ContractPath()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            string candidate = Path.Combine(directory.FullName, "dotnet", "shared", "src", "HPD-RealtimeMedia", "contracts");
+            if (Directory.Exists(candidate))
+            {
+                return Path.Combine(candidate, WebRtcAudioCallServiceCollectionExtensions.OpenApiDocumentName + ".json");
+            }
+        }
+
+        throw new DirectoryNotFoundException("Could not locate src/HPD-RealtimeMedia/contracts.");
+    }
+
+    private sealed class Host : IAsyncDisposable
+    {
+        private readonly WebApplication app;
+
+        private Host(WebApplication app, WebRtcAudioCallEndpoint calls)
+        {
+            this.app = app;
+            Calls = calls;
+            Client = app.GetTestClient();
+        }
+
+        public WebRtcAudioCallEndpoint Calls { get; }
+
+        public HttpClient Client { get; }
+
+        public static async Task<Host> StartAsync(Func<WebRtcAudioCall, Task> onCall)
+        {
+            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.AddWebRtcAudioCallOpenApi();
+            WebApplication app = builder.Build();
+            var calls = new WebRtcAudioCallEndpoint(Options, onCall);
+            app.MapWebRtcAudioCalls(calls);
+            app.MapOpenApi();
+            await app.StartAsync();
+            return new Host(app, calls);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await Calls.DisposeAsync();
+            await app.DisposeAsync();
+        }
+    }
+}

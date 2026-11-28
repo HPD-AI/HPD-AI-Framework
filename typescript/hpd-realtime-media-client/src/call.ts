@@ -1,0 +1,437 @@
+// Hand-written runtime: one WebRTC audio call against WebRtcAudioCallEndpoint. The generator copies
+// this file unchanged; only the signaling operations and models are generated.
+import { sendCandidates, sendOffer, signalingPath } from './generated/services.js';
+import type { WebRtcCandidate } from './generated/models.js';
+import { RealtimeMediaError } from './http.js';
+import type { SignalingOptions } from './http.js';
+
+/** The call's state; the same names as the server's `WebRtcAudioCallState`. */
+export type RealtimeAudioCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
+
+/** When and how often to restart ICE after the connection drops. */
+export interface ReconnectPolicy {
+  /** Restarts to try per drop before the call fails. Default 3. */
+  attempts?: number;
+  /** Wait before each attempt, doubled each time. Default 500 ms. */
+  delayMs?: number;
+  /** How long `disconnected` may last before it counts as a drop. Default 2000 ms. */
+  disconnectedGraceMs?: number;
+}
+
+/** Options for {@link RealtimeAudioCall.connect}. */
+export interface RealtimeAudioCallOptions extends SignalingOptions {
+  /** `true` (default) asks for the microphone; constraints or a stream are used as given; `false` only receives. */
+  microphone?: boolean | MediaTrackConstraints | MediaStream;
+  /** STUN and TURN servers for the browser side. */
+  iceServers?: RTCIceServer[];
+  /** `true` (default) plays the remote audio through a hidden audio element; or pass your own element; `false` leaves it to you. */
+  playback?: boolean | HTMLAudioElement;
+  /** How long to gather candidates into the offer before sending it; later ones trickle. Default 1000 ms. */
+  gatheringTimeoutMs?: number;
+  /** Automatic ICE restart after a drop; `false` turns it off. */
+  reconnect?: ReconnectPolicy | false;
+  /** Creates the peer connection; for tests and non-browser runtimes. */
+  createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
+  /** Opens the microphone; for tests and non-browser runtimes. */
+  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+}
+
+/** Call quality from the browser's `getStats()`. */
+export interface RealtimeAudioCallStats {
+  roundTripTime?: number;
+  packetsLost?: number;
+  jitter?: number;
+  packetsReceived?: number;
+  packetsSent?: number;
+  codec?: string;
+}
+
+type Events = {
+  state: RealtimeAudioCallState;
+  track: MediaStream;
+  error: RealtimeMediaError;
+};
+
+const DefaultReconnect: Required<ReconnectPolicy> = { attempts: 3, delayMs: 500, disconnectedGraceMs: 2000 };
+
+/**
+ * One audio call to a `WebRtcAudioCallEndpoint`. It keeps the call id the server returns, trickles
+ * late candidates, restarts ICE with the same id when the connection drops, and plays the remote
+ * audio. Errors are {@link RealtimeMediaError}s carrying the server's reason.
+ *
+ * ```ts
+ * const call = await RealtimeAudioCall.connect({ endpoint: '/offer' });
+ * call.on('state', state => console.log(state));
+ * await call.close();
+ * ```
+ */
+export class RealtimeAudioCall {
+  private readonly options: RealtimeAudioCallOptions;
+  private readonly listeners = new Map<keyof Events, Set<(value: never) => void>>();
+  private readonly reconnect: Required<ReconnectPolicy> | null;
+  private pc!: RTCPeerConnection;
+  private localStream: MediaStream | null = null;
+  private ownsLocalStream = false;
+  private audioElement: HTMLAudioElement | null = null;
+  private ownsAudioElement = false;
+  private id: string | null = null;
+  private current: RealtimeAudioCallState = 'new';
+  private pendingCandidates: WebRtcCandidate[] = [];
+  // collecting: the offer SDP has been read, so later candidates are not in it and must trickle.
+  // trickling: the answer is applied and the call id known, so queued candidates can be sent.
+  private collecting = false;
+  private trickling = false;
+  private flushing: Promise<void> = Promise.resolve();
+  private negotiating: Promise<void> | null = null;
+  private disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
+  private attemptsLeft: number;
+  private closed = false;
+  private remote: MediaStream | null = null;
+
+  private constructor(options: RealtimeAudioCallOptions) {
+    this.options = options;
+    this.reconnect = options.reconnect === false ? null : { ...DefaultReconnect, ...options.reconnect };
+    this.attemptsLeft = this.reconnect?.attempts ?? 0;
+  }
+
+  /** Opens the microphone (unless told not to), sends the offer, and applies the answer. */
+  static async connect(options: RealtimeAudioCallOptions = {}): Promise<RealtimeAudioCall> {
+    const call = new RealtimeAudioCall(options);
+    try {
+      await call.openMicrophone();
+      await call.negotiate({ fresh: true });
+      return call;
+    } catch (error) {
+      await call.close();
+      throw error;
+    }
+  }
+
+  /** The call id from the server, sent with every later request. */
+  get pcId(): string | null {
+    return this.id;
+  }
+
+  /** The current state. */
+  get state(): RealtimeAudioCallState {
+    return this.current;
+  }
+
+  /** The remote audio, once it arrives. */
+  get remoteAudio(): MediaStream | null {
+    return this.remote;
+  }
+
+  /** The underlying peer connection, for anything this class does not cover. */
+  get peerConnection(): RTCPeerConnection {
+    return this.pc;
+  }
+
+  /** Subscribes to an event; returns the unsubscribe function. */
+  on<K extends keyof Events>(event: K, handler: (value: Events[K]) => void): () => void {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(handler as (value: never) => void);
+    return () => set!.delete(handler as (value: never) => void);
+  }
+
+  /** Restarts ICE now and renegotiates the same call. */
+  async restart(): Promise<void> {
+    if (this.closed) {
+      throw new RealtimeMediaError('invalid_state', 'The call is closed.');
+    }
+    await this.negotiate({ fresh: false });
+  }
+
+  /** Reads round-trip time, loss, jitter, packet counts, and the codec from `getStats()`. */
+  async stats(): Promise<RealtimeAudioCallStats> {
+    const result: RealtimeAudioCallStats = {};
+    const reports = await this.pc.getStats();
+    reports.forEach((report: Record<string, unknown> & { type: string }) => {
+      if (report['kind'] !== undefined && report['kind'] !== 'audio') {
+        return;
+      }
+      if (report.type === 'remote-inbound-rtp' && typeof report['roundTripTime'] === 'number') {
+        result.roundTripTime = report['roundTripTime'];
+      } else if (report.type === 'inbound-rtp') {
+        if (typeof report['packetsLost'] === 'number') result.packetsLost = report['packetsLost'];
+        if (typeof report['jitter'] === 'number') result.jitter = report['jitter'];
+        if (typeof report['packetsReceived'] === 'number') result.packetsReceived = report['packetsReceived'];
+        const codec = typeof report['codecId'] === 'string' ? reports.get(report['codecId']) : undefined;
+        if (codec && typeof codec.mimeType === 'string') result.codec = codec.mimeType;
+      } else if (report.type === 'outbound-rtp' && typeof report['packetsSent'] === 'number') {
+        result.packetsSent = report['packetsSent'];
+      }
+    });
+    return result;
+  }
+
+  /** Hangs up: closes the connection, stops a microphone this call opened, and removes its audio element. */
+  async close(): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.clearDisconnectedTimer();
+    this.pc?.close();
+    if (this.ownsLocalStream) {
+      this.localStream?.getTracks().forEach(track => track.stop());
+    }
+    if (this.ownsAudioElement) {
+      this.audioElement?.remove();
+    }
+    if (this.audioElement) {
+      this.audioElement.srcObject = null;
+    }
+    this.setState('closed');
+  }
+
+  private async openMicrophone(): Promise<void> {
+    const microphone = this.options.microphone ?? true;
+    if (microphone === false) {
+      return;
+    }
+    if (typeof MediaStream !== 'undefined' && microphone instanceof MediaStream) {
+      this.localStream = microphone;
+      return;
+    }
+    const getUserMedia = this.options.getUserMedia ?? globalThis.navigator?.mediaDevices?.getUserMedia?.bind(globalThis.navigator.mediaDevices);
+    if (!getUserMedia) {
+      throw new RealtimeMediaError('media_unavailable', 'No microphone API is available; pass microphone: false or options.getUserMedia.');
+    }
+    try {
+      this.localStream = await getUserMedia({ audio: microphone === true ? true : (microphone as MediaTrackConstraints) });
+      this.ownsLocalStream = true;
+    } catch (error) {
+      throw new RealtimeMediaError('media_unavailable', `The microphone could not be opened: ${String(error)}`);
+    }
+  }
+
+  private createPeerConnection(): RTCPeerConnection {
+    const configuration: RTCConfiguration = { iceServers: this.options.iceServers ?? [] };
+    const pc = this.options.createPeerConnection?.(configuration) ?? new RTCPeerConnection(configuration);
+    if (this.localStream) {
+      for (const track of this.localStream.getAudioTracks()) {
+        pc.addTrack(track, this.localStream);
+      }
+    } else {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    }
+
+    pc.addEventListener('icecandidate', event => this.onLocalCandidate(pc, event.candidate));
+    pc.addEventListener('connectionstatechange', () => this.onConnectionState(pc));
+    pc.addEventListener('track', event => this.onTrack(event));
+    return pc;
+  }
+
+  // fresh: a new peer connection (first connect, or after the server lost the call); otherwise an
+  // ICE restart on the existing one with the same call id.
+  private negotiate(how: { fresh: boolean; replaceCall?: boolean }): Promise<void> {
+    if (this.negotiating) {
+      return this.negotiating;
+    }
+    this.negotiating = this.runNegotiation(how).finally(() => {
+      this.negotiating = null;
+    });
+    return this.negotiating;
+  }
+
+  private async runNegotiation(how: { fresh: boolean; replaceCall?: boolean }): Promise<void> {
+    if (how.fresh) {
+      const previous = this.pc;
+      this.pc = this.createPeerConnection();
+      previous?.close();
+    } else {
+      this.pc.restartIce();
+    }
+    this.collecting = false;
+    this.trickling = false;
+    this.pendingCandidates = [];
+
+    if (this.current === 'new' || how.fresh) {
+      this.setState('connecting');
+    }
+
+    const pc = this.pc;
+    await pc.setLocalDescription(await pc.createOffer());
+    await this.gathered(pc);
+    const sdp = pc.localDescription?.sdp;
+    if (!sdp) {
+      throw new RealtimeMediaError('unexpected_response', 'The browser produced no local description.');
+    }
+    this.collecting = true;
+
+    let answer;
+    try {
+      answer = await sendOffer(this.options, {
+        sdp,
+        type: 'offer',
+        pc_id: this.id,
+        ...(how.replaceCall ? { restart_pc: true } : {}),
+      });
+    } catch (error) {
+      // The server no longer has the call (it timed out or restarted): start over under the same id.
+      if (!how.fresh && error instanceof RealtimeMediaError && error.reason === 'unknown_call') {
+        this.negotiating = null;
+        return this.runNegotiation({ fresh: true, replaceCall: true });
+      }
+      throw error;
+    }
+
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
+    this.id = answer.pc_id;
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    this.trickling = true;
+    await this.flushCandidates();
+  }
+
+  private gathered(pc: RTCPeerConnection): Promise<void> {
+    if (pc.iceGatheringState === 'complete') {
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      const timer = setTimeout(done, this.options.gatheringTimeoutMs ?? 1000);
+      function done() {
+        clearTimeout(timer);
+        pc.removeEventListener('icegatheringstatechange', check);
+        resolve();
+      }
+      function check() {
+        if (pc.iceGatheringState === 'complete') done();
+      }
+      pc.addEventListener('icegatheringstatechange', check);
+    });
+  }
+
+  private onLocalCandidate(pc: RTCPeerConnection, candidate: RTCIceCandidate | null): void {
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
+    // Candidates gathered before the offer SDP was read are already in it.
+    if (!this.collecting) {
+      return;
+    }
+    this.pendingCandidates.push(
+      candidate
+        ? { candidate: candidate.candidate, sdp_mid: candidate.sdpMid ?? null, sdp_mline_index: candidate.sdpMLineIndex ?? null }
+        : { candidate: '', sdp_mid: null, sdp_mline_index: null },
+    );
+    if (this.trickling) {
+      void this.flushCandidates();
+    }
+  }
+
+  private flushCandidates(): Promise<void> {
+    this.flushing = this.flushing.then(async () => {
+      if (!this.id || this.pendingCandidates.length === 0 || this.closed) {
+        return;
+      }
+      const candidates = this.pendingCandidates;
+      this.pendingCandidates = [];
+      try {
+        await sendCandidates(this.options, { pc_id: this.id, candidates });
+      } catch (error) {
+        this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
+      }
+    });
+    return this.flushing;
+  }
+
+  private onTrack(event: RTCTrackEvent): void {
+    const stream = event.streams[0] ?? new MediaStream([event.track]);
+    this.remote = stream;
+    const playback = this.options.playback ?? true;
+    if (playback !== false && typeof document !== 'undefined') {
+      // Chrome feeds remote WebRTC audio into Web Audio only while a media element plays it.
+      if (!this.audioElement) {
+        if (playback === true) {
+          this.audioElement = document.createElement('audio');
+          this.audioElement.autoplay = true;
+          this.audioElement.style.display = 'none';
+          document.body.appendChild(this.audioElement);
+          this.ownsAudioElement = true;
+        } else {
+          this.audioElement = playback;
+        }
+      }
+      this.audioElement.srcObject = stream;
+      void this.audioElement.play?.()?.catch(() => undefined);
+    }
+    this.emit('track', stream);
+  }
+
+  private onConnectionState(pc: RTCPeerConnection): void {
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
+    const state = pc.connectionState as RealtimeAudioCallState;
+    if (state === 'connected') {
+      this.attemptsLeft = this.reconnect?.attempts ?? 0;
+      this.clearDisconnectedTimer();
+    } else if (state === 'disconnected' && this.reconnect) {
+      this.clearDisconnectedTimer();
+      this.disconnectedTimer = setTimeout(() => void this.recover(), this.reconnect.disconnectedGraceMs);
+    } else if (state === 'failed' && this.reconnect) {
+      this.clearDisconnectedTimer();
+      void this.recover();
+      return;
+    }
+    this.setState(state);
+  }
+
+  private async recover(): Promise<void> {
+    if (this.closed || !this.reconnect) {
+      return;
+    }
+    if (this.attemptsLeft <= 0) {
+      this.setState('failed');
+      return;
+    }
+    const attempt = this.reconnect.attempts - this.attemptsLeft;
+    this.attemptsLeft--;
+    this.setState('connecting');
+    await new Promise(resolve => setTimeout(resolve, this.reconnect!.delayMs * 2 ** attempt));
+    if (this.closed) {
+      return;
+    }
+    try {
+      await this.negotiate({ fresh: false });
+    } catch (error) {
+      this.emit('error', error instanceof RealtimeMediaError ? error : new RealtimeMediaError('network', String(error)));
+      await this.recover();
+    }
+  }
+
+  private clearDisconnectedTimer(): void {
+    if (this.disconnectedTimer) {
+      clearTimeout(this.disconnectedTimer);
+      this.disconnectedTimer = null;
+    }
+  }
+
+  private setState(state: RealtimeAudioCallState): void {
+    if (state === this.current) {
+      return;
+    }
+    this.current = state;
+    this.emit('state', state);
+  }
+
+  private emit<K extends keyof Events>(event: K, value: Events[K]): void {
+    for (const handler of this.listeners.get(event) ?? []) {
+      try {
+        (handler as (value: Events[K]) => void)(value);
+      } catch {
+        // A listener's error must not break the call.
+      }
+    }
+  }
+}
+
+/** The endpoint path the server maps by default. */
+export const defaultEndpoint = signalingPath;

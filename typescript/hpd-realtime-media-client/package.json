@@ -1,0 +1,31 @@
+{
+  "name": "@hpd/realtime-media-client",
+  "version": "0.1.0",
+  "description": "Browser client for HPD realtime media audio calls (WebRtcAudioCallEndpoint).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "sdk-ir.json", "hpd-client.generated.json"],
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc",
+    "test": "npm run build && node --test test/*.test.mjs && npm run conformance",
+    "conformance": "node conformance.mjs ../../dotnet/shared/src/HPD-RealtimeMedia/contracts/conformance/signaling.json",
+    "check": "npm run test",
+    "prepublishOnly": "npm run check"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "FSL-1.1-ALv2"
+}

@@ -21,7 +21,7 @@
   <h1>HPD WebRTC harness</h1>
   <p class="muted">The browser sends a 440 Hz tone to HPD's media session and measures the 600 Hz tone HPD sends back.
     "Browser offers" makes HPD the ICE-controlled DTLS client; "HPD offers" makes HPD the ICE-controlling side and,
-    because Chrome answers <code>active</code>, the DTLS server. "Restart ICE" runs <code>pc.restartIce()</code> mid-call and posts the new offer with the call's <code>pc_id</code>.</p>
+    because Chrome answers <code>active</code>, the DTLS server. "Browser offers" and "Restart ICE" go through the <code>@hpd/realtime-media-client</code> package; "HPD offers" answers by hand.</p>
   <div class="actions">
     <button id="start">Start (browser offers)</button>
     <button id="start-hpd">Start (HPD offers)</button>
@@ -30,105 +30,95 @@
   <audio id="remote" autoplay muted></audio>
   <pre id="status">idle</pre>
 </main>
-<script>
+<script type="module">
+import { RealtimeAudioCall } from '/client/index.js';
+
 const state = {
-  phase: 'idle', mode: null, error: null, connection: null, ice: null, codec: null,
-  packetsReceived: 0, packetsLost: 0, packetsSent: 0, toneDb: null, otherDb: null, toneRatio: null,
-  selectedPair: null, localUfrag: null,
-  hpdReportsAboutBrowser: null, hpdSenderReports: null, restarts: [], hpd: null
+  phase: 'idle', mode: null, error: null, pcId: null, connection: null, codec: null,
+  packetsReceived: 0, packetsLost: 0, packetsSent: 0, roundTripTime: null, toneDb: null, otherDb: null, toneRatio: null,
+  selectedPair: null, localUfrag: null, restarts: [], hpd: null
 };
 window.harness = state;
-let pc = null;
+let call = null;   // browser offers: the client owns the peer connection
+let pc = null;     // the peer connection either way, for the pair and ufrag readout
 let ctx = null;
-let pcId = null;
+let outgoing = null;
 
 function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
-function fail(error) { state.error = String(error); render(); }
+function fail(error) { state.error = String(error?.reason ? `${error.reason}: ${error.message}` : error); render(); }
 
 document.getElementById('start').addEventListener('click', () => startBrowserOffers().catch(fail));
 document.getElementById('start-hpd').addEventListener('click', () => startHpdOffers().catch(fail));
 document.getElementById('restart').addEventListener('click', () => restartIce().catch(fail));
 
-async function setUp() {
+// A 440 Hz tone stands in for the microphone, so HPD can measure what it receives.
+async function setUpAudio() {
   ctx = new AudioContext();
   await ctx.resume();
   const osc = ctx.createOscillator();
   osc.frequency.value = 440;
   const gain = ctx.createGain();
   gain.gain.value = 0.3;
-  const outgoing = ctx.createMediaStreamDestination();
+  outgoing = ctx.createMediaStreamDestination();
   osc.connect(gain).connect(outgoing);
   osc.start();
-
-  pc = new RTCPeerConnection();
-  window.pc = pc;
-  outgoing.stream.getTracks().forEach(track => pc.addTrack(track, outgoing.stream));
-  pc.onconnectionstatechange = () => { state.connection = pc.connectionState; render(); };
-  pc.oniceconnectionstatechange = () => { state.ice = pc.iceConnectionState; render(); };
-  pc.ontrack = event => {
-    const stream = event.streams[0] || new MediaStream([event.track]);
-    // Chrome only feeds remote WebRTC audio into Web Audio while a media element plays it.
-    document.getElementById('remote').srcObject = stream;
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 8192;
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    const bins = new Float32Array(analyser.frequencyBinCount);
-    const binOf = hz => Math.round(hz / (ctx.sampleRate / analyser.fftSize));
-    setInterval(() => {
-      analyser.getFloatFrequencyData(bins);
-      state.toneDb = Math.round(bins[binOf(600)]);
-      state.otherDb = Math.round(bins[binOf(1500)]);
-      state.toneRatio = state.toneDb - state.otherDb;
-    }, 250);
-  };
   setInterval(pollStats, 500);
 }
 
-function gathered() {
-  return new Promise(resolve => {
-    if (pc.iceGatheringState === 'complete') { resolve(); return; }
-    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
-    setTimeout(resolve, 2000);
-  });
-}
-
-async function post(url, body) {
-  const response = await fetch(url, { method: 'POST', body });
-  if (!response.ok) { throw new Error(url + ' rejected: ' + await response.text()); }
-  return response.text();
-}
-
-// pipecat SmallWebRTC signaling: {sdp, type, pc_id}; the pc_id from the first answer renegotiates the same call.
-async function postOffer() {
-  const response = await fetch('/offer' + location.search, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sdp: pc.localDescription.sdp, type: 'offer', pc_id: pcId }) });
-  if (!response.ok) { throw new Error('/offer rejected: ' + await response.text()); }
-  const answer = await response.json();
-  pcId = answer.pc_id;
-  state.pcId = pcId;
-  await pc.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+// Measures HPD's 600 Hz tone in the remote audio.
+function analyse(stream) {
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 8192;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  const binOf = hz => Math.round(hz / (ctx.sampleRate / analyser.fftSize));
+  setInterval(() => {
+    analyser.getFloatFrequencyData(bins);
+    state.toneDb = Math.round(bins[binOf(600)]);
+    state.otherDb = Math.round(bins[binOf(1500)]);
+    state.toneRatio = state.toneDb - state.otherDb;
+  }, 250);
 }
 
 async function startBrowserOffers() {
   state.mode = 'browser offers'; state.phase = 'starting'; render();
-  await setUp();
-  await pc.setLocalDescription(await pc.createOffer());
-  await gathered();
-  await postOffer();
+  await setUpAudio();
+  const endpoint = new URLSearchParams(location.search).get('srtp') === 'gcm' ? '/gcm/offer' : '/offer';
+  call = await RealtimeAudioCall.connect({ endpoint, microphone: outgoing.stream });
+  pc = call.peerConnection;
+  state.connection = call.state;
+  call.on('state', s => { state.connection = s; render(); });
+  call.on('error', fail);
+  if (call.remoteAudio) analyse(call.remoteAudio); else call.on('track', analyse);
+  state.pcId = call.pcId;
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
   render();
 }
 
+// HPD as offerer stays a server-side option: the page answers by hand.
 async function startHpdOffers() {
   state.mode = 'HPD offers'; state.phase = 'starting'; render();
-  await setUp();
-  const response = await fetch('/hpd-offer');
-  if (!response.ok) { throw new Error('offer failed: ' + await response.text()); }
-  await pc.setRemoteDescription({ type: 'offer', sdp: await response.text() });
+  await setUpAudio();
+  pc = new RTCPeerConnection();
+  outgoing.stream.getTracks().forEach(track => pc.addTrack(track, outgoing.stream));
+  pc.onconnectionstatechange = () => { state.connection = pc.connectionState; render(); };
+  pc.ontrack = event => {
+    const stream = event.streams[0] || new MediaStream([event.track]);
+    document.getElementById('remote').srcObject = stream;
+    analyse(stream);
+  };
+  const offer = await fetch('/hpd-offer');
+  if (!offer.ok) throw new Error('offer failed: ' + await offer.text());
+  await pc.setRemoteDescription({ type: 'offer', sdp: await offer.text() });
   await pc.setLocalDescription(await pc.createAnswer());
-  await gathered();
-  await post('/hpd-answer', pc.localDescription.sdp);
+  await new Promise(resolve => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
+    setTimeout(resolve, 2000);
+  });
+  const answered = await fetch('/hpd-answer', { method: 'POST', body: pc.localDescription.sdp });
+  if (!answered.ok) throw new Error('answer failed: ' + await answered.text());
   state.phase = 'answer sent';
   render();
 }
@@ -136,13 +126,9 @@ async function startHpdOffers() {
 async function restartIce() {
   const before = { at: new Date().toISOString(), localUfrag: state.localUfrag, pair: state.selectedPair,
     packetsReceived: state.packetsReceived, packetsLost: state.packetsLost };
-  pc.restartIce();
-  await pc.setLocalDescription(await pc.createOffer());
-  await gathered();
-  await postOffer();
-  const entry = { before, after: null };
+  await call.restart();
+  const entry = { before, pcId: call.pcId, after: null };
   state.restarts.push(entry);
-  // Read the outcome a few seconds later, once the new pair carries media.
   setTimeout(() => {
     entry.after = { localUfrag: state.localUfrag, pair: state.selectedPair,
       packetsReceived: state.packetsReceived, packetsLost: state.packetsLost };
@@ -152,29 +138,26 @@ async function restartIce() {
 }
 
 async function pollStats() {
-  if (!pc) { return; }
-  const stats = await pc.getStats();
-  stats.forEach(report => {
-    if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+  if (!pc) return;
+  if (call) {
+    const stats = await call.stats();
+    Object.assign(state, {
+      codec: stats.codec ?? null, packetsReceived: stats.packetsReceived ?? 0, packetsLost: stats.packetsLost ?? 0,
+      packetsSent: stats.packetsSent ?? 0, roundTripTime: stats.roundTripTime ?? null,
+    });
+  }
+  const reports = await pc.getStats();
+  reports.forEach(report => {
+    if (!call && report.type === 'inbound-rtp' && report.kind === 'audio') {
       state.packetsReceived = report.packetsReceived;
       state.packetsLost = report.packetsLost;
-      const codec = stats.get(report.codecId);
-      state.codec = codec ? codec.mimeType + '/' + codec.clockRate : null;
-    }
-    if (report.type === 'outbound-rtp' && report.kind === 'audio') { state.packetsSent = report.packetsSent; }
-    // Built from the report blocks in HPD's SRTCP: Chrome accepted and parsed HPD's RTCP.
-    if (report.type === 'remote-inbound-rtp' && report.kind === 'audio') {
-      state.hpdReportsAboutBrowser = { packetsLost: report.packetsLost, fractionLost: report.fractionLost,
-        jitter: report.jitter, roundTripTime: report.roundTripTime, measurements: report.roundTripTimeMeasurements };
-    }
-    // Built from HPD's Sender Reports.
-    if (report.type === 'remote-outbound-rtp' && report.kind === 'audio') {
-      state.hpdSenderReports = { packetsSent: report.packetsSent, bytesSent: report.bytesSent, reportsSent: report.reportsSent };
+      const codec = reports.get(report.codecId);
+      state.codec = codec ? codec.mimeType : null;
     }
     if (report.type === 'transport' && report.selectedCandidatePairId) {
-      const pair = stats.get(report.selectedCandidatePairId);
-      const local = pair && stats.get(pair.localCandidateId);
-      const remote = pair && stats.get(pair.remoteCandidateId);
+      const pair = reports.get(report.selectedCandidatePairId);
+      const local = pair && reports.get(pair.localCandidateId);
+      const remote = pair && reports.get(pair.remoteCandidateId);
       state.selectedPair = pair ? `${local?.address}:${local?.port} (${local?.candidateType}) -> ${remote?.address}:${remote?.port} (${remote?.candidateType})` : null;
     }
   });

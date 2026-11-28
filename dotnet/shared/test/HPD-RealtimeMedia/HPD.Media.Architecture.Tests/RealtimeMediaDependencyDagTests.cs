@@ -20,6 +20,7 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Codecs.Opus"] = ["HPD.Audio.Codecs", "HPD.Audio.Primitives"],
             ["HPD.Audio.WebRTC"] = ["HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.RealtimeMedia"] = ["HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
+            ["HPD.RealtimeMedia.AspNetCore"] = ["HPD.Audio.WebRTC"],
             ["HPD.Media.Transport"] = ["HPD.Buffers"],
             ["HPD.Media.Rtp"] = ["HPD.Buffers", "HPD.Media.Diagnostics"],
             ["HPD.Media.Rtp.Audio"] = ["HPD.Audio.Codecs", "HPD.Media.Rtp"],

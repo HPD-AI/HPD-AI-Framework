@@ -1,0 +1,319 @@
+{
+  "irVersion": "1.0",
+  "generatorVersion": "0.1.0",
+  "sourceOpenApiSha256": "sha256:03aae9f59c3597578566768896173ada4a4ec0859c3f654deabaabaa918284d7",
+  "api": {
+    "title": "HPD Realtime Media signaling",
+    "apiVersion": "1.0.0",
+    "openApiVersion": "3.1.2"
+  },
+  "types": [
+    {
+      "componentId": "WebRtcAudioCallFailure",
+      "schema": {
+        "kind": "enum",
+        "primitive": "string",
+        "nullable": false,
+        "enumValues": [
+          "offer_rejected",
+          "answer_rejected",
+          "no_common_codec",
+          "ice_failed",
+          "dtls_failed",
+          "renegotiation_rejected",
+          "invalid_state",
+          "unknown_call",
+          "busy",
+          "invalid_request"
+        ],
+        "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as `unknown_call`."
+      }
+    },
+    {
+      "componentId": "WebRtcAudioCallProblem",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the problem type: `urn:hpd:realtime-media:` followed by the reason."
+            }
+          },
+          {
+            "name": "title",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets a short summary of the problem type."
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "description": "Gets the HTTP status code."
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets what went wrong with this request."
+            }
+          },
+          {
+            "name": "reason",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "WebRtcAudioCallFailure",
+              "description": "Gets why the request was refused."
+            }
+          }
+        ],
+        "description": "The `application/problem+json` body (RFC 9457) for a refused signaling request. Clients\nbranch on `reason`; the other members are for people."
+      }
+    },
+    {
+      "componentId": "WebRtcCandidate",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "candidate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the `candidate:` line; empty marks the end of candidates."
+            }
+          },
+          {
+            "name": "sdp_mid",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the media id."
+            }
+          },
+          {
+            "name": "sdp_mline_index",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "description": "Gets the m-line index."
+            }
+          }
+        ],
+        "description": "One trickled candidate, as `RTCIceCandidate.toJSON()` gives it in snake case."
+      }
+    },
+    {
+      "componentId": "WebRtcCandidateRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "pc_id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the call id."
+            }
+          },
+          {
+            "name": "candidates",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "WebRtcCandidate"
+              },
+              "description": "Gets the candidates."
+            }
+          }
+        ],
+        "description": "Trickled candidates for a call: `{\"pc_id\", \"candidates\": [...]}`."
+      }
+    },
+    {
+      "componentId": "WebRtcOfferRequest",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sdp",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the offer SDP."
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the description type; `offer`."
+            }
+          },
+          {
+            "name": "pc_id",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the call this offer renegotiates, or null for a new call."
+            }
+          },
+          {
+            "name": "restart_pc",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true,
+              "description": "Gets a value indicating whether to replace the call with a new one under the same id."
+            }
+          }
+        ],
+        "description": "An offer posted by a client: `{\"sdp\", \"type\", \"pc_id\"}`, as pipecat's SmallWebRTC sends it."
+      }
+    },
+    {
+      "componentId": "WebRtcOfferResponse",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sdp",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the answer SDP."
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the description type; `answer`."
+            }
+          },
+          {
+            "name": "pc_id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "description": "Gets the call id to send with later offers and candidates."
+            }
+          }
+        ],
+        "description": "The answer returned to the client."
+      }
+    }
+  ],
+  "operations": [
+    {
+      "operationId": "SendOffer",
+      "method": "POST",
+      "path": "/offer",
+      "summary": "Answers a new call, or renegotiates the call named by pc_id.",
+      "requestMediaType": "application/json",
+      "requestType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "WebRtcOfferRequest"
+      },
+      "successStatus": 200,
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "WebRtcOfferResponse"
+      },
+      "problemStatuses": [
+        400,
+        404,
+        409,
+        500
+      ]
+    },
+    {
+      "operationId": "SendCandidates",
+      "method": "PATCH",
+      "path": "/offer",
+      "summary": "Adds trickled ICE candidates to the call named by pc_id.",
+      "requestMediaType": "application/json",
+      "requestType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "WebRtcCandidateRequest"
+      },
+      "successStatus": 204,
+      "problemStatuses": [
+        400,
+        404
+      ]
+    }
+  ],
+  "problem": {
+    "mediaType": "application/problem+json",
+    "componentId": "WebRtcAudioCallProblem",
+    "reasonComponentId": "WebRtcAudioCallFailure",
+    "reasons": [
+      "offer_rejected",
+      "answer_rejected",
+      "no_common_codec",
+      "ice_failed",
+      "dtls_failed",
+      "renegotiation_rejected",
+      "invalid_state",
+      "unknown_call",
+      "busy",
+      "invalid_request"
+    ]
+  }
+}

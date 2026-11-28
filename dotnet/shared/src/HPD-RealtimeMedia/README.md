@@ -8,22 +8,23 @@ can use on their own. Everything is Native AOT-compatible.
 
 ## Getting started
 
-Install the convenience package:
+Install the convenience package and the ASP.NET Core mapping:
 
 ```bash
 dotnet add package HPD-RealtimeMedia
+dotnet add package HPD-RealtimeMedia.AspNetCore
 ```
 
-Answer browser calls from an ASP.NET Core app. This one echoes what the caller says:
+Answer browser calls. This server echoes what the caller says:
 
 ```csharp
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
+using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateSlimBuilder(args);
-builder.Services.ConfigureHttpJsonOptions(json =>
-    json.SerializerOptions.TypeInfoResolverChain.Insert(0, WebRtcAudioCallJsonContext.Default));
+builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
 await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
@@ -41,20 +42,48 @@ await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Opti
     }
 });
 
-app.MapPost("/offer", (WebRtcOfferRequest offer) => calls.HandleOfferAsync(offer));
-app.MapPatch("/offer", (WebRtcCandidateRequest candidates) => calls.HandleCandidatesAsync(candidates));
+app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
+app.MapOpenApi();               // /openapi/hpd-realtime-media-v1.json
 app.Run();
 ```
 
-The browser side is a plain `RTCPeerConnection`: create an offer, POST
-`{sdp, type, pc_id}` to `/offer`, and apply the answer it returns. Keep the `pc_id` from
-the answer and send it with later offers, such as the one after `pc.restartIce()`, to
-renegotiate the same call. The JSON matches pipecat's SmallWebRTC, so its clients work
-unchanged.
+And call it from the browser with the client package:
+
+```bash
+npm install @hpd/realtime-media-client
+```
+
+```ts
+import { RealtimeAudioCall, RealtimeMediaError } from '@hpd/realtime-media-client';
+
+const call = await RealtimeAudioCall.connect({ endpoint: '/offer' }); // asks for the microphone
+call.on('state', state => console.log(state));
+// later: await call.close();
+```
+
+The client keeps the call id, trickles late candidates, restarts ICE with the same call when
+the connection drops, plays the remote audio, and reads stats. Refusals are
+`RealtimeMediaError`s whose `reason` is the server's.
 
 The handler runs once per call. Return from it to hang up. A call that fails or closes
 ends on its own, and `InboundAudio` then reports no more frames. Frames written to
 `OutboundAudio` before the call connects are dropped, not queued.
+
+### Signaling
+
+`MapWebRtcAudioCalls` serves pipecat's SmallWebRTC JSON, so its clients also work unchanged:
+
+- `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
+  call named by `pc_id` (an ICE restart included). `restart_pc` replaces a call the server lost.
+- `PATCH /offer` with `{pc_id, candidates: [{candidate, sdp_mid, sdp_mline_index}]}` adds
+  trickled candidates; an empty `candidate` marks the end.
+- Refusals are `application/problem+json` with a `reason`: `offer_rejected`,
+  `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`,
+  `renegotiation_rejected`, `invalid_state`, `unknown_call` (404), `busy` (409), or
+  `invalid_request`.
+
+Without ASP.NET Core, call `WebRtcAudioCallEndpoint.HandleOfferAsync` and
+`HandleCandidatesAsync` from any web framework; `WebRtcAudioCallJsonContext` has the JSON.
 
 ### Settings
 
@@ -92,8 +121,36 @@ run your own signaling instead of `WebRtcAudioCallEndpoint`.
 
 Every failure is a `WebRtcAudioCallException` whose `Reason` says what went wrong:
 `OfferRejected`, `AnswerRejected`, `NoCommonCodec`, `IceFailed`, `DtlsFailed`,
-`RenegotiationRejected`, `InvalidState`, `UnknownCall` or `Busy`. A call that fails after
+`RenegotiationRejected`, `InvalidState`, `UnknownCall`, `Busy` or `InvalidRequest`. A call that fails after
 it started reports the same reason on `call.Failure` and moves `call.State` to `Failed`.
+
+## Clients
+
+Clients are generated from one contract, so every language gets the same API:
+
+```text
+MapWebRtcAudioCalls  ->  contracts/hpd-realtime-media-v1.json  (OpenAPI 3.1, committed)
+                     ->  tools/HPD-RealtimeMedia.SDK.Contract  (reader, validator, IR: sdk-ir.json)
+                     ->  hpd-realtime-media-sdk --target <language>
+                     ->  generated models and operations + that language's hand-written runtime
+```
+
+- TypeScript (`typescript/hpd-realtime-media-client`, `@hpd/realtime-media-client`) is the
+  first target. Python, Go, and C# are planned targets over the same IR.
+- `contracts/conformance/signaling.json` holds fixtures every client runs, and the server's
+  tests check the same fixtures against its own types.
+- Tests keep the chain honest: the served document must equal the committed contract, and the
+  committed client must equal a fresh generation.
+
+After changing the signaling surface, regenerate in order:
+
+```bash
+HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1 dotnet test dotnet/shared/test/HPD-RealtimeMedia/HPD.RealtimeMedia.AspNetCore.Tests -f net11.0
+```
+
+```bash
+dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v1.json --output typescript/hpd-realtime-media-client
+```
 
 ## Packages
 
@@ -104,6 +161,7 @@ Reference `HPD-Audio.WebRTC` alone to supply your own DTLS implementation throug
 ```text
 dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia            the convenience package: defaults with BouncyCastle DTLS
+  HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, ProblemDetails, and the OpenAPI contract
   HPD.Audio.WebRTC             WebRtcAudioCall, WebRtcAudioCallEndpoint, the media session
   HPD.Media.Dtls.BouncyCastle  DTLS-SRTP handshake
   HPD.Media.WebRTC             SDP negotiation, ICE, STUN, TURN
@@ -150,14 +208,17 @@ dotnet/shared/test/HPD-RealtimeMedia/
   HPD.Media.Transport.Tests.Datagrams
   HPD.Media.WebRTC.Tests.AotSmoke
   HPD.Media.AotSmoke.App
+  HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mapping and the committed contract
+  HPD.RealtimeMedia.Sdk.Tests            contract reader, client drift, server-side conformance
   HPD.Media.WebRTC.BrowserHarness        manual interop with a real browser
 ```
 
 ## Browser harness
 
 `HPD.Media.WebRTC.BrowserHarness` serves a page where the browser's own WebRTC stack calls
-HPD through `WebRtcAudioCallEndpoint`. It covers the browser offering, HPD offering, an ICE
-restart mid-call, and `?srtp=gcm` for AES-GCM only:
+HPD through the TypeScript client and `MapWebRtcAudioCalls`. It covers the browser offering, HPD
+offering, an ICE restart mid-call, and `?srtp=gcm` for AES-GCM only. Build the client first
+(`npm install && npm run build` in `typescript/hpd-realtime-media-client`):
 
 ```bash
 dotnet run --project dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness -- --libopus /path/to/libopus.dylib
