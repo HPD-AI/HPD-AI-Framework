@@ -643,7 +643,7 @@ public class ThreadOperationTests : AgentTestBase
     }
 
     [Fact]
-    public async Task LoadSessionAndThread_SingleCustomThread_UsesActualThreadId()
+    public async Task LoadSessionAndThread_NoMainThread_RequiresAThreadId()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("test-session");
@@ -654,9 +654,11 @@ public class ThreadOperationTests : AgentTestBase
             .WithSessionStore(store)
             .BuildAsync(CancellationToken.None);
 
-        var (loadedSession, thread) = await agent.LoadSessionAndThreadAsync("test-session");
+        var ex = await Assert.ThrowsAsync<AmbiguousThreadException>(
+            () => agent.LoadSessionAndThreadAsync("test-session"));
 
-        Assert.Equal("test-session", loadedSession.Id);
+        Assert.Equal(["customer-support"], ex.AvailableThreads);
+        var (_, thread) = await agent.LoadSessionAndThreadAsync("test-session", "customer-support");
         Assert.Equal("customer-support", thread.Id);
     }
 
@@ -679,7 +681,7 @@ public class ThreadOperationTests : AgentTestBase
     }
 
     [Fact]
-    public async Task RunAsync_NoThreadId_UsesSoleCustomThread()
+    public async Task RunAsync_NoThreadId_WithoutMainThread_FailsWithoutWriting()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var config = DefaultConfig();
@@ -692,7 +694,8 @@ public class ThreadOperationTests : AgentTestBase
             session.Id,
             session.CreateThread("customer-support"));
 
-        await agent.RunAsync("who are you", "test-session", cancellationToken: TestCancellationToken);
+        await Assert.ThrowsAsync<AmbiguousThreadException>(
+            () => agent.RunAsync("who are you", "test-session", cancellationToken: TestCancellationToken));
 
         var thread = await store.ProjectThreadAsync(
             session.Id,
@@ -700,7 +703,7 @@ public class ThreadOperationTests : AgentTestBase
             ThreadProjectionPurpose.ThreadHistory,
             TestCancellationToken);
         Assert.NotNull(thread);
-        Assert.Equal(2, thread.Messages.Count);
+        Assert.Empty(thread.Messages);
         Assert.Null(await store.GetThreadAsync(new ThreadKey(session.Id, "main")));
     }
 
@@ -727,26 +730,43 @@ public class ThreadOperationTests : AgentTestBase
     }
 
     [Fact]
-    public async Task LoadSessionAndThread_MultipleThreads_NoThreadId_ThrowsAmbiguousThreadException()
+    public async Task LoadSessionAndThread_MultipleThreads_NoThreadId_UsesMain()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
         var session = new HPD.Agent.Session("test-session");
         await store.SaveSessionAsync(session);
         await store.SaveInitialThreadAsync("test-session", session.CreateThread("main"));
+        await store.SaveInitialThreadAsync("test-session", session.CreateThread("subagent/explore/explore-1/abc"));
+
+        var agent = new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
+            .WithSessionStore(store)
+            .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+        var (_, thread) = await agent.LoadSessionAndThreadAsync("test-session");
+
+        Assert.Equal("main", thread.Id);
+    }
+
+    [Fact]
+    public async Task LoadSessionAndThread_MultipleThreadsWithoutMain_NoThreadId_ThrowsAmbiguousThreadException()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var session = new HPD.Agent.Session("test-session");
+        await store.SaveSessionAsync(session);
+        await store.SaveInitialThreadAsync("test-session", session.CreateThread("casual"));
         await store.SaveInitialThreadAsync("test-session", session.CreateThread("formal"));
 
         var agent = new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
             .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
-        // No threadId specified, multiple threads → should throw
         var ex = await Assert.ThrowsAsync<AmbiguousThreadException>(
             () => agent.LoadSessionAndThreadAsync("test-session"));
 
         Assert.Equal("test-session", ex.SessionId);
-        Assert.Contains("main", ex.AvailableThreads);
+        Assert.Contains("casual", ex.AvailableThreads);
         Assert.Contains("formal", ex.AvailableThreads);
-        Assert.Equal(2, ex.AvailableThreads.Count);
+        Assert.Contains("no 'main' thread", ex.Message);
     }
 
     [Fact]

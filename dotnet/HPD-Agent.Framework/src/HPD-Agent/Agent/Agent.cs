@@ -7189,13 +7189,13 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     /// <param name="userMessage">The user's message text</param>
     /// <param name="sessionId">Session identifier — must already exist in the store</param>
-    /// <param name="threadId">Thread identifier. Defaults to "main" if the session has only one thread.</param>
+    /// <param name="threadId">Thread identifier. Defaults to "main"; a session without a main thread requires one.</param>
     /// <param name="options">Optional per-invocation run options</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Stream of agent events</returns>
     /// <exception cref="InvalidOperationException">Thrown if no session store is configured</exception>
     /// <exception cref="SessionNotFoundException">Thrown if the session or thread does not exist in the store</exception>
-    /// <exception cref="AmbiguousThreadException">Thrown if threadId is omitted and the session has multiple threads</exception>
+    /// <exception cref="AmbiguousThreadException">Thrown if threadId is omitted and the session has threads but no main thread</exception>
     /// <remarks>
     /// <para>
     /// <b>Example:</b>
@@ -7235,7 +7235,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     /// <param name="message">Single chat message to send</param>
     /// <param name="sessionId">Session identifier — must already exist in the store</param>
-    /// <param name="threadId">Thread identifier. Defaults to "main" if the session has only one thread.</param>
+    /// <param name="threadId">Thread identifier. Defaults to "main"; a session without a main thread requires one.</param>
     /// <param name="options">Optional run options</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Stream of agent events</returns>
@@ -7286,7 +7286,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// <returns>The loaded session and thread</returns>
     /// <exception cref="InvalidOperationException">Thrown if no session store is configured</exception>
     /// <exception cref="SessionNotFoundException">Thrown if the session or thread does not exist in the store</exception>
-    /// <exception cref="AmbiguousThreadException">Thrown if threadId is omitted and the session has multiple threads</exception>
+    /// <exception cref="AmbiguousThreadException">Thrown if threadId is omitted and the session has threads but no main thread</exception>
     /// <summary>Gives admitted work a complete session and thread scope.</summary>
     /// <remarks>
     /// Work always runs in a session on a thread, owned by the thread's execution controller.
@@ -7333,11 +7333,13 @@ public sealed partial class Agent : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(input.ThreadId))
             return input;
 
-        // A named session with no thread runs on its only thread, or a created main thread.
+        // A named session with no thread runs on main, created when the session has no threads.
         var (_, thread) = await LoadSessionAndThreadAsync(input.SessionId!, null, cancellationToken)
             .ConfigureAwait(false);
         return input with { ThreadId = thread.Id };
     }
+
+    private const string MainThreadId = "main";
 
     internal async Task<(Session session, Thread thread)> LoadSessionAndThreadAsync(
         string sessionId,
@@ -7360,18 +7362,19 @@ public sealed partial class Agent : IAsyncDisposable
                     sessionId, cancellationToken: cancellationToken).ConfigureAwait(false))
                 .Select(descriptor => descriptor.Key.ThreadId)
                 .ToList();
-            if (threadIds.Count > 1)
+            // Without a thread, a run goes to main. A session whose main thread was deleted
+            // names no default, so the caller chooses the thread.
+            if (threadIds.Contains(MainThreadId, StringComparer.Ordinal))
+            {
+                threadId = MainThreadId;
+            }
+            else if (threadIds.Count > 0)
             {
                 throw new AmbiguousThreadException(sessionId, threadIds);
             }
-
-            if (threadIds.Count == 1)
-            {
-                threadId = threadIds[0];
-            }
             else
             {
-                threadId = "main";
+                threadId = MainThreadId;
                 var defaultThread = session.CreateThread(threadId);
                 try
                 {
@@ -7386,11 +7389,9 @@ public sealed partial class Agent : IAsyncDisposable
                             sessionId, cancellationToken: cancellationToken).ConfigureAwait(false))
                         .Select(descriptor => descriptor.Key.ThreadId)
                         .ToList();
-                    if (racedThreads.Count > 1)
+                    if (!racedThreads.Contains(MainThreadId, StringComparer.Ordinal))
                         throw new AmbiguousThreadException(sessionId, racedThreads);
-                    threadId = racedThreads.SingleOrDefault()
-                        ?? throw new InvalidOperationException(
-                            $"Session '{sessionId}' lost its concurrently-created thread during resolution.");
+                    threadId = MainThreadId;
                 }
             }
         }
