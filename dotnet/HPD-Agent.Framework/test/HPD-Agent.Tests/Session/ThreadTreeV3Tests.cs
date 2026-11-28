@@ -233,13 +233,50 @@ public class ThreadTreeV3Tests : AgentTestBase
         var fork1 = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
         await agent.ForkThreadAsync(fork1, "fork-2", fromMessageId: forkMessageId);
 
-        var threads = await LoadThreadsAsync(store, session.Id, "main", "fork-1", "fork-2");
-        var group = ThreadForkGraph.BuildVisibleForkGroups(threads).Should().ContainSingle().Subject;
+        var graph = await agent.GetThreadGraphAsync(session.Id);
+        var group = graph!.ForkGroups.Should().ContainSingle().Subject;
 
         group.SourceThreadId.Should().Be("main");
         group.ForkedAtMessageId.Should().Be(forkMessageId);
-        group.Members.Select(member => member.Thread.Id)
+        group.Members.Select(member => member.Thread.Key.ThreadId)
             .Should().Equal("main", "fork-1", "fork-2");
+    }
+
+    [Fact]
+    public async Task ForkGraph_GroupsANestedForkAtAnEarlierSharedMessageUnderTheOriginalThread()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var agent = await CreateAgentWithStore(store);
+        var session = new HPD.Agent.Session("test-session");
+        await store.SaveSessionAsync(session);
+
+        var main = session.CreateThread("main");
+        main.AddMessage(UserMessage("First", "user-1"));
+        main.AddMessage(AssistantMessage("First answer", "assistant-1"));
+        main.AddMessage(UserMessage("Second", "user-2"));
+        main.AddMessage(AssistantMessage("Second answer", "assistant-2"));
+        await store.SaveInitialThreadAsync(session.Id, main);
+        main.Session = session;
+
+        // fork-a branches late; fork-b branches from fork-a at a message fork-a copied from main.
+        var forkA = await agent.ForkThreadAsync(main, "fork-a", fromMessageId: "assistant-2");
+        await agent.ForkThreadAsync(forkA, "fork-b", fromMessageId: "assistant-1");
+
+        var graph = await agent.GetThreadGraphAsync(session.Id);
+
+        var group = graph!.ForkGroups.Should().ContainSingle(g => g.ForkedAtMessageId == "assistant-1").Subject;
+        group.SourceThreadId.Should().Be("main");
+        group.Members.Select(member => member.Thread.Key.ThreadId).Should().Equal("main", "fork-b");
+        graph.Threads.Select(thread => thread.Key.ThreadId).Should().BeEquivalentTo(["main", "fork-a", "fork-b"]);
+    }
+
+    [Fact]
+    public async Task ThreadGraph_IsNullForAnUnknownSession()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var agent = await CreateAgentWithStore(store);
+
+        (await agent.GetThreadGraphAsync("missing")).Should().BeNull();
     }
 
     [Fact]
@@ -257,46 +294,13 @@ public class ThreadTreeV3Tests : AgentTestBase
         var fork1 = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: null);
         await agent.ForkThreadAsync(fork1, "fork-2", fromMessageId: null);
 
-        var threads = await LoadThreadsAsync(store, session.Id, "main", "fork-1", "fork-2");
-        var group = ThreadForkGraph.BuildVisibleForkGroups(threads).Should().ContainSingle().Subject;
+        var graph = await agent.GetThreadGraphAsync(session.Id);
+        var group = graph!.ForkGroups.Should().ContainSingle().Subject;
 
         group.SourceThreadId.Should().Be("main");
         group.ForkedAtMessageId.Should().BeNull();
-        group.Members.Select(member => member.Thread.Id)
+        group.Members.Select(member => member.Thread.Key.ThreadId)
             .Should().Equal("main", "fork-1", "fork-2");
-    }
-
-    [Fact]
-    public void ForkGraph_AnchorsRevisionForkMemberToInputMessageMetadata()
-    {
-        var main = ThreadWithMessages(
-            "main",
-            UserMessage("First", "user-1"),
-            AssistantMessage("First answer", "assistant-1"),
-            UserMessage("Second", "user-2"),
-            AssistantMessage("Second answer", "assistant-2"));
-        var fork = ThreadWithMessages(
-            "fork-1",
-            forkedFrom: "main",
-            forkedAtMessageId: "user-2",
-            forkedAtMessageIndex: 2,
-            ancestors: new Dictionary<string, string> { ["0"] = "main" },
-            metadata: new Dictionary<string, object> { ["inputMessageId"] = "user-2" },
-            messages:
-            [
-                UserMessage("First", "user-1"),
-                AssistantMessage("First answer", "assistant-1"),
-                UserMessage("Edited second", "user-2"),
-                AssistantMessage("Edited answer", "assistant-edited")
-            ]);
-
-        var group = ThreadForkGraph.BuildVisibleForkGroups([main, fork])
-            .Should().ContainSingle().Subject;
-
-        var forkMember = group.Members.Should()
-            .ContainSingle(member => member.Thread.Id == "fork-1").Subject;
-        forkMember.ChoiceMessageId.Should().Be("user-2");
-        forkMember.ChoiceMessageIndex.Should().Be(2);
     }
 
     [Fact]
@@ -323,14 +327,13 @@ public class ThreadTreeV3Tests : AgentTestBase
                 AssistantMessage("Replacement answer", "assistant-replacement")
             ]);
 
-        var group = ThreadForkGraph.BuildVisibleForkGroups([main, fork])
-            .Should().ContainSingle().Subject;
+        var group = Groups(main, fork).Should().ContainSingle().Subject;
 
         group.ForkedAtMessageId.Should().Be("assistant-1");
         var sourceMember = group.Members.Should()
-            .ContainSingle(member => member.Thread.Id == "main").Subject;
+            .ContainSingle(member => member.Thread.Key.ThreadId == "main").Subject;
         var forkMember = group.Members.Should()
-            .ContainSingle(member => member.Thread.Id == "fork-1").Subject;
+            .ContainSingle(member => member.Thread.Key.ThreadId == "fork-1").Subject;
         sourceMember.ChoiceMessageId.Should().Be("user-2");
         sourceMember.ChoiceMessageIndex.Should().Be(2);
         forkMember.ChoiceMessageId.Should().Be("replacement-user-2");
@@ -507,22 +510,6 @@ public class ThreadTreeV3Tests : AgentTestBase
         copiedRunStart.ThreadSequenceNumber.Should().BeLessThan(copiedRunEnd.ThreadSequenceNumber);
     }
 
-    private static async Task<IReadOnlyList<Thread>> LoadThreadsAsync(
-        InMemorySessionStore store,
-        string sessionId,
-        params string[] threadIds)
-    {
-        var threads = new List<Thread>();
-        foreach (var threadId in threadIds)
-        {
-            var thread = await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory);
-            thread.Should().NotBeNull();
-            threads.Add(thread!);
-        }
-
-        return threads;
-    }
-
     private static ChatMessage MessageWithTurn(ChatMessage message, string turnId)
     {
         message.AdditionalProperties ??= [];
@@ -566,6 +553,29 @@ public class ThreadTreeV3Tests : AgentTestBase
             middlewareState: [],
             metadata: metadata,
             childThreads: []);
+
+    private static IReadOnlyList<ThreadForkGroup> Groups(params Thread[] threads)
+        => ThreadForkGraph.BuildVisibleForkGroups(
+            threads,
+            threads.ToDictionary(static thread => thread.Id, Describe, StringComparer.Ordinal));
+
+    private static ThreadDescriptor Describe(Thread thread)
+        => new(
+            new ThreadKey(thread.SessionId, thread.Id),
+            thread.Name,
+            thread.Description,
+            [],
+            thread.Kind,
+            thread.Visibility,
+            thread.CreatedAt,
+            thread.LastActivity,
+            0,
+            thread.MessageCount,
+            thread.ForkedFrom is null
+                ? null
+                : new ThreadForkDescriptor(thread.ForkedFrom, thread.ForkedAtMessageId, thread.ForkedAtMessageIndex),
+            null,
+            new Dictionary<string, object>());
 
     private static ChatMessage UserMessage(string text, string messageId)
         => new(ChatRole.User, text) { MessageId = messageId };

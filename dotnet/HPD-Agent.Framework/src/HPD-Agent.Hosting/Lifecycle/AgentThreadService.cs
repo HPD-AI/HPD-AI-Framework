@@ -38,17 +38,16 @@ public sealed class AgentThreadService : IAgentThreadService
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
+        var graph = await _host.Agent.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (graph is null)
             return AgentServiceResult<ThreadGraphDto>.NotFound;
 
-        var threads = await _host.Store.CollectThreadDescriptorsAsync(
-            sessionId,
-            cancellationToken: cancellationToken);
+        var threads = graph.Threads;
         var childCounts = CountDirectForks(threads);
         var dtos = threads
             .Select(thread => thread.ToDto(childCounts.GetValueOrDefault(thread.Key.ThreadId)))
             .ToList();
-        var forkGroups = BuildDescriptorForkGroups(threads);
+        var forkGroups = graph.ForkGroups.Select(ToDto).ToArray();
         var runtimeChildren = BuildDescriptorRuntimeChildren(threads);
 
         return AgentServiceResult<ThreadGraphDto>.Success(new ThreadGraphDto(dtos, forkGroups, runtimeChildren));
@@ -278,87 +277,23 @@ public sealed class AgentThreadService : IAgentThreadService
             .GroupBy(thread => thread.Fork!.SourceThreadId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
 
-    private static IReadOnlyList<ThreadForkGroupDto> BuildDescriptorForkGroups(
-        IReadOnlyList<ThreadDescriptor> threads)
-    {
-        var visible = threads
-            .Where(IsVisibleBranchThread)
-            .ToDictionary(thread => thread.Key.ThreadId, StringComparer.Ordinal);
-
-        return threads
-            .Where(IsVisibleBranchThread)
-            .Where(thread => thread.Fork is not null &&
-                visible.ContainsKey(thread.Fork.SourceThreadId))
-            .GroupBy(
-                thread => (SourceThreadId: ResolveForkGroupSource(thread, visible), thread.Fork!.MessageId),
-                new ForkDescriptorKeyComparer())
-            .OrderBy(group => group.Key.SourceThreadId, StringComparer.Ordinal)
-            .ThenBy(group => group.Min(thread => thread.Fork?.MessageIndex ?? -1))
-            .ThenBy(group => group.Key.MessageId ?? string.Empty, StringComparer.Ordinal)
-            .Select(group =>
-            {
-                var source = visible[group.Key.SourceThreadId];
-                var forks = group
-                    .OrderBy(thread => thread.CreatedAt)
-                    .ThenBy(thread => thread.Key.ThreadId, StringComparer.Ordinal)
-                    .ToArray();
-                var forkIndex = forks.Select(thread => thread.Fork?.MessageIndex)
-                    .FirstOrDefault(index => index is not null);
-                var choiceIndex = forkIndex is null ? 0 : forkIndex.Value + 1;
-                var members = new List<ThreadForkGroupMemberDto>
-                {
-                    ToForkMember(source, 0, isSource: true, choiceIndex)
-                };
-                for (var index = 0; index < forks.Length; index++)
-                {
-                    members.Add(ToForkMember(forks[index], index + 1, isSource: false, choiceIndex));
-                }
-
-                return new ThreadForkGroupDto(
-                    $"{group.Key.SourceThreadId}@{group.Key.MessageId ?? "root"}",
-                    group.Key.SourceThreadId,
-                    group.Key.MessageId,
-                    forkIndex,
-                    choiceIndex,
-                    members);
-            })
-            .ToArray();
-    }
-
-    private static string ResolveForkGroupSource(
-        ThreadDescriptor thread,
-        IReadOnlyDictionary<string, ThreadDescriptor> visible)
-    {
-        var messageId = thread.Fork!.MessageId;
-        var sourceId = thread.Fork.SourceThreadId;
-
-        while (visible.TryGetValue(sourceId, out var source) &&
-               source.Fork is not null &&
-               StringComparer.Ordinal.Equals(source.Fork.MessageId, messageId))
-        {
-            sourceId = source.Fork.SourceThreadId;
-        }
-
-        return sourceId;
-    }
-
-    private static ThreadForkGroupMemberDto ToForkMember(
-        ThreadDescriptor thread,
-        int index,
-        bool isSource,
-        int choiceIndex)
+    private static ThreadForkGroupDto ToDto(ThreadForkGroup group)
         => new(
-            thread.Key.ThreadId,
-            thread.Name ?? thread.Key.ThreadId,
-            index,
-            isSource,
-            thread.Metadata.TryGetValue("inputMessageId", out var inputMessageId)
-                ? inputMessageId?.ToString()
-                : null,
-            choiceIndex,
-            thread.MessageCount,
-            thread.CreatedAt.UtcDateTime,
-            thread.UpdatedAt.UtcDateTime);
+            group.Id,
+            group.SourceThreadId,
+            group.ForkedAtMessageId,
+            group.ForkedAtMessageIndex,
+            group.ChoiceMessageIndex,
+            group.Members.Select(member => new ThreadForkGroupMemberDto(
+                member.Thread.Key.ThreadId,
+                member.Thread.Name ?? member.Thread.Key.ThreadId,
+                member.Index,
+                member.IsSource,
+                member.ChoiceMessageId,
+                member.ChoiceMessageIndex,
+                member.Thread.MessageCount,
+                member.Thread.CreatedAt.UtcDateTime,
+                member.Thread.UpdatedAt.UtcDateTime)).ToArray());
 
     private static IReadOnlyList<ThreadRuntimeChildDto> BuildDescriptorRuntimeChildren(
         IReadOnlyList<ThreadDescriptor> threads)
@@ -398,23 +333,4 @@ public sealed class AgentThreadService : IAgentThreadService
                 _ => null
             }
             : null;
-
-    private static bool IsVisibleBranchThread(ThreadDescriptor thread)
-        => thread.Kind == ThreadKind.MainAgent &&
-           thread.Visibility == ThreadVisibility.Visible;
-
-    private sealed class ForkDescriptorKeyComparer
-        : IEqualityComparer<(string SourceThreadId, string? MessageId)>
-    {
-        public bool Equals(
-            (string SourceThreadId, string? MessageId) x,
-            (string SourceThreadId, string? MessageId) y)
-            => string.Equals(x.SourceThreadId, y.SourceThreadId, StringComparison.Ordinal) &&
-               string.Equals(x.MessageId, y.MessageId, StringComparison.Ordinal);
-
-        public int GetHashCode((string SourceThreadId, string? MessageId) value)
-            => HashCode.Combine(
-                StringComparer.Ordinal.GetHashCode(value.SourceThreadId),
-                value.MessageId is null ? 0 : StringComparer.Ordinal.GetHashCode(value.MessageId));
-    }
 }

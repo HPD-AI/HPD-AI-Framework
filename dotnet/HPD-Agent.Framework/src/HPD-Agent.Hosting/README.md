@@ -22,8 +22,7 @@ uses sessions containing threads.
 ## Fork Groups
 
 Hosting DTOs expose fork groups, but hosting does not define fork semantics.
-`AgentThreadService` maps the lower-level
-`ThreadForkGraph.BuildVisibleForkGroups(...)` projection from `HPD-Agent`.
+`AgentThreadService` maps `agent.GetThreadGraphAsync(sessionId)` from `HPD-Agent`.
 
-Use the core session projection when building custom hosts so ASP.NET, TUI,
-desktop, and tests all agree on thread/fork navigation.
+Call the same method when building custom hosts so ASP.NET, TUI, desktop, and
+tests all agree on thread/fork navigation.

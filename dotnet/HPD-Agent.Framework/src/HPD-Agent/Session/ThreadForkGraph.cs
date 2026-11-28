@@ -1,22 +1,46 @@
 using Microsoft.Extensions.AI;
-using System.Globalization;
-using System.Text.Json;
 
 namespace HPD.Agent;
 
 /// <summary>
-/// Projects durable thread lineage into user-visible fork choice groups.
+/// Projects durable thread lineage into user-visible fork choice groups. Read it through
+/// <see cref="Agent.GetThreadGraphAsync"/>.
 /// </summary>
-public static class ThreadForkGraph
+internal static class ThreadForkGraph
 {
-    private const string InputMessageIdMetadataKey = "inputMessageId";
+    /// <summary>
+    /// Returns the visible main-agent threads whose history the fork groups read: every fork and
+    /// every thread on its lineage.
+    /// </summary>
+    public static IReadOnlyList<ThreadDescriptor> SelectThreadsToProject(IReadOnlyList<ThreadDescriptor> descriptors)
+    {
+        var byId = descriptors.ToDictionary(descriptor => descriptor.Key.ThreadId, StringComparer.Ordinal);
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var descriptor in descriptors.Where(static descriptor => descriptor.Fork is not null && IsVisibleBranch(descriptor)))
+        {
+            var current = descriptor;
+            while (selected.Add(current.Key.ThreadId) &&
+                current.Fork is { } fork &&
+                byId.TryGetValue(fork.SourceThreadId, out var source) &&
+                IsVisibleBranch(source))
+            {
+                current = source;
+            }
+        }
+
+        return descriptors.Where(descriptor => selected.Contains(descriptor.Key.ThreadId)).ToArray();
+    }
 
     /// <summary>
     /// Builds fork groups for ordinary user-visible branches.
     /// Direct lineage remains on <see cref="Thread.ForkedFrom"/>; groups are semantic
     /// choice points based on canonical shared context.
     /// </summary>
-    public static IReadOnlyList<ThreadForkGroup> BuildVisibleForkGroups(IReadOnlyList<Thread> threads)
+    /// <param name="threads">The projected threads <see cref="SelectThreadsToProject"/> chose.</param>
+    /// <param name="descriptors">The session's thread descriptors, by thread id.</param>
+    public static IReadOnlyList<ThreadForkGroup> BuildVisibleForkGroups(
+        IReadOnlyList<Thread> threads,
+        IReadOnlyDictionary<string, ThreadDescriptor> descriptors)
     {
         var threadsById = threads.ToDictionary(thread => thread.Id, StringComparer.Ordinal);
         var groups = threads
@@ -46,7 +70,8 @@ public static class ThreadForkGraph
                 continue;
 
             var forks = group
-                .OrderBy(thread => thread.CreatedAt)
+                // A projected thread's CreatedAt is when it was projected; the descriptor's is when it was created.
+                .OrderBy(thread => descriptors[thread.Id].CreatedAt)
                 .ThenBy(thread => thread.Id, StringComparer.Ordinal)
                 .ToList();
 
@@ -54,7 +79,7 @@ public static class ThreadForkGraph
             var members = new List<ThreadForkGroupMember>
             {
                 new(
-                    sourceThread,
+                    descriptors[sourceThread.Id],
                     Index: 0,
                     IsSource: true,
                     sourceChoice.MessageId,
@@ -65,7 +90,7 @@ public static class ThreadForkGraph
             {
                 var forkChoice = ResolveMemberChoiceMessage(forks[i], group.Key.ForkedAtMessageId);
                 members.Add(new ThreadForkGroupMember(
-                    forks[i],
+                    descriptors[forks[i].Id],
                     i + 1,
                     IsSource: false,
                     forkChoice.MessageId,
@@ -172,6 +197,10 @@ public static class ThreadForkGraph
         thread.Kind == ThreadKind.MainAgent &&
         thread.Visibility == ThreadVisibility.Visible;
 
+    private static bool IsVisibleBranch(ThreadDescriptor thread) =>
+        thread.Kind == ThreadKind.MainAgent &&
+        thread.Visibility == ThreadVisibility.Visible;
+
     private static string CreateForkGroupId(string sourceThreadId, string? forkedAtMessageId) =>
         $"{sourceThreadId}@{forkedAtMessageId ?? "root"}";
 
@@ -185,9 +214,6 @@ public static class ThreadForkGraph
         if (thread.Messages.Count == 0)
             return (null, null);
 
-        if (TryResolveMetadataInputMessage(thread, out var metadataChoice))
-            return metadataChoice;
-
         if (forkedAtMessageId is null)
             return ResolveFirstUserMessageAtOrAfter(thread, 0) ??
                 (thread.Messages[0].MessageId, 0);
@@ -197,21 +223,6 @@ public static class ThreadForkGraph
 
         return ResolveFirstUserMessageAtOrAfter(thread, boundaryIndex) ??
             ResolveMessageAt(thread, boundaryIndex + 1);
-    }
-
-    private static bool TryResolveMetadataInputMessage(
-        Thread thread,
-        out (string? MessageId, int? Index) choice)
-    {
-        choice = (null, null);
-        if (!TryGetMetadataString(thread, InputMessageIdMetadataKey, out var inputMessageId))
-            return false;
-
-        if (!TryFindMessageIndex(thread, inputMessageId, out var index))
-            return false;
-
-        choice = (inputMessageId, index);
-        return true;
     }
 
     private static (string? MessageId, int? Index)? ResolveFirstUserMessageAtOrAfter(Thread thread, int startIndex)
@@ -245,23 +256,6 @@ public static class ThreadForkGraph
         return false;
     }
 
-    private static bool TryGetMetadataString(Thread thread, string key, out string value)
-    {
-        value = string.Empty;
-        if (!thread.Metadata.TryGetValue(key, out var rawValue))
-            return false;
-
-        value = rawValue switch
-        {
-            string text => text,
-            JsonElement { ValueKind: JsonValueKind.String } element => element.GetString() ?? string.Empty,
-            JsonElement { ValueKind: JsonValueKind.Number } element => element.GetRawText(),
-            _ => Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty
-        };
-
-        return !string.IsNullOrWhiteSpace(value);
-    }
-
     private static int ParseAncestorDepth(string value) =>
         int.TryParse(value, out var depth) ? depth : int.MaxValue;
 
@@ -282,6 +276,20 @@ public static class ThreadForkGraph
     }
 }
 
+/// <summary>A session's threads and the branch choices among them.</summary>
+/// <param name="Threads">Every thread of the session.</param>
+/// <param name="ForkGroups">The branch choices, one per source thread and fork point.</param>
+public sealed record ThreadGraph(
+    IReadOnlyList<ThreadDescriptor> Threads,
+    IReadOnlyList<ThreadForkGroup> ForkGroups);
+
+/// <summary>A set of branches that diverge from the same point of the same conversation.</summary>
+/// <param name="Id">Stable graph-local id: the source thread and fork message.</param>
+/// <param name="SourceThreadId">The visible thread that owns the shared history.</param>
+/// <param name="ForkedAtMessageId">The last shared message, or null when the forks share no history.</param>
+/// <param name="ForkedAtMessageIndex">The index of the last shared message.</param>
+/// <param name="ChoiceMessageIndex">The transcript index where the branches differ.</param>
+/// <param name="Members">The source thread, then its forks oldest first.</param>
 public sealed record ThreadForkGroup(
     string Id,
     string SourceThreadId,
@@ -290,8 +298,14 @@ public sealed record ThreadForkGroup(
     int ChoiceMessageIndex,
     IReadOnlyList<ThreadForkGroupMember> Members);
 
+/// <summary>One branch of a <see cref="ThreadForkGroup"/>.</summary>
+/// <param name="Thread">The branch's thread.</param>
+/// <param name="Index">The branch's position in the group; the source is 0.</param>
+/// <param name="IsSource">Whether this branch is the group's source thread.</param>
+/// <param name="ChoiceMessageId">The message in this branch where the branch control belongs.</param>
+/// <param name="ChoiceMessageIndex">That message's index in this branch.</param>
 public sealed record ThreadForkGroupMember(
-    Thread Thread,
+    ThreadDescriptor Thread,
     int Index,
     bool IsSource,
     string? ChoiceMessageId,

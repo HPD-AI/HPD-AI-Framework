@@ -355,11 +355,11 @@ current conversation model is session-owned threads with event-sourced thread hi
 
 ## Session Fork Graph
 
-Use `ThreadForkGraph.BuildVisibleForkGroups(...)` when rendering thread/fork
-navigation. `Thread.ForkedFrom` is direct lineage; fork groups are semantic
-choice points derived from the shared conversation boundary.
-
-See [Session/THREAD_FORK_GRAPH.md](Session/THREAD_FORK_GRAPH.md).
+Use `agent.GetThreadGraphAsync(sessionId)` when rendering thread/fork
+navigation. It returns the session's thread descriptors and its fork groups.
+`Thread.ForkedFrom` is direct lineage; a fork group is a branch choice: a source
+thread and the forks that diverge from the same message, with the branch control
+placed on the message where each branch differs.
 
 ## Sandbox
 

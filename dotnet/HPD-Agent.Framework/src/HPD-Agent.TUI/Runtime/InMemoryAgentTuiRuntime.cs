@@ -438,13 +438,15 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             }
         }
 
+        var graph = await _agent.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var threadsById = threads.ToDictionary(static thread => thread.Id, StringComparer.Ordinal);
         return new AgentTuiThreadGraph(
             threads
                 .Select(thread => ToThreadInfo(thread, sessionId))
                 .OrderByDescending(static thread => thread.LastActivity)
                 .ThenBy(static thread => thread.Id, StringComparer.Ordinal)
                 .ToArray(),
-            BuildForkGroups(threads),
+            (graph?.ForkGroups ?? []).Select(group => ToForkGroup(group, threadsById)).ToArray(),
             BuildRuntimeChildren(threads));
     }
 
@@ -550,13 +552,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 static pair => (object?)pair.Value,
                 StringComparer.Ordinal));
 
-    private static IReadOnlyList<AgentTuiThreadForkGroup> BuildForkGroups(IReadOnlyList<Thread> threads)
-    {
-        return ThreadForkGraph.BuildVisibleForkGroups(threads)
-            .Select(ToForkGroup)
-            .ToArray();
-    }
-
     private static IReadOnlyList<AgentTuiThreadRuntimeChild> BuildRuntimeChildren(IReadOnlyList<Thread> threads)
     {
         return threads
@@ -567,10 +562,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             .Select(ToRuntimeChild)
             .ToArray();
     }
-
-    private static bool IsVisibleBranchThread(Thread thread) =>
-        thread.Kind == ThreadKind.MainAgent &&
-        thread.Visibility == ThreadVisibility.Visible;
 
     private static bool IsRuntimeChildThread(Thread thread) =>
         !string.IsNullOrWhiteSpace(thread.ParentThreadId) ||
@@ -596,27 +587,34 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             thread.CreatedAt,
             thread.LastActivity);
 
-    private static AgentTuiThreadForkGroup ToForkGroup(ThreadForkGroup group)
+    private static AgentTuiThreadForkGroup ToForkGroup(
+        ThreadForkGroup group,
+        IReadOnlyDictionary<string, Thread> threads)
         => new(
             group.Id,
             group.SourceThreadId,
             group.ForkedAtMessageId,
             group.ForkedAtMessageIndex,
             group.ChoiceMessageIndex,
-            group.Members.Select(ToForkGroupMember).ToArray());
+            group.Members.Select(member => ToForkGroupMember(member, threads)).ToArray());
 
     private static AgentTuiThreadForkGroupMember ToForkGroupMember(
-        ThreadForkGroupMember member)
-        => new(
-            member.Thread.Id,
-            member.Thread.GetDisplayName(),
+        ThreadForkGroupMember member,
+        IReadOnlyDictionary<string, Thread> threads)
+    {
+        var id = member.Thread.Key.ThreadId;
+        var thread = threads.GetValueOrDefault(id);
+        return new(
+            id,
+            thread?.GetDisplayName() ?? member.Thread.Name ?? id,
             member.Index,
             member.IsSource,
             member.ChoiceMessageId,
             member.ChoiceMessageIndex,
             member.Thread.MessageCount,
             member.Thread.CreatedAt,
-            member.Thread.LastActivity);
+            thread?.LastActivity ?? member.Thread.UpdatedAt);
+    }
 
     private static string? GetMetadataString(
         IReadOnlyDictionary<string, object> metadata,

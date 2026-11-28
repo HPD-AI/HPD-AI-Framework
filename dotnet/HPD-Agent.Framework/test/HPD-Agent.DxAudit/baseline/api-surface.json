@@ -1,11 +1,11 @@
 {
   "TypeCount": 1618,
-  "MethodCount": 6294,
-  "ConstructorCount": 1055,
-  "PropertyCount": 5610,
+  "MethodCount": 6300,
+  "ConstructorCount": 1056,
+  "PropertyCount": 5612,
   "FieldCount": 1184,
   "EventCount": 1,
-  "Fingerprint": "c844f8b2d341520fcb59433bb81642e835e7be70b3da0fa1d6db3d99361670ca",
+  "Fingerprint": "0f3422d09163a5c092b1885108e0fadaac3e21a4e717cb2d726f1762362ec916",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -792,6 +792,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]HPD.Agent.ThreadForkOptions forkOptions,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadGraph\u003E GetThreadGraphAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateSessionAsync(System.String[]System.String? sessionId = null,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -36589,19 +36590,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.ThreadForkGraph",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadForkGroup\u003E BuildVisibleForkGroups(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Thread\u003E threads)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.ThreadForkGroup",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -36638,18 +36626,18 @@
         "System.IEquatable\u003CHPD.Agent.ThreadForkGroupMember\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Thread Thread,System.String[]System.Int32 Index,System.String[]System.Boolean IsSource,System.String[]System.String? ChoiceMessageId,System.String[]System.Nullable\u003CSystem.Int32\u003E? ChoiceMessageIndex)"
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadDescriptor Thread,System.String[]System.Int32 Index,System.String[]System.Boolean IsSource,System.String[]System.String? ChoiceMessageId,System.String[]System.Nullable\u003CSystem.Int32\u003E? ChoiceMessageIndex)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.ThreadForkGroupMember \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadForkGroupMember? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.Thread Thread,System.String[]out System.Int32 Index,System.String[]out System.Boolean IsSource,System.String[]out System.String? ChoiceMessageId,System.String[]out System.Nullable\u003CSystem.Int32\u003E? ChoiceMessageIndex)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ThreadDescriptor Thread,System.String[]out System.Int32 Index,System.String[]out System.Boolean IsSource,System.String[]out System.String? ChoiceMessageId,System.String[]out System.Nullable\u003CSystem.Int32\u003E? ChoiceMessageIndex)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.Thread Thread { get; init; }",
+        "System.String[]HPD.Agent.ThreadDescriptor Thread { get; init; }",
         "System.String[]System.Boolean IsSource { get; init; }",
         "System.String[]System.Int32 Index { get; init; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ChoiceMessageIndex { get; init; }",
@@ -36825,6 +36813,31 @@
         "System.String[]HPD.Agent.ThreadKey Target { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentForkChildOutcome\u003E Children { get; init; }",
         "System.String[]System.String OperationId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadGraph",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadGraph\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadDescriptor\u003E Threads,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadForkGroup\u003E ForkGroups)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ThreadGraph \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadGraph? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadDescriptor\u003E Threads,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadForkGroup\u003E ForkGroups)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadDescriptor\u003E Threads { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadForkGroup\u003E ForkGroups { get; init; }"
       ],
       "Fields": [],
       "Events": []

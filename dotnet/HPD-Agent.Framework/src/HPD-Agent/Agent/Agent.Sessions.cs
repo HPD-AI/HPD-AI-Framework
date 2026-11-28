@@ -88,6 +88,43 @@ public sealed partial class Agent
     }
 
     /// <summary>
+    /// Returns the session's threads and the branch choices among them. A fork group gathers a
+    /// source thread and the forks that diverge from the same message, and places the branch
+    /// control on the message where each branch differs. Only forks and their lineage are read in
+    /// full; every other thread is read from its descriptor.
+    /// </summary>
+    /// <param name="sessionId">Session identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The graph, or null when the session does not exist.</returns>
+    public async Task<ThreadGraph?> GetThreadGraphAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        var store = SessionStore;
+        if (await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
+            return null;
+
+        var descriptors = await store.CollectThreadDescriptorsAsync(sessionId, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        var threads = new List<Thread>();
+        foreach (var descriptor in ThreadForkGraph.SelectThreadsToProject(descriptors))
+        {
+            var thread = await store.ProjectThreadAsync(
+                    sessionId,
+                    descriptor.Key.ThreadId,
+                    ThreadProjectionPurpose.ThreadHistory,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (thread is not null)
+                threads.Add(thread);
+        }
+
+        var byId = descriptors.ToDictionary(descriptor => descriptor.Key.ThreadId, StringComparer.Ordinal);
+        return new ThreadGraph(descriptors, ThreadForkGraph.BuildVisibleForkGroups(threads, byId));
+    }
+
+    /// <summary>
     /// Fork a thread from its latest message (string-based API).
     /// Creates a new thread with the full current source thread history, plus thread-scoped middleware state.
     /// Returns the authoritative durable fork result.
