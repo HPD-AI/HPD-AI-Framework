@@ -39,6 +39,18 @@ public sealed class WebRtcAudioCallHttpTests
     }
 
     [Fact]
+    public async Task PostOffer_WithoutAType_IsAnsweredAsAnOffer()
+    {
+        await using Host host = await Host.StartAsync(_ => Task.Delay(Timeout));
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonObject answer = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("answer", (string?)answer["type"]);
+    }
+
+    [Fact]
     public async Task PatchForAnUnknownCall_IsA404ProblemWithTheReason()
     {
         await using Host host = await Host.StartAsync(_ => Task.CompletedTask);

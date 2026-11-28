@@ -123,7 +123,8 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
     public async Task<WebRtcOfferResponse> HandleOfferAsync(WebRtcOfferRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!string.Equals(request.Type, "offer", StringComparison.OrdinalIgnoreCase))
+        // The contract makes `type` optional: a missing or empty type is an offer.
+        if (!string.IsNullOrEmpty(request.Type) && !string.Equals(request.Type, "offer", StringComparison.OrdinalIgnoreCase))
         {
             throw new WebRtcAudioCallException(WebRtcAudioCallFailure.OfferRejected, $"Expected an offer, got '{request.Type}'.");
         }

@@ -1,0 +1,58 @@
+# HPD-RealtimeMedia examples
+
+Each example is a .NET file-based app: one `.cs` file you run with `dotnet run`. Its header
+comment says what it demonstrates, how to run it, and what you should see or hear.
+
+Run them from the repository root with the .NET 10 SDK or later, for example:
+
+```bash
+dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/echo-call.cs
+```
+
+Browser examples serve a page on their own port; open it in Chrome on the same machine and click
+**Call**. Wear headphones for the examples that play your voice back. On macOS, allow incoming
+connections if the firewall asks, or the call cannot connect.
+
+## Audio
+
+| File | Demonstrates | Port |
+| --- | --- | --- |
+| [`echo-call.cs`](echo-call.cs) | Answer a call from Chrome and echo the caller's voice. | 5201 |
+| [`tone-call.cs`](tone-call.cs) | Send your own audio (a 440 Hz tone) and measure the caller's level. | 5202 |
+| [`record-call.cs`](record-call.cs) | Record each caller to a WAV file. | 5203 |
+| [`play-file.cs`](play-file.cs) | Play a WAV file into each call, converted to the call's format. | 5204 |
+
+## Calls
+
+| File | Demonstrates | Port |
+| --- | --- | --- |
+| [`two-calls.cs`](two-calls.cs) | HPD places a call to itself over loopback; no browser. | none |
+| [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and forward each one's audio to the other. | 5206 |
+| [`own-signaling.cs`](own-signaling.cs) | Serve signaling from `HttpListener` instead of ASP.NET Core. | 5207 |
+
+## Clients And Networks
+
+| File | Demonstrates | Port |
+| --- | --- | --- |
+| [`browser-client.cs`](browser-client.cs) | Call with `@hpd/realtime-media-client`, restart ICE, and compare client and server stats. | 5208 |
+| [`relay-only.cs`](relay-only.cs) | Send every call through a TURN server, keeping the server's address out of the SDP. | 5209 |
+
+## Deployment
+
+| File | Demonstrates | Port |
+| --- | --- | --- |
+| [`native-aot.cs`](native-aot.cs) | Publish the echo server as one Native AOT executable with its bundled libopus. | 5210 |
+
+## In Your Own App
+
+The examples reference the projects in this repository with `#:project`. In your own app,
+reference the packages instead:
+
+```bash
+dotnet add package HPD-RealtimeMedia
+dotnet add package HPD-RealtimeMedia.AspNetCore
+npm install @hpd/realtime-media-client
+```
+
+`browser-client.cs` loads the client's built ES modules from `typescript/hpd-realtime-media-client`;
+build them once with `npm install && npm run build` in that folder.
