@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1620,
-  "MethodCount": 6299,
-  "ConstructorCount": 1056,
-  "PropertyCount": 5611,
+  "TypeCount": 1618,
+  "MethodCount": 6294,
+  "ConstructorCount": 1055,
+  "PropertyCount": 5610,
   "FieldCount": 1184,
   "EventCount": 1,
-  "Fingerprint": "9737be5c1292a857e4384ae698cc9427158b07b2a194cbe7cbfaf0c90884015b",
+  "Fingerprint": "c844f8b2d341520fcb59433bb81642e835e7be70b3da0fa1d6db3d99361670ca",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1941,6 +1941,9 @@
       "Methods": [
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentThreadState\u003E GetStateAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.SubAgentActivity\u003E GetActivityAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadExecution\u003E GetAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String threadExecutionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadExecution\u003E WaitForFinishAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String threadExecutionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecution\u003E\u003E ListAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ActiveThreadExecutionLookup\u003E GetActiveAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
@@ -36184,6 +36187,39 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ThreadExecution",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ThreadExecution\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ThreadExecutionId,System.String[]System.String AgentId,System.String[]System.String SessionId,System.String[]System.String ThreadId,System.String[]System.String Status,System.String[]System.DateTimeOffset StartedAt,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt,System.String[]HPD.Agent.ThreadExecutionError? Error,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ThreadExecution \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadExecution? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId,System.String[]out System.String AgentId,System.String[]out System.String SessionId,System.String[]out System.String ThreadId,System.String[]out System.String Status,System.String[]out System.DateTimeOffset StartedAt,System.String[]out System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt,System.String[]out HPD.Agent.ThreadExecutionError? Error,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadExecutionError? Error { get; init; }",
+        "System.String[]System.Boolean IsTerminal { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations { get; init; }",
+        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt { get; init; }",
+        "System.String[]System.String AgentId { get; init; }",
+        "System.String[]System.String SessionId { get; init; }",
+        "System.String[]System.String Status { get; init; }",
+        "System.String[]System.String ThreadExecutionId { get; init; }",
+        "System.String[]System.String ThreadId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ThreadExecutionCancelResult",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -36371,77 +36407,6 @@
         "System.String[]const HPD.Agent.ThreadExecutionOutcome Failed = 1",
         "System.String[]const HPD.Agent.ThreadExecutionOutcome Succeeded = 0"
       ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.ThreadExecutionProjection",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.ThreadExecutionProjection\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String ThreadExecutionId,System.String[]System.String AgentId,System.String[]System.String SessionId,System.String[]System.String ThreadId,System.String[]System.String Status,System.String[]System.DateTimeOffset StartedAt,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt,System.String[]HPD.Agent.ThreadExecutionProjectionError? Error,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.ThreadExecutionProjection \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadExecutionProjection? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ThreadExecutionId,System.String[]out System.String AgentId,System.String[]out System.String SessionId,System.String[]out System.String ThreadId,System.String[]out System.String Status,System.String[]out System.DateTimeOffset StartedAt,System.String[]out System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt,System.String[]out HPD.Agent.ThreadExecutionProjectionError? Error,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.ThreadExecutionProjectionError? Error { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentOperationSnapshot\u003E Operations { get; init; }",
-        "System.String[]System.DateTimeOffset StartedAt { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? FinishedAt { get; init; }",
-        "System.String[]System.String AgentId { get; init; }",
-        "System.String[]System.String SessionId { get; init; }",
-        "System.String[]System.String Status { get; init; }",
-        "System.String[]System.String ThreadExecutionId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.ThreadExecutionProjectionError",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.ThreadExecutionProjectionError\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String? Type,System.String[]System.String? Message)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.ThreadExecutionProjectionError \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ThreadExecutionProjectionError? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? Type,System.String[]out System.String? Message)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.String? Message { get; init; }",
-        "System.String[]System.String? Type { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.ThreadExecutionProjector",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static System.Boolean IsProjectionEvent(System.String[]HPD.Agent.AgentEvent evt)",
-        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadExecutionProjection\u003E Project(System.String[]System.String agentId,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.AgentEvent\u003E events,System.String[]System.String? activeThreadExecutionId = null)"
-      ],
-      "Properties": [],
-      "Fields": [],
       "Events": []
     },
     {

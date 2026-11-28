@@ -5,7 +5,6 @@ namespace HPD.Agent.Hosting.Lifecycle;
 public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
 {
     private readonly HPDAgentHost _host;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ThreadExecutionProjectionCache> _projections = new();
 
     public AgentThreadExecutionService(HPDAgentHost host)
     {
@@ -17,12 +16,12 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
+        var executions = await _host.Agent.Executions
+            .ListAsync(new ThreadKey(sessionId, threadId), cancellationToken)
             .ConfigureAwait(false);
-
-        return executions == null
+        return executions is null
             ? AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.NotFound
-            : AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Success(executions);
+            : AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Success(executions.Select(ToDto).ToList());
     }
 
     public async Task<AgentServiceResult<ThreadExecutionDto>> GetExecutionAsync(
@@ -31,15 +30,12 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadExecutionId,
         CancellationToken cancellationToken = default)
     {
-        var executions = await LoadProjectedExecutionsAsync(sessionId, threadId, cancellationToken)
+        var execution = await _host.Agent.Executions
+            .GetAsync(new ThreadKey(sessionId, threadId), threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
-        if (executions == null)
-            return AgentServiceResult<ThreadExecutionDto>.NotFound;
-
-        var execution = executions.FirstOrDefault(candidate => candidate.ThreadExecutionId == threadExecutionId);
-        return execution == null
+        return execution is null
             ? AgentServiceResult<ThreadExecutionDto>.NotFound
-            : AgentServiceResult<ThreadExecutionDto>.Success(execution);
+            : AgentServiceResult<ThreadExecutionDto>.Success(ToDto(execution));
     }
 
     public async Task<AgentServiceResult<ThreadExecutionCancellationDto>> CancelExecutionAsync(
@@ -48,32 +44,15 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadExecutionId,
         CancellationToken cancellationToken = default)
     {
-        var projected = await GetExecutionAsync(
-                sessionId, threadId, threadExecutionId, cancellationToken)
+        var thread = new ThreadKey(sessionId, threadId);
+        var execution = await _host.Agent.Executions
+            .GetAsync(thread, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
-        if (projected.Status != AgentServiceStatus.Success)
-            return new AgentServiceResult<ThreadExecutionCancellationDto>(
-                projected.Status, default, projected.ErrorCode, projected.ErrorMessage, projected.ErrorMessages);
-
-        if (projected.Value!.Status != ThreadExecutionStatus.Active)
-        {
+        if (execution is null)
+            return AgentServiceResult<ThreadExecutionCancellationDto>.NotFound;
+        if (execution.IsTerminal)
             return AgentServiceResult<ThreadExecutionCancellationDto>.Success(
-                new ThreadExecutionCancellationDto(
-                    threadExecutionId,
-                    projected.Value.Status,
-                    CancellationApplied: false));
-        }
-
-        var active = await HostedThreadExecutions.FindActiveAsync(
-                _host.Agent, sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-        if (active is null ||
-            !string.Equals(active.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal))
-        {
-            return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
-                "ThreadExecutionOwnershipMismatch",
-                "The execution is no longer owned by the addressed active runtime.");
-        }
+                new ThreadExecutionCancellationDto(threadExecutionId, execution.Status, CancellationApplied: false));
 
         var cancelled = await _host.Agent.RunAsync(
                 new CancelInputEvent
@@ -88,83 +67,22 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             ? control.Disposition
             : throw new InvalidOperationException($"Cancellation returned '{cancelled.GetType().Name}'.");
         if (disposition != AgentInputDisposition.Accepted)
-        {
             return AgentServiceResult<ThreadExecutionCancellationDto>.ConflictWith(
-                "ThreadExecutionCancellationRace",
-                $"Cancellation lost an ownership race: {disposition}.");
-        }
+                "ThreadExecutionOwnershipMismatch",
+                $"The execution no longer owns the thread: {disposition}.");
 
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var observed = await GetExecutionAsync(
-                    sessionId, threadId, threadExecutionId, cancellationToken)
-                .ConfigureAwait(false);
-            if (observed.Status != AgentServiceStatus.Success)
-                return AgentServiceResult<ThreadExecutionCancellationDto>.NotFound;
-            if (observed.Value!.Status != ThreadExecutionStatus.Active)
-            {
-                return AgentServiceResult<ThreadExecutionCancellationDto>.Success(
-                    new ThreadExecutionCancellationDto(
-                        threadExecutionId,
-                        observed.Value.Status,
-                        CancellationApplied: observed.Value.Status == ThreadExecutionStatus.Cancelled));
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
-        }
+        var finished = await _host.Agent.Executions
+            .WaitForFinishAsync(thread, threadExecutionId, cancellationToken)
+            .ConfigureAwait(false);
+        return finished is null
+            ? AgentServiceResult<ThreadExecutionCancellationDto>.NotFound
+            : AgentServiceResult<ThreadExecutionCancellationDto>.Success(new ThreadExecutionCancellationDto(
+                threadExecutionId,
+                finished.Status,
+                CancellationApplied: finished.Status == ThreadExecutionStatus.Cancelled));
     }
 
-    private async Task<IReadOnlyList<ThreadExecutionDto>?> LoadProjectedExecutionsAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken)
-    {
-        var events = await GetThreadExecutionProjectionEventsAsync(sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-        if (events is null)
-            return null;
-
-        var active = await HostedThreadExecutions.FindActiveAsync(
-                _host.Agent, sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-
-        // A thread has no agent of its own: project every agent that has run on it.
-        var executions = events
-            .OfType<ThreadExecutionStartedEvent>()
-            .Select(static started => started.AgentId)
-            .Where(static id => !string.IsNullOrWhiteSpace(id))
-            .Distinct(StringComparer.Ordinal)
-            .SelectMany(id => ThreadExecutionProjector.Project(
-                id!,
-                sessionId,
-                threadId,
-                events,
-                active?.AgentId == id ? active.ThreadExecutionId : null))
-            .ToList();
-
-        if (active is not null &&
-            executions.All(execution => execution.ThreadExecutionId != active.ThreadExecutionId))
-        {
-            executions.Add(new ThreadExecutionProjection(
-                active.ThreadExecutionId,
-                active.AgentId,
-                sessionId,
-                threadId,
-                ThreadExecutionStatus.Active,
-                active.StartedAt,
-                null,
-                null,
-                []));
-        }
-
-        return executions
-            .OrderBy(static execution => execution.StartedAt)
-            .Select(ToDto)
-            .ToList();
-    }
-
-    private static ThreadExecutionDto ToDto(ThreadExecutionProjection execution) =>
+    private static ThreadExecutionDto ToDto(ThreadExecution execution) =>
         new(
             execution.ThreadExecutionId,
             execution.AgentId,
@@ -194,56 +112,4 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 operation.Failure?.Code,
                 operation.Failure?.Message,
                 operation.Metadata)).ToList());
-
-    private async ValueTask<IReadOnlyList<AgentEvent>?> GetThreadExecutionProjectionEventsAsync(
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-
-        var key = new ThreadKey(sessionId, threadId);
-        var cacheKey = $"{sessionId}:{threadId}";
-        var cache = _projections.GetOrAdd(cacheKey, static _ => new ThreadExecutionProjectionCache());
-        await cache.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var head = await _host.Store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false);
-            if (head is null)
-            {
-                cache.Events.Clear();
-                cache.AppliedCursor = default;
-                return null;
-            }
-
-            if (head.ThreadSequenceNumber > cache.AppliedCursor.SequenceNumber)
-            {
-                await foreach (var batch in _host.Store.ReadThreadEventsAsync(
-                    key,
-                    new ThreadEventReadRequest(cache.AppliedCursor, head.ThreadSequenceNumber),
-                    cancellationToken).ConfigureAwait(false))
-                {
-                    cache.Events.AddRange(batch.Events.Where(ThreadExecutionProjector.IsProjectionEvent));
-                    cache.AppliedCursor = new ThreadJournalCursor(batch.LastThreadSequenceNumber);
-                }
-            }
-
-            return cache.Events.ToArray();
-        }
-        finally
-        {
-            cache.Gate.Release();
-        }
-    }
-
-}
-
-internal sealed class ThreadExecutionProjectionCache : IDisposable
-{
-    public SemaphoreSlim Gate { get; } = new(1, 1);
-    public List<AgentEvent> Events { get; } = [];
-    public ThreadJournalCursor AppliedCursor { get; set; }
-
-    public void Dispose() => Gate.Dispose();
 }

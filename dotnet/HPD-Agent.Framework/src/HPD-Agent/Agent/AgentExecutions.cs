@@ -25,6 +25,106 @@ public sealed class AgentExecutions
     }
 
     /// <summary>
+    /// Returns every execution of the thread, oldest first, whichever agent ran it. The live execution
+    /// is <see cref="ThreadExecutionStatus.Active"/> even before its start is readable; an execution that
+    /// started but has no live owner and no finish is <see cref="ThreadExecutionStatus.Interrupted"/>.
+    /// </summary>
+    /// <param name="thread">The thread to read.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The executions, or null when the thread does not exist.</returns>
+    public async Task<IReadOnlyList<ThreadExecution>?> ListAsync(
+        ThreadKey thread,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateThread(thread);
+        var events = await ThreadExecutionJournal.For(_agent.SessionStore)
+            .ReadAsync(thread, cancellationToken).ConfigureAwait(false);
+        if (events is null)
+            return null;
+
+        var live = await GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+        var liveId = live.IsActive ? live.ThreadExecutionId : null;
+
+        // A thread has no agent of its own: project every agent that has run on it.
+        var executions = events
+            .OfType<ThreadExecutionStartedEvent>()
+            .Select(static started => started.AgentId)
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .SelectMany(id => ThreadExecutionProjector.Project(id!, thread.SessionId, thread.ThreadId, events, liveId))
+            .ToList();
+
+        if (liveId is not null && live.Agent is { } agent &&
+            executions.All(execution => execution.ThreadExecutionId != liveId))
+        {
+            executions.Add(new ThreadExecution(
+                liveId,
+                agent.AgentId,
+                thread.SessionId,
+                thread.ThreadId,
+                ThreadExecutionStatus.Active,
+                live.StartedAt ?? DateTimeOffset.UtcNow,
+                FinishedAt: null,
+                Error: null,
+                Operations: []));
+        }
+
+        return executions.OrderBy(static execution => execution.StartedAt).ToArray();
+    }
+
+    /// <summary>Returns one execution of the thread.</summary>
+    /// <param name="thread">The thread to read.</param>
+    /// <param name="threadExecutionId">The execution to return.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The execution, or null when the thread or the execution does not exist.</returns>
+    public async Task<ThreadExecution?> GetAsync(
+        ThreadKey thread,
+        string threadExecutionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
+        var executions = await ListAsync(thread, cancellationToken).ConfigureAwait(false);
+        return executions?.FirstOrDefault(execution =>
+            string.Equals(execution.ThreadExecutionId, threadExecutionId, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Waits until the execution has ended and returns it. It follows the thread's committed events
+    /// rather than polling, and returns at once for an execution that has already ended.
+    /// </summary>
+    /// <param name="thread">The thread the execution runs on.</param>
+    /// <param name="threadExecutionId">The execution to wait for.</param>
+    /// <param name="cancellationToken">Stops waiting; the execution keeps running.</param>
+    /// <returns>The ended execution, or null when the thread or the execution does not exist.</returns>
+    public async Task<ThreadExecution?> WaitForFinishAsync(
+        ThreadKey thread,
+        string threadExecutionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
+        ValidateThread(thread);
+        var store = _agent.SessionStore;
+
+        // Anything committed after this head is observed below; anything before it is in the read.
+        var head = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
+        if (head is null)
+            return null;
+        var execution = await GetAsync(thread, threadExecutionId, cancellationToken).ConfigureAwait(false);
+        if (execution is null || execution.IsTerminal)
+            return execution;
+
+        await foreach (var observation in ThreadExecutionControllerRegistry.For(store)
+            .ObserveAsync(thread, threadExecutionId, head.Cursor, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            if (observation.Status != ThreadExecutionStatus.Active)
+                break;
+        }
+
+        return await GetAsync(thread, threadExecutionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Returns the activity of the thread's latest execution: its status, the report it submitted,
     /// and the requests it is waiting on.
     /// </summary>

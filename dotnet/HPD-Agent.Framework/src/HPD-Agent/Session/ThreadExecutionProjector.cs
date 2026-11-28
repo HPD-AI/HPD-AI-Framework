@@ -15,8 +15,17 @@ public static class ThreadExecutionStatus
     public const string Interrupted = "interrupted";
 }
 
-/// <summary>Contains one immutable execution projection and its unified operations.</summary>
-public sealed record ThreadExecutionProjection(
+/// <summary>One execution of a thread, as <see cref="AgentExecutions"/> reads it.</summary>
+/// <param name="ThreadExecutionId">The execution id.</param>
+/// <param name="AgentId">The agent that ran the execution.</param>
+/// <param name="SessionId">The session of the thread.</param>
+/// <param name="ThreadId">The thread the execution owned.</param>
+/// <param name="Status">One of the <see cref="ThreadExecutionStatus"/> values.</param>
+/// <param name="StartedAt">When the execution started.</param>
+/// <param name="FinishedAt">When the execution finished, or null while it is live or was interrupted.</param>
+/// <param name="Error">The failure, when the execution failed.</param>
+/// <param name="Operations">The operations the execution registered, oldest first.</param>
+public sealed record ThreadExecution(
     string ThreadExecutionId,
     string AgentId,
     string SessionId,
@@ -24,14 +33,15 @@ public sealed record ThreadExecutionProjection(
     string Status,
     DateTimeOffset StartedAt,
     DateTimeOffset? FinishedAt,
-    ThreadExecutionProjectionError? Error,
-    IReadOnlyList<AgentOperationSnapshot> Operations);
-
-/// <summary>Contains sanitized execution failure details.</summary>
-public sealed record ThreadExecutionProjectionError(string? Type, string? Message);
+    ThreadExecutionError? Error,
+    IReadOnlyList<AgentOperationSnapshot> Operations)
+{
+    /// <summary>Whether the execution has ended: it finished, or it was interrupted with no live owner.</summary>
+    public bool IsTerminal => Status != ThreadExecutionStatus.Active;
+}
 
 /// <summary>Folds canonical execution and operation journal facts.</summary>
-public static class ThreadExecutionProjector
+internal static class ThreadExecutionProjector
 {
     /// <summary>Reports whether an event participates in execution projection.</summary>
     public static bool IsProjectionEvent(AgentEvent evt) => evt is
@@ -40,7 +50,7 @@ public static class ThreadExecutionProjector
         AgentOperationTombstonedEvent;
 
     /// <summary>Projects ordered journal facts for one agent thread.</summary>
-    public static IReadOnlyList<ThreadExecutionProjection> Project(
+    public static IReadOnlyList<ThreadExecution> Project(
         string agentId,
         string sessionId,
         string threadId,
@@ -102,7 +112,7 @@ public static class ThreadExecutionProjector
         internal DateTimeOffset StartedAt { get; }
         internal DateTimeOffset? FinishedAt { get; private set; }
         internal string Status { get; private set; } = ThreadExecutionStatus.Active;
-        internal ThreadExecutionProjectionError? Error { get; private set; }
+        internal ThreadExecutionError? Error { get; private set; }
         internal void Complete(ThreadExecutionFinishedEvent finished)
         {
             FinishedAt = finished.FinishedAt;
@@ -112,7 +122,7 @@ public static class ThreadExecutionProjector
                 ThreadExecutionOutcome.Cancelled => ThreadExecutionStatus.Cancelled,
                 _ => ThreadExecutionStatus.Succeeded
             };
-            Error = finished.Error is null ? null : new(finished.Error.Type, finished.Error.Message);
+            Error = finished.Error;
         }
         internal void SetOperation(AgentOperationSnapshot operation)
         {
@@ -125,7 +135,7 @@ public static class ThreadExecutionProjector
             if (Status == ThreadExecutionStatus.Active && ThreadExecutionId != activeExecutionId)
                 Status = ThreadExecutionStatus.Interrupted;
         }
-        internal ThreadExecutionProjection Build() => new(
+        internal ThreadExecution Build() => new(
             ThreadExecutionId, AgentId, _sessionId, _threadId, Status, StartedAt, FinishedAt, Error,
             _operations.Values.OrderBy(static operation => operation.RegisteredAt)
                 .ThenBy(static operation => operation.OperationId, StringComparer.Ordinal).ToArray());
