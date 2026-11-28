@@ -87,21 +87,25 @@ Without ASP.NET Core, call `WebRtcAudioCallEndpoint.HandleOfferAsync` and
 
 ### Settings
 
-`WebRtcAudioCallDefaults.Options` gives BouncyCastle DTLS and PCMU. Change it with `with`
-(`IceServerOptions` and `IceGatheringPolicy` are in `HPD.Media.WebRTC`):
+`WebRtcAudioCallDefaults.Options` gives BouncyCastle DTLS and the codecs Opus, then PCMU. Opus
+comes from the libopus that `HPD-Audio.Codecs.Opus.Native` bundles, so nothing needs
+installing. Change the options with `with` (`IceServerOptions` and `IceGatheringPolicy` are in
+`HPD.Media.WebRTC`):
 
 ```csharp
 WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
 {
-    Codecs = [WebRtcAudioCodec.Opus(opusFactory), WebRtcAudioCodec.Pcmu()],
+    Codecs = [WebRtcAudioCodec.Pcmu(), WebRtcAudioCodec.Pcma()], // G.711 only
     IceServers = new[] { new IceServerOptions { Uri = new Uri("turn:turn.example.com:3478"), Username = "u", Credential = "p" } },
     IcePolicy = IceGatheringPolicy.RelayOnly,     // TURN only
     AdvertisedAddress = IPAddress.Parse("203.0.113.7")
 };
 ```
 
-Codecs are listed in preference order. Opus needs `HPD-Audio.Codecs.Opus` and a libopus
-binary; PCMU and PCMA are built in.
+Codecs are listed in preference order. On a platform without a bundled libopus, the defaults
+fall back to PCMU; `WebRtcAudioCallDefaults.OpusVersion` says which libopus loaded, if any. To
+use another libopus build, create the factory with `LibOpusOptions.LibraryPath` and pass
+`WebRtcAudioCodec.Opus(new OpusCodecFactory(factory))`.
 
 ### Placing a call
 
@@ -154,7 +158,8 @@ dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia
 
 ## Packages
 
-`HPD-RealtimeMedia` references `HPD-Audio.WebRTC` and `HPD-Media.Dtls.BouncyCastle`.
+`HPD-RealtimeMedia` references `HPD-Audio.WebRTC`, `HPD-Media.Dtls.BouncyCastle`,
+`HPD-Audio.Codecs.Opus`, and `HPD-Audio.Codecs.Opus.Native`.
 Reference `HPD-Audio.WebRTC` alone to supply your own DTLS implementation through
 `WebRtcAudioCallOptions.Dtls`.
 
@@ -179,6 +184,7 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Audio.Codecs
   HPD.Audio.Codecs.G711
   HPD.Audio.Codecs.Opus
+  HPD.Audio.Codecs.Opus.Native libopus 1.5.2 built from pinned upstream source, per RID
   HPD.Audio.Connections
   HPD.Audio.Primitives
   HPD.Buffers
@@ -221,8 +227,23 @@ offering, an ICE restart mid-call, and `?srtp=gcm` for AES-GCM only. Build the c
 (`npm install && npm run build` in `typescript/hpd-realtime-media-client`):
 
 ```bash
-dotnet run --project dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness -- --libopus /path/to/libopus.dylib
+dotnet run --project dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness
 ```
+
+## Native libopus
+
+`HPD-Audio.Codecs.Opus.Native` carries libopus for macOS (arm64, x64), Linux (x64, arm64), and
+Windows (x64), built by `pack/prepare-libopus.cs` from the pinned upstream release:
+
+```bash
+dotnet run --file dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs -- --output-root dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack
+```
+
+The script checks the tarball's published SHA-256, compiles upstream's `Makefile.unix` sources
+with the host's C compiler, loads each library it can run to check its version, and records
+every digest in `libopus-manifest.json`. Run it on each platform into the same folder; packing
+fails until every RID is staged. Builds and tests in this repository use whatever is staged,
+and the Opus tests run on it.
 
 ## Contract rules
 

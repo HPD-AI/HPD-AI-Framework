@@ -13,6 +13,7 @@
     <Project Path="src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj" />
     <Project Path="src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj" />
     <Project Path="src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj" />
+    <Project Path="src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj" />
     <Project Path="src/HPD-Audio.Connections/HPD-Audio.Connections.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
     <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />

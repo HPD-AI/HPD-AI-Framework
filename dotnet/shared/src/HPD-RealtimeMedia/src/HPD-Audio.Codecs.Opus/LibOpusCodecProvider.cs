@@ -11,8 +11,9 @@ namespace HPD.Audio.Codecs.Opus;
 public sealed class LibOpusOptions
 {
     /// <summary>
-    /// Gets the explicit path to the libopus shared library. When null, the platform library
-    /// search is used with the usual names (<c>opus</c>, <c>libopus.so.0</c>, <c>libopus.0.dylib</c>).
+    /// Gets the explicit path to the libopus shared library. When null, the libopus bundled by
+    /// <c>HPD-Audio.Codecs.Opus.Native</c> is used if the application has it, and otherwise the
+    /// platform library search with the usual names (<c>opus</c>, <c>libopus.so.0</c>, <c>libopus.0.dylib</c>).
     /// </summary>
     public string? LibraryPath { get; init; }
 
@@ -31,8 +32,8 @@ public sealed class LibOpusOptions
 
 /// <summary>
 /// Creates Opus encoder and decoder providers backed by the native libopus library, loaded at
-/// runtime. No native binary is bundled; supply one through <see cref="LibOpusOptions.LibraryPath"/>
-/// or the platform library search.
+/// runtime: an explicit <see cref="LibOpusOptions.LibraryPath"/>, else the build bundled by
+/// <c>HPD-Audio.Codecs.Opus.Native</c>, else a system libopus.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -387,21 +388,10 @@ internal sealed unsafe class LibOpusNative : IDisposable
                 return false;
             }
         }
-        else
+        else if (!TryLoadBundled(out handle) && !TryLoadSystem(out handle))
         {
-            foreach (string name in new[] { "opus", "libopus.so.0", "libopus.0.dylib", "libopus.dylib", "opus.dll" })
-            {
-                if (NativeLibrary.TryLoad(name, out handle))
-                {
-                    break;
-                }
-            }
-
-            if (handle == IntPtr.Zero)
-            {
-                error = "libopus was not found by the platform library search.";
-                return false;
-            }
+            error = "libopus was not found: reference HPD-Audio.Codecs.Opus.Native, install libopus, or set LibOpusOptions.LibraryPath.";
+            return false;
         }
 
         try
@@ -415,6 +405,35 @@ internal sealed unsafe class LibOpusNative : IDisposable
             error = $"The loaded library is not libopus: {ex.Message}";
             return false;
         }
+    }
+
+    // The HPD-Audio.Codecs.Opus.Native build: in runtimes/<rid>/native under the application (a
+    // project reference copies it there), or wherever the application's own native probing puts a
+    // package's native assets (deps.json directories, or beside a Native AOT executable).
+    private static bool TryLoadBundled(out IntPtr handle)
+    {
+        string file = OperatingSystem.IsWindows() ? "opus.dll" : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "libopus.dylib" : "libopus.so";
+        string runtimes = Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeInformation.RuntimeIdentifier, "native", file);
+        if (File.Exists(runtimes) && NativeLibrary.TryLoad(runtimes, out handle))
+        {
+            return true;
+        }
+
+        return NativeLibrary.TryLoad("opus", typeof(LibOpusNative).Assembly, DllImportSearchPath.AssemblyDirectory, out handle);
+    }
+
+    private static bool TryLoadSystem(out IntPtr handle)
+    {
+        foreach (string name in new[] { "opus", "libopus.so.0", "libopus.0.dylib", "libopus.dylib", "opus.dll" })
+        {
+            if (NativeLibrary.TryLoad(name, out handle))
+            {
+                return true;
+            }
+        }
+
+        handle = IntPtr.Zero;
+        return false;
     }
 
     public string GetVersion() => Marshal.PtrToStringUTF8(getVersionString()) ?? "libopus";

@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    libopus built from the pinned upstream release, one shared library per RID under
+    runtimes/<rid>/native. Stage the libraries into obj/OpusPack with pack/prepare-libopus.cs
+    before building or packing; README.md has the command. Each platform stages its own RIDs
+    (macOS stages both macOS RIDs). Packing fails until every RID in OpusRequiredRuntimes is staged.
+  -->
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Codecs.Opus.Native</RootNamespace>
+    <AssemblyName>HPD.Audio.Codecs.Opus.Native</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Codecs.Opus.Native</PackageId>
+    <Description>libopus 1.5.2 built from the pinned upstream source for HPD-Audio.Codecs.Opus, one shared library per runtime identifier.</Description>
+    <PackageTags>hpd;audio;codec;opus;libopus;native;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- The package carries native assets only. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <OpusPackRoot>$(MSBuildProjectDirectory)/obj/OpusPack/</OpusPackRoot>
+    <OpusRequiredRuntimes>osx-arm64;osx-x64;linux-x64;linux-arm64;win-x64</OpusRequiredRuntimes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="pack/**/*.cs" />
+    <None Remove="pack/**" />
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <!-- Staged libraries: packed as runtimes/<rid>/native, and copied to the output of projects that
+       reference this one, where HPD-Audio.Codecs.Opus finds them. -->
+  <ItemGroup Condition="Exists('$(OpusPackRoot)runtimes')">
+    <None Include="$(OpusPackRoot)runtimes/**/*"
+          Pack="true"
+          PackagePath="runtimes/"
+          Link="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          Visible="false" />
+    <None Include="$(OpusPackRoot)libopus-manifest.json;$(OpusPackRoot)opus-COPYING.txt" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="ValidateOpusRuntimes" BeforeTargets="GenerateNuspec">
+    <ItemGroup>
+      <_OpusRequiredRuntime Include="$(OpusRequiredRuntimes)" />
+      <_OpusMissingRuntime Include="@(_OpusRequiredRuntime)" Condition="!Exists('$(OpusPackRoot)runtimes/%(Identity)/native')" />
+    </ItemGroup>
+    <Error Condition="'@(_OpusMissingRuntime)' != ''"
+           Text="libopus is not staged for: @(_OpusMissingRuntime). Run pack/prepare-libopus.cs on each platform into obj/OpusPack before packing HPD-Audio.Codecs.Opus.Native." />
+  </Target>
+
+</Project>

@@ -1,7 +1,7 @@
 // A manual interop harness: Chrome calls HPD through the TypeScript client and the ASP.NET Core
 // mapping, both built from the same signaling contract.
 // Build the client first: (cd typescript/hpd-realtime-media-client && npm install && npm run build)
-// Usage: dotnet run -- [--port 5199] [--libopus /path/to/libopus.dylib] [--address 10.0.0.29]
+// Usage: dotnet run -- [--port 5199] [--address 10.0.0.29] [--libopus /path/to/another/libopus]
 // Open http://localhost:<port>/; add ?srtp=gcm for AES-GCM only.
 
 using System.Buffers.Binary;
@@ -38,12 +38,14 @@ if (libOpusPath is not null && !LibOpusCodecProviderFactory.TryCreate(new LibOpu
     Console.WriteLine($"libopus unavailable ({opusError}); offering PCMU only.");
 }
 
+// The defaults bring Opus from the bundled libopus; --libopus swaps in another build.
 WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
 {
     AdvertisedAddress = address,
     RtcpInterval = TimeSpan.FromSeconds(2),
-    Codecs = opus is null ? [WebRtcAudioCodec.Pcmu()] : [WebRtcAudioCodec.Opus(new OpusCodecFactory(opus)), WebRtcAudioCodec.Pcmu()]
+    Codecs = opus is null ? WebRtcAudioCallDefaults.Codecs : [WebRtcAudioCodec.Opus(new OpusCodecFactory(opus)), WebRtcAudioCodec.Pcmu()]
 };
+string codec = opus?.Version ?? WebRtcAudioCallDefaults.OpusVersion ?? "PCMU";
 var probe = new Probe();
 Func<WebRtcAudioCall, Task> browserCall = call => { probe.Mode = "browser offers"; return probe.RunAsync(call); };
 await using var calls = new WebRtcAudioCallEndpoint(options, browserCall);
@@ -81,7 +83,7 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
 });
 app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
 
-Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {(opus is null ? "PCMU" : opus.Version)}, client {client})");
+Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})");
 await app.RunAsync();
 
 static string FindRepository()

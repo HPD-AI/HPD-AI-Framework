@@ -1005,14 +1005,14 @@ public sealed class WebRtcAudioMediaSessionTests
     }
 }
 
-/// <summary>Runs only when libopus is available through HPD_LIBOPUS_PATH or a standard location.</summary>
+/// <summary>Runs when libopus is available: HPD_LIBOPUS_PATH, else the bundled build, else a standard location.</summary>
 public sealed class OpusFactAttribute : FactAttribute
 {
     public OpusFactAttribute()
     {
         if (OpusLibrary.Path is null)
         {
-            Skip = "libopus not found; set HPD_LIBOPUS_PATH to a libopus shared library.";
+            Skip = "libopus not found: the bundled build is missing (run HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs) and HPD_LIBOPUS_PATH is not set.";
         }
     }
 }
@@ -1027,6 +1027,14 @@ internal static class OpusLibrary
         if (!string.IsNullOrEmpty(configured))
         {
             return File.Exists(configured) ? configured : null;
+        }
+
+        // The build HPD-Audio.Codecs.Opus.Native copies into this test's output.
+        string file = OperatingSystem.IsWindows() ? "opus.dll" : OperatingSystem.IsMacOS() ? "libopus.dylib" : "libopus.so";
+        string bundled = System.IO.Path.Combine(AppContext.BaseDirectory, "runtimes", System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, "native", file);
+        if (File.Exists(bundled))
+        {
+            return bundled;
         }
 
         return new[]

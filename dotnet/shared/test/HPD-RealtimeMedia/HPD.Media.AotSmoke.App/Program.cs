@@ -661,17 +661,18 @@ static void SmokeRtcpFeedback()
 
 static void SmokeLibOpus()
 {
-    // Runs only when a libopus build is supplied; no native library is bundled.
+    // The bundled build (HPD-Audio.Codecs.Opus.Native, through HPD-RealtimeMedia), unless
+    // HPD_LIBOPUS_PATH names another.
     string? path = Environment.GetEnvironmentVariable("HPD_LIBOPUS_PATH");
-    if (string.IsNullOrEmpty(path))
+    if (!LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = string.IsNullOrEmpty(path) ? null : path }, out LibOpusCodecProviderFactory? factory, out string? error))
     {
-        Console.WriteLine("libopus smoke skipped: HPD_LIBOPUS_PATH is not set.");
+        // A fresh clone has nothing staged until HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs runs.
+        Require(string.IsNullOrEmpty(path), $"libopus did not load from HPD_LIBOPUS_PATH: {error}");
+        Console.WriteLine($"libopus smoke skipped: {error}");
         return;
     }
 
-    Require(
-        LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = path }, out LibOpusCodecProviderFactory? factory, out string? error),
-        $"libopus did not load: {error}");
+    Console.WriteLine($"libopus smoke: {factory!.Version}");
     using (factory)
     {
         var format = new EncodedAudioFormat { Encoding = AudioEncoding.Opus, SampleRate = 48000, ChannelCount = 2, RtpClockRate = 48000 };

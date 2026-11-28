@@ -6,8 +6,8 @@ using HPD.Audio.Primitives;
 namespace HPD.Audio.Codecs.Opus.Tests;
 
 /// <summary>
-/// Runs only when a libopus build is available, from <c>HPD_LIBOPUS_PATH</c> or a standard install
-/// location. Without one the tests are reported as skipped, not passed.
+/// Runs when libopus is available: <c>HPD_LIBOPUS_PATH</c>, else the bundled build, else a standard
+/// install location. Without one the tests are reported as skipped, not passed.
 /// </summary>
 public sealed class LibOpusFactAttribute : FactAttribute
 {
@@ -15,7 +15,7 @@ public sealed class LibOpusFactAttribute : FactAttribute
     {
         if (LibOpusLocator.Path is null)
         {
-            Skip = "libopus not found; set HPD_LIBOPUS_PATH to a libopus shared library.";
+            Skip = "libopus not found: the bundled build is missing (run HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs) and HPD_LIBOPUS_PATH is not set.";
         }
     }
 }
@@ -30,6 +30,14 @@ internal static class LibOpusLocator
         if (!string.IsNullOrEmpty(configured))
         {
             return File.Exists(configured) ? configured : null;
+        }
+
+        // The build HPD-Audio.Codecs.Opus.Native copies into this test's output.
+        string file = OperatingSystem.IsWindows() ? "opus.dll" : OperatingSystem.IsMacOS() ? "libopus.dylib" : "libopus.so";
+        string bundled = System.IO.Path.Combine(AppContext.BaseDirectory, "runtimes", System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, "native", file);
+        if (File.Exists(bundled))
+        {
+            return bundled;
         }
 
         string[] candidates =
@@ -373,5 +381,38 @@ public sealed class LibOpusCodecProviderTests
         }
 
         public short[] LeftChannel() => LibOpusCodecProviderTests.LeftChannel(Frames.SelectMany(frame => frame.Data.ToArray()).ToArray());
+    }
+}
+
+/// <summary>Runs when this test's output has the HPD-Audio.Codecs.Opus.Native build for the current RID.</summary>
+public sealed class BundledLibOpusFactAttribute : FactAttribute
+{
+    public static readonly string BundledPath = System.IO.Path.Combine(
+        AppContext.BaseDirectory,
+        "runtimes",
+        System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,
+        "native",
+        OperatingSystem.IsWindows() ? "opus.dll" : OperatingSystem.IsMacOS() ? "libopus.dylib" : "libopus.so");
+
+    public BundledLibOpusFactAttribute()
+    {
+        if (!File.Exists(BundledPath))
+        {
+            Skip = "No bundled libopus for this RID; run HPD-Audio.Codecs.Opus.Native/pack/prepare-libopus.cs.";
+        }
+    }
+}
+
+/// <summary>The default load, with no path, finds the build HPD-Audio.Codecs.Opus.Native bundles.</summary>
+public sealed class BundledLibOpusTests
+{
+    [BundledLibOpusFact]
+    public void TryCreate_WithoutAPath_LoadsTheBundledLibopus()
+    {
+        Assert.True(LibOpusCodecProviderFactory.TryCreate(null, out LibOpusCodecProviderFactory? factory, out string? error), error);
+        using (factory)
+        {
+            Assert.Equal("libopus 1.5.2", factory!.Version);
+        }
     }
 }
