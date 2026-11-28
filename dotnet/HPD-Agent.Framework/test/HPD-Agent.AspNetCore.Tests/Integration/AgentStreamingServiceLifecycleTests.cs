@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using FluentAssertions;
 using HPD.Agent;
+using HPD.Agent.ClientTools;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
@@ -123,6 +124,41 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
         submitted.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await submitted.Content.ReadAsStringAsync()).Should().Contain("ThreadExecutionIdNotAllowed");
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_ClientToolResultForAnEndedOperationNamesNoExecution()
+    {
+        var sessionId = await CreateSessionAsync("sc6-session");
+
+        var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new ClientToolOperationOutcomeEvent
+        {
+            ClientOperationId = "ended",
+            State = ClientToolOperationOutcomeState.Completed
+        }));
+
+        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        submission!.Disposition.Should().Be("no_active_execution");
+    }
+
+    [Fact]
+    public async Task SubmitInputAsync_ControlOnAMissingThreadIsNotFound()
+    {
+        var sessionId = await CreateSessionAsync("sc7-session");
+
+        var submitted = await _client.PostAsync(
+            $"/sessions/{sessionId}/threads/missing/inputs",
+            new StringContent(
+                InputCodec.Serialize(new ClientToolOperationOutcomeEvent
+                {
+                    ClientOperationId = "x",
+                    State = ClientToolOperationOutcomeState.Completed
+                }),
+                Encoding.UTF8,
+                "application/json"));
+
+        submitted.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

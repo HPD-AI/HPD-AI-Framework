@@ -378,14 +378,12 @@ internal sealed class ClientToolOperationOutcomeInputHandler :
         AgentInputHandlingContext context,
         CancellationToken cancellationToken)
     {
-        if (!context.TryResolveClientToolOperation(input))
-        {
-            throw new InvalidOperationException(
-                $"No client tool background operation '{input.ClientOperationId}' is active.");
-        }
-
+        // A result for an operation that already ended, or never existed, changes nothing.
+        var disposition = context.TryResolveClientToolOperation(input)
+            ? AgentInputDisposition.Accepted
+            : AgentInputDisposition.NoActiveExecution;
         return ValueTask.FromResult<AgentInputResult>(
-            new AgentInputResult.Control(AgentInputDisposition.Accepted, input.ThreadExecutionId));
+            new AgentInputResult.Control(disposition, input.ThreadExecutionId));
     }
 }
 

@@ -154,22 +154,40 @@ public class AgentInputDispatchTests
     {
         var middleware = new RecordingAfterInputMiddleware();
         var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([middleware]));
-        var input = new ClientToolOperationOutcomeEvent
-        {
-            ClientOperationId = "missing-operation",
-            State = ClientToolOperationOutcomeState.Completed
-        };
+        var input = new UserMessagesInputEvent { Messages = [new ChatMessage(ChatRole.User, "fail")] };
+        var context = CreateContext(runMessages: _ =>
+            throw new InvalidOperationException("handler-failure"));
 
         var act = () => dispatcher.DispatchAsync(
             input,
             AgentInputDispatcher.GetBuiltInRegistration(input.GetType()),
-            CreateContext(),
+            context,
             CancellationToken.None).AsTask();
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*missing-operation*");
+            .WithMessage("handler-failure");
         middleware.Error.Should().BeOfType<InvalidOperationException>();
         middleware.AfterSeen.Should().BeSameAs(input);
+    }
+
+    [Fact]
+    public async Task DispatchAsync_ClientToolOutcomeForAnEndedOperation_ReportsNoActiveExecution()
+    {
+        var dispatcher = new AgentInputDispatcher(new AgentMiddlewarePipeline([]));
+        var input = new ClientToolOperationOutcomeEvent
+        {
+            ClientOperationId = "ended-operation",
+            State = ClientToolOperationOutcomeState.Completed
+        };
+
+        var result = await dispatcher.DispatchAsync(
+            input,
+            AgentInputDispatcher.GetBuiltInRegistration(input.GetType()),
+            CreateContext(),
+            CancellationToken.None);
+
+        result.Should().BeOfType<AgentInputResult.Control>()
+            .Which.Disposition.Should().Be(AgentInputDisposition.NoActiveExecution);
     }
 
     [Fact]

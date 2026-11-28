@@ -215,7 +215,7 @@ class ThreadControllerImpl implements ThreadController {
     this.throwIfDisposed();
     options.signal?.throwIfAborted();
     const state = await this.client.api.agentRuntime.getAgentThreadRuntimeState(this.scope);
-    if (!state.activeExecution) return { disposition: 'no_active_execution', activeExecution: null };
+    if (!state.activeExecution) return { disposition: 'no_active_execution' };
     const result = await this.client.api.executions.cancelThreadExecution({
       ...this.scope,
       threadExecutionId: state.activeExecution.threadExecutionId,
@@ -223,7 +223,6 @@ class ThreadControllerImpl implements ThreadController {
     return {
       disposition: result.cancellationApplied ? 'accepted' : 'no_active_execution',
       threadExecutionId: result.threadExecutionId,
-      activeExecution: null,
     };
   }
 

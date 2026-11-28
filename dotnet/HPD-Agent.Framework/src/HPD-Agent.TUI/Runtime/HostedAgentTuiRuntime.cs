@@ -857,17 +857,10 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             startedAtElement.TryGetDateTimeOffset(out var parsedStartedAt)
                 ? parsedStartedAt
                 : DateTimeOffset.UtcNow;
-        AgentTuiThreadExecution? activeExecution = null;
-        if (document.RootElement.TryGetProperty("activeExecution", out var activeElement) &&
-            activeElement.ValueKind == JsonValueKind.Object)
-        {
-            activeExecution = ParseThreadExecution(activeElement);
-        }
-        else if (disposition == AgentInputDisposition.Started && threadExecutionId is not null)
-        {
-            activeExecution = new AgentTuiThreadExecution(
-                threadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", startedAt);
-        }
+        var activeExecution = disposition == AgentInputDisposition.Started && threadExecutionId is not null
+            ? new AgentTuiThreadExecution(
+                threadExecutionId, scope.AgentId, scope.SessionId, scope.ThreadId, "active", startedAt)
+            : null;
 
         return new AgentTuiSubmitResult(disposition, threadExecutionId, activeExecution);
     }

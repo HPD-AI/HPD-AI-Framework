@@ -60,39 +60,35 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (!_inputComposition.IsPublic(input.GetType()))
             return AgentServiceResult<InputSubmissionDto>.Validation("InternalInput", "This input is reserved for the internal runtime.");
 
-        var routingClass = AgentInputEvent.GetRoutingClass(input.GetType());
-        if (routingClass == AgentInputRoutingClass.ActiveControl)
-            return await SubmitActiveControlAsync(sessionId, threadId, input, cancellationToken)
-                .ConfigureAwait(false);
-        if (routingClass == AgentInputRoutingClass.SessionControl)
-            return await SubmitSessionControlAsync(sessionId, threadId, input, cancellationToken)
-                .ConfigureAwait(false);
+        // Inside the runtime a user message with an execution id resumes reserved work; callers
+        // outside it never name one.
+        if (input is UserMessagesInputEvent { ThreadExecutionId: not null })
+            return AgentServiceResult<InputSubmissionDto>.Validation(
+                "ThreadExecutionIdNotAllowed",
+                "A user message names no execution; it joins the running turn or starts one.");
 
         var route = await ValidateExecutionRouteAsync(input.AgentId, sessionId, threadId, cancellationToken)
             .ConfigureAwait(false);
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
-        if (input is UserMessagesInputEvent { ThreadExecutionId: not null })
-            return AgentServiceResult<InputSubmissionDto>.Validation(
-                "ThreadExecutionIdNotAllowed",
-                "A user message names no execution; it joins the running turn or starts one.");
-
-        // The run outlives the request. A user message joins the running turn or starts the next
-        // one; other work on a busy thread is a conflict, not a wait.
+        // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins
+        // the running turn or starts the next one, and other work on a busy thread is a conflict.
+        // Control input completes within the request.
+        var work = AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.Work;
         var message = input is UserMessagesInputEvent;
         var run = _host.Agent.RunAsync(
             ApplyRouteScope(input, sessionId, threadId),
-            message ? null : new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
-            CancellationToken.None);
-        _ = ObserveExecutionAsync(run);
+            work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject } : null,
+            work ? CancellationToken.None : cancellationToken);
+        if (work)
+            _ = ObserveExecutionAsync(run);
+
         var start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (message && start is AgentRunStart.NoExecution &&
-            await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false) is AgentInputResult.Steered steered)
-        {
-            return AgentServiceResult<InputSubmissionDto>.Success(
-                new InputSubmissionDto("steered", steered.ThreadExecutionId));
-        }
+        var result = start is AgentRunStart.NoExecution
+            ? await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+
         return start switch
         {
             AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
@@ -100,59 +96,14 @@ public sealed class AgentStreamingService : IAgentStreamingService
             AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
                 $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
-            _ => throw new InvalidOperationException($"Work input '{input.GetType().Name}' started no execution.")
+            _ => AgentServiceResult<InputSubmissionDto>.Success(result switch
+            {
+                AgentInputResult.Steered steered => new InputSubmissionDto("steered", steered.ThreadExecutionId),
+                AgentInputResult.Control control => new InputSubmissionDto(
+                    ToWireDisposition(control.Disposition), control.ThreadExecutionId ?? input.ThreadExecutionId),
+                _ => new InputSubmissionDto("completed", input.ThreadExecutionId, Result: result)
+            })
         };
-    }
-
-    private async Task<AgentServiceResult<InputSubmissionDto>> SubmitActiveControlAsync(
-        string sessionId,
-        string threadId,
-        AgentInputEvent input,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(input.ThreadExecutionId))
-        {
-            return AgentServiceResult<InputSubmissionDto>.Validation(
-                "ThreadExecutionIdRequired",
-                "Active-control input requires ThreadExecutionId.");
-        }
-
-        // The runtime sends control input to the agent running the named execution.
-        var result = await _host.Agent.RunAsync(
-                ApplyRouteScope(input, sessionId, threadId), cancellationToken)
-            .ConfigureAwait(false);
-        var (disposition, executionId) = result switch
-        {
-            AgentInputResult.Control control => (control.Disposition, control.ThreadExecutionId),
-            AgentInputResult.Steered steered => (AgentInputDisposition.Accepted, steered.ThreadExecutionId),
-            AgentInputResult.Completed completed => (AgentInputDisposition.Completed, completed.ThreadExecutionId),
-            _ => throw new InvalidOperationException($"Unsupported input result '{result.GetType().Name}'.")
-        };
-        var active = await _host.Agent.Executions
-            .GetActiveAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
-        return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
-            ToWireDisposition(disposition),
-            executionId ?? input.ThreadExecutionId,
-            ActiveExecution: ToExecutionDto(active, sessionId, threadId)));
-    }
-
-    private async Task<AgentServiceResult<InputSubmissionDto>> SubmitSessionControlAsync(
-        string sessionId,
-        string threadId,
-        AgentInputEvent input,
-        CancellationToken cancellationToken)
-    {
-        var route = await ValidateExecutionRouteAsync(input.AgentId, sessionId, threadId, cancellationToken)
-            .ConfigureAwait(false);
-        if (route.Status != AgentServiceStatus.Success)
-            return new AgentServiceResult<InputSubmissionDto>(
-                route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
-
-        var scoped = ApplyRouteScope(input, sessionId, threadId);
-        var result = await _host.Agent.RunAsync(scoped, cancellationToken).ConfigureAwait(false);
-        return AgentServiceResult<InputSubmissionDto>.Success(new InputSubmissionDto(
-            "completed",
-            Result: result));
     }
 
     private async Task ObserveExecutionAsync(AgentRun run)

@@ -20974,47 +20974,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   disposition: string;
   threadExecutionId?: string | null;
   startedAt?: string | null;
-  activeExecution?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution | null;
   result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecution {
-  threadExecutionId: string;
-  agentId: string;
-  sessionId: string;
-  threadId: string;
-  status: string;
-  startedAt: string;
-  finishedAt: string | null;
-  error: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError | null;
-  operations: Array<InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem>;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionError {
-  type: string | null;
-  message: string | null;
-}
-
-export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem {
-  operationId: string;
-  providerOperationId: string | null;
-  name: string;
-  sourceKind: string;
-  providerStatus: string;
-  observationStatus: string;
-  controlKind: string;
-  controlCapabilities: string;
-  controlHandleId: string | null;
-  version: number;
-  registeredAt: string;
-  startedAt: string | null;
-  updatedAt: string;
-  finishedAt: string | null;
-  completionSummary: string | null;
-  artifactReferences: Array<string> | null;
-  failureCode: string | null;
-  failureMessage: string | null;
-  metadata: Record<string, string> | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0 {
