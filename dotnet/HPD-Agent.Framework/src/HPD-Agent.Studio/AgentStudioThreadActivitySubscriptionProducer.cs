@@ -58,7 +58,7 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
         if (head is null) yield break;
         long lastSequence = head.ThreadSequenceNumber;
-        yield return Result(head.Generation, lastSequence, threadId);
+        yield return Result(lastSequence, threadId);
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -74,7 +74,7 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
                     new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
                 if (current is null) yield break;
                 lastSequence = item.ThreadSequenceNumber;
-                yield return Result(current.Generation, lastSequence, threadId);
+                yield return Result(lastSequence, threadId);
             }
 
             if (!await lease.LiveEvents.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
@@ -129,13 +129,12 @@ internal sealed class AgentStudioThreadActivitySubscriptionProducer(IServiceProv
         }
     }
 
-    private static StudioCanonicalJson Result(long generation, long sequenceNumber, string threadId)
+    private static StudioCanonicalJson Result(long sequenceNumber, string threadId)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("generation", generation);
             writer.WriteString("kind", "invalidation");
             writer.WriteNumber("sequenceNumber", sequenceNumber);
             writer.WriteString("threadId", threadId);

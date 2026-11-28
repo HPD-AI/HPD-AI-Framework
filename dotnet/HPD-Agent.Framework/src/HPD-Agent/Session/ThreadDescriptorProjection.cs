@@ -7,7 +7,6 @@ internal static class ThreadDescriptorProjection
         ThreadDescriptor? current,
         ISet<string> messageIds,
         AgentEvent evt,
-        long generation,
         long head)
     {
         var createdAt = current?.CreatedAt ?? evt.Timestamp;
@@ -79,7 +78,6 @@ internal static class ThreadDescriptorProjection
             visibility,
             createdAt,
             evt.Timestamp,
-            generation,
             head,
             messageIds.Count,
             fork,

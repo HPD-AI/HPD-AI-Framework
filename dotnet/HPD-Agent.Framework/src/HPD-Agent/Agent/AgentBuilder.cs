@@ -5265,8 +5265,7 @@ public static class AgentBuilderMemoryExtensions
     ///         {
     ///             Point = new CompactAtCurrentHead(),
     ///             Preservation = new PreservePreviousTurns(5),
-    ///             Strategy = new SummarizingCompaction(),
-    ///             CommitMode = CompactionCommitMode.Soft
+    ///             Strategy = new SummarizingCompaction()
     ///         }
     ///     });
     /// </code>

@@ -39,7 +39,7 @@ class ThreadControllerImpl implements ThreadController {
   private _connected = false;
   private _loading = false;
   private _error: string | null = null;
-  private appliedCursor: ThreadJournalCursor = { generation: 1, sequenceNumber: 0 };
+  private appliedCursor: ThreadJournalCursor = { sequenceNumber: 0 };
   private optimisticInputIndex = 0;
   private readonly runAgentId: string | undefined;
 
@@ -89,10 +89,7 @@ class ThreadControllerImpl implements ThreadController {
         client: this.client,
         ...this.scope,
       }, options);
-      this.appliedCursor = {
-        generation: snapshot.observedCursor.generation,
-        sequenceNumber: 0,
-      };
+      this.appliedCursor = { sequenceNumber: 0 };
       this.projection.rehydrate(snapshot);
     } catch (error) {
       this._error = error instanceof Error ? error.message : String(error);
@@ -110,14 +107,14 @@ class ThreadControllerImpl implements ThreadController {
       const { sessionId, threadId } = this.scope;
       const thread = await (await this.client.sessions.get(sessionId)).threads.get(threadId);
       const observation = await thread.observe({
-        after: { generation: this.appliedCursor.generation, sequence: this.appliedCursor.sequenceNumber },
+        after: { sequence: this.appliedCursor.sequenceNumber },
         signal: options.signal,
         onEvent: ({ event, phase, route, cursor }) =>
           this.handleEvent(event, {
             phase,
             route,
             cursor: cursor
-              ? { generation: cursor.generation, sequenceNumber: cursor.sequence }
+              ? { sequenceNumber: cursor.sequence }
               : undefined,
           }),
         onUnknownEvent: ({ event, phase, route, cursor }) =>
@@ -125,14 +122,9 @@ class ThreadControllerImpl implements ThreadController {
             phase,
             route,
             cursor: cursor
-              ? { generation: cursor.generation, sequenceNumber: cursor.sequence }
+              ? { sequenceNumber: cursor.sequence }
               : undefined,
           }),
-        onRebase: async ({ generation }) => {
-          const snapshot = await loadThreadSnapshot({ client: this.client, ...this.scope });
-          this.projection.rehydrate(snapshot);
-          this.appliedCursor = { generation, sequenceNumber: 0 };
-        },
       });
       this.observation = observation;
       this._connected = true;
@@ -332,10 +324,7 @@ class ThreadControllerImpl implements ThreadController {
     }
     this.projection.project(event, context);
     if (event.threadSequenceNumber && event.threadSequenceNumber > this.appliedCursor.sequenceNumber) {
-      this.appliedCursor = {
-        generation: this.appliedCursor.generation,
-        sequenceNumber: event.threadSequenceNumber,
-      };
+      this.appliedCursor = { sequenceNumber: event.threadSequenceNumber };
     }
   }
 

@@ -283,8 +283,7 @@ public class DtoSerializationTests
             {
                 Point = new CompactAtCurrentHead(),
                 Preservation = new PreservePreviousTurns(3),
-                Strategy = new RemovalCompaction(),
-                CommitMode = CompactionCommitMode.Hard
+                Strategy = new RemovalCompaction()
             }));
 
         // Act
@@ -376,8 +375,7 @@ public class DtoSerializationTests
                 {
                     Point = new CompactAtCurrentHead(),
                     Preservation = new PreservePreviousTurns(2),
-                    Strategy = new RemovalCompaction(),
-                    CommitMode = CompactionCommitMode.Soft
+                    Strategy = new RemovalCompaction()
                 }
             }
         };

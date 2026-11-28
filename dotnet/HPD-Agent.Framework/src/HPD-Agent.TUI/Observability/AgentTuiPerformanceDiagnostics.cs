@@ -105,7 +105,7 @@ public sealed record AgentTuiEventBatchApplied(
     TimeSpan Duration) : AgentTuiPerformanceEvent
 {
     public override string FormatSummary()
-        => $"event batch {DeliveryMode} {Duration.TotalMilliseconds:0.###}ms events={EventCount} cursor={FirstCursor.Generation}:{FirstCursor.SequenceNumber}-{LastCursor.Generation}:{LastCursor.SequenceNumber}";
+        => $"event batch {DeliveryMode} {Duration.TotalMilliseconds:0.###}ms events={EventCount} cursor={FirstCursor.SequenceNumber}-{LastCursor.SequenceNumber}";
 }
 
 [EventType("MARKDOWN_PROJECTION_MEASURED")]

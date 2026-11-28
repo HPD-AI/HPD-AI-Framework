@@ -225,7 +225,7 @@ public class SseStreamingTests : IClassFixture<TestWebApplicationFactory>
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            $"/sessions/{sessionId}/threads/main/events?after=1:0");
+            $"/sessions/{sessionId}/threads/main/events?after=0");
         request.Headers.Accept.ParseAdd("text/event-stream");
         using var response = await _client.SendAsync(
             request,

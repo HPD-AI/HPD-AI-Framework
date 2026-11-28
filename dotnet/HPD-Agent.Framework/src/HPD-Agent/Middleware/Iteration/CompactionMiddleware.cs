@@ -30,11 +30,6 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             context.Messages,
             context.Base.ThreadEvents,
             chatLease?.Client,
-            context.Session?.Store is { } compactionStore
-                ? CompositeThreadJournalRebaseSeedProvider.Create(
-                    compactionStore,
-                    context.Services?.GetService<IThreadJournalRebaseSeedProvider>())
-                : context.Services?.GetService<IThreadJournalRebaseSeedProvider>(),
             CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
         var result = await Engine.ExecuteAsync(
@@ -84,7 +79,6 @@ public sealed class CompactionMiddleware : IAgentMiddleware
             context.TargetThread.Messages,
             Publisher: null,
             SummarizerClient: chatLease?.Client,
-            RebaseSeedProvider: null,
             SummarizerOptions: CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
         var prepared = await Engine.PrepareAsync(engineContext, specification, cancellationToken)

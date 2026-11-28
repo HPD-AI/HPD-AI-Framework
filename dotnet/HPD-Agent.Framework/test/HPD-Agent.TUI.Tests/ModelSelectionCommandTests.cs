@@ -1184,7 +1184,7 @@ public sealed class ModelSelectionCommandTests
         public Task<AgentTuiThreadState> GetThreadStateAsync(
             AgentTuiRuntimeScope scope,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start(1), null, []));
+            => Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start, null, []));
 
         private static AgentTuiSubmitResult Submitted(AgentTuiRuntimeScope scope) => new(
             AgentInputDisposition.Queued,

@@ -276,8 +276,7 @@ internal static class ThreadProjector
         List<string> messageOrder,
         ThreadProjectionPurpose purpose)
     {
-        if (data.CommitMode == CompactionCommitMode.Hard ||
-            purpose is ThreadProjectionPurpose.ThreadHistory or
+        if (purpose is ThreadProjectionPurpose.ThreadHistory or
                 ThreadProjectionPurpose.ForkConstruction or
                 ThreadProjectionPurpose.CompleteSemanticExport)
             return;
@@ -291,9 +290,11 @@ internal static class ThreadProjector
         if (removedIds.Count == 0)
             return;
 
+        // A checkpoint whose messages are absent was written with its result, as in a fork target
+        // built from compacted history; there is nothing left to replace.
         var insertIndex = messageOrder.FindIndex(removedIds.Contains);
         if (insertIndex < 0)
-            insertIndex = messageOrder.Count;
+            return;
 
         messageOrder.RemoveAll(removedIds.Contains);
         foreach (var messageId in removedIds)

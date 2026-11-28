@@ -58,13 +58,6 @@ public sealed partial record HpdBaseThreadRecord
     public required string ThreadId { get; init; }
 
     [BaseField(
-        "thread.generation",
-        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
-        Presence = BaseFieldPresence.Required,
-        Nullability = BaseFieldNullability.NonNullable)]
-    public required long Generation { get; init; }
-
-    [BaseField(
         "thread.head",
         Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
         Presence = BaseFieldPresence.Required,
@@ -109,13 +102,6 @@ public sealed partial record HpdBaseThreadEventBlock
         MinimumUtf8Bytes = 1,
         MaximumUtf8Bytes = 1024)]
     public required string ThreadId { get; init; }
-
-    [BaseField(
-        "event.generation",
-        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
-        Presence = BaseFieldPresence.Required,
-        Nullability = BaseFieldNullability.NonNullable)]
-    public required long Generation { get; init; }
 
     [BaseField(
         "event.first-sequence",
@@ -166,13 +152,6 @@ public sealed partial record HpdBaseThreadEventIdentity
         MinimumUtf8Bytes = 1,
         MaximumUtf8Bytes = 1024)]
     public required string ThreadId { get; init; }
-
-    [BaseField(
-        "event-identity.generation",
-        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
-        Presence = BaseFieldPresence.Required,
-        Nullability = BaseFieldNullability.NonNullable)]
-    public required long Generation { get; init; }
 
     [BaseField(
         "event-identity.event-id",

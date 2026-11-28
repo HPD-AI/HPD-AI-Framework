@@ -2,11 +2,11 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:1169698b41ca63632ccdb88f80de09351e2e284dfe6205f14005136e002f5bab`
+- OpenAPI SHA-256: `sha256:41ebf2da3b131a08956891e57a640ac658d86c5c446e1add54b16fb4b038d0e1`
 - Input digest: `sha256:41292e02a0614679d4b691af31788fa0cd61b4cbe44cd4aaeaaefa9d9a113d16`
-- IR SHA-256: `sha256:a1f3375a55451506eea0015daca7097e724d20c8d02cebbda63ad5dcaff4ec44`
-- Operations: 75
-- Models: 3544
+- IR SHA-256: `sha256:fc8c0c9cba6315cad288ceca99fe82ed1327cc6540be606bf501b1672e5a86e0`
+- Operations: 74
+- Models: 2188
 - Events: 144
 - Public inputs: 7
 - Supported capabilities: agents, audio, collapsing, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
@@ -46,5 +46,4 @@ argument. Client-wide and per-call abort signals compose, and request
 timeouts cover JSON, multipart, binary, and SSE transport operations.
 
 Observation resolves when the stream opens. Await `observation.done`
-for terminal stream or handler errors. Supply `onRebase` to reset your
-projection before replaying a replacement journal.
+for terminal stream or handler errors.

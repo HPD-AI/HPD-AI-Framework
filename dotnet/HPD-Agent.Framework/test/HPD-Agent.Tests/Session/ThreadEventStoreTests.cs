@@ -319,7 +319,7 @@ public class ThreadEventStoreTests : AgentTestBase
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
             new ThreadKey(session.Id, thread.Id),
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(1), MaxBatchEventCount: 2)))
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, MaxBatchEventCount: 2)))
         {
             events.AddRange(batch.Events);
             break;

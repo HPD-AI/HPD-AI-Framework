@@ -18,18 +18,16 @@ async function loadThreadEvents(
   const thread = await session.threads.get(threadId);
   const events: AgentEvent[] = [];
   let settle!: () => void;
-  let fail!: (error: unknown) => void;
-  const reachedHead = new Promise<void>((resolve, reject) => {
+  const reachedHead = new Promise<void>(resolve => {
     settle = resolve;
-    fail = reject;
   });
 
   const accept = (
     event: AgentEvent,
-    cursor?: Readonly<{ generation: number; sequence: number }>,
+    cursor?: Readonly<{ sequence: number }>,
   ) => {
     events.push(event);
-    const reached = cursor?.generation === observedCursor.generation
+    const reached = cursor !== undefined
       ? cursor.sequence >= observedCursor.sequenceNumber
       : typeof event.threadSequenceNumber === 'number'
         && event.threadSequenceNumber >= observedCursor.sequenceNumber;
@@ -37,15 +35,9 @@ async function loadThreadEvents(
   };
 
   const observation = await thread.observe({
-    after: {
-      generation: observedCursor.generation,
-      sequence: 0,
-    },
+    after: { sequence: 0 },
     onEvent: delivery => accept(delivery.event, delivery.cursor),
     onUnknownEvent: delivery => accept(delivery.event as AgentEvent, delivery.cursor),
-    onRebase: cursor => fail(new Error(
-      `Thread journal generation changed from ${observedCursor.generation} to ${cursor.generation}`,
-    )),
   });
 
   try {
@@ -79,7 +71,6 @@ export async function loadThreadSnapshot(
     executionsPromise,
   ]);
   const observedCursor: ThreadJournalCursor = {
-    generation: state.observedCursor.generation ?? 1,
     sequenceNumber: state.observedCursor.sequenceNumber ?? 0,
   };
   const events = await loadThreadEvents(options, observedCursor);

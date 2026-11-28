@@ -388,7 +388,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         return new AgentTuiThreadForkInfo(
             result.OperationId,
             ToThreadInfo(thread, sessionId),
-            result.SourceBoundary.Generation,
             result.SourceBoundary.SequenceNumber,
             result.SubAgentPolicy,
             result.Status,
@@ -726,7 +725,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             });
             await foreach (var evt in signals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor, 0);
+                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor);
             }
 
             yield break;
@@ -757,8 +756,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 .ToArray();
             if (catchUp.Length > 0)
             {
-                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor, batch.Generation);
-                cursor = new ThreadJournalCursor(batch.Generation, catchUp[^1].ThreadSequenceNumber);
+                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
+                cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
             }
 
             var live = batch.Events
@@ -766,8 +765,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 .ToArray();
             if (live.Length > 0)
             {
-                yield return CreateDeliveryBatch(live, AgentTuiEventDeliveryMode.Live, initialObservedCursor, batch.Generation);
-                cursor = new ThreadJournalCursor(batch.Generation, live[^1].ThreadSequenceNumber);
+                yield return CreateDeliveryBatch(live, AgentTuiEventDeliveryMode.Live, initialObservedCursor);
+                cursor = new ThreadJournalCursor(live[^1].ThreadSequenceNumber);
             }
         }
 
@@ -780,20 +779,13 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 var liveHead = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
                 if (liveHead is null)
                     yield break;
-                if (liveHead.Generation != head.Generation)
-                {
-                    throw new ThreadJournalReplacedException(
-                        thread,
-                        new ThreadJournalCursor(head.Generation, cursor.SequenceNumber),
-                        ThreadJournalCursor.Start(liveHead.Generation));
-                }
             }
             if (evt.ThreadSequenceNumber > 0 && selectedThread &&
                 evt.ThreadSequenceNumber <= head.ThreadSequenceNumber)
                 continue;
 
             var first = evt.ThreadSequenceNumber > 0 && selectedThread
-                ? new ThreadJournalCursor(head.Generation, evt.ThreadSequenceNumber)
+                ? new ThreadJournalCursor(evt.ThreadSequenceNumber)
                 : cursor;
             yield return new AgentTuiEventBatch(
                 [evt],
@@ -1115,12 +1107,11 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     private static AgentTuiEventBatch CreateDeliveryBatch(
         IReadOnlyList<AgentEvent> events,
         AgentTuiEventDeliveryMode deliveryMode,
-        ThreadJournalCursor initialObservedCursor,
-        long generation) =>
+        ThreadJournalCursor initialObservedCursor) =>
         new(
             events,
             deliveryMode,
             initialObservedCursor,
-            new ThreadJournalCursor(generation, events[0].ThreadSequenceNumber),
-            new ThreadJournalCursor(generation, events[^1].ThreadSequenceNumber));
+            new ThreadJournalCursor(events[0].ThreadSequenceNumber),
+            new ThreadJournalCursor(events[^1].ThreadSequenceNumber));
 }

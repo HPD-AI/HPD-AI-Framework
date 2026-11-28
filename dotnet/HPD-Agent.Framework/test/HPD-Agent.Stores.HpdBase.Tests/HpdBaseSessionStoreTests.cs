@@ -59,7 +59,7 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     [Fact]
-    public async Task SessionStore_AppendsReadsReplacesAndSurvivesRestart()
+    public async Task SessionStore_AppendsReadsAndSurvivesRestart()
     {
         string database = TemporaryDatabase();
         ThreadKey thread = new("session-durable", "main");
@@ -73,21 +73,21 @@ public sealed class HpdBaseSessionStoreTests
                 ThreadEventAppendResult firstAppend = await store.AppendThreadEventsAsync(
                     thread,
                     [Created(thread)]);
-                firstAppend.CurrentCursor.Should().Be(new ThreadJournalCursor(1, 1));
+                firstAppend.CurrentCursor.Should().Be(new ThreadJournalCursor(1));
                 (await store.GetThreadEventHeadAsync(thread))
-                    .Should().BeEquivalentTo(new ThreadEventHead(1, 1, firstAppend.CommittedEvents[0].Timestamp));
+                    .Should().BeEquivalentTo(new ThreadEventHead(1, firstAppend.CommittedEvents[0].Timestamp));
 
                 await Assert.ThrowsAsync<ThreadAppendConflictException>(async () =>
                     await store.AppendThreadEventsAsync(
                         thread,
                         [Started(thread, "message-1")],
-                        new ThreadAppendCondition(ThreadJournalCursor.Start(1))));
+                        new ThreadAppendCondition(ThreadJournalCursor.Start)));
 
                 ThreadEventAppendResult secondAppend = await store.AppendThreadEventsAsync(
                     thread,
                     [Started(thread, "message-1")],
                     new ThreadAppendCondition(firstAppend.CurrentCursor));
-                secondAppend.CurrentCursor.Should().Be(new ThreadJournalCursor(1, 2));
+                secondAppend.CurrentCursor.Should().Be(new ThreadJournalCursor(2));
                 (await store.GetThreadAsync(thread))!.MessageCount.Should().Be(1);
             }
 
@@ -96,26 +96,9 @@ public sealed class HpdBaseSessionStoreTests
             var events = await ReadAllAsync(
                 restartedStore.ReadThreadEventsAsync(
                     thread,
-                    new ThreadEventReadRequest(ThreadJournalCursor.Start(1))));
+                    new ThreadEventReadRequest(ThreadJournalCursor.Start)));
             events.Select(static value => value.ThreadSequenceNumber)
                 .Should().Equal(1, 2);
-
-            ThreadEventHead head = (await restartedStore.GetThreadEventHeadAsync(thread))!;
-            ThreadJournalReplaceResult replacement =
-                await restartedStore.ReplaceThreadEventsAsync(
-                    thread,
-                    [Created(thread), Started(thread, "replacement-message")],
-                    head.Cursor);
-            replacement.PreviousCursor.Should().Be(new ThreadJournalCursor(1, 2));
-            replacement.CurrentCursor.Should().Be(new ThreadJournalCursor(2, 2));
-
-            events = await ReadAllAsync(
-                restartedStore.ReadThreadEventsAsync(
-                    thread,
-                    new ThreadEventReadRequest(ThreadJournalCursor.Start(2))));
-            events.Should().HaveCount(2);
-            events[1].Should().BeOfType<TextMessageStartEvent>()
-                .Which.MessageId.Should().Be("replacement-message");
         }
         finally
         {

@@ -197,7 +197,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         {
             if (string.IsNullOrWhiteSpace(line))
                 continue;
-            events.Add(DeserializeDurableEvent(line, thread, ReadJournalGeneration(thread), 0));
+            events.Add(DeserializeDurableEvent(line, thread, 0));
         }
         return events;
     }
@@ -376,23 +376,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         return GetRuntime(thread).AppendAsync(proposed, condition, cancellationToken);
     }
 
-    public ValueTask<ThreadJournalReplaceResult> ReplaceThreadEventsAsync(
-        ThreadKey thread,
-        IReadOnlyList<AgentEvent> events,
-        ThreadJournalCursor expectedCursor,
-        CancellationToken cancellationToken = default)
-    {
-        ValidateThreadKey(thread);
-        ArgumentNullException.ThrowIfNull(events);
-        if (events.Count == 0)
-            throw new ArgumentException("A replacement journal cannot be empty.", nameof(events));
-        if (!ThreadExists(thread))
-            throw new InvalidOperationException($"Thread '{thread.ThreadId}' does not exist.");
-        var proposed = events.Select(evt => ThreadEventValidation.PrepareForAppend(
-            thread.SessionId, thread.ThreadId, evt)).ToArray();
-        return GetRuntime(thread).ReplaceAsync(proposed, expectedCursor, cancellationToken);
-    }
-
     public async ValueTask<ThreadDescriptor?> GetThreadAsync(ThreadKey thread, CancellationToken cancellationToken = default)
     {
         ValidateThreadKey(thread);
@@ -476,21 +459,21 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             if (segment.LastSequence <= request.After.SequenceNumber || segment.FirstSequence > boundary.Through)
                 continue;
 
-            await foreach (var evt in ReadSegmentEventsAsync(thread, boundary.Generation, segment, cancellationToken).ConfigureAwait(false))
+            await foreach (var evt in ReadSegmentEventsAsync(thread, segment, cancellationToken).ConfigureAwait(false))
             {
                 if (evt.ThreadSequenceNumber <= request.After.SequenceNumber || evt.ThreadSequenceNumber > boundary.Through)
                     continue;
                 pending.Add(evt);
                 if (pending.Count == request.MaxBatchEventCount)
                 {
-                    yield return ToBatch(boundary.Generation, pending);
+                    yield return ToBatch(pending);
                     pending = new List<AgentEvent>(request.MaxBatchEventCount);
                 }
             }
         }
 
         if (pending.Count > 0)
-            yield return ToBatch(boundary.Generation, pending);
+            yield return ToBatch(pending);
     }
 
     public async IAsyncEnumerable<ThreadEventBatch> ObserveThreadEventsAsync(
@@ -501,7 +484,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     {
         ValidateThreadKey(thread);
         ArgumentNullException.ThrowIfNull(options);
-        if (after.Generation <= 0 || after.SequenceNumber < 0)
+        if (after.SequenceNumber < 0)
             throw new ArgumentOutOfRangeException(nameof(after));
         if (options.MaxBatchEventCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(options));
@@ -522,7 +505,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                     cancellationToken).ConfigureAwait(false))
                 {
                     yield return batch;
-                    cursor = new ThreadJournalCursor(batch.Generation, batch.LastThreadSequenceNumber);
+                    cursor = new ThreadJournalCursor(batch.LastThreadSequenceNumber);
                 }
                 continue;
             }
@@ -580,17 +563,15 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             GetThreadsPath(key.SessionId),
             StoragePathSegment.ValidateRelativePath(key.ThreadId, nameof(key)));
     private string GetJournalPath(ThreadKey key) => Path.Combine(GetThreadPath(key), "journal");
-    private string GetJournalGenerationPath(ThreadKey key) => Path.Combine(GetJournalPath(key), "generation");
     private string GetDescriptorPath(ThreadKey key) => Path.Combine(GetThreadPath(key), "thread.descriptor.json");
     private string GetIndexPath(ThreadKey key) => Path.Combine(GetThreadPath(key), "journal.index");
     private string GetSegmentPath(ThreadKey key, long start) => Path.Combine(GetJournalPath(key), $"segment-{start:D20}.events");
 
-    private static ThreadEventBatch ToBatch(long generation, List<AgentEvent> events)
-        => new(events.ToArray(), generation, events[0].ThreadSequenceNumber, events[^1].ThreadSequenceNumber);
+    private static ThreadEventBatch ToBatch(List<AgentEvent> events)
+        => new(events.ToArray(), events[0].ThreadSequenceNumber, events[^1].ThreadSequenceNumber);
 
     private async IAsyncEnumerable<AgentEvent> ReadSegmentEventsAsync(
         ThreadKey thread,
-        long generation,
         SegmentSnapshot segment,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -614,7 +595,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 continue;
             if (index > start)
             {
-                var frame = DeserializeFrame(bytes.AsSpan(start, index - start), thread, generation, segment.FirstSequence);
+                var frame = DeserializeFrame(bytes.AsSpan(start, index - start), thread, segment.FirstSequence);
                 Interlocked.Add(ref _eventDecodeCount, frame.Count);
                 foreach (var evt in frame)
                     yield return evt;
@@ -636,7 +617,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     private IReadOnlyList<AgentEvent> DeserializeFrame(
         ReadOnlySpan<byte> bytes,
         ThreadKey thread,
-        long generation,
         long firstSequence)
     {
         using var document = JsonDocument.Parse(bytes.ToArray());
@@ -649,12 +629,12 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 sequenceProperty.TryGetInt64(out var persistedSequence)
                 ? persistedSequence
                 : firstSequence + events.Count;
-            events.Add(DeserializeDurableEvent(element.GetRawText(), thread, generation, sequence));
+            events.Add(DeserializeDurableEvent(element.GetRawText(), thread, sequence));
         }
         return events;
     }
 
-    private AgentEvent DeserializeDurableEvent(string json, ThreadKey thread, long generation, long sequence)
+    private AgentEvent DeserializeDurableEvent(string json, ThreadKey thread, long sequence)
     {
         try
         {
@@ -666,17 +646,10 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 exception.Discriminator,
                 thread.SessionId,
                 thread.ThreadId,
-                generation,
                 sequence,
                 exception.CodecDigest,
                 exception);
         }
-    }
-
-    private long ReadJournalGeneration(ThreadKey thread)
-    {
-        var path = GetJournalGenerationPath(thread);
-        return File.Exists(path) && long.TryParse(File.ReadAllText(path), out var generation) ? generation : 0;
     }
 
     private string SerializeFrame(IEnumerable<AgentEvent> events) =>
@@ -691,7 +664,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     private static void ValidateReadRequest(ThreadEventReadRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.After.Generation <= 0 || request.After.SequenceNumber < 0 || request.MaxBatchEventCount <= 0 || request.Through is long through && through < request.After.SequenceNumber)
+        if (request.After.SequenceNumber < 0 || request.MaxBatchEventCount <= 0 || request.Through is long through && through < request.After.SequenceNumber)
             throw new ArgumentOutOfRangeException(nameof(request));
     }
 
@@ -726,8 +699,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
                 ThrowIfDeleted();
                 var head = _state?.Descriptor.Head ?? 0;
-                var generation = _state?.Descriptor.Generation ?? 1;
-                var current = new ThreadJournalCursor(generation, head);
+                var current = new ThreadJournalCursor(head);
                 if (condition.ExpectedCursor is ThreadJournalCursor expected && expected != current)
                     throw new ThreadAppendConflictException(_key, expected, current);
                 var duplicate = proposed.FirstOrDefault(evt => _eventIds.Contains(evt.EventId));
@@ -745,7 +717,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
 
                 var segmentPath = _store.GetSegmentPath(_key, segmentStart);
                 Directory.CreateDirectory(Path.GetDirectoryName(segmentPath)!);
-                await EnsureJournalGenerationAsync(generation, cancellationToken).ConfigureAwait(false);
                 foreach (var evt in committed)
                     _store.EventCodec.RequireDurable(evt);
                 var frame = _store.SerializeFrame(committed);
@@ -758,7 +729,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 foreach (var evt in committed)
                 {
                     _eventIds.Add(evt.EventId);
-                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, generation, evt.ThreadSequenceNumber);
+                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, evt.ThreadSequenceNumber);
                 }
                 _state = new FileThreadDescriptorState(
                     DescriptorSchema,
@@ -771,8 +742,8 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
 
                 result = new ThreadEventAppendResult(
                     committed,
-                    new ThreadJournalCursor(generation, head),
-                    new ThreadJournalCursor(generation, descriptor!.Head));
+                    new ThreadJournalCursor(head),
+                    new ThreadJournalCursor(descriptor!.Head));
                 signal = _commitSignal;
                 _commitSignal = NewSignal();
             }
@@ -781,102 +752,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 _gate.Release();
             }
             signal.TrySetResult();
-            return result;
-        }
-
-        public async ValueTask<ThreadJournalReplaceResult> ReplaceAsync(
-            IReadOnlyList<AgentEvent> proposed,
-            ThreadJournalCursor expectedCursor,
-            CancellationToken cancellationToken)
-        {
-            TaskCompletionSource signal;
-            ThreadJournalReplaceResult result;
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-                ThrowIfDeleted();
-                var previousCursor = new ThreadJournalCursor(
-                    _state?.Descriptor.Generation ?? 1,
-                    _state?.Descriptor.Head ?? 0);
-                if (previousCursor != expectedCursor)
-                    throw new ThreadAppendConflictException(_key, expectedCursor, previousCursor);
-                var replacementGeneration = checked(previousCursor.Generation + 1);
-                if (proposed.Select(evt => evt.EventId).Distinct(StringComparer.Ordinal).Count() != proposed.Count)
-                    throw new InvalidOperationException("A replacement journal cannot contain duplicate EventIds.");
-
-                var committed = proposed.Select((evt, index) => evt with { ThreadSequenceNumber = index + 1 }).ToArray();
-                var replacementRoot = _store.GetThreadPath(_key) + $".replacement-{Guid.NewGuid():N}";
-                var replacementJournal = Path.Combine(replacementRoot, "journal");
-                Directory.CreateDirectory(replacementJournal);
-                var segmentPath = Path.Combine(replacementJournal, "segment-00000000000000000001.events");
-                foreach (var evt in committed)
-                    _store.EventCodec.RequireDurable(evt);
-                var frame = _store.SerializeFrame(committed);
-                await File.WriteAllTextAsync(segmentPath, frame, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                await File.WriteAllTextAsync(
-                    Path.Combine(replacementJournal, "generation"),
-                    replacementGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    new UTF8Encoding(false),
-                    cancellationToken).ConfigureAwait(false);
-
-                _eventIds.Clear();
-                _messageIds.Clear();
-                ThreadDescriptor? descriptor = null;
-                var index = new StringBuilder();
-                foreach (var evt in committed)
-                {
-                    _eventIds.Add(evt.EventId);
-                    descriptor = ThreadDescriptorProjection.Apply(
-                        _key, descriptor, _messageIds, evt, replacementGeneration, evt.ThreadSequenceNumber);
-                    index.Append(evt.ThreadSequenceNumber).Append('\t').Append(evt.EventId).Append("\t1\n");
-                }
-
-                var replacementState = new FileThreadDescriptorState(
-                    DescriptorSchema,
-                    DescriptorVersion,
-                    descriptor!,
-                    _messageIds.ToArray(),
-                    1,
-                    committed.Length);
-                await File.WriteAllTextAsync(
-                    Path.Combine(replacementRoot, "journal.index"),
-                    index.ToString(),
-                    Encoding.UTF8,
-                    cancellationToken).ConfigureAwait(false);
-                await File.WriteAllTextAsync(
-                    Path.Combine(replacementRoot, "thread.descriptor.json"),
-                    JsonSerializer.Serialize(replacementState, SessionJsonContext.Combined.FileThreadDescriptorState),
-                    Encoding.UTF8,
-                    cancellationToken).ConfigureAwait(false);
-
-                var threadRoot = _store.GetThreadPath(_key);
-                var oldJournal = _store.GetJournalPath(_key);
-                var retiredJournal = Path.Combine(threadRoot, $"retired-{Guid.NewGuid():N}");
-                if (Directory.Exists(oldJournal))
-                    Directory.Move(oldJournal, retiredJournal);
-                Directory.Move(replacementJournal, oldJournal);
-                File.Move(Path.Combine(replacementRoot, "journal.index"), _store.GetIndexPath(_key), true);
-                File.Move(Path.Combine(replacementRoot, "thread.descriptor.json"), _store.GetDescriptorPath(_key), true);
-                Directory.Delete(replacementRoot, true);
-                if (Directory.Exists(retiredJournal))
-                    Directory.Delete(retiredJournal, true);
-
-                _state = replacementState;
-                result = new ThreadJournalReplaceResult(
-                    committed,
-                    previousCursor,
-                    new ThreadJournalCursor(replacementGeneration, committed.Length));
-                signal = _commitSignal;
-                _commitSignal = NewSignal();
-            }
-            finally
-            {
-                _gate.Release();
-            }
-
-            signal.TrySetException(new ThreadJournalReplacedException(
-                _key, result.PreviousCursor, result.CurrentCursor));
             return result;
         }
 
@@ -895,7 +770,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         public async ValueTask<ThreadEventHead?> GetHeadAsync(CancellationToken cancellationToken)
         {
             var descriptor = await GetDescriptorAsync(cancellationToken).ConfigureAwait(false);
-            return descriptor is null ? null : new ThreadEventHead(descriptor.Generation, descriptor.Head, descriptor.UpdatedAt);
+            return descriptor is null ? null : new ThreadEventHead(descriptor.Head, descriptor.UpdatedAt);
         }
 
         public async ValueTask<ReadBoundary?> CaptureReadBoundaryAsync(ThreadJournalCursor after, long? through, CancellationToken cancellationToken)
@@ -906,9 +781,8 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
                 ThrowIfDeleted();
                 var head = _state?.Descriptor.Head ?? 0;
-                var generation = _state?.Descriptor.Generation ?? 1;
-                var current = new ThreadJournalCursor(generation, head);
-                if (after.Generation != generation || after.SequenceNumber > head)
+                var current = new ThreadJournalCursor(head);
+                if (after.SequenceNumber > head)
                     throw new ThreadCursorConflictException(_key, after, current);
                 if (head == 0 || after.SequenceNumber == head)
                     return null;
@@ -923,7 +797,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                     var last = index + 1 < paths.Length ? paths[index + 1].Start - 1 : head;
                     segments.Add(new SegmentSnapshot(paths[index].Path, paths[index].Start, last, paths[index].Length));
                 }
-                return new ReadBoundary(generation, limit, segments);
+                return new ReadBoundary(limit, segments);
             }
             finally { _gate.Release(); }
         }
@@ -936,8 +810,8 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
                 ThrowIfDeleted();
                 var head = _state?.Descriptor.Head ?? 0;
-                var current = new ThreadJournalCursor(_state?.Descriptor.Generation ?? 1, head);
-                if (after.Generation != current.Generation || after.SequenceNumber > head)
+                var current = new ThreadJournalCursor(head);
+                if (after.SequenceNumber > head)
                     throw new ThreadCursorConflictException(_key, after, current);
                 return new ObservationSnapshot(current, _commitSignal.Task);
             }
@@ -982,7 +856,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 await RecoverAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
-            await EnsureJournalGenerationAsync(_state.Descriptor.Generation, cancellationToken).ConfigureAwait(false);
             foreach (var id in _state.MessageIds)
                 _messageIds.Add(id);
             await LoadIndexAsync(cancellationToken).ConfigureAwait(false);
@@ -1017,8 +890,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 ParseSegmentStart(lastSegment),
                 long.MaxValue,
                 new FileInfo(lastSegment).Length);
-            var generation = await ReadJournalGenerationAsync(cancellationToken).ConfigureAwait(false);
-            await foreach (var evt in _store.ReadSegmentEventsAsync(_key, generation, snapshot, cancellationToken).ConfigureAwait(false))
+            await foreach (var evt in _store.ReadSegmentEventsAsync(_key, snapshot, cancellationToken).ConfigureAwait(false))
                 head = evt.ThreadSequenceNumber;
             return head;
         }
@@ -1041,7 +913,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
         {
             _eventIds.Clear();
             _messageIds.Clear();
-            var generation = await ReadJournalGenerationAsync(cancellationToken).ConfigureAwait(false);
             ThreadDescriptor? descriptor = null;
             var index = new StringBuilder();
             long currentStart = 1;
@@ -1052,12 +923,12 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 currentStart = ParseSegmentStart(path);
                 currentCount = 0;
                 var snapshot = new SegmentSnapshot(path, currentStart, long.MaxValue, new FileInfo(path).Length);
-                await foreach (var evt in _store.ReadSegmentEventsAsync(_key, generation, snapshot, cancellationToken).ConfigureAwait(false))
+                await foreach (var evt in _store.ReadSegmentEventsAsync(_key, snapshot, cancellationToken).ConfigureAwait(false))
                 {
                     var expected = (descriptor?.Head ?? 0) + 1;
                     if (evt.ThreadSequenceNumber != expected || !_eventIds.Add(evt.EventId))
                         throw new InvalidDataException($"Journal '{path}' has non-contiguous positions or duplicate EventIds.");
-                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, generation, expected);
+                    descriptor = ThreadDescriptorProjection.Apply(_key, descriptor, _messageIds, evt, expected);
                     index.Append(expected).Append('\t').Append(evt.EventId).Append('\t').Append(currentStart).Append('\n');
                     currentCount++;
                 }
@@ -1066,52 +937,9 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
                 DescriptorSchema, DescriptorVersion, descriptor, _messageIds.ToArray(), currentStart, currentCount);
             if (_state is not null)
             {
-                await EnsureJournalGenerationAsync(generation, cancellationToken).ConfigureAwait(false);
                 await _store.WriteAtomicallyAsync(_store.GetIndexPath(_key), index.ToString(), cancellationToken).ConfigureAwait(false);
                 await SaveStateAsync(cancellationToken).ConfigureAwait(false);
             }
-        }
-
-        private async ValueTask<long> ReadJournalGenerationAsync(CancellationToken cancellationToken)
-        {
-            var path = _store.GetJournalGenerationPath(_key);
-            if (!File.Exists(path))
-                return 1;
-
-            var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-            if (!long.TryParse(
-                    text,
-                    System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out var generation) || generation <= 0)
-            {
-                throw new InvalidDataException($"Journal generation '{path}' is invalid.");
-            }
-
-            return generation;
-        }
-
-        private async ValueTask EnsureJournalGenerationAsync(
-            long generation,
-            CancellationToken cancellationToken)
-        {
-            var path = _store.GetJournalGenerationPath(_key);
-            if (File.Exists(path))
-            {
-                var existing = await ReadJournalGenerationAsync(cancellationToken).ConfigureAwait(false);
-                if (existing != generation)
-                {
-                    throw new InvalidDataException(
-                        $"Journal generation '{path}' contains {existing}, but the thread descriptor contains {generation}.");
-                }
-                return;
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await _store.WriteAtomicallyAsync(
-                path,
-                generation.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                cancellationToken).ConfigureAwait(false);
         }
 
         private async ValueTask SaveStateAsync(CancellationToken cancellationToken)
@@ -1150,6 +978,6 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
     }
 
     private sealed record SegmentSnapshot(string Path, long FirstSequence, long LastSequence, long Length);
-    private sealed record ReadBoundary(long Generation, long Through, IReadOnlyList<SegmentSnapshot> Segments);
+    private sealed record ReadBoundary(long Through, IReadOnlyList<SegmentSnapshot> Segments);
     private sealed record ObservationSnapshot(ThreadJournalCursor Head, Task CommitSignal);
 }

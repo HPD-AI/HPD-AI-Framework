@@ -25,7 +25,7 @@ internal static class SseTestEventReader
             {
                 using var request = new HttpRequestMessage(
                     HttpMethod.Get,
-                    $"/sessions/{sessionId}/threads/{threadId}/events?after=1:0");
+                    $"/sessions/{sessionId}/threads/{threadId}/events?after=0");
                 request.Headers.Accept.ParseAdd("text/event-stream");
                 using var response = await client.SendAsync(
                     request,

@@ -82,11 +82,11 @@ public sealed class SubAgentForkCrashRecoveryTests
         var restartSession = new Session(firstSession.Id);
         await restartStore.SaveSessionAsync(restartSession);
         await restartStore.AppendThreadEventsAsync(
-            sourceKey, sourceCrashImage, new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            sourceKey, sourceCrashImage, new ThreadAppendCondition(ThreadJournalCursor.Start));
         await restartStore.AppendThreadEventsAsync(
-            sourceChild, sourceChildImage, new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            sourceChild, sourceChildImage, new ThreadAppendCondition(ThreadJournalCursor.Start));
         await restartStore.AppendThreadEventsAsync(
-            preparedChild, childCrashImage, new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            preparedChild, childCrashImage, new ThreadAppendCondition(ThreadJournalCursor.Start));
         var restartedChildEvents = await ReadAllAsync(restartStore, preparedChild);
         var restartedCreated = Assert.Single(restartedChildEvents.OfType<ThreadCreatedEvent>());
         Assert.Equal(preparingEvent.Operation.OperationId, restartedCreated.Preparation?.OperationId);
@@ -159,7 +159,7 @@ public sealed class SubAgentForkCrashRecoveryTests
                 SessionId = child.SessionId,
                 ThreadId = child.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
     private static async Task<IReadOnlyList<AgentEvent>> ReadAllAsync(
         ISessionStore store,
@@ -170,7 +170,7 @@ public sealed class SubAgentForkCrashRecoveryTests
         await foreach (var batch in store.ReadThreadEventsAsync(
                            key,
                            new ThreadEventReadRequest(
-                               ThreadJournalCursor.Start(head.Generation),
+                               ThreadJournalCursor.Start,
                                head.ThreadSequenceNumber)))
             events.AddRange(batch.Events);
         return events;

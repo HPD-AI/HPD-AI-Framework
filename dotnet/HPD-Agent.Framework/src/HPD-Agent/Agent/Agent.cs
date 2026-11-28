@@ -7635,11 +7635,11 @@ public sealed partial class Agent : IAsyncDisposable
                 .ToHashSet(StringComparer.Ordinal);
             var sequence = await ResolveForkCopyThroughSequenceAsync(
                 store, sourceKey, messageIds, turnIds, cancellationToken).ConfigureAwait(false) ?? 0;
-            sourceForkBoundary = new ThreadJournalCursor(sourceDescriptor.Generation, sequence);
+            sourceForkBoundary = new ThreadJournalCursor(sequence);
         }
         else
         {
-            sourceForkBoundary = ThreadJournalCursor.Start(sourceDescriptor.Generation);
+            sourceForkBoundary = ThreadJournalCursor.Start;
         }
 
         var forkOperationId = forkOptions.OperationId ?? Guid.NewGuid().ToString("N");
@@ -7649,7 +7649,6 @@ public sealed partial class Agent : IAsyncDisposable
             sourceKey.ThreadId,
             newThread.SessionId,
             newThread.Id,
-            sourceForkBoundary.Generation,
             sourceForkBoundary.SequenceNumber,
             effectiveSubAgentOptions.Policy,
             effectiveSubAgentOptions.DescendantPolicy,
@@ -8017,7 +8016,7 @@ public sealed partial class Agent : IAsyncDisposable
             await store.AppendThreadEventsAsync(
                 targetKey,
                 plannedTargetEvents,
-                new ThreadAppendCondition(ThreadJournalCursor.Start(1)),
+                new ThreadAppendCondition(ThreadJournalCursor.Start),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -8110,7 +8109,7 @@ public sealed partial class Agent : IAsyncDisposable
         var sourceDescriptor = await store.GetThreadAsync(
             new ThreadKey(sessionId, sourceThreadId), cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{sourceThreadId}' not found in session '{sessionId}'.");
-        var boundary = ThreadJournalCursor.Start(sourceDescriptor.Generation);
+        var boundary = ThreadJournalCursor.Start;
         if (!string.IsNullOrWhiteSpace(fromMessageId))
         {
             var index = ResolveForkMessageIndex(sourceThread, fromMessageId);
@@ -8128,7 +8127,7 @@ public sealed partial class Agent : IAsyncDisposable
                 messageIds,
                 turnIds,
                 cancellationToken).ConfigureAwait(false) ?? 0;
-            boundary = new ThreadJournalCursor(sourceDescriptor.Generation, sequence);
+            boundary = new ThreadJournalCursor(sequence);
         }
         var operationId = forkOptions.OperationId ?? Guid.NewGuid().ToString("N");
         forkOptions = forkOptions with { OperationId = operationId };
@@ -8224,7 +8223,7 @@ public sealed partial class Agent : IAsyncDisposable
             await foreach (var batch in store.ReadThreadEventsAsync(
                 sourceKey,
                 new ThreadEventReadRequest(
-                    ThreadJournalCursor.Start(sourceDescriptor.Generation),
+                    ThreadJournalCursor.Start,
                     Through: sequenceNumber),
                 cancellationToken).ConfigureAwait(false))
             {
@@ -8275,7 +8274,7 @@ public sealed partial class Agent : IAsyncDisposable
 
         await foreach (var batch in store.ReadThreadEventsAsync(
             sourceThread,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start),
             cancellationToken).ConfigureAwait(false))
         {
             foreach (var evt in batch.Events)
@@ -8474,7 +8473,7 @@ public sealed partial class Agent : IAsyncDisposable
         var staged = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
             target,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
             cancellationToken).ConfigureAwait(false))
         {
             staged.AddRange(batch.Events);
@@ -8684,7 +8683,7 @@ public sealed partial class Agent : IAsyncDisposable
         await foreach (var batch in store.ReadThreadEventsAsync(
             sourceKey,
             new ThreadEventReadRequest(
-                ThreadJournalCursor.Start(descriptor.Generation),
+                ThreadJournalCursor.Start,
                 admittedOutcome?.SourceBoundary?.SequenceNumber),
             cancellationToken).ConfigureAwait(false))
         {
@@ -8711,9 +8710,7 @@ public sealed partial class Agent : IAsyncDisposable
             .Where(evt => through is null || evt.ThreadSequenceNumber <= through.Value)
             .Where(static evt => !IsThreadStructuralEvent(evt))
             .Select(evt => CloneEventForThread(evt, targetKey.SessionId, targetKey.ThreadId)));
-        var childBoundary = new ThreadJournalCursor(
-            descriptor.Generation,
-            through ?? sourceEvents.LastOrDefault()?.ThreadSequenceNumber ?? 0);
+        var childBoundary = new ThreadJournalCursor(through ?? sourceEvents.LastOrDefault()?.ThreadSequenceNumber ?? 0);
         if (admittedOutcome?.SourceBoundary is { } admittedBoundary && admittedBoundary != childBoundary)
             throw new InvalidOperationException("thread_fork_child_boundary_changed");
         var descendantEvents = await PlanSubAgentRegistryForForkAsync(
@@ -8785,7 +8782,7 @@ public sealed partial class Agent : IAsyncDisposable
             await store.AppendThreadEventsAsync(
                 targetKey,
                 staged,
-                new ThreadAppendCondition(ThreadJournalCursor.Start(1)),
+                new ThreadAppendCondition(ThreadJournalCursor.Start),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
@@ -8849,7 +8846,7 @@ public sealed partial class Agent : IAsyncDisposable
         var existingEvents = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
                            target,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(1)),
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start),
                            cancellationToken).ConfigureAwait(false))
             existingEvents.AddRange(batch.Events);
         var existingCreated = existingEvents.OfType<ThreadCreatedEvent>().FirstOrDefault();

@@ -239,7 +239,7 @@ internal static class SubAgentControllerAuthority
                         SessionId = authorityThread.SessionId,
                         ThreadId = authorityThread.ThreadId
                     }),
-                    new ThreadAppendCondition(head?.Cursor ?? ThreadJournalCursor.Start(1)),
+                    new ThreadAppendCondition(head?.Cursor ?? ThreadJournalCursor.Start),
                     cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -289,7 +289,7 @@ internal static class SubAgentControllerAuthority
                         SessionId = authorityThread.SessionId,
                         ThreadId = authorityThread.ThreadId
                     }),
-                    new ThreadAppendCondition(head?.Cursor ?? ThreadJournalCursor.Start(1)),
+                    new ThreadAppendCondition(head?.Cursor ?? ThreadJournalCursor.Start),
                     cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -344,7 +344,7 @@ internal static class SubAgentControllerAuthority
         SubAgentChildControllerAuthorityEvent? latest = null;
         await foreach (var batch in store.ReadThreadEventsAsync(
                            child,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
                            cancellationToken).ConfigureAwait(false))
             foreach (var evt in batch.Events)
                 if (evt is SubAgentChildControllerAuthorityEvent authority &&
@@ -370,7 +370,7 @@ internal static class SubAgentControllerAuthority
         ThreadCreatedEvent? created = null;
         await foreach (var batch in store.ReadThreadEventsAsync(
                            authorityThread,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
                            cancellationToken).ConfigureAwait(false))
         {
             created = batch.Events.OfType<ThreadCreatedEvent>().FirstOrDefault();
@@ -434,14 +434,14 @@ internal sealed class SubAgentChildRegistry
         if (head is null)
             throw new InvalidOperationException($"Parent thread '{parent.ThreadId}' does not exist.");
         var limit = through ?? head.Cursor;
-        if (limit.Generation != head.Generation || limit.SequenceNumber > head.ThreadSequenceNumber)
+        if (limit.SequenceNumber > head.ThreadSequenceNumber)
             throw new ThreadCursorConflictException(parent, limit, head.Cursor);
 
         var entries = new Dictionary<SubAgentLocalId, SubAgentRegistryEntry>();
         var grants = new HashSet<SubAgentLocalId>();
         await foreach (var batch in _store.ReadThreadEventsAsync(
             parent,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(limit.Generation), limit.SequenceNumber),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, limit.SequenceNumber),
             cancellationToken).ConfigureAwait(false))
         {
             foreach (var evt in batch.Events)
@@ -559,44 +559,3 @@ internal sealed class SubAgentChildRegistry
     }
 }
 
-/// <summary>Preserves the latest parent-local child registry through destructive compaction.</summary>
-internal sealed class SubAgentRegistryRebaseSeedProvider(SubAgentChildRegistry registry)
-    : IThreadJournalRebaseSeedProvider
-{
-    /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken = default)
-    {
-        var projection = await registry.ProjectAsync(thread, cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-        var creations = await CollectCreationsAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (projection.Entries.Count == 0 && creations.Count == 0) return Array.Empty<AgentEvent>();
-        return
-        [
-            new SubAgentRegistrySeedEvent(
-                projection.Entries.Values
-                    .OrderBy(static entry => entry.LocalId.Value, StringComparer.Ordinal)
-                    .ToArray(),
-                creations,
-                projection.ControllerGrants.OrderBy(static id => id.Value, StringComparer.Ordinal).ToArray())
-            {
-                SessionId = thread.SessionId,
-                ThreadId = thread.ThreadId
-            }
-        ];
-    }
-
-    private async ValueTask<IReadOnlyList<SubAgentCreationRecord>> CollectCreationsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken)
-    {
-        var records = new List<SubAgentCreationRecord>();
-        await foreach (var record in new JournalSubAgentCreationStore(registry.Store)
-            .ReadSubAgentCreationsAsync(thread, cancellationToken).ConfigureAwait(false))
-            records.Add(record);
-        return records
-            .OrderBy(static record => record.LocalId.Value, StringComparer.Ordinal)
-            .ToArray();
-    }
-}

@@ -291,16 +291,14 @@ public sealed class UnknownDurableAgentEventException : Exception
         string discriminator,
         string sessionId,
         string threadId,
-        long journalGeneration,
         long sequenceNumber,
         string codecDigest,
         Exception innerException)
-        : base($"Unknown durable agent event '{discriminator}' at session '{sessionId}', thread '{threadId}', generation {journalGeneration}, sequence {sequenceNumber}; codec '{codecDigest}'.", innerException)
+        : base($"Unknown durable agent event '{discriminator}' at session '{sessionId}', thread '{threadId}', sequence {sequenceNumber}; codec '{codecDigest}'.", innerException)
     {
         Discriminator = discriminator;
         SessionId = sessionId;
         ThreadId = threadId;
-        JournalGeneration = journalGeneration;
         SequenceNumber = sequenceNumber;
         CodecDigest = codecDigest;
     }
@@ -313,9 +311,6 @@ public sealed class UnknownDurableAgentEventException : Exception
 
     /// <summary>Gets the owning thread ID.</summary>
     public string ThreadId { get; }
-
-    /// <summary>Gets the journal generation being hydrated.</summary>
-    public long JournalGeneration { get; }
 
     /// <summary>Gets the persisted sequence number, or zero when unavailable.</summary>
     public long SequenceNumber { get; }

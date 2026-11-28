@@ -60,7 +60,7 @@ await thread.respond({
 
 const history: ThreadHistory = await thread.history(requestOptions);
 const firstText: string | undefined = history.messages[0]?.text;
-const appliedGeneration: number = history.appliedCursor.generation;
+const appliedSequence: number = history.appliedCursor.sequence;
 
 const content = await thread.content.upload(new Blob(['hello']), 'hello.txt', requestOptions);
 const contentRef = content.toMessageContent('hello.txt');

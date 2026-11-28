@@ -275,7 +275,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteString("agentId", agentId);
             writer.WriteString("sessionId", sessionId);
             writer.WriteString("threadId", threadId);
-            writer.WriteNumber("generation", cursor.Generation);
             writer.WriteNumber("sequenceNumber", cursor.SequenceNumber);
             writer.WriteString("lastActivity", descriptor.Value.LastActivity);
             writer.WriteStartArray("messages");
@@ -1490,7 +1489,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 string currentAgentId = string.Empty;
                 await foreach (ThreadEventBatch batch in store.ReadThreadEventsAsync(
                                    descriptor.Key,
-                                   new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
+                                   new ThreadEventReadRequest(ThreadJournalCursor.Start),
                                    cancellationToken).ConfigureAwait(false))
                 {
                     foreach (AgentEvent evt in batch.Events)
@@ -1519,7 +1518,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                             descriptor.Key.SessionId,
                             descriptor.Key.ThreadId,
                             currentAgentId,
-                            descriptor.Generation,
                             evt.ThreadSequenceNumber);
                         allEvents.Add(projectedEvent);
                         if (evt.TraceId is null) continue;
@@ -1543,7 +1541,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         return new JournalQueryResult(
             new TraceQueryResult(traces, truncated),
             allEvents.OrderByDescending(static item => item.Event.Timestamp)
-                .ThenBy(static item => item.Generation)
                 .ThenByDescending(static item => item.SequenceNumber)
                 .Take(5_000)
                 .ToArray(),
@@ -1556,7 +1553,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     {
         TraceEventProjection[] events = items
             .OrderBy(static item => item.Event.Timestamp)
-            .ThenBy(static item => item.Generation)
             .ThenBy(static item => item.SequenceNumber)
             .ToArray();
         TraceEventProjection? rootStart = events.FirstOrDefault(
@@ -1846,7 +1842,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("channel", evt.Channel.ToString());
         writer.WriteString("occurredAt", evt.Timestamp);
         writer.WriteNumber("sequenceNumber", item.SequenceNumber);
-        writer.WriteNumber("generation", item.Generation);
         writer.WriteString("agentId",
             evt switch
             {
@@ -2589,7 +2584,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         string SessionId,
         string ThreadId,
         string DefaultAgentId,
-        long Generation,
         long SequenceNumber);
 
     private sealed record ExecutionTimeProjection(

@@ -125,7 +125,6 @@ public sealed record AgentTuiForkThreadRequest(
 public sealed record AgentTuiThreadForkInfo(
     string OperationId,
     AgentTuiThreadInfo Target,
-    long SourceGeneration,
     long SourceSequence,
     SubAgentForkPolicy SubAgentPolicy,
     ThreadForkOperationStatus Status,

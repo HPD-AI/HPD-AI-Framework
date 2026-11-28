@@ -36,7 +36,7 @@ public sealed class SseEventHandlerReplayTests
         TestEventApplication.Codec.Serialize(committed.Single(evt => evt.ThreadSequenceNumber == secondSequence))
             .Should().Contain("TEXT_DELTA");
         var context = new DefaultHttpContext();
-        context.Request.QueryString = new QueryString($"?after=1:{firstSequence}");
+        context.Request.QueryString = new QueryString($"?after={firstSequence}");
         context.Response.Body = new CapturingStream();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
@@ -57,9 +57,9 @@ public sealed class SseEventHandlerReplayTests
 
         context.Response.Body.Position = 0;
         var body = await new StreamReader(context.Response.Body, Encoding.UTF8).ReadToEndAsync();
-        body.Should().Contain($"id: 1:{secondSequence}\n");
+        body.Should().Contain($"id: {secondSequence}\n");
         body.Should().Contain("second");
-        body.Should().NotContain($"id: 1:{firstSequence}\n");
+        body.Should().NotContain($"id: {firstSequence}\n");
         body.Should().NotContain("first");
     }
 
@@ -73,7 +73,7 @@ public sealed class SseEventHandlerReplayTests
             new ThreadKey("session-1", "main"),
             AgentEventHierarchy.ExactThread,
             AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
-        var context = CreateContext(after: "1:1");
+        var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
         var live = new TextDeltaEvent("runtime-only", "message-live")
@@ -90,7 +90,7 @@ public sealed class SseEventHandlerReplayTests
         var body = await ReadBodyAsync(context);
         body.Should().Contain("event: live-agent-event\n");
         body.Should().Contain(live.EventId);
-        body.Should().NotContain("id: 1:0");
+        body.Should().NotContain("id: 0");
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class SseEventHandlerReplayTests
             new ThreadKey("session-1", "main"),
             AgentEventHierarchy.ThreadAndDescendants,
             AgentEventRoutes.CreateDeliveryInbox(parent, root, AgentEventHierarchy.ThreadAndDescendants));
-        var context = CreateContext(after: "1:1");
+        var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
         var childEvent = new TextDeltaEvent("child", "message-child")
@@ -126,7 +126,7 @@ public sealed class SseEventHandlerReplayTests
         var body = await ReadBodyAsync(context);
         body.Should().Contain("event: live-agent-event\n");
         body.Should().Contain(childEvent.EventId);
-        body.Should().NotContain("id: 1:7");
+        body.Should().NotContain("id: 7");
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class SseEventHandlerReplayTests
             new ThreadKey("session-1", "main"),
             AgentEventHierarchy.ExactThread,
             AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
-        var context = CreateContext(after: "1:1");
+        var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
         var publisher = new AgentEventPublisher(store, coordinator);
@@ -154,7 +154,7 @@ public sealed class SseEventHandlerReplayTests
 
         var body = await ReadBodyAsync(context);
         body.Split(committed.EventId, StringSplitOptions.None).Should().HaveCount(2);
-        body.Should().Contain($"id: 1:{committed.ThreadSequenceNumber}\n");
+        body.Should().Contain($"id: {committed.ThreadSequenceNumber}\n");
         body.Should().Contain("event: live-agent-event\n");
     }
 

@@ -290,7 +290,7 @@ public sealed class AgentStudioRuntimeContributionFactory(
             StudioNamedTypeContract request = Type("agent.thread.activity.subscribe.request", Obj(
                 P("sessionId", text), P("target", agent), P("threadId", text)));
             StudioNamedTypeContract result = Type("agent.thread.activity.invalidation", Obj(
-                P("generation", position), P("kind", invalidationKind), P("sequenceNumber", position),
+                P("kind", invalidationKind), P("sequenceNumber", position),
                 P("threadId", text)));
             types.AddRange([invalidationKind, position, request, result]);
             const string endpointId = "agent.studio.thread.activity.subscribe";

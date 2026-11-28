@@ -14,7 +14,7 @@ public class GoalTerminalTests
     }
 
     private static ValueTask<GoalTerminalResult> Close(GoalPersistentState state, GoalExecutionClosure closure, bool running)
-        => GoalTerminalFinalizer.FinalizeAsync(state, "e1", "m1", new(1, 10), MessageTurnUsageSummary.Empty,
+        => GoalTerminalFinalizer.FinalizeAsync(state, "e1", "m1", new(10), MessageTurnUsageSummary.Empty,
             TimeSpan.FromSeconds(1), closure,
             new(state.Current!, "e1", MessageTurnUsageSummary.Empty, false, true, running, false, 0, 3, null),
             new GoalPolicyResolver(new(), null).Resolve(null), DateTimeOffset.UtcNow, default);

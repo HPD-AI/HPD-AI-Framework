@@ -424,7 +424,6 @@ public sealed class PermissionAdmissionLifecycleTests
         public Task<List<string>> ListSessionIdsAsync(CancellationToken ct = default) => inner.ListSessionIdsAsync(ct);
         public Task DeleteSessionAsync(string id, CancellationToken ct = default) => inner.DeleteSessionAsync(id, ct);
         public ValueTask<ThreadEventAppendResult> AppendThreadEventsAsync(ThreadKey key, IReadOnlyList<AgentEvent> events, ThreadAppendCondition condition = default, CancellationToken ct = default) => inner.AppendThreadEventsAsync(key, events, condition, ct);
-        public ValueTask<ThreadJournalReplaceResult> ReplaceThreadEventsAsync(ThreadKey key, IReadOnlyList<AgentEvent> events, ThreadJournalCursor cursor, CancellationToken ct = default) => inner.ReplaceThreadEventsAsync(key, events, cursor, ct);
         public ValueTask<ThreadDescriptor?> GetThreadAsync(ThreadKey key, CancellationToken ct = default) => inner.GetThreadAsync(key, ct);
         public IAsyncEnumerable<ThreadDescriptor> ListThreadsAsync(string id, ThreadListRequest request, CancellationToken ct = default) => inner.ListThreadsAsync(id, request, ct);
         public ValueTask<ThreadEventHead?> GetThreadEventHeadAsync(ThreadKey key, CancellationToken ct = default) => inner.GetThreadEventHeadAsync(key, ct);
@@ -457,7 +456,7 @@ public sealed class PermissionAdmissionLifecycleTests
             var head = (await Store.GetThreadEventHeadAsync(Key))!;
             var values = new List<AgentEvent>();
             await foreach (var batch in Store.ReadThreadEventsAsync(Key,
-                new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber))) values.AddRange(batch.Events);
+                new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber))) values.AddRange(batch.Events);
             return values;
         }
         internal static async Task<Fixture> Create(bool stableId = true, PermissionPolicyResult? policyResult = null,

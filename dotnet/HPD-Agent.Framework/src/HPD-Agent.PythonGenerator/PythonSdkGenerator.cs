@@ -229,7 +229,7 @@ public sealed class PythonSdkGenerator
             .AppendLine("from .models import *")
             .AppendLine("from .runtime import (")
             .AppendLine("    HpdApiError, HpdSseAppliedCursor, HpdSseMessage, HpdSseState,")
-            .AppendLine("    HpdJournalRebasedError, HpdStreamError, HpdTransport,")
+            .AppendLine("    HpdStreamError, HpdTransport,")
             .AppendLine("    _quote)")
             .AppendLine();
         foreach (var group in ir.Operations
@@ -537,7 +537,6 @@ public sealed class PythonSdkGenerator
             HpdClientToolInvocation,
             HpdClientToolRegistry,
             HpdClientToolResult,
-            HpdJournalRebasedError,
             HpdSseAppliedCursor,
             HpdSseMessage,
             HpdSseState,
@@ -555,7 +554,6 @@ public sealed class PythonSdkGenerator
             "HpdClientToolInvocation",
             "HpdClientToolRegistry",
             "HpdClientToolResult",
-            "HpdJournalRebasedError",
             "HpdSseAppliedCursor",
             "HpdSseMessage",
             "HpdSseState",
@@ -619,7 +617,6 @@ public sealed class PythonSdkGenerator
             HpdClientToolInvocation,
             HpdClientToolRegistry,
             HpdClientToolResult,
-            HpdJournalRebasedError,
             HpdSseAppliedCursor,
             HpdSseMessage,
             HpdSseState,
@@ -651,19 +648,14 @@ public sealed class PythonSdkGenerator
 
         def run_sse(fixture: dict) -> None:
             initial = fixture["initialCursor"]
-            state = HpdSseState(
-                HpdSseAppliedCursor(initial["generation"], initial["sequence"])
-            )
+            state = HpdSseState(HpdSseAppliedCursor(initial["sequence"]))
             expected_error = fixture.get("expectedError")
             if expected_error:
                 try:
                     for item in fixture["messages"]:
                         state.apply(_message(item), item.get("sequence"))
                 except HpdStreamError as error:
-                    if expected_error == "journal-rebased":
-                        assert isinstance(error, HpdJournalRebasedError), type(error)
-                    else:
-                        assert "did not match" in str(error), error
+                    assert "did not match" in str(error), error
                 else:
                     raise AssertionError(f"{fixture['name']} did not fail")
             else:
@@ -673,10 +665,7 @@ public sealed class PythonSdkGenerator
                 ]
                 assert decisions == fixture["expectedDecisions"], decisions
             if expected_cursor := fixture.get("expectedCursor"):
-                assert state.cursor == HpdSseAppliedCursor(
-                    expected_cursor["generation"],
-                    expected_cursor["sequence"],
-                )
+                assert state.cursor == HpdSseAppliedCursor(expected_cursor["sequence"])
 
 
         def run_shape(fixture: dict) -> None:
@@ -911,22 +900,12 @@ public sealed class PythonSdkGenerator
             pass
 
 
-        class HpdJournalRebasedError(HpdStreamError):
-            def __init__(self, previous_generation: int, current_generation: int):
-                super().__init__(
-                    f"journal generation changed from {previous_generation} to {current_generation}"
-                )
-                self.previous_generation = previous_generation
-                self.current_generation = current_generation
-
-
         @dataclass(frozen=True)
         class HpdSseAppliedCursor:
-            generation: int
             sequence: int
 
             def __str__(self) -> str:
-                return f"{self.generation}:{self.sequence}"
+                return str(self.sequence)
 
 
         @dataclass(frozen=True)
@@ -938,34 +917,22 @@ public sealed class PythonSdkGenerator
 
         class HpdSseState:
             def __init__(self, cursor: HpdSseAppliedCursor | None = None):
-                self.cursor = cursor or HpdSseAppliedCursor(0, 0)
+                self.cursor = cursor or HpdSseAppliedCursor(0)
 
             def apply(self, message: HpdSseMessage, sequence: int | None = None) -> str:
-                if message.event == "thread-journal-rebased":
-                    previous = int(message.data["previousGeneration"])
-                    current = int(message.data["currentGeneration"])
-                    self.cursor = HpdSseAppliedCursor(current, 0)
-                    raise HpdJournalRebasedError(previous, current)
                 if message.id is None:
                     return "live"
                 try:
-                    generation_text, sequence_text = message.id.split(":", 1)
-                    generation = int(generation_text)
-                    cursor_sequence = int(sequence_text)
+                    cursor_sequence = int(message.id)
+                    if cursor_sequence < 0:
+                        raise ValueError(message.id)
                 except (TypeError, ValueError) as error:
                     raise HpdStreamError(f"invalid event cursor {message.id!r}") from error
                 if sequence is not None and sequence != cursor_sequence:
                     raise HpdStreamError(
                         f"event sequence {sequence} did not match cursor {message.id}"
                     )
-                incoming = HpdSseAppliedCursor(generation, cursor_sequence)
-                if incoming == self.cursor:
-                    return "duplicate"
-                if incoming.generation != self.cursor.generation:
-                    raise HpdStreamError(
-                        f"cursor generation {incoming.generation} did not match "
-                        f"{self.cursor.generation}"
-                    )
+                incoming = HpdSseAppliedCursor(cursor_sequence)
                 if incoming.sequence <= self.cursor.sequence:
                     return "duplicate"
                 self.cursor = incoming

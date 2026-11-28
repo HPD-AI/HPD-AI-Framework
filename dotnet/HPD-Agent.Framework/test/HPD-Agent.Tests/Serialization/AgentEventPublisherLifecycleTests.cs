@@ -160,12 +160,6 @@ public sealed class AgentEventPublisherLifecycleTests
             ThreadAppendCondition condition = default,
             CancellationToken cancellationToken = default) =>
             inner.AppendThreadEventsAsync(thread, events, condition, cancellationToken);
-        public ValueTask<ThreadJournalReplaceResult> ReplaceThreadEventsAsync(
-            ThreadKey thread,
-            IReadOnlyList<AgentEvent> events,
-            ThreadJournalCursor expectedCursor,
-            CancellationToken cancellationToken = default) =>
-            inner.ReplaceThreadEventsAsync(thread, events, expectedCursor, cancellationToken);
         public ValueTask<ThreadDescriptor?> GetThreadAsync(
             ThreadKey thread,
             CancellationToken cancellationToken = default) =>

@@ -37,8 +37,8 @@ internal sealed class SampleAgentTuiRuntime : IHpdAgentTuiRuntime, IAsyncDisposa
                 [evt],
                 AgentTuiEventDeliveryMode.Live,
                 initialObservedCursor,
-                new ThreadJournalCursor(initialObservedCursor.Generation, evt.ThreadSequenceNumber),
-                new ThreadJournalCursor(initialObservedCursor.Generation, evt.ThreadSequenceNumber));
+                new ThreadJournalCursor(evt.ThreadSequenceNumber),
+                new ThreadJournalCursor(evt.ThreadSequenceNumber));
         }
     }
 
@@ -85,8 +85,8 @@ internal sealed class SampleAgentTuiRuntime : IHpdAgentTuiRuntime, IAsyncDisposa
         {
             return Task.FromResult(new AgentTuiThreadState(
                 _history.Count == 0
-                    ? new ThreadJournalCursor(1, 0)
-                    : new ThreadJournalCursor(1, _history.Max(static evt => evt.ThreadSequenceNumber)),
+                    ? new ThreadJournalCursor(0)
+                    : new ThreadJournalCursor(_history.Max(static evt => evt.ThreadSequenceNumber)),
                 _activeExecution,
                 []));
         }

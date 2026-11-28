@@ -641,7 +641,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             var pendingCatchUp = new List<AgentEvent>(256);
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={cursor.Generation}:{cursor.SequenceNumber}&hierarchy=threadAndDescendants");
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={cursor.SequenceNumber}&hierarchy=threadAndDescendants");
             using var response = await _http.SendAsync(
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -687,16 +687,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 }
 
                 var json = line[5..].Trim();
-                if (string.Equals(eventName, "thread-journal-rebased", StringComparison.Ordinal))
-                {
-                    using var control = JsonDocument.Parse(json);
-                    var previous = control.RootElement.GetProperty("previousGeneration").GetInt64();
-                    var current = control.RootElement.GetProperty("currentGeneration").GetInt64();
-                    throw new ThreadJournalReplacedException(
-                        new ThreadKey(scope.SessionId, scope.ThreadId),
-                        new ThreadJournalCursor(previous, cursor.SequenceNumber),
-                        ThreadJournalCursor.Start(current));
-                }
                 if (json.Length == 0)
                 {
                     continue;
@@ -719,8 +709,8 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                     if (pendingCatchUp.Count > 0)
                     {
                         var catchUp = pendingCatchUp.ToArray();
-                        yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor, eventCursor.Generation);
-                        cursor = new ThreadJournalCursor(eventCursor.Generation, catchUp[^1].ThreadSequenceNumber);
+                        yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
+                        cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
                         pendingCatchUp.Clear();
                     }
 
@@ -735,8 +725,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                     continue;
                 }
 
-                if (eventCursor.Generation != cursor.Generation ||
-                    evt.ThreadSequenceNumber > 0 && evt.ThreadSequenceNumber <= cursor.SequenceNumber)
+                if (evt.ThreadSequenceNumber > 0 && evt.ThreadSequenceNumber <= cursor.SequenceNumber)
                 {
                     continue;
                 }
@@ -748,8 +737,8 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                         continue;
 
                     var catchUp = pendingCatchUp.ToArray();
-                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor, eventCursor.Generation);
-                    cursor = new ThreadJournalCursor(eventCursor.Generation, catchUp[^1].ThreadSequenceNumber);
+                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
+                    cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
                     pendingCatchUp.Clear();
                     continue;
                 }
@@ -757,20 +746,20 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 if (pendingCatchUp.Count > 0)
                 {
                     var catchUp = pendingCatchUp.ToArray();
-                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor, eventCursor.Generation);
-                    cursor = new ThreadJournalCursor(eventCursor.Generation, catchUp[^1].ThreadSequenceNumber);
+                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
+                    cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
                     pendingCatchUp.Clear();
                 }
 
-                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor, eventCursor.Generation);
-                cursor = new ThreadJournalCursor(eventCursor.Generation, evt.ThreadSequenceNumber);
+                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor);
+                cursor = new ThreadJournalCursor(evt.ThreadSequenceNumber);
             }
 
             if (pendingCatchUp.Count > 0)
             {
                 var catchUp = pendingCatchUp.ToArray();
-                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor, cursor.Generation);
-                cursor = new ThreadJournalCursor(cursor.Generation, catchUp[^1].ThreadSequenceNumber);
+                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
+                cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
@@ -800,25 +789,25 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     private static AgentTuiEventBatch CreateDeliveryBatch(
         IReadOnlyList<AgentEvent> events,
         AgentTuiEventDeliveryMode deliveryMode,
-        ThreadJournalCursor initialObservedCursor,
-        long generation) =>
+        ThreadJournalCursor initialObservedCursor) =>
         new(
             events,
             deliveryMode,
             initialObservedCursor,
-            new ThreadJournalCursor(generation, events[0].ThreadSequenceNumber),
-            new ThreadJournalCursor(generation, events[^1].ThreadSequenceNumber));
+            new ThreadJournalCursor(events[0].ThreadSequenceNumber),
+            new ThreadJournalCursor(events[^1].ThreadSequenceNumber));
 
     private static ThreadJournalCursor ParseCursor(string value)
     {
-        var separator = value.IndexOf(':');
-        if (separator <= 0 ||
-            !long.TryParse(value.AsSpan(0, separator), out var generation) || generation <= 0 ||
-            !long.TryParse(value.AsSpan(separator + 1), out var sequence) || sequence < 0)
+        if (!long.TryParse(
+                value,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var sequence))
         {
             throw new InvalidDataException($"Invalid journal cursor '{value}'.");
         }
-        return new ThreadJournalCursor(generation, sequence);
+        return new ThreadJournalCursor(sequence);
     }
 
     public async Task<AgentTuiSubmitResult> SubmitInputAsync(
@@ -1033,13 +1022,11 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             ? ParseThreadExecution(activeExecutionElement)
             : null;
         var observedCursor = root.TryGetProperty("observedCursor", out var cursorElement)
-            ? new ThreadJournalCursor(
-                cursorElement.GetProperty("generation").GetInt64(),
-                cursorElement.GetProperty("sequenceNumber").GetInt64())
+            ? new ThreadJournalCursor(cursorElement.GetProperty("sequenceNumber").GetInt64())
             : throw new JsonException("Thread state response is missing observedCursor.");
-        if (observedCursor.Generation <= 0 || observedCursor.SequenceNumber < 0)
+        if (observedCursor.SequenceNumber < 0)
         {
-            throw new JsonException("Thread state observedCursor must contain a positive generation and non-negative sequence.");
+            throw new JsonException("Thread state observedCursor must contain a non-negative sequence.");
         }
         var pendingRequests = new List<AgentEvent>();
         if (root.TryGetProperty("pendingRequests", out var pendingElement) &&

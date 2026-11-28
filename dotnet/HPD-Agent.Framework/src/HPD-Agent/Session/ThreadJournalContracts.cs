@@ -3,10 +3,11 @@ namespace HPD.Agent;
 /// <summary>Stable identity of one thread journal.</summary>
 public readonly record struct ThreadKey(string SessionId, string ThreadId);
 
-/// <summary>Position in one immutable generation of a thread journal.</summary>
-public readonly record struct ThreadJournalCursor(long Generation, long SequenceNumber)
+/// <summary>Position in an append-only thread journal: the sequence number of the last event read.</summary>
+public readonly record struct ThreadJournalCursor(long SequenceNumber)
 {
-    public static ThreadJournalCursor Start(long generation) => new(generation, 0);
+    /// <summary>Gets the position before the first event.</summary>
+    public static ThreadJournalCursor Start => new(0);
 }
 
 /// <summary>Optimistic condition applied to an atomic journal append.</summary>
@@ -21,12 +22,6 @@ public sealed record ThreadEventAppendResult(
     ThreadJournalCursor PreviousCursor,
     ThreadJournalCursor CurrentCursor);
 
-/// <summary>Result of atomically replacing a thread journal generation.</summary>
-public sealed record ThreadJournalReplaceResult(
-    IReadOnlyList<AgentEvent> CommittedEvents,
-    ThreadJournalCursor PreviousCursor,
-    ThreadJournalCursor CurrentCursor);
-
 /// <summary>Lightweight metadata for a thread journal. Reading it never projects event history.</summary>
 public sealed record ThreadDescriptor(
     ThreadKey Key,
@@ -37,7 +32,6 @@ public sealed record ThreadDescriptor(
     ThreadVisibility Visibility,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    long Generation,
     long Head,
     int MessageCount,
     ThreadForkDescriptor? Fork,
@@ -69,11 +63,10 @@ public sealed record ThreadListRequest(
 
 /// <summary>Metadata-only view of the current journal head.</summary>
 public sealed record ThreadEventHead(
-    long Generation,
     long ThreadSequenceNumber,
     DateTimeOffset UpdatedAt)
 {
-    public ThreadJournalCursor Cursor => new(Generation, ThreadSequenceNumber);
+    public ThreadJournalCursor Cursor => new(ThreadSequenceNumber);
 }
 
 /// <summary>A bounded, sequence-native journal read.</summary>
@@ -85,7 +78,6 @@ public sealed record ThreadEventReadRequest(
 /// <summary>A contiguous batch of canonical thread events.</summary>
 public sealed record ThreadEventBatch(
     IReadOnlyList<AgentEvent> Events,
-    long Generation,
     long FirstThreadSequenceNumber,
     long LastThreadSequenceNumber);
 
@@ -105,7 +97,7 @@ public sealed record FileThreadDescriptorState(
 public sealed class ThreadAppendConflictException : InvalidOperationException
 {
     public ThreadAppendConflictException(ThreadKey thread, ThreadJournalCursor expected, ThreadJournalCursor actual)
-        : base($"Thread '{thread.ThreadId}' cursor mismatch. Expected {expected.Generation}:{expected.SequenceNumber}, actual {actual.Generation}:{actual.SequenceNumber}.")
+        : base($"Thread '{thread.ThreadId}' cursor mismatch. Expected {expected.SequenceNumber}, actual {actual.SequenceNumber}.")
     {
         Thread = thread;
         ExpectedCursor = expected;
@@ -120,7 +112,7 @@ public sealed class ThreadAppendConflictException : InvalidOperationException
 public sealed class ThreadCursorConflictException : InvalidOperationException
 {
     public ThreadCursorConflictException(ThreadKey thread, ThreadJournalCursor cursor, ThreadJournalCursor head)
-        : base($"Thread '{thread.ThreadId}' cursor {cursor.Generation}:{cursor.SequenceNumber} is incompatible with head {head.Generation}:{head.SequenceNumber}.")
+        : base($"Thread '{thread.ThreadId}' cursor {cursor.SequenceNumber} is beyond head {head.SequenceNumber}.")
     {
         Thread = thread;
         Cursor = cursor;
@@ -143,17 +135,3 @@ public sealed class ThreadDeletedException : InvalidOperationException
     public ThreadKey Thread { get; }
 }
 
-public sealed class ThreadJournalReplacedException : InvalidOperationException
-{
-    public ThreadJournalReplacedException(ThreadKey thread, ThreadJournalCursor previous, ThreadJournalCursor current)
-        : base($"Thread '{thread.ThreadId}' journal was replaced from generation {previous.Generation} to {current.Generation}. Rehydrate the current generation.")
-    {
-        Thread = thread;
-        PreviousCursor = previous;
-        CurrentCursor = current;
-    }
-
-    public ThreadKey Thread { get; }
-    public ThreadJournalCursor PreviousCursor { get; }
-    public ThreadJournalCursor CurrentCursor { get; }
-}

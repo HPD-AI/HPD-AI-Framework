@@ -238,7 +238,7 @@ public sealed class AgentCapabilityRequestTuiTests
             AgentTuiRuntimeScope scope,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new AgentTuiThreadState(
-                ThreadJournalCursor.Start(1), null, []));
+                ThreadJournalCursor.Start, null, []));
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

@@ -22,7 +22,7 @@ internal static class GoalPersistence
             if (string.IsNullOrWhiteSpace(pending.ExecutionId) || string.IsNullOrWhiteSpace(pending.MessageTurnId))
                 throw new InvalidOperationException("goal_attribution_invalid");
         }
-        if (result.AccountingCheckpoint is { } checkpoint && (checkpoint.Generation <= 0 || checkpoint.SequenceNumber <= 0))
+        if (result.AccountingCheckpoint is { } checkpoint && checkpoint.SequenceNumber <= 0)
             throw new InvalidOperationException("goal_accounting_checkpoint_invalid");
         return result;
     }
@@ -34,7 +34,7 @@ internal static class GoalPersistence
             ?? throw new InvalidOperationException("goal_thread_missing");
         IReadOnlyDictionary<string, string> state = new Dictionary<string, string>();
         await foreach (var batch in store.ReadThreadEventsAsync(key,
-            new(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber), cancellationToken).ConfigureAwait(false))
+            new(ThreadJournalCursor.Start, head.ThreadSequenceNumber), cancellationToken).ConfigureAwait(false))
         {
             foreach (var evt in batch.Events)
                 if (evt is ThreadMiddlewareStateCommittedEvent committed) state = committed.State;

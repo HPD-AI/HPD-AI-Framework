@@ -439,7 +439,7 @@ public class AgentBuilderWithToolTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 async () => await agent.RunAsync(input, cancellation.Token));
             await foreach (var batch in store.ObserveThreadEventsAsync(
-                parent, ThreadJournalCursor.Start(1), new ThreadObservationOptions(), observationTimeout.Token))
+                parent, ThreadJournalCursor.Start, new ThreadObservationOptions(), observationTimeout.Token))
             {
                 var finished = batch.Events.OfType<ThreadExecutionFinishedEvent>().SingleOrDefault();
                 if (finished is null)

@@ -28,7 +28,7 @@ public sealed class CSharpSdkGeneratorTests
                     RuntimeCatalogFile: runtimeCatalogPath));
 
             Assert.Equal(8, manifest.OperationCount);
-            Assert.Equal(21, manifest.ModelCount);
+            Assert.Equal(20, manifest.ModelCount);
             Assert.Equal(7, manifest.EventCount);
             Assert.Equal(2, manifest.InputCount);
             Assert.Equal(1, manifest.RuntimeSchemaCount);
@@ -314,7 +314,7 @@ public sealed class CSharpSdkGeneratorTests
         await client.Live.ObserveAsync(
             "thread-one",
             "session-one",
-            after: new HpdAgentSseAppliedCursor(1, 0),
+            after: new HpdAgentSseAppliedCursor(0),
             reconnectOptions: HpdAgentSseReconnectOptions.Disabled);
         if (!delivered)
             throw new InvalidOperationException("No typed SSE event was delivered.");
@@ -342,25 +342,6 @@ public sealed class CSharpSdkGeneratorTests
             !handler.LastBody.Contains("echo:hello", StringComparison.Ordinal))
             throw new InvalidOperationException($"Client tool response was not normalized: {handler.LastBody}");
 
-        var observedError = false;
-        using var errorSubscription = client.Live.OnError(error =>
-            observedError = error is HpdAgentJournalRebasedException);
-        var rebaseRaised = false;
-        try
-        {
-            await client.Live.ObserveAsync(
-                "thread-one",
-                "session-one",
-                after: new HpdAgentSseAppliedCursor(1, 5),
-                reconnectOptions: HpdAgentSseReconnectOptions.Disabled);
-        }
-        catch (HpdAgentJournalRebasedException)
-        {
-            rebaseRaised = true;
-        }
-        if (!rebaseRaised || !observedError)
-            throw new InvalidOperationException("Journal rebase did not reach OnError.");
-
         var runtimeEvent = new RuntimeAgentLiveEvent
         {
             ExtensionNamespace = "tenant.test",
@@ -386,7 +367,6 @@ public sealed class CSharpSdkGeneratorTests
             public Uri? LastUri { get; private set; }
             public string LastBody { get; private set; } = string.Empty;
             public int ResponseCalls { get; private set; }
-            public int EventRequests { get; private set; }
 
             protected override async Task<HttpResponseMessage> SendAsync(
                 HttpRequestMessage request,
@@ -427,29 +407,17 @@ public sealed class CSharpSdkGeneratorTests
                         """[{"id":"score-one","evaluatorName":"quality"}]""");
                 if (request.RequestUri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal))
                 {
-                    EventRequests++;
-                    if (EventRequests > 1)
-                    {
-                        return new HttpResponseMessage(HttpStatusCode.OK)
-                        {
-                            Content = new StringContent(
-                                "event: thread-journal-rebased\n" +
-                                "data: {\"previousGeneration\":1,\"currentGeneration\":2}\n\n",
-                                Encoding.UTF8,
-                                "text/event-stream")
-                        };
-                    }
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
                         Content = new StringContent(
                             "event: agent-event\n" +
-                            "id: 1:1\n" +
+                            "id: 1\n" +
                             "data: {\"event\":{\"type\":\"EVENT_A\",\"value\":\"ok\"}," +
                             "\"route\":{\"origin\":{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}," +
                             "\"path\":[{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}]," +
                             "\"threadExecutionId\":null}}\n\n" +
                             "event: agent-event\n" +
-                            "id: 1:2\n" +
+                            "id: 2\n" +
                             "data: {\"event\":{\"type\":\"CLIENT_TOOL_INVOKE_REQUEST\"," +
                             "\"requestId\":\"request-one\",\"toolName\":\"host.sample.echo\"," +
                             "\"callId\":\"call-one\",\"arguments\":{\"value\":\"hello\"}}," +
@@ -457,13 +425,13 @@ public sealed class CSharpSdkGeneratorTests
                             "\"path\":[{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}]," +
                             "\"threadExecutionId\":null}}\n\n" +
                             "event: agent-event\n" +
-                            "id: 1:3\n" +
+                            "id: 3\n" +
                             "data: {\"event\":{\"type\":\"FUTURE_EVENT\",\"value\":\"future\"}," +
                             "\"route\":{\"origin\":{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}," +
                             "\"path\":[{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}]," +
                             "\"threadExecutionId\":null}}\n\n" +
                             "event: agent-event\n" +
-                            "id: 1:4\n" +
+                            "id: 4\n" +
                             "data: {\"event\":{\"type\":\"CLIENT_TOOL_INVOKE_REQUEST\"," +
                             "\"requestId\":\"request-two\",\"toolName\":\"host.sample.echo\"," +
                             "\"callId\":\"call-two\",\"arguments\":{\"value\":\"other\"}," +
@@ -473,7 +441,7 @@ public sealed class CSharpSdkGeneratorTests
                             "\"path\":[{\"sessionId\":\"session-one\",\"threadId\":\"thread-one\"}]," +
                             "\"threadExecutionId\":null}}\n\n" +
                             "event: agent-event\n" +
-                            "id: 1:5\n" +
+                            "id: 5\n" +
                             "data: {\"event\":{\"type\":\"EVENT_A\",\"value\":\"invalid-route\"}," +
                             "\"route\":{\"origin\":{\"sessionId\":\"session-one\",\"threadId\":\"   \"}," +
                             "\"path\":[{\"sessionId\":\"session-one\",\"threadId\":\"   \"}]," +
@@ -603,40 +571,29 @@ public sealed class CSharpSdkGeneratorTests
                           "type": "object",
                           "properties": {
                             "data": {
-                              "oneOf": [
-                                {
-                                  "type": "object",
-                                  "required": ["event", "route"],
-                                  "properties": {
-                                    "event": {
-                                      "oneOf": [
-                                        { "$ref": "#/components/schemas/EventA" },
-                                        { "$ref": "#/components/schemas/RuntimeAgentLiveEvent" },
-                                        { "$ref": "#/components/schemas/RuntimeAgentDurableEvent" },
-                                        { "$ref": "#/components/schemas/ClientToolInvokeRequestEvent" },
-                                        { "$ref": "#/components/schemas/ClientToolInvokeOutcomeEvent" },
-                                        { "$ref": "#/components/schemas/PermissionRequestEvent" },
-                                        { "$ref": "#/components/schemas/PermissionResponseEvent" }
-                                      ]
-                                    },
-                                    "route": {
-                                      "type": "object",
-                                      "properties": {
-                                        "origin": { "type": "object" },
-                                        "path": { "type": "array", "items": { "type": "object" } },
-                                        "threadExecutionId": { "type": ["null", "string"] }
-                                      }
-                                    }
-                                  }
+                              "type": "object",
+                              "required": ["event", "route"],
+                              "properties": {
+                                "event": {
+                                  "oneOf": [
+                                    { "$ref": "#/components/schemas/EventA" },
+                                    { "$ref": "#/components/schemas/RuntimeAgentLiveEvent" },
+                                    { "$ref": "#/components/schemas/RuntimeAgentDurableEvent" },
+                                    { "$ref": "#/components/schemas/ClientToolInvokeRequestEvent" },
+                                    { "$ref": "#/components/schemas/ClientToolInvokeOutcomeEvent" },
+                                    { "$ref": "#/components/schemas/PermissionRequestEvent" },
+                                    { "$ref": "#/components/schemas/PermissionResponseEvent" }
+                                  ]
                                 },
-                                {
+                                "route": {
                                   "type": "object",
                                   "properties": {
-                                    "previousGeneration": { "type": "integer" },
-                                    "currentGeneration": { "type": "integer" }
+                                    "origin": { "type": "object" },
+                                    "path": { "type": "array", "items": { "type": "object" } },
+                                    "threadExecutionId": { "type": ["null", "string"] }
                                   }
                                 }
-                              ]
+                              }
                             }
                           }
                         }

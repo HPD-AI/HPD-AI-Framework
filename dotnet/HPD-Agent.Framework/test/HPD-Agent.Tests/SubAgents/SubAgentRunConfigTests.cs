@@ -67,7 +67,7 @@ public sealed partial class SubAgentRunConfigTests
                 SessionId = parent.SessionId,
                 ThreadId = parent.ThreadId
             }
-        ], new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+        ], new ThreadAppendCondition(ThreadJournalCursor.Start));
         var session = Assert.IsType<AgentSession>(await store.LoadSessionAsync(parent.SessionId));
         session.Store = store;
         var thread = Assert.IsType<Thread>(await store.ProjectThreadAsync(

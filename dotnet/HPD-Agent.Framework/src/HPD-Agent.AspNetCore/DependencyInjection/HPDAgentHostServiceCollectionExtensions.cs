@@ -134,10 +134,6 @@ public static class HPDAgentHostServiceCollectionExtensions
         Register<IAgentDefinitionService>(services, name, static s => s.Agents);
         Register<IAgentMiddlewareResponseService>(services, name, static s => s.MiddlewareResponses);
         Register<IAgentStreamingService>(services, name, static s => s.Streaming);
-        services.TryAddSingleton<IThreadJournalRebaseSeedProvider>(sp =>
-            new HostedThreadJournalRebaseSeedProvider(sp.GetRequiredService<HPDAgentHost>()));
-        services.TryAddKeyedSingleton<IThreadJournalRebaseSeedProvider>(name, (sp, _) =>
-            new HostedThreadJournalRebaseSeedProvider(sp.GetRequiredKeyedService<HPDAgentHost>(name)));
 
         services.AddOptions<JsonOptions>();
         services.TryAddEnumerable(

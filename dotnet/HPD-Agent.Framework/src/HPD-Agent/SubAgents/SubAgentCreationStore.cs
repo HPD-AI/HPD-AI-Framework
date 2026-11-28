@@ -313,7 +313,7 @@ internal sealed record SubAgentCreationProjection(
         var records = new Dictionary<SubAgentCreationKey, SubAgentCreationRecord>();
         await foreach (var batch in store.ReadThreadEventsAsync(
             parent,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
             cancellationToken).ConfigureAwait(false))
         {
             foreach (var evt in batch.Events)

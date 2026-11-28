@@ -136,7 +136,7 @@ using var compactionCheckpointSubscription = agent.Subscribe<ThreadHistoryCompac
 {
     CliConsole.WriteErrorLine(
         ConsoleColor.DarkCyan,
-        $"[compact:checkpoint] id={evt.CompactionId} removed={evt.CompactedMessageIds.Count} mode={evt.CommitMode} summary={Preview(evt.ReplacementMessages.FirstOrDefault()?.Text, 240)}");
+        $"[compact:checkpoint] id={evt.CompactionId} removed={evt.CompactedMessageIds.Count} summary={Preview(evt.ReplacementMessages.FirstOrDefault()?.Text, 240)}");
 });
 using var toolStartSubscription = agent.Subscribe<ToolCallStartEvent>(evt =>
 {
@@ -229,11 +229,11 @@ while (true)
         break;
     }
 
-    if (IsCompactCommand(prompt, out var hardRetention))
+    if (IsCompactCommand(prompt))
     {
         try
         {
-            await RunManualCompactionAsync(agent, options, hardRetention);
+            await RunManualCompactionAsync(agent, options);
         }
         catch (Exception ex)
         {
@@ -285,30 +285,18 @@ static void ConfigureDefaultCompaction(AgentBuilder builder)
         {
             Point = new CompactAtCurrentHead(),
             Preservation = new PreserveNoPreviousHistory(),
-            Strategy = new SummarizingCompaction(),
-            CommitMode = CompactionCommitMode.Hard
+            Strategy = new SummarizingCompaction()
         },
         Continuation = CompactionContinuation.Continue
     };
 }
 
-static bool IsCompactCommand(string prompt, out bool hardRetention)
-{
-    hardRetention = true;
-    var parts = prompt.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    if (parts.Length == 0 || !string.Equals(parts[0], "compact", StringComparison.OrdinalIgnoreCase))
-        return false;
-
-    if (parts.Length > 1 && string.Equals(parts[1], "soft", StringComparison.OrdinalIgnoreCase))
-        hardRetention = false;
-
-    return true;
-}
+static bool IsCompactCommand(string prompt) =>
+    string.Equals(prompt.Trim(), "compact", StringComparison.OrdinalIgnoreCase);
 
 static async Task RunManualCompactionAsync(
     Agent agent,
-    CodingCliOptions options,
-    bool hardRetention)
+    CodingCliOptions options)
 {
     var runConfig = new AgentRunConfig();
     var request = new ThreadCompactionRequest
@@ -318,14 +306,13 @@ static async Task RunManualCompactionAsync(
         {
             Point = new CompactAtCurrentHead(),
             Preservation = new PreserveNoPreviousHistory(),
-            Strategy = new SummarizingCompaction(),
-            CommitMode = hardRetention ? CompactionCommitMode.Hard : CompactionCommitMode.Soft
+            Strategy = new SummarizingCompaction()
         }
     };
 
     CliConsole.WriteErrorLine(
         ConsoleColor.DarkCyan,
-        $"[compact:manual] retention={(hardRetention ? "hard" : "soft")} behavior=StopAfterCompaction");
+        "[compact:manual] behavior=StopAfterCompaction");
 
     await agent.RunAsync(new CompactThreadInputEvent
     {
@@ -501,9 +488,7 @@ static void PrintUsage()
       dotnet run --project test/HPD-Agent.CodingCli -- --log
 
     Interactive commands:
-      compact           Force hard compaction and stop before the next model turn.
-      compact hard      Same as compact.
-      compact soft      Force model-visible compaction while preserving durable history.
+      compact           Force compaction and stop before the next model turn.
 
     Options:
       --config VALUE     JSON/YAML AgentConfig file to load before CLI defaults are applied.

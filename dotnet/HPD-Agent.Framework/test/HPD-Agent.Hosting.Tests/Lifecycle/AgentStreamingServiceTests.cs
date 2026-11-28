@@ -46,25 +46,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RebaseSeedProvider_ReencodesAuthoritativeActiveExecution()
-    {
-        await _sessionManager.CreateSessionAsync("session");
-        await using var agent = CreateExecutionAgent("agent");
-        var reserved = await AcquireExecutionAsync(agent, "session", "main");
-        var provider = new HostedThreadJournalRebaseSeedProvider(_sessionManager);
-
-        var seeds = await provider.CreateSeedEventsAsync(new ThreadKey("session", "main"));
-
-        var started = seeds.Should().ContainSingle().Which
-            .Should().BeOfType<ThreadExecutionStartedEvent>().Subject;
-        started.ThreadExecutionId.Should().Be(reserved.ThreadExecutionId);
-        started.AgentId.Should().Be("agent");
-        started.ThreadSequenceNumber.Should().Be(0);
-        started.SessionId.Should().Be("session");
-        started.ThreadId.Should().Be("main");
-    }
-
-    [Fact]
     public void ApplyRouteScope_PreservesRunConfigContextProperties()
     {
         var workspaceOverride = new Dictionary<string, object>
@@ -213,11 +194,11 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
         result.Status.Should().Be(AgentServiceStatus.Success);
         result.Value!.ActiveExecution.Should().BeNull();
-        result.Value.ObservedCursor.Should().Be(new ThreadJournalCursor(1, 3));
+        result.Value.ObservedCursor.Should().Be(new ThreadJournalCursor(3));
 
         var repeated = await _service.GetThreadStateAsync(sessionId, threadId);
 
-        repeated.Value!.ObservedCursor.Should().Be(new ThreadJournalCursor(1, 3),
+        repeated.Value!.ObservedCursor.Should().Be(new ThreadJournalCursor(3),
             "recovery must not append a second terminal fact");
     }
 

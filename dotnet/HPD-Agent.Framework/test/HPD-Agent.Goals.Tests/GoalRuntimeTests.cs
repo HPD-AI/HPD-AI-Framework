@@ -78,7 +78,7 @@ public class GoalRuntimeTests
         Assert.Null(state.Goal.Current.Continuation);
         var errors = new List<MessageTurnErrorEvent>();
         await foreach (var batch in agent.Runtime.SessionStore!.ReadThreadEventsAsync(key,
-            new(ThreadJournalCursor.Start(state.Cursor.Generation), state.Cursor.SequenceNumber)))
+            new(ThreadJournalCursor.Start, state.Cursor.SequenceNumber)))
             errors.AddRange(batch.Events.OfType<MessageTurnErrorEvent>());
         var cancellation = Assert.Single(errors).Cancellation!;
         Assert.Equal(shutdown ? AgentInputCancellationCause.RuntimeShutdown : AgentInputCancellationCause.Explicit, cancellation.Cause);

@@ -201,7 +201,6 @@ public sealed class AgentThreadService : IAgentThreadService
         return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
             forkResult.OperationId,
             newThread.ToDto(sessionId),
-            forkResult.SourceBoundary.Generation,
             forkResult.SourceBoundary.SequenceNumber,
             forkResult.SubAgentPolicy,
             forkResult.Status,

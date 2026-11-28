@@ -266,7 +266,7 @@ public sealed class SubAgentForkPolicyMatrixTests
                 SessionId = child.SessionId,
                 ThreadId = child.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
     private static SubAgentChildReference ChildReference(
         string localId,

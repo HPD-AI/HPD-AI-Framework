@@ -79,7 +79,7 @@ public static class OpenApiContractReader
                 $"SSE success schema resolved to {sseSchema.ValueKind} instead of an object.");
         }
         var deliverySchema = ResolveSchemaReference(
-            Navigate(sseSchema, "properties", "data", "oneOf", 0),
+            Navigate(sseSchema, "properties", "data"),
             schemas);
         var events = ReadUnionVariants(
             Navigate(deliverySchema, "properties", "event"),

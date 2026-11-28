@@ -27,13 +27,12 @@ internal static class GoalAccountingTransitions
         string messageTurnId, ThreadJournalCursor terminal, GoalUsageProjection usage, TimeSpan elapsed,
         DateTimeOffset now)
     {
-        if (terminal.Generation <= 0 || terminal.SequenceNumber <= 0 || usage.Tokens < 0 ||
+        if (terminal.SequenceNumber <= 0 || usage.Tokens < 0 ||
             !Enum.IsDefined(usage.Quality) || elapsed < TimeSpan.Zero)
             throw new InvalidOperationException("goal_accounting_invalid");
         if (state.AccountingCheckpoint is { } checkpoint)
         {
-            if (terminal.Generation < checkpoint.Generation ||
-                (terminal.Generation == checkpoint.Generation && terminal.SequenceNumber <= checkpoint.SequenceNumber))
+            if (terminal.SequenceNumber <= checkpoint.SequenceNumber)
                 return new(state, null, false);
         }
         var pending = state.PendingExecution;

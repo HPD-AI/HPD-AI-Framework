@@ -20,7 +20,7 @@ public sealed class SubAgentForkFailureWindowTests
             OperationId = "preparing-child",
             Source = source,
             Target = targetParent,
-            SourceBoundary = new ThreadJournalCursor(1, 1),
+            SourceBoundary = new ThreadJournalCursor(1),
             RequestFingerprint = "fingerprint",
             SubAgentPolicy = SubAgentForkPolicy.ForkDirectChildren,
             Status = ThreadForkOperationStatus.Prepared,
@@ -42,7 +42,7 @@ public sealed class SubAgentForkFailureWindowTests
                 stagedChild,
                 SubAgentChildAvailability.Available,
                 "child-seed",
-                new ThreadJournalCursor(1, 1),
+                new ThreadJournalCursor(1),
                 source,
                 targetParent)]
         };
@@ -66,7 +66,7 @@ public sealed class SubAgentForkFailureWindowTests
                 SessionId = stagedChild.SessionId,
                 ThreadId = stagedChild.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
         Assert.NotNull(await store.GetThreadEventHeadAsync(stagedChild));
         Assert.Null(await store.GetThreadAsync(stagedChild));
@@ -116,7 +116,7 @@ public sealed class SubAgentForkFailureWindowTests
         var copiedEvents = new List<AgentEvent>();
         await foreach (var batch in fixture.Store.ReadThreadEventsAsync(
                            copiedKey,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(copiedHeadAfter.Generation))))
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             copiedEvents.AddRange(batch.Events);
         Assert.DoesNotContain(copiedEvents, evt => evt is ContentAddedEvent { MessageId: "late" });
     }
@@ -184,7 +184,7 @@ public sealed class SubAgentForkFailureWindowTests
             childEvents.Add(new ThreadExecutionStartedEvent(
                 "running-execution", "reviewer-agent", DateTimeOffset.UtcNow));
         await store.AppendThreadEventsAsync(
-            childKey, childEvents, new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            childKey, childEvents, new ThreadAppendCondition(ThreadJournalCursor.Start));
         var child = new SubAgentChildReference
         {
             LocalId = new SubAgentLocalId("reviewer-1"),
@@ -219,7 +219,7 @@ public sealed class SubAgentForkFailureWindowTests
                 SessionId = key.SessionId,
                 ThreadId = key.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
     private sealed record ForkFixture(
         Agent Agent,

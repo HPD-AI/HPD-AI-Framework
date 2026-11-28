@@ -997,11 +997,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         {
             threadState = await _runtime.GetThreadStateAsync(scope, cancellationToken)
                 .ConfigureAwait(false);
-            if (threadState.ObservedCursor.Generation <= 0)
-            {
-                throw new InvalidDataException(
-                    "The durable thread state did not include a valid journal generation.");
-            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1028,8 +1023,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         _hydratedThreadState = threadState;
         await ReconcileThreadPresentationAsync(threadState, cancellationToken).ConfigureAwait(false);
         _initialObservedCursor = threadState.ObservedCursor;
-        if (_appliedCursor.Generation == 0)
-            _appliedCursor = ThreadJournalCursor.Start(threadState.ObservedCursor.Generation);
         _pendingRecoveryRequests = threadState.PendingRequests;
         RequestRender();
         return true;
@@ -1102,24 +1095,6 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (ThreadJournalReplacedException rebased)
-        {
-            await _application.InvokeAsync(() =>
-            {
-                DiscardMarkdownState();
-                _handledInteractionIds.Clear();
-                RebuildShell(target,
-                    $"Thread history was compacted into journal generation {rebased.CurrentCursor.Generation}; rehydrating.");
-            }, cancellationToken).ConfigureAwait(false);
-            if (await HydrateThreadAsync(target.Scope, cancellationToken).ConfigureAwait(false))
-            {
-                _scopeIsDurable = true;
-                foreach (var pendingRequest in _pendingRecoveryRequests)
-                    _interactionQueue?.Writer.TryWrite(pendingRequest);
-                _pendingRecoveryRequests = [];
-                await ObserveAsync(target, _appliedCursor, cancellationToken).ConfigureAwait(false);
-            }
-        }
         catch (Exception ex)
         {
             if (_state is null)
@@ -1131,7 +1106,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 Cell: new NoticeCell(
                     "Event projection stopped",
                     new HPD.TUI.Components.Text(
-                        $"Position {_appliedCursor.Generation}:{_appliedCursor.SequenceNumber + 1} was not applied: {ex.Message}"),
+                        $"Position {_appliedCursor.SequenceNumber + 1} was not applied: {ex.Message}"),
                     TranscriptSeverity.Error),
                 Metadata: new TranscriptEntryMetadata(
                     AgentId: target.Scope.AgentId,
@@ -1184,9 +1159,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                     _markdownStreams = projection.Coordinator;
                 _appliedCursor = AdvanceCursorAfterEvent(batch, events[index], _appliedCursor);
             }
-            if (batch.LastCursor.Generation > _appliedCursor.Generation ||
-                batch.LastCursor.Generation == _appliedCursor.Generation &&
-                batch.LastCursor.SequenceNumber > _appliedCursor.SequenceNumber)
+            if (batch.LastCursor.SequenceNumber > _appliedCursor.SequenceNumber)
             {
                 _appliedCursor = batch.LastCursor;
             }
@@ -1224,9 +1197,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
             return current;
         }
 
-        return new ThreadJournalCursor(
-            batch.LastCursor.Generation,
-            Math.Max(current.SequenceNumber, evt.ThreadSequenceNumber));
+        return new ThreadJournalCursor(Math.Max(current.SequenceNumber, evt.ThreadSequenceNumber));
     }
 
     private async Task OnAgentEventAsync(

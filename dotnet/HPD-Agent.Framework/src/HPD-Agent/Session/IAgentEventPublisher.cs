@@ -37,13 +37,6 @@ public interface IAgentEventPublisher
     /// <summary>Settles staged durable deltas and publishes the committed boundary.</summary>
     ValueTask<ThreadEventAppendResult> FinalizeAndPublishDeltasAsync(ThreadKey thread, AgentEvent messageEnd, CancellationToken cancellationToken = default);
 
-    /// <summary>Atomically replaces a journal with durable events and publishes committed replacements.</summary>
-    ValueTask<ThreadJournalReplaceResult> ReplaceAndPublishAsync(
-        ThreadKey thread,
-        IReadOnlyList<AgentEvent> replacementEvents,
-        ThreadJournalCursor expectedCursor,
-        CancellationToken cancellationToken = default);
-
 
 }
 
@@ -209,30 +202,6 @@ public sealed class AgentEventPublisher : IAgentEventPublisher
         var committedEnd = result.CommittedEvents[^1];
         await _coordinator.EmitAsync(committedEnd, AgentEventRoutes.Create(_coordinator, committedEnd), cancellationToken).ConfigureAwait(false);
         await _archiver.ArchiveAsync(EventCodec, committedEnd, cancellationToken).ConfigureAwait(false);
-        return result;
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<ThreadJournalReplaceResult> ReplaceAndPublishAsync(
-        ThreadKey thread,
-        IReadOnlyList<AgentEvent> replacementEvents,
-        ThreadJournalCursor expectedCursor,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(replacementEvents);
-        if (replacementEvents.Count == 0)
-            throw new ArgumentException("A replacement journal cannot be empty.", nameof(replacementEvents));
-        foreach (var evt in replacementEvents)
-            EventCodec.RequireDurable(evt);
-        var scoped = replacementEvents.Select(evt => ThreadEventValidation.PrepareForAppend(
-            thread.SessionId, thread.ThreadId, evt)).ToArray();
-        var result = await _store.ReplaceThreadEventsAsync(thread, scoped, expectedCursor, cancellationToken)
-            .ConfigureAwait(false);
-        foreach (var committed in result.CommittedEvents)
-        {
-            await _coordinator.EmitAsync(committed, AgentEventRoutes.Create(_coordinator, committed), cancellationToken).ConfigureAwait(false);
-            await _archiver.ArchiveAsync(EventCodec, committed, cancellationToken).ConfigureAwait(false);
-        }
         return result;
     }
 

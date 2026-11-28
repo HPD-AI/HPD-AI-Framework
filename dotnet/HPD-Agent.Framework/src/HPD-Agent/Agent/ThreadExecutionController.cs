@@ -240,7 +240,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
                     }
                     : ThreadExecutionStatus.Active;
                 yield return new ThreadExecutionObservation(
-                    new ThreadJournalCursor(batch.Generation, evt.ThreadSequenceNumber),
+                    new ThreadJournalCursor(evt.ThreadSequenceNumber),
                     expectedThreadExecutionId,
                     status,
                     evt);
@@ -354,7 +354,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         await foreach (var batch in _store.ReadThreadEventsAsync(
                            thread,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
                            cancellationToken).ConfigureAwait(false))
             if (batch.Events.Any(evt => evt is TEvent &&
                 string.Equals(evt.ThreadExecutionId, executionId, StringComparison.Ordinal)))

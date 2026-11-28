@@ -39,9 +39,9 @@ public sealed class HpdAgentTuiAppCancelTests
             [new TextMessageStartEvent("blocked", "assistant") { SessionId = scope.SessionId, ThreadId = scope.ThreadId },
              new TextDeltaEvent("## heading\n", "blocked") { SessionId = scope.SessionId, ThreadId = scope.ThreadId }],
             AgentTuiEventDeliveryMode.Live,
-            new ThreadJournalCursor(1, 1),
-            new ThreadJournalCursor(1, 2),
-            new ThreadJournalCursor(1, 2));
+            new ThreadJournalCursor(1),
+            new ThreadJournalCursor(2),
+            new ThreadJournalCursor(2));
         var projection = Task.Run(() => InvokePrivate<Task>(
             app, "OnAgentEventBatchAsync", batch, CancellationToken.None));
         await parser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -71,7 +71,7 @@ public sealed class HpdAgentTuiAppCancelTests
              new TextDeltaEvent("before tool", "commentary"),
              new ToolCallStartEvent("call-1", "read", "commentary")],
             AgentTuiEventDeliveryMode.Live,
-            new ThreadJournalCursor(1, 1), new ThreadJournalCursor(1, 3), new ThreadJournalCursor(1, 3));
+            new ThreadJournalCursor(1), new ThreadJournalCursor(3), new ThreadJournalCursor(3));
 
         await InvokePrivate<Task>(app, "OnAgentEventBatchAsync", batch, CancellationToken.None);
 
@@ -137,7 +137,7 @@ public sealed class HpdAgentTuiAppCancelTests
         await InvokePrivate<Task>(app, "SubmitInputAsync", new DirectAgentTuiExecutionTarget(scope), input, null!);
         var observed = await runtime.ObserverStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        observed.Should().Be(ThreadJournalCursor.Start(1));
+        observed.Should().Be(ThreadJournalCursor.Start);
         runtime.Calls.Should().ContainInOrder("ensure", "state", "observe", "submit");
         runtime.Calls.IndexOf("state").Should().BeLessThan(runtime.Calls.IndexOf("observe"));
         runtime.Calls.IndexOf("observe").Should().BeLessThan(runtime.Calls.IndexOf("submit"));
@@ -251,9 +251,9 @@ public sealed class HpdAgentTuiAppCancelTests
                     new ThreadExecutionFinishedEvent("historical-run", scope.AgentId, ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)
                 ],
                 AgentTuiEventDeliveryMode.Historical,
-                ThreadJournalCursor.Start(1),
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 1)),
+                ThreadJournalCursor.Start,
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(1)),
             CancellationToken.None);
 
         reconciler.Snapshots.Should().HaveCount(2);
@@ -293,9 +293,9 @@ public sealed class HpdAgentTuiAppCancelTests
                     new ThreadExecutionFinishedEvent("fast-run", scope.AgentId, ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)
                 ],
                 AgentTuiEventDeliveryMode.Live,
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 2),
-                new ThreadJournalCursor(1, 2)),
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(2),
+                new ThreadJournalCursor(2)),
             CancellationToken.None);
         runtime.CompleteSubmission("fast-run");
         await submission;
@@ -322,9 +322,9 @@ public sealed class HpdAgentTuiAppCancelTests
             new AgentTuiEventBatch(
                 [new ThreadExecutionStartedEvent("catch-up-run", scope.AgentId, DateTimeOffset.UtcNow)],
                 AgentTuiEventDeliveryMode.CatchUp,
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 1)),
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(1)),
             CancellationToken.None);
         GetPrivateField<string>(app, "_activeThreadExecutionId").Should().Be("catch-up-run");
 
@@ -334,9 +334,9 @@ public sealed class HpdAgentTuiAppCancelTests
             new AgentTuiEventBatch(
                 [new ThreadExecutionFinishedEvent("catch-up-run", scope.AgentId, ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)],
                 AgentTuiEventDeliveryMode.CatchUp,
-                new ThreadJournalCursor(1, 2),
-                new ThreadJournalCursor(1, 2),
-                new ThreadJournalCursor(1, 2)),
+                new ThreadJournalCursor(2),
+                new ThreadJournalCursor(2),
+                new ThreadJournalCursor(2)),
             CancellationToken.None);
         GetPrivateFieldValue<string?>(app, "_activeThreadExecutionId").Should().BeNull();
     }
@@ -373,9 +373,9 @@ public sealed class HpdAgentTuiAppCancelTests
             new AgentTuiEventBatch(
                 [request],
                 AgentTuiEventDeliveryMode.Live,
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 1),
-                new ThreadJournalCursor(1, 1)),
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(1),
+                new ThreadJournalCursor(1)),
             CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
         await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
@@ -395,13 +395,13 @@ public sealed class HpdAgentTuiAppCancelTests
                     ThreadExecutionId = "run-1"
                 }],
                 AgentTuiEventDeliveryMode.Live,
-                new ThreadJournalCursor(1, 2),
-                new ThreadJournalCursor(1, 2),
-                new ThreadJournalCursor(1, 2)),
+                new ThreadJournalCursor(2),
+                new ThreadJournalCursor(2),
+                new ThreadJournalCursor(2)),
             CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
 
         GetPrivateFieldValue<ThreadJournalCursor>(app, "_appliedCursor")
-            .Should().Be(new ThreadJournalCursor(1, 2));
+            .Should().Be(new ThreadJournalCursor(2));
         await handler.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
@@ -816,7 +816,7 @@ public sealed class HpdAgentTuiAppCancelTests
                 throw new AgentTuiThreadJournalNotFoundException(
                     $"Thread '{scope.SessionId}/{scope.ThreadId}' does not have a durable journal.");
             }
-            return Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start(1), ActiveExecution, []));
+            return Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start, ActiveExecution, []));
         }
     }
 

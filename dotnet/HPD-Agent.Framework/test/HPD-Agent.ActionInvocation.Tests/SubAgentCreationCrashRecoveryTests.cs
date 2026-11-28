@@ -107,7 +107,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
                 SessionId = reserved.Record.ChildThread.SessionId,
                 ThreadId = reserved.Record.ChildThread.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await creationStore.WriteSubAgentCreationAsync(
             reserved.Record with { Phase = SubAgentCreationPhase.ChildCreated, Revision = 2 },
             new SubAgentCreationWriteCondition(1));
@@ -160,11 +160,11 @@ public sealed class SubAgentCreationCrashRecoveryTests
         await restart.AppendThreadEventsAsync(
             parent,
             (await ReadAllAsync(first, parent)).Select(ResetPosition).ToArray(),
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await restart.AppendThreadEventsAsync(
             childCreated.ChildThread,
             (await ReadAllAsync(first, childCreated.ChildThread)).Select(ResetPosition).ToArray(),
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         var context = await CreateContextAsync(restart, parent, new FixedResolver(restart));
         var definition = CreateDefinition();
 
@@ -201,7 +201,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
             {
                 SessionId = parent.SessionId,
                 ThreadId = parent.ThreadId
-            }], new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            }], new ThreadAppendCondition(ThreadJournalCursor.Start));
     }
 
     private static SubAgent CreateDefinition(
@@ -223,7 +223,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
                 SessionId = creation.ChildThread.SessionId,
                 ThreadId = creation.ChildThread.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
     private static async Task<FunctionExecutionContext> CreateContextAsync(
         InMemorySessionStore store, ThreadKey parent, IAgentRuntimeResolver resolver)
@@ -302,7 +302,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
                            key, new ThreadEventReadRequest(
-                               ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber)))
+                               ThreadJournalCursor.Start, head.ThreadSequenceNumber)))
             events.AddRange(batch.Events);
         return events;
     }

@@ -22,7 +22,7 @@ The generator:
   `HpdAgentEvent` unions;
 - emits one service facade per OpenAPI tag;
 - emits `client.Live` with typed `On<TEvent>`/`OnAny`/`OnError` subscriptions,
-  cursor validation, duplicate suppression, rebase errors, and ordered dispatch;
+  cursor validation, duplicate suppression, and ordered dispatch;
 - emits an AOT-safe client-tool registry with automatic invoke/outcome handling;
 - recognizes `101 Switching Protocols` operations and emits typed provider
   connection factories for the protocol-v2 client-tool WebSocket;
@@ -47,9 +47,8 @@ The generator:
 The raw SSE surface remains `IAsyncEnumerable<HpdAgentSseMessage>`. A reconnect
 retains the last event ID, supplies it as both `after` and `Last-Event-ID`, and
 reports every reconnect decision through an observable callback. `client.Live`
-adds typed subscriptions and validates each committed `generation:sequence`
-cursor before dispatch. Duplicate replay is suppressed and a journal-generation
-change raises `HpdAgentJournalRebasedException`.
+adds typed subscriptions and validates each committed sequence cursor before
+dispatch. Duplicate replay is suppressed.
 
 Retries apply to GET, HEAD, OPTIONS, PUT, and DELETE. POST is never retried
 unless the operation contract declares `x-hpd-replay-safe-post: true`. Retry

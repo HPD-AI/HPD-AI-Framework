@@ -52,12 +52,10 @@ public sealed class HPDAgentOpenApiDocumentTests
             parameter.Name == "after" && parameter.In == ParameterLocation.Query);
         Assert.Contains(stream.Parameters!, parameter =>
             parameter.Name == "Last-Event-ID" && parameter.In == ParameterLocation.Header);
-        var dataSchema = Assert.IsType<OpenApiSchema>(
+        var deliverySchema = Assert.IsType<OpenApiSchema>(
             Assert.IsType<OpenApiSchema>(
                 stream.Responses["200"].Content["text/event-stream"].Schema)
             .Properties!["data"]);
-        Assert.Equal(2, dataSchema.OneOf!.Count);
-        var deliverySchema = Assert.IsType<OpenApiSchema>(dataSchema.OneOf[0]);
         var eventUnion = Assert.IsType<OpenApiSchema>(
             Assert.IsType<OpenApiSchema>(deliverySchema.Properties!["event"]));
         var eventComponentNames = eventUnion.OneOf!
@@ -398,7 +396,7 @@ public sealed class HPDAgentOpenApiDocumentTests
                 "/sessions/{sessionId}/threads/{threadId}/state",
                 () => TypedResults.Ok(
                     new ThreadRuntimeStateDto(
-                        new HPD.Agent.ThreadJournalCursor(1, 0),
+                        new HPD.Agent.ThreadJournalCursor(0),
                         null,
                         [])))
             .WithName("GetAgentThreadRuntimeState")

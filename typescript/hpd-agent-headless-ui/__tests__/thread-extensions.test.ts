@@ -58,7 +58,7 @@ describe('thread event extensions', () => {
         origin: { sessionId: 's1', threadId: 'main' },
         path: [{ sessionId: 's1', threadId: 'main' }],
       },
-      cursor: { generation: 2, sequenceNumber: 11 },
+      cursor: { sequenceNumber: 11 },
     });
 
     expect(projection.getSnapshot().extensions).toEqual({

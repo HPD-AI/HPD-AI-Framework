@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   ClientToolRegistry,
-  HpdJournalRebasedError,
   HpdSseState,
   HpdStreamError,
   clientToolText,
@@ -20,8 +19,7 @@ for (const fixture of document.fixtures) {
         error = caught;
       }
       assert.ok(error);
-      if (fixture.expectedError === 'journal-rebased') assert.ok(error instanceof HpdJournalRebasedError);
-      else assert.ok(error instanceof HpdStreamError && error.message.includes('did not match'));
+      assert.ok(error instanceof HpdStreamError && error.message.includes('did not match'));
     } else {
       assert.deepEqual(
         fixture.messages.map(item => state.apply(item, item.sequence ?? undefined)),

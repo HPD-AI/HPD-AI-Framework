@@ -97,7 +97,6 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(DisableThreadForkCompaction))]
 [JsonSerializable(typeof(ApplyThreadForkCompaction))]
 [JsonSerializable(typeof(ThreadJournalCursor))]
-[JsonSerializable(typeof(CompactionCommitMode))]
 [JsonSerializable(typeof(AgentModelTransportMode))]
 [JsonSerializable(typeof(AgentSecurityRunConfig))]
 [JsonSerializable(typeof(AgentSandboxRunConfig))]

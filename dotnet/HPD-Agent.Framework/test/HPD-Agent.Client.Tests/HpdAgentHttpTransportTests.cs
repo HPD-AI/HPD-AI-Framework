@@ -52,8 +52,8 @@ public sealed class HpdAgentHttpTransportTests
     public async Task SseReconnect_ResumesFromLastEventIdAndReportsDecision()
     {
         var handler = new SequenceHandler(
-            static _ => EventStream("event: agent-event\nid: 1:1\ndata: {\"value\":1}\n\n"),
-            static _ => EventStream("event: agent-event\nid: 1:2\ndata: {\"value\":2}\n\n"));
+            static _ => EventStream("event: agent-event\nid: 1\ndata: {\"value\":1}\n\n"),
+            static _ => EventStream("event: agent-event\nid: 2\ndata: {\"value\":2}\n\n"));
         using var client = Client(handler);
         var diagnostics = new List<HpdAgentSseReconnectDiagnostic>();
         var messages = new List<HpdAgentSseMessage>();
@@ -75,12 +75,12 @@ public sealed class HpdAgentHttpTransportTests
         }
 
         Assert.Equal(2, messages.Count);
-        Assert.Equal(["1:1", "1:2"], messages.Select(static value => value.Id));
+        Assert.Equal(["1", "2"], messages.Select(static value => value.Id));
         var diagnostic = Assert.Single(diagnostics);
-        Assert.Equal("1:1", diagnostic.LastEventId);
+        Assert.Equal("1", diagnostic.LastEventId);
         Assert.True(diagnostic.StreamEnded);
-        Assert.Contains("after=1%3A1", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
-        Assert.Equal("1:1", handler.Requests[1].Headers.GetValues("Last-Event-ID").Single());
+        Assert.Contains("after=1", handler.Requests[1].RequestUri!.Query, StringComparison.Ordinal);
+        Assert.Equal("1", handler.Requests[1].Headers.GetValues("Last-Event-ID").Single());
     }
 
     [Fact]
@@ -117,22 +117,22 @@ public sealed class HpdAgentHttpTransportTests
     [Fact]
     public void SseState_DeduplicatesCommittedEventsAndAdmitsLiveEvents()
     {
-        var state = new HpdAgentSseState(new HpdAgentSseAppliedCursor(2, 4));
+        var state = new HpdAgentSseState(new HpdAgentSseAppliedCursor(4));
 
         var live = state.Apply(
             Message("live-agent-event", "ignored", """{"value":"live"}"""),
             eventSequenceNumber: null);
         var duplicate = state.Apply(
-            Message("agent-event", "2:4", """{"value":"duplicate"}"""),
+            Message("agent-event", "4", """{"value":"duplicate"}"""),
             eventSequenceNumber: 4);
         var committed = state.Apply(
-            Message("agent-event", "2:5", """{"value":"next"}"""),
+            Message("agent-event", "5", """{"value":"next"}"""),
             eventSequenceNumber: 5);
 
         Assert.Equal(HpdAgentSseDecision.Live, live);
         Assert.Equal(HpdAgentSseDecision.Duplicate, duplicate);
         Assert.Equal(HpdAgentSseDecision.Committed, committed);
-        Assert.Equal(new HpdAgentSseAppliedCursor(2, 5), state.AppliedCursor);
+        Assert.Equal(new HpdAgentSseAppliedCursor(5), state.AppliedCursor);
     }
 
     [Fact]
@@ -142,28 +142,10 @@ public sealed class HpdAgentHttpTransportTests
 
         var error = Assert.Throws<HpdAgentStreamException>(() =>
             state.Apply(
-                Message("agent-event", "1:2", """{"value":"wrong"}"""),
+                Message("agent-event", "2", """{"value":"wrong"}"""),
                 eventSequenceNumber: 3));
 
         Assert.Contains("did not match", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SseState_RaisesTypedRebaseAndResetsGeneration()
-    {
-        var state = new HpdAgentSseState(new HpdAgentSseAppliedCursor(1, 9));
-
-        var error = Assert.Throws<HpdAgentJournalRebasedException>(() =>
-            state.Apply(
-                Message(
-                    "thread-journal-rebased",
-                    null,
-                    """{"previousGeneration":1,"currentGeneration":2}"""),
-                eventSequenceNumber: null));
-
-        Assert.Equal(1, error.PreviousGeneration);
-        Assert.Equal(2, error.CurrentGeneration);
-        Assert.Equal(new HpdAgentSseAppliedCursor(2, 0), state.AppliedCursor);
     }
 
     [Fact]

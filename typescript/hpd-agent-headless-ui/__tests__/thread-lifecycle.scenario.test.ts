@@ -158,7 +158,7 @@ function fakeClient(): AgentClient & { emit(event: AgentEvent): Promise<void> } 
     getThreadEvents: vi.fn(async () => events),
     getThreadExecutions: vi.fn(async () => []),
     getThreadState: vi.fn(async () => ({
-      observedCursor: { generation: 1, sequenceNumber: events.length },
+      observedCursor: { sequenceNumber: events.length },
       activeExecution: null,
       pendingRequests: [],
     })),
@@ -194,7 +194,7 @@ describe('thread lifecycle scenario', () => {
     expect(client.start).toHaveBeenCalledWith({
       sessionId: 's1',
       threadId: 'main',
-      after: { generation: 1, sequenceNumber: 0 },
+      after: { sequenceNumber: 0 },
       signal: undefined,
     });
 

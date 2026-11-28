@@ -223,8 +223,7 @@ public sealed class CSharpSdkGenerator
 
         Use `client.Live.On<EventType>(...)`, `OnAny`, `OnError`, and
         `ObserveAsync` for ordered typed event delivery. Committed cursors are
-        validated, replayed events are suppressed, and journal rebase control
-        messages raise `HpdAgentJournalRebasedException`. The lower-level
+        validated and replayed events are suppressed. The lower-level
         `IAsyncEnumerable<HpdAgentSseMessage>` remains available for raw access
         and unknown future events.
 

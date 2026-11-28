@@ -52,7 +52,7 @@ public static class ThreadEventStoreExtensions
         await store.AppendThreadEventsAsync(
             new ThreadKey(sessionId, thread.Id),
             events,
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)),
+            new ThreadAppendCondition(ThreadJournalCursor.Start),
             cancellationToken).ConfigureAwait(false);
     }
 

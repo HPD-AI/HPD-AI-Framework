@@ -299,7 +299,7 @@ public sealed class OpenAICodexChatClientTests
         thread.Messages.Add(new(ChatRole.User, "Work so far") { MessageId = "user" });
         var result = await new ThreadCompactionEngine().ExecuteAsync(
             new ThreadCompactionContext(thread, thread.Messages, null, client),
-            new CompactionSpecification { Point = new CompactAtCurrentHead(), Strategy = new SummarizingCompaction(), CommitMode = CompactionCommitMode.Soft },
+            new CompactionSpecification { Point = new CompactAtCurrentHead(), Strategy = new SummarizingCompaction() },
             "agent", 0, origin, CompactionContinuation.Continue);
         Assert.Equal(CompactionStatus.Completed, result.TerminalEvent.Status);
         Assert.Equal("hello", Assert.Single(thread.Messages).Text);

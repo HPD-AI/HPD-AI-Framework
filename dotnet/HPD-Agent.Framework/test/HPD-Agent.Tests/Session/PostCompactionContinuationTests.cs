@@ -8,11 +8,9 @@ namespace HPD.Agent.Tests.Session;
 public sealed class PostCompactionContinuationTests
 {
     [Theory]
-    [InlineData(CompactionCommitMode.Soft, false)]
-    [InlineData(CompactionCommitMode.Soft, true)]
-    [InlineData(CompactionCommitMode.Hard, false)]
-    [InlineData(CompactionCommitMode.Hard, true)]
-    public async Task NextRunReceivesSummaryAfterCompaction(CompactionCommitMode mode, bool recreateAgent)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NextRunReceivesSummaryAfterCompaction(bool recreateAgent)
     {
         var store = new InMemorySessionStore(TestEventApplication.Codec);
         var client = new CaptureClient();
@@ -32,7 +30,7 @@ public sealed class PostCompactionContinuationTests
             {
                 Compaction = new CompactionSpecification
                 {
-                    Point = new CompactAtCurrentHead(), CommitMode = mode,
+                    Point = new CompactAtCurrentHead(),
                     Strategy = new SummarizingCompaction()
                 }
             }

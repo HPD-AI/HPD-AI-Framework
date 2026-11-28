@@ -6,11 +6,11 @@ export function installResources<T extends Record<string, any>>(spies: T) {
       let sequence = after.sequence;
       const subscription = spies.onAny?.((event: any) => {
         sequence = typeof event?.threadSequenceNumber === 'number' ? event.threadSequenceNumber : sequence + 1;
-        return onEvent({ event, cursor: { generation: after.generation, sequence } });
+        return onEvent({ event, cursor: { sequence } });
       });
       const unknownSubscription = spies.onUnknown?.((delivery: unknown) => onUnknownEvent?.(delivery));
       await spies.start?.({ sessionId, threadId,
-        after: { generation: after.generation, sequenceNumber: after.sequence }, signal });
+        after: { sequenceNumber: after.sequence }, signal });
       let close!: () => void;
       const done = new Promise<void>(resolve => { close = resolve; });
       return {

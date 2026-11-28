@@ -7,7 +7,7 @@ function fakeClient(): AgentClient {
   return installResources({
     getThread: vi.fn(async () => ({ id: 'main', sessionId: 's1' })),
     getThreadState: vi.fn(async () => ({
-      observedCursor: { generation: 1, sequenceNumber: 0 },
+      observedCursor: { sequenceNumber: 0 },
       activeExecution: null,
       pendingRequests: [{
         request: {
@@ -39,7 +39,7 @@ describe('loadThreadSnapshot', () => {
     expect(client.getThreadExecutions).not.toHaveBeenCalled();
     expect(snapshot.thread).toEqual({ id: 'main', sessionId: 's1' });
     expect(snapshot.events).toEqual([]);
-    expect(snapshot.observedCursor).toEqual({ generation: 1, sequenceNumber: 0 });
+    expect(snapshot.observedCursor).toEqual({ sequenceNumber: 0 });
     expect(snapshot.executions).toEqual([]);
     expect(snapshot.activeExecution).toBeNull();
     expect(snapshot.pendingRequests).toHaveLength(1);
@@ -74,7 +74,7 @@ describe('loadThreadSnapshot', () => {
     const client = installResources({
       getThread: vi.fn(async () => ({ id: 'main', sessionId: 's1' })),
       getThreadState: vi.fn(async () => ({
-        observedCursor: { generation: 3, sequenceNumber: 2 },
+        observedCursor: { sequenceNumber: 2 },
         activeExecution: null,
         pendingRequests: [],
       })),
@@ -96,11 +96,11 @@ describe('loadThreadSnapshot', () => {
     expect(client.start).toHaveBeenCalledWith({
       sessionId: 's1',
       threadId: 'main',
-      after: { generation: 3, sequenceNumber: 0 },
+      after: { sequenceNumber: 0 },
       signal: undefined,
     });
     expect(client.stop).toHaveBeenCalled();
     expect(snapshot.events).toEqual([event]);
-    expect(snapshot.observedCursor).toEqual({ generation: 3, sequenceNumber: 2 });
+    expect(snapshot.observedCursor).toEqual({ sequenceNumber: 2 });
   });
 });

@@ -142,8 +142,6 @@ public sealed class DebugHostRequestBrokerTests
             => throw new NotSupportedException();
         public ValueTask<ThreadEventAppendResult> FinalizeAndPublishDeltasAsync(ThreadKey thread, AgentEvent messageEnd, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
-        public ValueTask<ThreadJournalReplaceResult> ReplaceAndPublishAsync(ThreadKey thread, IReadOnlyList<AgentEvent> replacementEvents, ThreadJournalCursor expectedCursor, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

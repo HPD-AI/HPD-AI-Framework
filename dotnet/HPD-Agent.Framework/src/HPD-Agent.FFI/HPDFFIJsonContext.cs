@@ -134,7 +134,6 @@ namespace HPD.Agent.FFI;
 [JsonSerializable(typeof(ApplyThreadForkCompaction))]
 [JsonSerializable(typeof(ThreadJournalCursor))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]
-[JsonSerializable(typeof(CompactionCommitMode))]
 [JsonSerializable(typeof(AgentRunConfig))]
 [JsonSerializable(typeof(CollapsingRunPolicy))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]

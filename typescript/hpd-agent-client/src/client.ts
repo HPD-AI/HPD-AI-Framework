@@ -330,15 +330,7 @@ export class Thread {
   async observe(options: ThreadObserveOptions = {}) {
     options.signal?.throwIfAborted();
     const scope = this.threadScope();
-    let cursor = options.after;
-    if (cursor === undefined) {
-      const state = await this.api.agentRuntime.getAgentThreadRuntimeState(scope, options);
-      const generation = state.observedCursor.generation;
-      if (generation == null || !Number.isSafeInteger(generation) || generation < 1) {
-        throw new HpdStreamError('Runtime state did not provide a valid journal generation');
-      }
-      cursor = { generation, sequence: 0 };
-    }
+    const cursor = options.after ?? { sequence: 0 };
     const tools = options.clientTools;
     return observeThread(this.api.agentEvents, scope, cursor, tools === undefined ? options : {
       ...options,
@@ -448,41 +440,29 @@ export class Thread {
 
   async history(options: ThreadHistoryOptions = {}): Promise<ThreadHistory> {
     const state = await this.api.agentRuntime.getAgentThreadRuntimeState(this.threadScope(), options);
-    const generation = state.observedCursor.generation;
     const sequence = state.observedCursor.sequenceNumber;
-    if (generation == null || !Number.isSafeInteger(generation) || generation < 1
-      || sequence == null || !Number.isSafeInteger(sequence) || sequence < 0) {
+    if (sequence == null || !Number.isSafeInteger(sequence) || sequence < 0) {
       throw new HpdStreamError('Runtime state did not provide a valid journal head');
     }
-    const head = {
-      generation,
-      sequence,
-    };
+    const head = { sequence };
     if (head.sequence === 0) {
       return { messages: [], appliedCursor: Object.freeze({ ...head }) };
     }
 
     const projection = new ThreadHistoryProjection();
     let settle!: () => void;
-    let fail!: (error: unknown) => void;
-    const reachedHead = new Promise<void>((resolve, reject) => {
+    const reachedHead = new Promise<void>(resolve => {
       settle = resolve;
-      fail = reject;
     });
     const observation = await this.observe({
       ...options,
-      after: { generation: head.generation, sequence: 0 },
+      after: { sequence: 0 },
       onEvent: delivery => {
         projection.project(delivery.event);
         const cursor = delivery.cursor;
-        if (cursor?.generation === head.generation
-          && cursor.sequence >= head.sequence) {
+        if (cursor !== undefined && cursor.sequence >= head.sequence) {
           settle();
         }
-      },
-      onRebase: cursor => {
-        fail(new HpdStreamError(
-          `Journal generation changed from ${head.generation} to ${cursor.generation} while reading history`));
       },
     });
     try {

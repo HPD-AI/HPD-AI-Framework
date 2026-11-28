@@ -117,7 +117,7 @@ internal sealed partial class GoalMiddleware
             AgentEvent? terminal = null;
             var requestEvents = new List<AgentEvent>();
             await foreach (var batch in store.ReadThreadEventsAsync(key,
-                new(ThreadJournalCursor.Start(snapshot.Cursor.Generation), snapshot.Cursor.SequenceNumber), CancellationToken.None).ConfigureAwait(false))
+                new(ThreadJournalCursor.Start, snapshot.Cursor.SequenceNumber), CancellationToken.None).ConfigureAwait(false))
             {
                 foreach (var evt in batch.Events)
                 {
@@ -148,7 +148,7 @@ internal sealed partial class GoalMiddleware
                 _config.RequiredConsecutiveBlockerExecutions, _config.MaximumConsecutiveNoProgressExecutions)
                 { ContinuationUnavailableReason = continuationUnavailableReason };
             var result = await GoalTerminalFinalizer.FinalizeAsync(snapshot.Goal, pending.ExecutionId,
-                pending.MessageTurnId, new(snapshot.Cursor.Generation, terminal.ThreadSequenceNumber), usage, elapsed,
+                pending.MessageTurnId, new(terminal.ThreadSequenceNumber), usage, elapsed,
                 closure, facts, policies, terminal.Timestamp, CancellationToken.None).ConfigureAwait(false);
             if (result.Events.Count == 0) return;
             try
@@ -190,7 +190,7 @@ internal sealed partial class GoalMiddleware
             var measurements = new List<ProviderUsageMeasurement>();
             var lastObservedAt = pending.StartedAt;
             await foreach (var batch in store.ReadThreadEventsAsync(key,
-                new(ThreadJournalCursor.Start(snapshot.Cursor.Generation), snapshot.Cursor.SequenceNumber)).ConfigureAwait(false))
+                new(ThreadJournalCursor.Start, snapshot.Cursor.SequenceNumber)).ConfigureAwait(false))
             {
                 foreach (var evt in batch.Events)
                 {

@@ -248,12 +248,6 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 return null;
             }
 
-            if (cache.AppliedCursor.Generation != head.Generation)
-            {
-                cache.Events.Clear();
-                cache.AppliedCursor = ThreadJournalCursor.Start(head.Generation);
-            }
-
             if (head.ThreadSequenceNumber > cache.AppliedCursor.SequenceNumber)
             {
                 await foreach (var batch in _host.Store.ReadThreadEventsAsync(
@@ -262,7 +256,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                     cancellationToken).ConfigureAwait(false))
                 {
                     cache.Events.AddRange(batch.Events.Where(ThreadExecutionProjector.IsProjectionEvent));
-                    cache.AppliedCursor = new ThreadJournalCursor(batch.Generation, batch.LastThreadSequenceNumber);
+                    cache.AppliedCursor = new ThreadJournalCursor(batch.LastThreadSequenceNumber);
                 }
             }
 

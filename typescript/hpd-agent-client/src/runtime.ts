@@ -18,7 +18,6 @@ export interface RequestOptions {
 }
 
 export interface HpdSseAppliedCursor {
-  generation: number;
   sequence: number;
 }
 
@@ -42,48 +41,23 @@ export class HpdApiError extends Error {
 
 export class HpdStreamError extends Error {}
 
-export class HpdJournalRebasedError extends HpdStreamError {
-  public constructor(
-    public readonly previousGeneration: number,
-    public readonly currentGeneration: number,
-  ) {
-    super(`journal generation changed from ${previousGeneration} to ${currentGeneration}`);
-  }
-}
-
 export class HpdSseState {
-  public constructor(public cursor: HpdSseAppliedCursor = { generation: 1, sequence: 0 }) {}
+  public constructor(public cursor: HpdSseAppliedCursor = { sequence: 0 }) {}
 
   public apply(message: HpdSseMessage, sequence?: number): 'live' | 'duplicate' | 'committed' {
-    if (message.event === 'thread-journal-rebased') {
-      const data = message.data as { previousGeneration?: unknown; currentGeneration?: unknown } | null;
-      const previous = data?.previousGeneration;
-      const current = data?.currentGeneration;
-      if (previous !== this.cursor.generation || typeof current !== 'number'
-        || !Number.isSafeInteger(current) || current <= previous) {
-        throw new HpdStreamError('Invalid journal rebase');
-      }
-      this.cursor = { generation: current, sequence: 0 };
-      throw new HpdJournalRebasedError(previous, current);
-    }
     if (!message.id) return 'live';
-    const [generationText, sequenceText] = message.id.split(':', 2);
-    if (!/^[1-9]\d*:[1-9]\d*$/.test(message.id)) {
+    if (!/^[1-9]\d*$/.test(message.id)) {
       throw new HpdStreamError(`invalid event cursor ${message.id}`);
     }
-    const generation = Number(generationText);
-    const cursorSequence = Number(sequenceText);
-    if (!Number.isSafeInteger(generation) || !Number.isSafeInteger(cursorSequence)) {
+    const cursorSequence = Number(message.id);
+    if (!Number.isSafeInteger(cursorSequence)) {
       throw new HpdStreamError(`invalid event cursor ${message.id}`);
     }
     if (sequence !== undefined && sequence !== cursorSequence) {
       throw new HpdStreamError(`event sequence ${sequence} did not match cursor ${message.id}`);
     }
-    if (generation !== this.cursor.generation) {
-      throw new HpdStreamError(`cursor generation ${generation} did not match ${this.cursor.generation}`);
-    }
     if (cursorSequence <= this.cursor.sequence) return 'duplicate';
-    this.cursor = { generation, sequence: cursorSequence };
+    this.cursor = { sequence: cursorSequence };
     return 'committed';
   }
 }

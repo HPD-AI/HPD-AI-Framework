@@ -122,7 +122,7 @@ public sealed class SessionThreadProjectionSink : IThreadProjectionSink
         TextMessageEndEvent? completed = null;
         await foreach (var batch in _sessionStore.ReadThreadEventsAsync(
             key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start),
             cancellationToken).ConfigureAwait(false))
         {
             foreach (var candidate in batch.Events.OfType<TextMessageEndEvent>())

@@ -406,7 +406,6 @@ public sealed class AgentTuiSessionStateTests
                 AfterPointMessageIds: [],
                 ReplacementMessages: [],
                 Strategy: new CompactionStrategyDescriptor("removal"),
-                CommitMode: CompactionCommitMode.Soft,
                 CompactedAt: DateTimeOffset.UtcNow)
             {
                 ThreadSequenceNumber = 5

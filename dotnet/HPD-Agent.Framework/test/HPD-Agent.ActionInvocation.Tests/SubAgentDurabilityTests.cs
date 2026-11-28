@@ -8,39 +8,6 @@ namespace HPD.Agent.ActionInvocation.Tests;
 
 public sealed class SubAgentDurabilityTests
 {
-    [Fact]
-    public async Task CompactionSeedPreservesTerminalCreationReplayReceipt()
-    {
-        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var parent = new ThreadKey("session", "parent");
-        await CreateThreadAsync(store, parent);
-        var creations = new JournalSubAgentCreationStore(store);
-        var key = new SubAgentCreationKey(parent, "call-1", CapabilityId.Create("test:role"));
-        var reserved = await creations.TryReserveSubAgentCreationAsync(key, new SubAgentCreationRequest
-        {
-            RoleName = "reviewer",
-            ChildAgentId = "reviewer-agent",
-            Context = SubAgentCreationContext.Fresh,
-            InputFingerprint = "ABC"
-        });
-        var terminal = reserved.Record with
-        {
-            Phase = SubAgentCreationPhase.Terminal,
-            Revision = reserved.Record.Revision + 1,
-            TerminalStatus = SubAgentOperationStatus.Completed,
-            TerminalOutput = "done"
-        };
-        await creations.WriteSubAgentCreationAsync(
-            terminal, new SubAgentCreationWriteCondition(reserved.Record.Revision));
-
-        var seeds = await CompositeThreadJournalRebaseSeedProvider.Create(store)
-            .CreateSeedEventsAsync(parent);
-
-        var seed = Assert.Single(seeds.OfType<SubAgentRegistrySeedEvent>());
-        var replay = Assert.Single(seed.PendingCreations);
-        Assert.Equal(SubAgentCreationPhase.Terminal, replay.Phase);
-        Assert.Equal("done", replay.TerminalOutput);
-    }
 
     [Fact]
     public void GeneratedRoleBinderCreatesTypedProjectionAndRejectsUnknownProperties()
@@ -94,7 +61,7 @@ public sealed class SubAgentDurabilityTests
             OperationId = "fork-1",
             Source = source,
             Target = new ThreadKey("session", "target"),
-            SourceBoundary = new ThreadJournalCursor(1, 1),
+            SourceBoundary = new ThreadJournalCursor(1),
             RequestFingerprint = "ABC",
             SubAgentPolicy = SubAgentForkPolicy.Detach,
             Status = ThreadForkOperationStatus.Prepared,
@@ -164,61 +131,6 @@ public sealed class SubAgentDurabilityTests
     }
 
     [Fact]
-    public async Task CompactionSeedPreservesContinuationAdmissionAndTerminalReceipt()
-    {
-        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var child = new ThreadKey("session", "child");
-        await CreateThreadAsync(store, child);
-        var head = await store.GetThreadEventHeadAsync(child);
-        await store.AppendThreadEventsAsync(
-            child,
-            [
-                new ThreadExecutionStartedEvent("continue-abc", "child-agent", DateTimeOffset.UtcNow),
-                new SubAgentExecutionControllerEvent("continue-abc", new("session", "parent")),
-                new SubAgentResultSubmittedEvent("continue-abc", "complete", new("session", "parent"), "scoped output"),
-                new ThreadExecutionFinishedEvent(
-                    "continue-abc", "child-agent", ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow)
-            ],
-            new ThreadAppendCondition(head!.Cursor));
-
-        var seed = await new AgentCommunicationRebaseSeedProvider(store).CreateSeedEventsAsync(child);
-
-        Assert.Collection(
-            seed,
-            value => Assert.Equal("continue-abc", Assert.IsType<ThreadExecutionStartedEvent>(value).ThreadExecutionId),
-            value => Assert.IsType<SubAgentExecutionControllerEvent>(value),
-            value => Assert.Equal("scoped output", Assert.IsType<SubAgentResultSubmittedEvent>(value).Report),
-            value => Assert.Equal("continue-abc", Assert.IsType<ThreadExecutionFinishedEvent>(value).ThreadExecutionId));
-    }
-
-    [Fact]
-    public async Task CommunicationRebasePreservesActiveQuestionOwnershipAndExecutionOrder()
-    {
-        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var child = new ThreadKey("session", "child");
-        var parent = new ThreadKey("session", "parent");
-        await CreateThreadAsync(store, child);
-        await store.AppendThreadEventsAsync(child,
-        [
-            new ThreadExecutionStartedEvent("z-earlier", "child-agent", DateTimeOffset.UtcNow),
-            new SubAgentExecutionControllerEvent("z-earlier", parent),
-            new SubAgentResultSubmittedEvent("z-earlier", "done", parent, "Previous report"),
-            new ThreadExecutionFinishedEvent("z-earlier", "child-agent", ThreadExecutionOutcome.Succeeded, DateTimeOffset.UtcNow),
-            new ThreadExecutionStartedEvent("a-current", "child-agent", DateTimeOffset.UtcNow),
-            new SubAgentExecutionControllerEvent("a-current", parent) { OperationId = "operation" },
-            new ParentQuestionRequestEvent("pending", "Parent", parent, [new("q", "Which target?")]) { ThreadExecutionId = "a-current" }
-        ]);
-        var seed = await CompositeThreadJournalRebaseSeedProvider.Create(store).CreateSeedEventsAsync(child);
-        var current = SubAgentActivityReader.Project(seed, "a-current");
-        Assert.Equal("a-current", current.ExecutionId);
-        Assert.Equal("waiting for parent", current.Status);
-        Assert.Equal(1, current.ParentQuestionCount);
-        Assert.Null(current.Report);
-        Assert.Equal("operation", seed.OfType<SubAgentExecutionControllerEvent>().Last().OperationId);
-        Assert.Equal("pending", Assert.IsType<ParentQuestionRequestEvent>(Assert.Single(AgentRequestProjector.ProjectPending(seed, "a-current"))).RequestId);
-    }
-
-    [Fact]
     public async Task SharedControlGrantIsChildKeyedAndRequiresCommittedForkAuthority()
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
@@ -264,7 +176,7 @@ public sealed class SubAgentDurabilityTests
         var childEvents = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
                            child,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(1))))
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             childEvents.AddRange(batch.Events);
         Assert.DoesNotContain(childEvents, static evt => evt is SubAgentChildControllerAuthorityEvent);
         var authorityRoute = AuthorityRoute(child);
@@ -338,7 +250,7 @@ public sealed class SubAgentDurabilityTests
                 SessionId = childKey.SessionId,
                 ThreadId = childKey.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         var original = new SubAgentChildReference
         {
             LocalId = new SubAgentLocalId("reviewer-1"),
@@ -402,53 +314,6 @@ public sealed class SubAgentDurabilityTests
     }
 
     [Fact]
-    public async Task SharedControlRevocationSurvivesAuthorityJournalRebase()
-    {
-        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var source = new ThreadKey("session", "source");
-        var child = new ThreadKey("session", "child");
-        var controller = new ThreadKey("session", "fork");
-        var localId = new SubAgentLocalId("reviewer-1");
-        await CreateThreadAsync(store, source);
-        await CreateThreadAsync(store, child);
-        await WriteCommittedShareOperationAsync(
-            store, source, child, controller, localId, "fork-share");
-
-        await SubAgentControllerAuthority.GrantAsync(
-            store, child, controller, localId, "fork-share", source);
-        await SubAgentControllerAuthority.RevokeAsync(
-            store, child, controller, localId, "fork-share", source);
-
-        var authorityRoute = AuthorityRoute(child);
-        var head = Assert.IsType<ThreadEventHead>(await store.GetThreadEventHeadAsync(authorityRoute));
-        ThreadCreatedEvent? created = null;
-        await foreach (var batch in store.ReadThreadEventsAsync(
-                           authorityRoute,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber)))
-            created ??= batch.Events.OfType<ThreadCreatedEvent>().FirstOrDefault();
-        Assert.NotNull(created);
-        var seeds = await new SubAgentControllerAuthorityRebaseSeedProvider(store)
-            .CreateSeedEventsAsync(authorityRoute);
-        var revoked = Assert.Single(seeds.OfType<SubAgentChildControllerAuthorityEvent>());
-        Assert.True(revoked.Revoked);
-
-        await store.ReplaceThreadEventsAsync(
-            authorityRoute,
-            [created! with { ThreadSequenceNumber = 0 }, .. seeds],
-            head.Cursor);
-
-        Assert.False(await SubAgentControllerAuthority.IsGrantedAsync(
-            store, child, controller, localId));
-        Assert.Null(await store.GetThreadAsync(authorityRoute));
-        var listed = new List<ThreadDescriptor>();
-        await foreach (var descriptor in store.ListThreadsAsync(
-                           child.SessionId,
-                           new ThreadListRequest { IncludeHidden = true }))
-            listed.Add(descriptor);
-        Assert.DoesNotContain(listed, descriptor => descriptor.Key == authorityRoute);
-    }
-
-    [Fact]
     public async Task SharedControlAuthoritySurvivesFileStoreRestartAndRemainsInternal()
     {
         var directory = Path.Combine(
@@ -482,7 +347,7 @@ public sealed class SubAgentDurabilityTests
             await foreach (var batch in reopened.ReadThreadEventsAsync(
                                authorityRoute,
                                new ThreadEventReadRequest(
-                                   ThreadJournalCursor.Start(authorityHead.Generation),
+                                   ThreadJournalCursor.Start,
                                    authorityHead.ThreadSequenceNumber)))
                 authorityEvents.AddRange(batch.Events);
             Assert.Contains(authorityEvents, evt => evt is SubAgentChildControllerAuthorityEvent authority &&
@@ -519,14 +384,14 @@ public sealed class SubAgentDurabilityTests
                 SessionId = key.SessionId,
                 ThreadId = key.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
 
     private static ThreadForkOperationRecord CreateForkOperation(ThreadKey source, string operationId) => new()
     {
         OperationId = operationId,
         Source = source,
         Target = new ThreadKey(source.SessionId, $"{source.ThreadId}-target"),
-        SourceBoundary = new ThreadJournalCursor(1, 1),
+        SourceBoundary = new ThreadJournalCursor(1),
         RequestFingerprint = "ABC",
         SubAgentPolicy = SubAgentForkPolicy.Detach,
         Status = ThreadForkOperationStatus.Prepared,

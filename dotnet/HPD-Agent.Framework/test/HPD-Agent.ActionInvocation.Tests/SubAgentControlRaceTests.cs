@@ -162,7 +162,7 @@ public sealed class SubAgentControlRaceTests
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await new SubAgentChildRegistry(store).RegisterAsync(parent, new SubAgentChildReference
         {
             LocalId = new SubAgentLocalId(localId),
@@ -203,10 +203,6 @@ public sealed class SubAgentControlRaceTests
             ThreadKey thread, IReadOnlyList<AgentEvent> events, ThreadAppendCondition condition = default,
             CancellationToken cancellationToken = default) =>
             inner.AppendThreadEventsAsync(thread, events, condition, cancellationToken);
-        public ValueTask<ThreadJournalReplaceResult> ReplaceThreadEventsAsync(
-            ThreadKey thread, IReadOnlyList<AgentEvent> events, ThreadJournalCursor expectedCursor,
-            CancellationToken cancellationToken = default) =>
-            inner.ReplaceThreadEventsAsync(thread, events, expectedCursor, cancellationToken);
         public ValueTask<ThreadDescriptor?> GetThreadAsync(
             ThreadKey thread, CancellationToken cancellationToken = default) =>
             inner.GetThreadAsync(thread, cancellationToken);

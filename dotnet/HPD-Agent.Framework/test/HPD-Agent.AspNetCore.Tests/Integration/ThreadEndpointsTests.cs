@@ -54,7 +54,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             $"/sessions/{sessionId}/threads/{encodedThreadId}/state");
         stateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var state = await stateResponse.Content.ReadFromJsonAsync<ThreadRuntimeStateDto>();
-        state!.ObservedCursor.Generation.Should().BePositive();
+        state!.ObservedCursor.SequenceNumber.Should().BePositive();
     }
 
     [Fact]
@@ -527,7 +527,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var sessionId = await CreateTestSession();
 
         var response = await _client.GetAsync(
-            $"/sessions/{sessionId}/threads/nonexistent/events?after=1:0");
+            $"/sessions/{sessionId}/threads/nonexistent/events?after=0");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

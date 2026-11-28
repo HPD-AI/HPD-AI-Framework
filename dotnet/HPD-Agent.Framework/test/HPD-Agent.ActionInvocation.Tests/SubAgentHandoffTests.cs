@@ -35,7 +35,7 @@ public class SubAgentHandoffTests
     private static CompactionSpecification SummarySpec => new()
     {
         Point = new CompactAtCurrentHead(), Preservation = new PreserveNoPreviousHistory(),
-        Strategy = new SummarizingCompaction(), CommitMode = CompactionCommitMode.Soft
+        Strategy = new SummarizingCompaction()
     };
 
     [Theory]
@@ -80,7 +80,7 @@ public class SubAgentHandoffTests
         Assert.Equal(handoff.MessageId, child.Messages[0].MessageId);
         Assert.Empty(child.MiddlewareState);
         Assert.Null(child.ForkedFrom);
-        // Re-encoding after hard compaction preserves the semantic text once, not an unconditional context seed.
+        // Re-encoding a projected thread preserves the semantic text once, not an unconditional context seed.
         var encoded = ThreadJournalEncoder.Encode(child, child.Messages);
         var replay = ThreadProjector.Project("parent", "child", encoded, ThreadProjectionPurpose.ModelContext);
         Assert.Single(replay.Messages);
@@ -117,7 +117,7 @@ public class SubAgentHandoffTests
         await store.AppendThreadEventsAsync(new("s", "main"), ThreadMessageEventConverter.ToThreadEvents("s", "main",
             new ChatMessage(ChatRole.User, "AT RESERVATION") { MessageId = "first" }));
         var head = (await store.GetThreadAsync(new("s", "main")))!;
-        var cursor = new ThreadJournalCursor(head.Generation, head.Head);
+        var cursor = new ThreadJournalCursor(head.Head);
         await store.AppendThreadEventsAsync(new("s", "main"), ThreadMessageEventConverter.ToThreadEvents("s", "main",
             new ChatMessage(ChatRole.User, "LATER ACTIVITY") { MessageId = "later" }));
         var handoff = await agent.PrepareSubAgentContextAsync(new("s", "main"), null, default, cursor);

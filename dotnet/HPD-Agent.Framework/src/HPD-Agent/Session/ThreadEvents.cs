@@ -86,14 +86,13 @@ public sealed record ThreadMiddlewareStateCommittedEvent(
 public sealed record CompactionPointDescriptor(
     string Kind,
     string? MessageId = null,
-    string? TurnId = null,
-    long? ExpectedJournalGeneration = null)
+    string? TurnId = null)
 {
     public static CompactionPointDescriptor From(CompactionPoint point) => point switch
     {
         CompactAtCurrentHead => new("currentHead"),
-        CompactAtMessage message => new("message", message.MessageId, null, message.ExpectedJournalGeneration),
-        CompactAtTurn turn => new("turn", null, turn.TurnId, turn.ExpectedJournalGeneration),
+        CompactAtMessage message => new("message", message.MessageId),
+        CompactAtTurn turn => new("turn", null, turn.TurnId),
         _ => throw new ArgumentOutOfRangeException(nameof(point))
     };
 }
@@ -144,7 +143,6 @@ public sealed record ThreadHistoryCompactionCheckpointEvent(
     IReadOnlyList<string> AfterPointMessageIds,
     IReadOnlyList<ChatMessage> ReplacementMessages,
     CompactionStrategyDescriptor Strategy,
-    CompactionCommitMode CommitMode,
     DateTimeOffset CompactedAt,
     CompactionSummarizer? Summarizer = null) : AgentEvent;
 

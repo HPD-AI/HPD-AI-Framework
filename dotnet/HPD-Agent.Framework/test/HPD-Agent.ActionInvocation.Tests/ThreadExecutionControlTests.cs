@@ -17,7 +17,7 @@ public sealed class ThreadExecutionControlTests
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await using var agent = new Agent(
             new AgentConfig
             {
@@ -61,7 +61,7 @@ public sealed class ThreadExecutionControlTests
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
                            route,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(1))))
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             events.AddRange(batch.Events);
         Assert.Collection(
             events.OfType<ThreadExecutionStartedEvent>(),

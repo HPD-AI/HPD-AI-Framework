@@ -28,7 +28,7 @@ public static class ThreadProjectionReader
         var thread = new Thread(sessionId, threadId);
         await foreach (var batch in store.ReadThreadEventsAsync(
             key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start),
             cancellationToken).ConfigureAwait(false))
             ThreadProjector.Apply(thread, batch.Events, purpose);
         thread.Session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
@@ -48,7 +48,7 @@ public static class ThreadProjectionReader
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
             key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(descriptor.Generation)),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start),
             cancellationToken).ConfigureAwait(false))
             events.AddRange(batch.Events);
         return events;

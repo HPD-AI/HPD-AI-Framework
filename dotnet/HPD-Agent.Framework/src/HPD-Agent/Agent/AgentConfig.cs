@@ -666,13 +666,9 @@ public abstract record CompactionPoint;
 
 public sealed record CompactAtCurrentHead : CompactionPoint;
 
-public sealed record CompactAtMessage(
-    string MessageId,
-    long? ExpectedJournalGeneration = null) : CompactionPoint;
+public sealed record CompactAtMessage(string MessageId) : CompactionPoint;
 
-public sealed record CompactAtTurn(
-    string TurnId,
-    long? ExpectedJournalGeneration = null) : CompactionPoint;
+public sealed record CompactAtTurn(string TurnId) : CompactionPoint;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
 [JsonDerivedType(typeof(PreserveNoPreviousHistory), "none")]
@@ -738,18 +734,11 @@ public sealed record CompactionEvidenceOptions
     public int MaxEvidenceCharacters { get; init; } = 128_000;
 }
 
-public enum CompactionCommitMode
-{
-    Soft,
-    Hard
-}
-
 public sealed record CompactionSpecification
 {
     public required CompactionPoint Point { get; init; }
     public CompactionPreservation Preservation { get; init; } = new PreserveNoPreviousHistory();
     public required CompactionStrategy Strategy { get; init; }
-    public CompactionCommitMode CommitMode { get; init; } = CompactionCommitMode.Soft;
 }
 
 public sealed record AutomaticCompactionPolicy

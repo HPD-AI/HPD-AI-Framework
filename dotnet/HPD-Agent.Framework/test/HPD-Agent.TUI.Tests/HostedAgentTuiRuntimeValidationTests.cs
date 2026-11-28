@@ -39,7 +39,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
     {
         using var http = new HttpClient(new JsonHandler("""
             {
-              "observedCursor": { "generation": 1, "sequenceNumber": 3 },
+              "observedCursor": { "sequenceNumber": 3 },
               "pendingRequests": [],
               "activeExecution": {
                 "threadExecutionId": "run-1",
@@ -333,8 +333,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: ThreadJournalCursor.Start(1),
-            initialObservedCursor: new ThreadJournalCursor(1, 2),
+            after: ThreadJournalCursor.Start,
+            initialObservedCursor: new ThreadJournalCursor(2),
             cancellationToken: timeout.Token))
         {
             observed.AddRange(batch.Events);
@@ -345,7 +345,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         }
 
         observed.Select(static evt => evt.ThreadSequenceNumber).Should().Equal(1, 2);
-        handler.Requests.Should().Equal("?after=1:0&hierarchy=threadAndDescendants", "?after=1:1&hierarchy=threadAndDescendants");
+        handler.Requests.Should().Equal("?after=0&hierarchy=threadAndDescendants", "?after=1&hierarchy=threadAndDescendants");
     }
 
     [Fact]
@@ -365,7 +365,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         };
         var handler = new RawSequentialSseHandler(
             $"event: live-agent-event\ndata: {DeliveryJson(live)}\n\n",
-            $"id: 1:5\nevent: agent-event\ndata: {DeliveryJson(committed)}\n\n");
+            $"id: 5\nevent: agent-event\ndata: {DeliveryJson(committed)}\n\n");
         using var http = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/")
@@ -381,8 +381,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: new ThreadJournalCursor(1, 4),
-            initialObservedCursor: new ThreadJournalCursor(1, 4),
+            after: new ThreadJournalCursor(4),
+            initialObservedCursor: new ThreadJournalCursor(4),
             cancellationToken: timeout.Token))
         {
             batches.Add(batch);
@@ -391,10 +391,10 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         }
 
         batches[0].Events.Should().ContainSingle().Which.Should().BeEquivalentTo(live);
-        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(1, 4));
+        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(4));
         batches[1].Events.Should().ContainSingle().Which.Should().BeEquivalentTo(committed);
-        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(1, 5));
-        handler.Requests.Should().Equal("?after=1:4&hierarchy=threadAndDescendants", "?after=1:4&hierarchy=threadAndDescendants");
+        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(5));
+        handler.Requests.Should().Equal("?after=4&hierarchy=threadAndDescendants", "?after=4&hierarchy=threadAndDescendants");
     }
 
     [Fact]
@@ -413,8 +413,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             ThreadSequenceNumber = 7
         };
         var handler = new RawSequentialSseHandler(
-            $"id: 1:6\nevent: live-agent-event\ndata: {DeliveryJson(live)}\n\n",
-            $"id: 1:7\nevent: agent-event\ndata: {DeliveryJson(next)}\n\n");
+            $"id: 6\nevent: live-agent-event\ndata: {DeliveryJson(live)}\n\n",
+            $"id: 7\nevent: agent-event\ndata: {DeliveryJson(next)}\n\n");
         using var http = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/")
@@ -430,8 +430,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         await foreach (var batch in runtime.ObserveAsync(
             new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope("agent", "session", "main")),
-            after: new ThreadJournalCursor(1, 5),
-            initialObservedCursor: new ThreadJournalCursor(1, 5),
+            after: new ThreadJournalCursor(5),
+            initialObservedCursor: new ThreadJournalCursor(5),
             cancellationToken: timeout.Token))
         {
             batches.Add(batch);
@@ -439,9 +439,9 @@ public sealed class HostedAgentTuiRuntimeValidationTests
                 break;
         }
 
-        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(1, 6));
-        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(1, 7));
-        handler.Requests.Should().Equal("?after=1:5&hierarchy=threadAndDescendants", "?after=1:6&hierarchy=threadAndDescendants");
+        batches[0].LastCursor.Should().Be(new ThreadJournalCursor(6));
+        batches[1].LastCursor.Should().Be(new ThreadJournalCursor(7));
+        handler.Requests.Should().Equal("?after=5&hierarchy=threadAndDescendants", "?after=6&hierarchy=threadAndDescendants");
     }
 
     private sealed class JsonHandler(string json) : HttpMessageHandler
@@ -480,7 +480,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $"id: 1:{evt.ThreadSequenceNumber}\ndata: {DeliveryJson(evt)}\n\n",
+                    $"id: {evt.ThreadSequenceNumber}\ndata: {DeliveryJson(evt)}\n\n",
                     Encoding.UTF8,
                     "text/event-stream")
             });

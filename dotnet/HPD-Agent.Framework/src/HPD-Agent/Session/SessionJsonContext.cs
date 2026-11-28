@@ -31,7 +31,6 @@ namespace HPD.Agent;
 [JsonSerializable(typeof(ThreadJournalCursor))]
 [JsonSerializable(typeof(ThreadEventHead))]
 [JsonSerializable(typeof(ThreadEventBatch))]
-[JsonSerializable(typeof(ThreadJournalReplaceResult))]
 [JsonSerializable(typeof(ThreadKind))]
 [JsonSerializable(typeof(ThreadVisibility))]
 [JsonSerializable(typeof(CompactionPointDescriptor))]

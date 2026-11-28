@@ -40,14 +40,13 @@ public sealed class ConformanceFixtureTests
             }
         }
 
-        Assert.Equal(7, executed);
+        Assert.Equal(6, executed);
     }
 
     private static JsonElement? RunSseFixture(JsonElement fixture, string name)
     {
         var initial = fixture.GetProperty("initialCursor");
         var state = new HpdAgentSseState(new HpdAgentSseAppliedCursor(
-            initial.GetProperty("generation").GetInt32(),
             initial.GetProperty("sequence").GetInt64()));
         var messages = fixture.GetProperty("messages").EnumerateArray().ToArray();
         var expectedError = fixture.TryGetProperty("expectedError", out var error)
@@ -63,18 +62,14 @@ public sealed class ConformanceFixtureTests
             }
             catch (HpdAgentStreamException exception)
             {
-                var expected = expectedError == "journal-rebased"
-                    ? exception is HpdAgentJournalRebasedException
-                    : !(exception is HpdAgentJournalRebasedException) &&
-                      exception.Message.Contains("did not match", StringComparison.Ordinal);
-                Assert.True(expected, $"Fixture '{name}' raised {exception.GetType().Name}: {exception.Message}");
+                Assert.True(
+                    exception.Message.Contains("did not match", StringComparison.Ordinal),
+                    $"Fixture '{name}' raised {exception.GetType().Name}: {exception.Message}");
             }
             if (fixture.TryGetProperty("expectedCursor", out var expectedCursor))
             {
                 Assert.Equal(
-                    new HpdAgentSseAppliedCursor(
-                        expectedCursor.GetProperty("generation").GetInt32(),
-                        expectedCursor.GetProperty("sequence").GetInt64()),
+                    new HpdAgentSseAppliedCursor(expectedCursor.GetProperty("sequence").GetInt64()),
                     state.AppliedCursor);
             }
             return null;
@@ -91,9 +86,7 @@ public sealed class ConformanceFixtureTests
             decisions);
         var cursor = fixture.GetProperty("expectedCursor");
         Assert.Equal(
-            new HpdAgentSseAppliedCursor(
-                cursor.GetProperty("generation").GetInt32(),
-                cursor.GetProperty("sequence").GetInt64()),
+            new HpdAgentSseAppliedCursor(cursor.GetProperty("sequence").GetInt64()),
             state.AppliedCursor);
         return fixture.Clone();
     }

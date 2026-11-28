@@ -17,7 +17,7 @@ public sealed class ThreadCompactionEngineTests
 
         var prepared = await engine.PrepareAsync(
             new ThreadCompactionContext(thread, thread.Messages, null, null),
-            RemoveAtHead(CompactionCommitMode.Soft));
+            RemoveAtHead());
 
         prepared.Should().NotBeNull();
         thread.Messages.Select(static message => message.MessageId).Should().Equal(original);
@@ -31,11 +31,10 @@ public sealed class ThreadCompactionEngineTests
 
         var prepared = await engine.PrepareAsync(
             new ThreadCompactionContext(thread, thread.Messages, null, null),
-            RemoveAtHead(CompactionCommitMode.Soft));
+            RemoveAtHead());
 
         prepared!.CompactedMessageIds.Should().Equal("message-0", "message-1", "message-2", "message-3");
         prepared.ResultingMessages.Should().BeEmpty();
-        prepared.Checkpoint.CommitMode.Should().Be(CompactionCommitMode.Soft);
     }
 
     [Fact]
@@ -43,7 +42,7 @@ public sealed class ThreadCompactionEngineTests
     {
         var thread = CreateThread(6);
         var engine = new ThreadCompactionEngine();
-        var specification = RemoveAtHead(CompactionCommitMode.Soft) with
+        var specification = RemoveAtHead() with
         {
             Preservation = new PreservePreviousTurns(2)
         };
@@ -63,7 +62,7 @@ public sealed class ThreadCompactionEngineTests
     {
         var thread = CreateThread(5);
         var engine = new ThreadCompactionEngine();
-        var specification = RemoveAtHead(CompactionCommitMode.Soft) with
+        var specification = RemoveAtHead() with
         {
             Point = new CompactAtMessage("message-3")
         };
@@ -82,7 +81,7 @@ public sealed class ThreadCompactionEngineTests
         var thread = CreateThread(4);
         var engine = new ThreadCompactionEngine();
         var context = new ThreadCompactionContext(thread, thread.Messages, null, null);
-        var specification = RemoveAtHead(CompactionCommitMode.Soft) with
+        var specification = RemoveAtHead() with
         {
             Preservation = new PreservePreviousTurns(1)
         };
@@ -92,39 +91,6 @@ public sealed class ThreadCompactionEngineTests
 
         result.CommittedCheckpoint.Should().BeSameAs(prepared!.Checkpoint);
         thread.Messages.Select(static message => message.MessageId).Should().Equal("message-2", "message-3");
-    }
-
-    [Fact]
-    public async Task HardCommit_ReplacesEverySourceEventWithConfiguredResult()
-    {
-        var thread = CreateThread(4);
-        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var key = new ThreadKey(thread.SessionId, thread.Id);
-        var sourceEvents = new List<AgentEvent> { ThreadEventFactory.ThreadCreated(thread) };
-        foreach (var message in thread.Messages)
-            sourceEvents.AddRange(ThreadMessageEventConverter.ToThreadEvents(thread.SessionId, thread.Id, message));
-        var append = await store.AppendThreadEventsAsync(key, sourceEvents);
-        var oldEventIds = append.CommittedEvents.Select(static evt => evt.EventId).ToHashSet(StringComparer.Ordinal);
-        var publisher = new AgentEventPublisher(store, new EventCoordinator());
-        var context = new ThreadCompactionContext(thread, thread.Messages, publisher, null);
-        var specification = RemoveAtHead(CompactionCommitMode.Hard) with
-        {
-            Preservation = new PreservePreviousTurns(1)
-        };
-
-        var prepared = await new ThreadCompactionEngine().PrepareAsync(context, specification);
-        await new ThreadCompactionEngine().CommitAsync(context, prepared!);
-
-        var replay = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(
-            key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(2))))
-            replay.AddRange(batch.Events);
-        replay.Should().NotContain(evt => oldEventIds.Contains(evt.EventId));
-        replay.Should().ContainSingle(evt => evt is ThreadCreatedEvent);
-        replay.Should().ContainSingle(evt => evt is ThreadHistoryCompactionCheckpointEvent);
-        var projected = await store.ProjectThreadAsync(thread.SessionId, thread.Id, ThreadProjectionPurpose.ThreadHistory);
-        projected!.Messages.Select(static message => message.MessageId).Should().Equal("message-2", "message-3");
     }
 
     [Fact]
@@ -142,7 +108,7 @@ public sealed class ThreadCompactionEngineTests
 
         var result = await new ThreadCompactionEngine().ExecuteAsync(
             context,
-            RemoveAtHead(CompactionCommitMode.Soft),
+            RemoveAtHead(),
             "agent",
             2,
             CompactionOrigin.Automatic,
@@ -154,102 +120,11 @@ public sealed class ThreadCompactionEngineTests
         var replay = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(
             key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(1))))
+            new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             replay.AddRange(batch.Events);
         replay.OfType<CompactionEvent>().Select(static evt => evt.Status)
             .Should().Equal(CompactionStatus.Started, CompactionStatus.Completed);
         replay.Should().ContainSingle(evt => evt is ThreadHistoryCompactionCheckpointEvent);
-    }
-
-    [Fact]
-    public async Task Execute_HardDropsSourceLifecycleAndCommitsCompletedInNewGeneration()
-    {
-        var thread = CreateThread(4);
-        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var key = new ThreadKey(thread.SessionId, thread.Id);
-        await store.AppendThreadEventsAsync(key, ThreadJournalEncoder.Encode(thread, thread.Messages));
-        var context = new ThreadCompactionContext(
-            thread,
-            thread.Messages,
-            new AgentEventPublisher(store, new EventCoordinator()),
-            null);
-
-        await new ThreadCompactionEngine().ExecuteAsync(
-            context,
-            RemoveAtHead(CompactionCommitMode.Hard) with
-            {
-                Preservation = new PreservePreviousTurns(1)
-            },
-            "agent",
-            0,
-            CompactionOrigin.Explicit,
-            CompactionContinuation.StopAfterCompaction);
-
-        var head = await store.GetThreadEventHeadAsync(key);
-        head!.Cursor.Generation.Should().Be(2);
-        var replay = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(
-            key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(2))))
-            replay.AddRange(batch.Events);
-        replay.OfType<CompactionEvent>().Should().ContainSingle()
-            .Which.Status.Should().Be(CompactionStatus.Completed);
-        replay.Should().ContainSingle(evt => evt is ThreadHistoryCompactionCheckpointEvent);
-    }
-
-    [Fact]
-    public async Task HardCommit_ReencodesAuthoritativeControlSeedsInReplacementGeneration()
-    {
-        var thread = CreateThread(4);
-        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var key = new ThreadKey(thread.SessionId, thread.Id);
-        await store.AppendThreadEventsAsync(key, ThreadJournalEncoder.Encode(thread, thread.Messages));
-        var seed = new ThreadExecutionStartedEvent("active-run", "agent", DateTimeOffset.UtcNow);
-        var context = new ThreadCompactionContext(
-            thread,
-            thread.Messages,
-            new AgentEventPublisher(store, new EventCoordinator()),
-            null,
-            new StaticSeedProvider(seed));
-        var engine = new ThreadCompactionEngine();
-        var prepared = await engine.PrepareAsync(
-            context,
-            RemoveAtHead(CompactionCommitMode.Hard) with
-            {
-                Preservation = new PreservePreviousTurns(1)
-            });
-
-        await engine.CommitAsync(context, prepared!);
-
-        var replay = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(
-            key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(2))))
-            replay.AddRange(batch.Events);
-        var committedSeed = replay.OfType<ThreadExecutionStartedEvent>().Should().ContainSingle().Subject;
-        committedSeed.ThreadExecutionId.Should().Be("active-run");
-        committedSeed.ThreadSequenceNumber.Should().BePositive();
-    }
-
-    [Fact]
-    public async Task CompactAtMessage_RejectsAStaleJournalGeneration()
-    {
-        var thread = CreateThread(4);
-        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var key = new ThreadKey(thread.SessionId, thread.Id);
-        await store.AppendThreadEventsAsync(key, ThreadJournalEncoder.Encode(thread, thread.Messages));
-        var publisher = new AgentEventPublisher(store, new EventCoordinator());
-        var context = new ThreadCompactionContext(thread, thread.Messages, publisher, null);
-        var specification = RemoveAtHead(CompactionCommitMode.Soft) with
-        {
-            Point = new CompactAtMessage("message-2", ExpectedJournalGeneration: 7)
-        };
-
-        var action = async () => await new ThreadCompactionEngine().PrepareAsync(context, specification);
-
-        var conflict = await action.Should().ThrowAsync<ThreadCursorConflictException>();
-        conflict.Which.Cursor.Generation.Should().Be(7);
-        conflict.Which.Head.Generation.Should().Be(1);
     }
 
     [Fact]
@@ -434,7 +309,7 @@ public sealed class ThreadCompactionEngineTests
 
         Assert.Equal(originals, thread.Messages);
         var replay = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start(1))))
+        await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             replay.AddRange(batch.Events);
         Assert.Empty(replay.OfType<ThreadHistoryCompactionCheckpointEvent>());
         Assert.Equal(CompactionStatus.Failed, replay.OfType<CompactionEvent>().Last().Status);
@@ -490,17 +365,15 @@ public sealed class ThreadCompactionEngineTests
         restored.Strategy.Evidence.Should().Be(((SummarizingCompaction)specification.Strategy).Evidence);
         var evidence = CompactionEvidence.Serialize(restored.ReplacementMessages);
         evidence.Should().Contain("[prior-summary]").And.Contain("Verified handoff");
-        // Hard rebase and fork encoding must retain the same marker through ordinary message events.
+        // Fork encoding must retain the same marker through ordinary message events.
         var encoded = ThreadJournalEncoder.Encode(thread, restored.ReplacementMessages, [restored])
             .Select(evt => codec.DeserializeEvent(codec.Serialize(evt))).ToArray();
         var projected = ThreadProjector.Project(thread.SessionId, thread.Id, encoded, ThreadProjectionPurpose.ThreadHistory);
         CompactionEvidence.Serialize(projected.Messages).Should().Contain("[prior-summary]");
     }
 
-    [Theory]
-    [InlineData(CompactionCommitMode.Soft)]
-    [InlineData(CompactionCommitMode.Hard)]
-    public async Task CancellationAfterClientReturns_DoesNotCommit(CompactionCommitMode mode)
+    [Fact]
+    public async Task CancellationAfterClientReturns_DoesNotCommit()
     {
         var thread = CreateThread(4);
         var original = thread.Messages.ToArray();
@@ -512,27 +385,25 @@ public sealed class ThreadCompactionEngineTests
         await store.AppendThreadEventsAsync(key, ThreadJournalEncoder.Encode(thread, thread.Messages));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await new ThreadCompactionEngine().ExecuteAsync(
             new ThreadCompactionContext(thread, thread.Messages, new AgentEventPublisher(store, new EventCoordinator()), client),
-            SummarizeAtHead() with { CommitMode = mode }, "agent", 0, CompactionOrigin.Explicit,
+            SummarizeAtHead(), "agent", 0, CompactionOrigin.Explicit,
             CompactionContinuation.Continue, cancellation.Token));
         Assert.Equal(original, thread.Messages);
         var replay = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start(1))))
+        await foreach (var batch in store.ReadThreadEventsAsync(key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
             replay.AddRange(batch.Events);
         Assert.Empty(replay.OfType<ThreadHistoryCompactionCheckpointEvent>());
     }
 
-    private static CompactionSpecification RemoveAtHead(CompactionCommitMode mode) => new()
+    private static CompactionSpecification RemoveAtHead() => new()
     {
         Point = new CompactAtCurrentHead(),
-        Strategy = new RemovalCompaction(),
-        CommitMode = mode
+        Strategy = new RemovalCompaction()
     };
 
     private static CompactionSpecification SummarizeAtHead() => new()
     {
         Point = new CompactAtCurrentHead(),
-        Strategy = new SummarizingCompaction(),
-        CommitMode = CompactionCommitMode.Soft
+        Strategy = new SummarizingCompaction()
     };
 
     private static Thread CreateThread(int messageCount)
@@ -551,14 +422,6 @@ public sealed class ThreadCompactionEngineTests
             });
         }
         return thread;
-    }
-
-    private sealed class StaticSeedProvider(params AgentEvent[] events) : IThreadJournalRebaseSeedProvider
-    {
-        public ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-            ThreadKey thread,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<IReadOnlyList<AgentEvent>>(events);
     }
 
     private sealed class CapturingChatClient(ChatMessage response) : IChatClient

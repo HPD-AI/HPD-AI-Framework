@@ -11,10 +11,10 @@ public sealed partial class Agent
         var store = Runtime.SessionStore ?? throw new InvalidOperationException("Session store required.");
         var descriptor = await store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("subagent_parent_missing");
-        var cursor = sourceCursor ?? new ThreadJournalCursor(descriptor.Generation, descriptor.Head);
+        var cursor = sourceCursor ?? new ThreadJournalCursor(descriptor.Head);
         var source = new Thread(parent.SessionId, parent.ThreadId);
         await foreach (var batch in store.ReadThreadEventsAsync(parent,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(cursor.Generation), Through: cursor.SequenceNumber),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, Through: cursor.SequenceNumber),
             cancellationToken).ConfigureAwait(false))
             ThreadProjector.Apply(source, batch.Events, ThreadProjectionPurpose.ModelContext);
 

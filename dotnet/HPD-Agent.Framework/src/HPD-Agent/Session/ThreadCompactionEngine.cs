@@ -50,7 +50,6 @@ public sealed record CompactionSummarizer(
 /// <param name="ModelHistory">The model-visible history selected for compaction.</param>
 /// <param name="Publisher">The optional durable thread-event publisher.</param>
 /// <param name="SummarizerClient">The resolved specialized Chat client, when summarization is required.</param>
-/// <param name="RebaseSeedProvider">The optional provider of control facts preserved across destructive rebases.</param>
 /// <param name="SummarizerIdentity">Safe execution identity from the resolved specialized client.</param>
 /// <param name="SummarizerOptions">The compiled request options for the resolved summarizer.</param>
 public sealed record ThreadCompactionContext(
@@ -58,123 +57,8 @@ public sealed record ThreadCompactionContext(
     IReadOnlyList<ChatMessage> ModelHistory,
     IAgentEventPublisher? Publisher,
     IChatClient? SummarizerClient,
-    IThreadJournalRebaseSeedProvider? RebaseSeedProvider = null,
     ChatOptions? SummarizerOptions = null,
     ProviderClientExecutionIdentity? SummarizerIdentity = null);
-
-/// <summary>
-/// Supplies newly encoded authoritative control facts that must survive a destructive journal rebase.
-/// </summary>
-public interface IThreadJournalRebaseSeedProvider
-{
-    ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken = default);
-}
-
-/// <summary>Combines structural seed contributors in deterministic framework order.</summary>
-public sealed class CompositeThreadJournalRebaseSeedProvider(
-    IReadOnlyList<IThreadJournalRebaseSeedProvider> providers) : IThreadJournalRebaseSeedProvider
-{
-    private readonly IReadOnlyList<IThreadJournalRebaseSeedProvider> _providers =
-        providers ?? throw new ArgumentNullException(nameof(providers));
-
-    /// <summary>Creates the framework registry contributor plus an optional host contributor.</summary>
-    public static IThreadJournalRebaseSeedProvider Create(
-        ISessionStore store,
-        IThreadJournalRebaseSeedProvider? hostProvider = null)
-    {
-        var registry = new SubAgentRegistryRebaseSeedProvider(new SubAgentChildRegistry(store));
-        var forks = new ThreadForkOperationRebaseSeedProvider(store);
-        var continuations = new AgentCommunicationRebaseSeedProvider(store);
-        var controllerAuthorities = new SubAgentControllerAuthorityRebaseSeedProvider(store);
-        return hostProvider is null
-            ? new CompositeThreadJournalRebaseSeedProvider([registry, forks, continuations, controllerAuthorities])
-            : new CompositeThreadJournalRebaseSeedProvider([hostProvider, registry, forks, continuations, controllerAuthorities]);
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken = default)
-    {
-        var events = new List<AgentEvent>();
-        foreach (var provider in _providers)
-            events.AddRange(await provider.CreateSeedEventsAsync(thread, cancellationToken).ConfigureAwait(false));
-        return events;
-    }
-}
-
-/// <summary>Preserves the latest exact child/controller authority through journal rebase.</summary>
-internal sealed class SubAgentControllerAuthorityRebaseSeedProvider(ISessionStore store)
-    : IThreadJournalRebaseSeedProvider
-{
-    private readonly ISessionStore _store = store ?? throw new ArgumentNullException(nameof(store));
-
-    /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken = default)
-    {
-        var head = await _store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (head is null) return [];
-        var latest = new Dictionary<(ThreadKey Controller, SubAgentLocalId LocalId), SubAgentChildControllerAuthorityEvent>();
-        await foreach (var batch in _store.ReadThreadEventsAsync(
-                           thread,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
-                           cancellationToken).ConfigureAwait(false))
-            foreach (var evt in batch.Events)
-                if (evt is SubAgentChildControllerAuthorityEvent authority)
-                    latest[(authority.Controller, authority.LocalId)] = authority;
-        return latest.Values
-            .OrderBy(static authority => authority.Controller.SessionId, StringComparer.Ordinal)
-            .ThenBy(static authority => authority.Controller.ThreadId, StringComparer.Ordinal)
-            .ThenBy(static authority => authority.LocalId.Value, StringComparer.Ordinal)
-            .Select(authority => (AgentEvent)(authority with
-            {
-                SessionId = thread.SessionId,
-                ThreadId = thread.ThreadId,
-                ThreadSequenceNumber = 0
-            }))
-            .ToArray();
-    }
-}
-
-/// <summary>Preserves execution ownership, explicit reports, and question settlement through a destructive rebase.</summary>
-internal sealed class AgentCommunicationRebaseSeedProvider(ISessionStore store) : IThreadJournalRebaseSeedProvider
-{
-    private readonly ISessionStore _store = store ?? throw new ArgumentNullException(nameof(store));
-
-    public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(ThreadKey thread,
-        CancellationToken cancellationToken = default)
-    {
-        var head = await _store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (head is null) return [];
-        var events = await SubAgentResults.ReadAsync(_store, thread, head.Cursor, cancellationToken).ConfigureAwait(false);
-        var descriptor = await _store.GetThreadAsync(thread, cancellationToken).ConfigureAwait(false);
-        var executions = events.OfType<SubAgentExecutionControllerEvent>().Select(e => e.ExecutionId).ToHashSet(StringComparer.Ordinal);
-        var requests = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var evt in events)
-        {
-            if (evt is UserQuestionRequestEvent or ParentQuestionRequestEvent)
-            {
-                requests.Add(((IAgentRequestEvent)evt).RequestId);
-                if (evt.ThreadExecutionId is { } execution) executions.Add(execution);
-            }
-            if (descriptor?.Kind == ThreadKind.SubAgent && evt is ThreadExecutionStartedEvent started)
-                executions.Add(started.ThreadExecutionId);
-        }
-        return events.Where(evt => evt switch
-        {
-            SubAgentExecutionControllerEvent or SubAgentResultSubmittedEvent or SubAgentQuestionRaisedEvent => true,
-            UserQuestionRequestEvent or ParentQuestionRequestEvent or QuestionResponseEvent => true,
-            AgentRequestTerminatedEvent terminal => requests.Contains(terminal.RequestId),
-            ThreadExecutionStartedEvent started => executions.Contains(started.ThreadExecutionId),
-            ThreadExecutionFinishedEvent finished => executions.Contains(finished.ThreadExecutionId),
-            _ => false
-        }).Select(evt => evt with { SessionId = thread.SessionId, ThreadId = thread.ThreadId, ThreadSequenceNumber = 0 }).ToArray();
-    }
-}
 
 public sealed record PreparedThreadCompaction(
     string CompactionId,
@@ -348,21 +232,6 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
             : (await context.Publisher.GetHeadAsync(
                 new ThreadKey(context.Thread.SessionId, context.Thread.Id),
                 cancellationToken).ConfigureAwait(false))?.Cursor;
-        var requestedGeneration = specification.Point switch
-        {
-            CompactAtMessage message => message.ExpectedJournalGeneration,
-            CompactAtTurn turn => turn.ExpectedJournalGeneration,
-            _ => null
-        };
-        if (requestedGeneration is long generation &&
-            (expectedCursor is not ThreadJournalCursor actual || actual.Generation != generation))
-        {
-            var key = new ThreadKey(context.Thread.SessionId, context.Thread.Id);
-            throw new ThreadCursorConflictException(
-                key,
-                ThreadJournalCursor.Start(generation),
-                expectedCursor ?? ThreadJournalCursor.Start(0));
-        }
         var messages = context.ModelHistory.Where(static message => message.Role != ChatRole.System).ToList();
         EnsureMessageIdentity(messages);
         if (messages.Count == 0)
@@ -409,7 +278,6 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
                     GetMessageIds(afterPoint),
                     replacements,
                     CompactionStrategyDescriptor.From(specification.Strategy),
-                    specification.CommitMode,
                     DateTimeOffset.UtcNow,
                     summary?.Summarizer));
 
@@ -438,26 +306,6 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         if (context.Publisher is null)
         {
             committed = compaction.Checkpoint;
-        }
-        else if (compaction.Specification.CommitMode == CompactionCommitMode.Hard)
-        {
-            if (compaction.ExpectedCursor is not ThreadJournalCursor expectedCursor)
-                throw new InvalidOperationException("Hard compaction requires an existing canonical journal.");
-            var key = new ThreadKey(context.Thread.SessionId, context.Thread.Id);
-            var seedEvents = context.RebaseSeedProvider is null
-                ? []
-                : await context.RebaseSeedProvider.CreateSeedEventsAsync(key, cancellationToken)
-                    .ConfigureAwait(false);
-            var replacement = ThreadJournalEncoder.Encode(
-                context.Thread,
-                compaction.ResultingMessages,
-                [compaction.Checkpoint, .. seedEvents]);
-            var result = await context.Publisher.ReplaceAndPublishAsync(
-                key,
-                replacement,
-                expectedCursor,
-                cancellationToken).ConfigureAwait(false);
-            committed = result.CommittedEvents.Single(evt => evt.EventId == compaction.Checkpoint.EventId);
         }
         else
         {
@@ -501,7 +349,7 @@ public sealed class ThreadCompactionEngine : IThreadCompactionEngine
         };
 
         if (index < 0)
-            throw new InvalidOperationException("The requested compaction point does not exist in this thread generation.");
+            throw new InvalidOperationException("The requested compaction point does not exist in this thread.");
 
         var turnId = GetTurnId(messages[index]);
         if (string.IsNullOrWhiteSpace(turnId))

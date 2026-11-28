@@ -27,7 +27,6 @@ public record ForkThreadRequest(
 public sealed record ThreadForkResultDto(
     string OperationId,
     ThreadDto Target,
-    long SourceGeneration,
     long SourceSequence,
     SubAgentForkPolicy SubAgentPolicy,
     ThreadForkOperationStatus Status,

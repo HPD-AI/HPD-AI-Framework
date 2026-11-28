@@ -12,7 +12,7 @@ type TestAgentClient = AgentClient & {
       path: Array<{ sessionId: string; threadId: string }>;
     };
     phase: 'replay' | 'live';
-    cursor?: { generation: number; sequence: number };
+    cursor?: { sequence: number };
   }) => Promise<void>;
 };
 
@@ -56,7 +56,7 @@ function fakeClient(): TestAgentClient {
     onError: vi.fn(() => subscription()),
     getThread: vi.fn(async () => null),
     getThreadState: vi.fn(async () => ({
-      observedCursor: { generation: 1, sequenceNumber: 0 },
+      observedCursor: { sequenceNumber: 0 },
       activeExecution: null,
       pendingRequests: [],
     })),
@@ -88,7 +88,7 @@ describe('createThreadController', () => {
     expect(client.start).toHaveBeenCalledWith({
       sessionId: 's1',
       threadId: 'main',
-      after: { generation: 1, sequenceNumber: 0 },
+      after: { sequenceNumber: 0 },
       signal: undefined,
     });
   });
@@ -109,7 +109,7 @@ describe('createThreadController', () => {
   it('steers the agent running the active execution, not the run agent', async () => {
     const client = fakeClient();
     client.getThreadState.mockResolvedValue({
-      observedCursor: { generation: 1, sequenceNumber: 0 },
+      observedCursor: { sequenceNumber: 0 },
       activeExecution: { threadExecutionId: 'exec-b', agentId: 'agent-b', sessionId: 's1', threadId: 'main', status: 'active', startedAt: 'now', operations: [] },
       pendingRequests: [],
     });
@@ -543,7 +543,7 @@ describe('createThreadController', () => {
         path: [{ sessionId: 's1', threadId: 'main' }],
       },
       phase: 'live',
-      cursor: { generation: 1, sequence: 7 },
+      cursor: { sequence: 7 },
     });
 
     expect(controller.projection.getSnapshot().extensions.analysis).toEqual({

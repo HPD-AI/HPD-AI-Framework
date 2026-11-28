@@ -17,7 +17,6 @@ public sealed record AgentSseProjection(string EventName, string DataJson);
 public sealed record AgentSseProjectionContext(
     AgentEventDelivery Delivery,
     AgentEventCodec EventCodec,
-    long Generation,
     bool IsLive,
     bool IsAnchorThread);
 
@@ -30,7 +29,7 @@ public delegate ValueTask<AgentSseProjection?> AgentSseProjector(
 /// <remarks>
 /// The raw overload preserves the hosted framework behavior. Applications can use
 /// <see cref="StreamProjectedEventsAsync"/> to reuse cursor replay, live inbox draining,
-/// heartbeats, and journal-rebase handling while applying an application-owned safe projection.
+/// and heartbeats while applying an application-owned safe projection.
 /// </remarks>
 public static class SseEventHandler
 {
@@ -90,7 +89,7 @@ public static class SseEventHandler
             thread,
             streamCancellationToken).ConfigureAwait(false)
             ?? throw new BadHttpRequestException("The requested thread does not exist.");
-        var cursor = ParseAppliedCursor(context.Request, head.Generation);
+        var cursor = ParseAppliedCursor(context.Request);
         await context.Response.WriteAsync(
             ": connected\n\n",
             streamCancellationToken).ConfigureAwait(false);
@@ -112,13 +111,10 @@ public static class SseEventHandler
                         projector,
                         delivery,
                         eventCodec,
-                        batch.Generation,
                         isLive: false,
                         isAnchorThread: true,
                         streamCancellationToken).ConfigureAwait(false);
-                    cursor = new ThreadJournalCursor(
-                        batch.Generation,
-                        evt.ThreadSequenceNumber);
+                    cursor = new ThreadJournalCursor(evt.ThreadSequenceNumber);
                 }
 
                 await context.Response.Body.FlushAsync(
@@ -139,25 +135,6 @@ public static class SseEventHandler
                             evt.ThreadId,
                             thread.ThreadId,
                             StringComparison.Ordinal);
-                    var liveGeneration = head.Generation;
-                    if (selectedThread && evt.ThreadSequenceNumber > 0)
-                    {
-                        var liveHead = await store.GetThreadEventHeadAsync(
-                            thread,
-                            streamCancellationToken).ConfigureAwait(false)
-                            ?? throw new ThreadDeletedException(thread);
-                        liveGeneration = liveHead.Generation;
-                        if (liveGeneration != head.Generation)
-                        {
-                            await WriteRebasedAsync(
-                                context,
-                                head.Generation,
-                                liveGeneration,
-                                streamCancellationToken).ConfigureAwait(false);
-                            return;
-                        }
-                    }
-
                     if (evt.ThreadSequenceNumber > 0 &&
                         selectedThread &&
                         evt.ThreadSequenceNumber <= head.ThreadSequenceNumber)
@@ -170,15 +147,12 @@ public static class SseEventHandler
                         projector,
                         delivery,
                         eventCodec,
-                        liveGeneration,
                         isLive: true,
                         selectedThread,
                         streamCancellationToken).ConfigureAwait(false);
                     if (evt.ThreadSequenceNumber > 0 && selectedThread)
                     {
-                        cursor = new ThreadJournalCursor(
-                            head.Generation,
-                            evt.ThreadSequenceNumber);
+                        cursor = new ThreadJournalCursor(evt.ThreadSequenceNumber);
                     }
                 }
 
@@ -209,14 +183,6 @@ public static class SseEventHandler
         {
             // The client disconnected or the host began graceful shutdown.
         }
-        catch (ThreadJournalReplacedException rebased)
-        {
-            await WriteRebasedAsync(
-                context,
-                rebased.PreviousCursor.Generation,
-                rebased.CurrentCursor.Generation,
-                streamCancellationToken).ConfigureAwait(false);
-        }
         catch
         {
             // Headers are already committed. Closing the connection is the protocol error signal;
@@ -231,7 +197,6 @@ public static class SseEventHandler
         AgentSseProjector projector,
         AgentEventDelivery delivery,
         AgentEventCodec eventCodec,
-        long generation,
         bool isLive,
         bool isAnchorThread,
         CancellationToken cancellationToken)
@@ -240,7 +205,6 @@ public static class SseEventHandler
             new AgentSseProjectionContext(
                 delivery,
                 eventCodec,
-                generation,
                 isLive,
                 isAnchorThread),
             cancellationToken).ConfigureAwait(false);
@@ -252,7 +216,7 @@ public static class SseEventHandler
             delivery.Event.ThreadSequenceNumber > 0)
         {
             await context.Response.WriteAsync(
-                $"id: {generation}:{delivery.Event.ThreadSequenceNumber}\n",
+                $"id: {delivery.Event.ThreadSequenceNumber}\n",
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -295,24 +259,7 @@ public static class SseEventHandler
         return $"{{\"event\":{eventJson},\"route\":{routeJson}}}";
     }
 
-    private static async Task WriteRebasedAsync(
-        HttpContext context,
-        long previousGeneration,
-        long currentGeneration,
-        CancellationToken cancellationToken)
-    {
-        await context.Response.WriteAsync(
-            "event: thread-journal-rebased\n",
-            cancellationToken).ConfigureAwait(false);
-        await context.Response.WriteAsync(
-            $"data: {{\"previousGeneration\":{previousGeneration},\"currentGeneration\":{currentGeneration}}}\n\n",
-            cancellationToken).ConfigureAwait(false);
-        await context.Response.Body.FlushAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static ThreadJournalCursor ParseAppliedCursor(
-        HttpRequest request,
-        long currentGeneration)
+    private static ThreadJournalCursor ParseAppliedCursor(HttpRequest request)
     {
         var value = request.Query.TryGetValue("after", out var queryValue)
             ? queryValue.ToString()
@@ -320,19 +267,18 @@ public static class SseEventHandler
                 ? headerValue.ToString()
                 : string.Empty;
         if (string.IsNullOrWhiteSpace(value))
-            return ThreadJournalCursor.Start(currentGeneration);
+            return ThreadJournalCursor.Start;
 
-        var separator = value.IndexOf(':');
-        if (separator <= 0 ||
-            !long.TryParse(value.AsSpan(0, separator), out var generation) ||
-            generation <= 0 ||
-            !long.TryParse(value.AsSpan(separator + 1), out var sequence) ||
-            sequence < 0)
+        if (!long.TryParse(
+                value,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var sequence))
         {
             throw new BadHttpRequestException(
-                "The event cursor must use the generation:sequence format.");
+                "The event cursor must be a non-negative journal sequence number.");
         }
 
-        return new ThreadJournalCursor(generation, sequence);
+        return new ThreadJournalCursor(sequence);
     }
 }

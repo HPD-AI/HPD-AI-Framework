@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "0fc1f6d82f2fc179c21151fa1ead0afdc87900c2d40403172dd03d7c9d13ac94",
+  "Digest": "ec1278a1fa1a83d5732689c46136ece24b88df2609be25cddf5c48e2e172e3b2",
   "BehaviorDigest": "a8f47ebc846d8b09f9e42e42af0468a21ed674cd4d332a02e8e6861abfb755d2",
   "EventCount": 144,
   "Events": [
@@ -895,7 +895,7 @@
     },
     {
       "Discriminator": "THREAD_HISTORY_COMPACTION_CHECKPOINT",
-      "ContractDigest": "c16fe498886eb7d388382ce6df50d52defdf611300f34b09020fac5003bd7842",
+      "ContractDigest": "4582457e7c3652b4e7402d51356dd05e4e4848d3403da10b25df05bfe4ac129d",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

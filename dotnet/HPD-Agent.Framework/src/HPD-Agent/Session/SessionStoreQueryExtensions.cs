@@ -214,7 +214,7 @@ public static class SessionStoreQueryExtensions
                 var route = await AgentEventRoutes.CreateFromStoreAsync(store, evt, cancellationToken).ConfigureAwait(false);
                 deliveries.Add(new AgentEventDelivery(evt, route.ToPublic()));
             }
-            yield return new ThreadDeliveryBatch(deliveries, batch.Generation);
+            yield return new ThreadDeliveryBatch(deliveries);
         }
     }
 
@@ -233,7 +233,6 @@ public static class SessionStoreQueryExtensions
         value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
 }
 
-/// <summary>Committed events of one journal generation, each with its route.</summary>
+/// <summary>Committed events of one journal read, each with its route.</summary>
 /// <param name="Deliveries">The events in journal order, each paired with its route.</param>
-/// <param name="Generation">The journal generation the events belong to.</param>
-public sealed record ThreadDeliveryBatch(IReadOnlyList<AgentEventDelivery> Deliveries, long Generation);
+public sealed record ThreadDeliveryBatch(IReadOnlyList<AgentEventDelivery> Deliveries);

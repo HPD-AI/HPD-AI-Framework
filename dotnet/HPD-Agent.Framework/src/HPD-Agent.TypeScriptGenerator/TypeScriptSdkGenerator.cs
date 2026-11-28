@@ -494,8 +494,7 @@ public sealed class TypeScriptSdkGenerator
         timeouts cover JSON, multipart, binary, and SSE transport operations.
 
         Observation resolves when the stream opens. Await `observation.done`
-        for terminal stream or handler errors. Supply `onRebase` to reset your
-        projection before replaying a replacement journal.
+        for terminal stream or handler errors.
         """ + "\n";
 
     private static string RenderPackage(string packageName) =>
@@ -698,7 +697,6 @@ public sealed class TypeScriptSdkGenerator
         import fs from 'node:fs';
         import {
           ClientToolRegistry,
-          HpdJournalRebasedError,
           HpdSseState,
           HpdStreamError,
           clientToolText,
@@ -716,8 +714,7 @@ public sealed class TypeScriptSdkGenerator
                 error = caught;
               }
               assert.ok(error);
-              if (fixture.expectedError === 'journal-rebased') assert.ok(error instanceof HpdJournalRebasedError);
-              else assert.ok(error instanceof HpdStreamError && error.message.includes('did not match'));
+              assert.ok(error instanceof HpdStreamError && error.message.includes('did not match'));
             } else {
               assert.deepEqual(
                 fixture.messages.map(item => state.apply(item, item.sequence ?? undefined)),

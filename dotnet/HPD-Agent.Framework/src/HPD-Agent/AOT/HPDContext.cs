@@ -239,7 +239,6 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(SubAgentListResult))]
 [JsonSerializable(typeof(SubAgentWaitResult))]
 [JsonSerializable(typeof(ThreadJournalCursor))]
-[JsonSerializable(typeof(ThreadJournalReplaceResult))]
 [JsonSerializable(typeof(AgentPlanData))]
 [JsonSerializable(typeof(PlanStepData))]
 [JsonSerializable(typeof(ImmutableHashSet<string>))]

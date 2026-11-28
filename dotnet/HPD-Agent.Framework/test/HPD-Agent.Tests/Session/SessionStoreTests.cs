@@ -258,7 +258,6 @@ public class SessionStoreTests : AgentTestBase
             Assert.Equal("UNKNOWN_DURABLE_FIXTURE", exception.Discriminator);
             Assert.Equal("session-safe", exception.SessionId);
             Assert.Equal("main", exception.ThreadId);
-            Assert.Equal(1, exception.JournalGeneration);
             Assert.DoesNotContain("secret-payload", exception.Message);
         }
         finally

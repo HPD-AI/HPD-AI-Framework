@@ -32,8 +32,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         {
             Point = new CompactAtCurrentHead(),
             Preservation = new PreserveNoPreviousHistory(),
-            Strategy = new RemovalCompaction(),
-            CommitMode = CompactionCommitMode.Hard
+            Strategy = new RemovalCompaction()
         });
         var session = new HPD.Agent.Session("test-session");
         await store.SaveSessionAsync(session);
@@ -65,8 +64,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         var agent = await CreateAgentWithForkCompaction(store, new CompactionSpecification
         {
             Point = new CompactAtCurrentHead(),
-            Strategy = new RemovalCompaction(),
-            CommitMode = CompactionCommitMode.Hard
+            Strategy = new RemovalCompaction()
         });
         var session = new HPD.Agent.Session("test-session");
         await store.SaveSessionAsync(session);

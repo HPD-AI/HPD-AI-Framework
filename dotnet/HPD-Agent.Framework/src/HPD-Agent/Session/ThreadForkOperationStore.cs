@@ -190,7 +190,7 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
         var records = new Dictionary<string, ThreadForkOperationRecord>(StringComparer.Ordinal);
         await foreach (var batch in _store.ReadThreadEventsAsync(
             _source,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
             cancellationToken).ConfigureAwait(false))
             foreach (var evt in batch.Events)
                 if (evt is ThreadForkOperationChangedEvent changed)
@@ -202,35 +202,6 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_FORK_OPERATION_CHANGED")]
 public sealed record ThreadForkOperationChangedEvent(ThreadForkOperationRecord Operation) : AgentEvent;
-
-/// <summary>Preserves the latest durable fork-operation facts across a destructive journal rebase.</summary>
-internal sealed class ThreadForkOperationRebaseSeedProvider(ISessionStore store)
-    : IThreadJournalRebaseSeedProvider
-{
-    private readonly ISessionStore _store = store ?? throw new ArgumentNullException(nameof(store));
-
-    /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<AgentEvent>> CreateSeedEventsAsync(
-        ThreadKey thread,
-        CancellationToken cancellationToken = default)
-    {
-        var operationStore = new JournalThreadForkOperationStore(_store, thread);
-        var events = new List<AgentEvent>();
-        var records = new List<ThreadForkOperationRecord>();
-        await foreach (var operation in operationStore.ReadThreadForkOperationsAsync(thread, cancellationToken)
-                           .ConfigureAwait(false))
-            records.Add(operation);
-        foreach (var operation in records.OrderBy(static operation => operation.OperationId, StringComparer.Ordinal))
-        {
-            events.Add(new ThreadForkOperationChangedEvent(operation)
-            {
-                SessionId = thread.SessionId,
-                ThreadId = thread.ThreadId
-            });
-        }
-        return events;
-    }
-}
 
 internal static class ThreadForkVisibility
 {

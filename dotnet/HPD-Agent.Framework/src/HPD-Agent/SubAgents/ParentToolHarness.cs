@@ -67,7 +67,7 @@ internal static class SubAgentResults
     {
         var events = new List<AgentEvent>();
         await foreach (var batch in store.ReadThreadEventsAsync(key,
-            new ThreadEventReadRequest(ThreadJournalCursor.Start(cursor.Generation), cursor.SequenceNumber), cancellationToken)
+            new ThreadEventReadRequest(ThreadJournalCursor.Start, cursor.SequenceNumber), cancellationToken)
             .ConfigureAwait(false)) events.AddRange(batch.Events);
         return events;
     }

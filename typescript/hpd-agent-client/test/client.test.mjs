@@ -13,7 +13,7 @@ const child = { sessionId: 's', threadId: 'child' };
 
 function delta(text, id, route = origin) {
   const event = { version: '1.0', type: 'TEXT_DELTA', text, messageId: 'm' };
-  if (id) event.threadSequenceNumber = Number(id.split(':')[1]);
+  if (id) event.threadSequenceNumber = Number(id);
   return (id ? `id: ${id}\n` : '') + 'event: live-agent-event\n'
     + `data: ${JSON.stringify({ event, route: { origin: route, path: route === origin ? [origin] : [origin, route] } })}\n\n`;
 }
@@ -26,7 +26,7 @@ test('session input and observation resume from the last applied anchor event', 
     fetch: async (url, init) => {
       urls.push(url);
       if (url.pathname === '/sessions') return Response.json({ id: 's' });
-      if (url.pathname.endsWith('/state')) return Response.json({ observedCursor: { generation: 1, sequenceNumber: 9 } });
+      if (url.pathname.endsWith('/state')) return Response.json({ observedCursor: { sequenceNumber: 9 } });
       if (url.pathname.endsWith('/inputs')) {
         const input = JSON.parse(init.body);
         assert.equal(input.version, '1.0');
@@ -35,8 +35,8 @@ test('session input and observation resume from the last applied anchor event', 
       }
       if (url.pathname.endsWith('/executions/e')) return Response.json({ status: 'succeeded', finishedAt: 'now' });
       const after = url.searchParams.get('after');
-      if (after === '1:0') return new Response(delta('one', '1:1') + delta('child', undefined, child));
-      if (after === '1:1') return new Response(delta('duplicate', '1:1') + delta('two', '1:2'));
+      if (after === '0') return new Response(delta('one', '1') + delta('child', undefined, child));
+      if (after === '1') return new Response(delta('duplicate', '1') + delta('two', '2'));
       assert.fail(`Unexpected request ${url}`);
     },
   });
@@ -57,9 +57,9 @@ test('session input and observation resume from the last applied anchor event', 
   assert.equal(result.status, 'queued');
   assert.equal((await result.execution.wait()).status, 'succeeded');
   await observation.done;
-  assert.deepEqual(observation.appliedCursor, { generation: 1, sequence: 2 });
+  assert.deepEqual(observation.appliedCursor, { sequence: 2 });
   assert.deepEqual(seen, [['one', 'main'], ['child', 'child'], ['two', 'main']]);
-  assert.deepEqual(urls.filter(url => url.pathname.endsWith('/events')).map(url => url.searchParams.get('after')), ['1:0', '1:1']);
+  assert.deepEqual(urls.filter(url => url.pathname.endsWith('/events')).map(url => url.searchParams.get('after')), ['0', '1']);
 });
 
 test('a failed handler leaves the event unapplied and stops observation', async () => {
@@ -67,15 +67,15 @@ test('a failed handler leaves the event unapplied and stops observation', async 
     baseUrl: 'https://example.test',
     fetch: async url => url.pathname === '/sessions'
       ? Response.json({ id: 's' })
-      : new Response(delta('one', '1:1')),
+      : new Response(delta('one', '1')),
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
-    after: { generation: 1, sequence: 0 },
+    after: { sequence: 0 },
     onEvent: () => { throw new Error('projection failed'); },
   });
   await assert.rejects(observation.done, /projection failed/);
-  assert.deepEqual(observation.appliedCursor, { generation: 1, sequence: 0 });
+  assert.deepEqual(observation.appliedCursor, { sequence: 0 });
 });
 
 test('the hosted execution conflict maps to a busy result', async () => {
@@ -89,36 +89,32 @@ test('the hosted execution conflict maps to a busy result', async () => {
   assert.deepEqual(await thread.send('Hello'), { status: 'busy' });
 });
 
-test('journal rebase resets the projection before replay and delivers unknown events with their route', async () => {
+test('unknown events are delivered with their route', async () => {
   const seen = [];
   const controller = new AbortController();
   const client = new AgentClient({
     baseUrl: 'https://example.test',
     fetch: async url => {
       if (url.pathname === '/sessions') return Response.json({ id: 's' });
-      if (url.searchParams.get('after') === '1:8') {
-        return new Response('event: thread-journal-rebased\ndata: {"previousGeneration":1,"currentGeneration":2}\n\n');
-      }
-      assert.equal(url.searchParams.get('after'), '2:0');
-      return new Response('event: agent-event\nid: 2:1\ndata: ' + JSON.stringify({
-        event: { version: '1.0', type: 'APP_EVENT', threadSequenceNumber: 1, value: 'custom' },
+      assert.equal(url.searchParams.get('after'), '8');
+      return new Response('event: agent-event\nid: 9\ndata: ' + JSON.stringify({
+        event: { version: '1.0', type: 'APP_EVENT', threadSequenceNumber: 9, value: 'custom' },
         route: { origin, path: [origin] },
       }) + '\n\n');
     },
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
-    after: { generation: 1, sequence: 8 },
+    after: { sequence: 8 },
     signal: controller.signal,
-    onRebase: cursor => { seen.push(cursor); },
     onUnknownEvent: ({ event, route }) => {
       seen.push([event.value, route.origin]);
       controller.abort();
     },
   });
   await observation.done;
-  assert.deepEqual(seen, [{ generation: 2, sequence: 0 }, ['custom', origin]]);
-  assert.deepEqual(observation.appliedCursor, { generation: 2, sequence: 1 });
+  assert.deepEqual(seen, [['custom', origin]]);
+  assert.deepEqual(observation.appliedCursor, { sequence: 9 });
 });
 
 test('multipart upload delegates boundary creation to fetch and uses the file field', async () => {
@@ -171,12 +167,12 @@ test('history projects committed messages through the observed journal head', as
     fetch: async url => {
       if (url.pathname === '/sessions') return Response.json({ id: 's' });
       if (url.pathname.endsWith('/state')) {
-        return Response.json({ observedCursor: { generation: 1, sequenceNumber: 3 } });
+        return Response.json({ observedCursor: { sequenceNumber: 3 } });
       }
       if (url.pathname.endsWith('/events')) {
         const deliveries = [
-          ['1:1', { version: '1.0', type: 'USER_MESSAGE', messageId: 'u', text: 'Hello', threadSequenceNumber: 1 }],
-          ['1:2', {
+          ['1', { version: '1.0', type: 'USER_MESSAGE', messageId: 'u', text: 'Hello', threadSequenceNumber: 1 }],
+          ['2', {
             version: '1.0',
             type: 'TEXT_MESSAGE_START',
             messageId: 'a',
@@ -185,7 +181,7 @@ test('history projects committed messages through the observed journal head', as
             visibility: 0,
             threadSequenceNumber: 2,
           }],
-          ['1:3', { version: '1.0', type: 'TEXT_DELTA', messageId: 'a', text: 'Hi', threadSequenceNumber: 3 }],
+          ['3', { version: '1.0', type: 'TEXT_DELTA', messageId: 'a', text: 'Hi', threadSequenceNumber: 3 }],
         ];
         return new Response(deliveries.map(([id, event]) => `id: ${id}\nevent: agent-event\n`
           + `data: ${JSON.stringify({ event, route: { origin, path: [origin] } })}\n\n`).join(''));
@@ -197,7 +193,7 @@ test('history projects committed messages through the observed journal head', as
 
   const history = await thread.history();
 
-  assert.deepEqual(history.appliedCursor, { generation: 1, sequence: 3 });
+  assert.deepEqual(history.appliedCursor, { sequence: 3 });
   assert.equal(history.messages.length, 2);
   assert.deepEqual(
     history.messages.map(message => [message.role, message.text, message.source]),
@@ -311,7 +307,7 @@ test('thread reads name no agent; steering runs on the execution\'s own agent', 
         return Response.json({ id: 'main', sessionId: 's', name: 'main', createdAt: 'now', lastActivity: 'now', messageCount: 0, totalForks: 0 });
       }
       if (pathname.endsWith('/state')) {
-        return Response.json({ observedCursor: { generation: 1, sequenceNumber: 0 }, activeExecution: null, pendingRequests: [] });
+        return Response.json({ observedCursor: { sequenceNumber: 0 }, activeExecution: null, pendingRequests: [] });
       }
       if (pathname.endsWith('/executions')) return Response.json([]);
       if (pathname.endsWith('/executions/e1')) {

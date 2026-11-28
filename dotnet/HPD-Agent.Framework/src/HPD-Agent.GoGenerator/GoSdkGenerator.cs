@@ -504,7 +504,6 @@ public sealed class GoSdkGenerator
 
         import (
         	"encoding/json"
-        	"errors"
         	"fmt"
         	"os"
         	"reflect"
@@ -513,8 +512,7 @@ public sealed class GoSdkGenerator
         )
 
         type cursor struct {
-        	Generation int   `json:"generation"`
-        	Sequence   int64 `json:"sequence"`
+        	Sequence int64 `json:"sequence"`
         }
 
         type fixtureMessage struct {
@@ -573,10 +571,7 @@ public sealed class GoSdkGenerator
         }
 
         func runSse(item fixture) {
-        	state := sdk.NewHpdSseState(sdk.HpdSseAppliedCursor{
-        		Generation: item.InitialCursor.Generation,
-        		Sequence: item.InitialCursor.Sequence,
-        	})
+        	state := sdk.NewHpdSseState(sdk.HpdSseAppliedCursor{Sequence: item.InitialCursor.Sequence})
         	if item.ExpectedError != "" {
         		var streamErr error
         		for _, value := range item.Messages {
@@ -585,13 +580,8 @@ public sealed class GoSdkGenerator
         			}, value.Sequence); streamErr != nil { break }
         		}
         		if streamErr == nil { panic(item.Name + " did not fail") }
-        		var rebase *sdk.HpdJournalRebasedError
-        		if item.ExpectedError == "journal-rebased" {
-        			if !errors.As(streamErr, &rebase) { panic(fmt.Sprintf("%s: %T", item.Name, streamErr)) }
-        		} else if item.ExpectedError == "cursor-sequence-mismatch" {
-        			if errors.As(streamErr, &rebase) || !contains(streamErr.Error(), "did not match") {
-        				panic(fmt.Sprintf("%s: %v", item.Name, streamErr))
-        			}
+        		if item.ExpectedError == "cursor-sequence-mismatch" && !contains(streamErr.Error(), "did not match") {
+        			panic(fmt.Sprintf("%s: %v", item.Name, streamErr))
         		}
         	} else {
         		decisions := make([]string, 0, len(item.Messages))
@@ -607,10 +597,7 @@ public sealed class GoSdkGenerator
         		}
         	}
         	if item.ExpectedCursor != nil {
-        		expected := sdk.HpdSseAppliedCursor{
-        			Generation: item.ExpectedCursor.Generation,
-        			Sequence: item.ExpectedCursor.Sequence,
-        		}
+        		expected := sdk.HpdSseAppliedCursor{Sequence: item.ExpectedCursor.Sequence}
         		if state.Cursor() != expected { panic(fmt.Sprintf("%s: %v", item.Name, state.Cursor())) }
         	}
         }
@@ -956,19 +943,14 @@ public sealed class GoSdkGenerator
         	return handler(invocation)
         }
 
-        type HpdSseAppliedCursor struct { Generation int; Sequence int64 }
+        type HpdSseAppliedCursor struct { Sequence int64 }
 
-        func (c HpdSseAppliedCursor) String() string { return fmt.Sprintf("%d:%d", c.Generation, c.Sequence) }
+        func (c HpdSseAppliedCursor) String() string { return strconv.FormatInt(c.Sequence, 10) }
 
         type HpdSseMessage struct { Event string; ID *string; Data json.RawMessage }
 
         type HpdStreamError struct { Message string }
         func (e *HpdStreamError) Error() string { return e.Message }
-
-        type HpdJournalRebasedError struct { PreviousGeneration int; CurrentGeneration int }
-        func (e *HpdJournalRebasedError) Error() string {
-        	return fmt.Sprintf("journal generation changed from %d to %d", e.PreviousGeneration, e.CurrentGeneration)
-        }
 
         type HpdSseState struct {
         	mu sync.Mutex
@@ -981,25 +963,13 @@ public sealed class GoSdkGenerator
         func (s *HpdSseState) Apply(message HpdSseMessage, sequence *int64) (string, error) {
         	s.mu.Lock()
         	defer s.mu.Unlock()
-        	if message.Event == "thread-journal-rebased" {
-        		var data struct { PreviousGeneration int `json:"previousGeneration"`; CurrentGeneration int `json:"currentGeneration"` }
-        		if err := json.Unmarshal(message.Data, &data); err != nil { return "", err }
-        		s.cursor = HpdSseAppliedCursor{Generation: data.CurrentGeneration}
-        		return "", &HpdJournalRebasedError{PreviousGeneration: data.PreviousGeneration, CurrentGeneration: data.CurrentGeneration}
-        	}
         	if message.ID == nil { return "live", nil }
-        	parts := strings.SplitN(*message.ID, ":", 2)
-        	if len(parts) != 2 { return "", &HpdStreamError{Message: "invalid event cursor " + *message.ID} }
-        	generation, err := strconv.Atoi(parts[0]); if err != nil { return "", err }
-        	cursorSequence, err := strconv.ParseInt(parts[1], 10, 64); if err != nil { return "", err }
+        	cursorSequence, err := strconv.ParseInt(*message.ID, 10, 64)
+        	if err != nil || cursorSequence < 0 { return "", &HpdStreamError{Message: "invalid event cursor " + *message.ID} }
         	if sequence != nil && *sequence != cursorSequence {
         		return "", &HpdStreamError{Message: fmt.Sprintf("event sequence %d did not match cursor %s", *sequence, *message.ID)}
         	}
-        	incoming := HpdSseAppliedCursor{Generation: generation, Sequence: cursorSequence}
-        	if incoming == s.cursor { return "duplicate", nil }
-        	if incoming.Generation != s.cursor.Generation {
-        		return "", &HpdStreamError{Message: fmt.Sprintf("cursor generation %d did not match %d", incoming.Generation, s.cursor.Generation)}
-        	}
+        	incoming := HpdSseAppliedCursor{Sequence: cursorSequence}
         	if incoming.Sequence <= s.cursor.Sequence { return "duplicate", nil }
         	s.cursor = incoming
         	return "committed", nil

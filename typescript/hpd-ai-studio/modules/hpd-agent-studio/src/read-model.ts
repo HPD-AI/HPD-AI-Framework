@@ -227,7 +227,6 @@ export interface AgentThreadActivityProjection {
   readonly agentId: string;
   readonly sessionId: string;
   readonly threadId: string;
-  readonly generation: number;
   readonly sequenceNumber: number;
   readonly lastActivity: string;
   readonly messages: readonly AgentTranscriptMessageProjection[];
@@ -292,7 +291,6 @@ export interface AgentTraceEventProjection {
   readonly parentSpanId: string;
   readonly agentId: string;
   readonly source: string;
-  readonly generation: number;
   readonly isError: boolean;
   readonly payloadState: string;
   readonly attributes: Readonly<Record<string, string>>;
@@ -520,7 +518,6 @@ export function readThreadActivity(value: unknown): AgentThreadActivityProjectio
     agentId,
     sessionId,
     threadId,
-    generation: count(item.generation),
     sequenceNumber: count(item.sequenceNumber),
     lastActivity: text(item.lastActivity),
     messages: list(item.messages).flatMap(readTranscriptMessage),
@@ -789,7 +786,6 @@ function readTraceEvent(value: unknown): AgentTraceEventProjection[] {
     parentSpanId: text(item.parentSpanId),
     agentId: text(item.agentId),
     source: text(item.source),
-    generation: count(item.generation),
     isError: item.isError === true,
     payloadState: text(item.payloadState),
     attributes: Object.fromEntries(Object.entries(record(item.attributes) ?? {}).flatMap(([key, value]) => {

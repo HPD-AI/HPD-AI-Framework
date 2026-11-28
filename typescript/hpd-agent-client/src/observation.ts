@@ -3,7 +3,6 @@ import { isRecord, validateEvent } from './event-schema.js';
 import type { AgentEventsService, AgentEventsServiceObserveLiveEventsWithSseArgs } from './generated/services.js';
 import {
   HpdApiError,
-  HpdJournalRebasedError,
   HpdSseState,
   HpdStreamError,
   type HpdSseAppliedCursor,
@@ -38,7 +37,6 @@ export interface ObserveOptions extends RequestOptions {
   handlers?: EventHandlers;
   onEvent?: (delivery: EventDelivery<HpdAgentEvent>) => void | Promise<void>;
   onUnknownEvent?: (delivery: EventDelivery<Record<string, unknown>>) => void | Promise<void>;
-  onRebase?: (cursor: Readonly<HpdSseAppliedCursor>) => void | Promise<void>;
 }
 
 export interface ThreadObservation {
@@ -92,8 +90,7 @@ export async function observeThread(
   initialCursor: Readonly<HpdSseAppliedCursor>,
   options: ObserveOptions,
 ): Promise<ThreadObservation> {
-  if (!Number.isSafeInteger(initialCursor.generation) || initialCursor.generation < 1
-    || !Number.isSafeInteger(initialCursor.sequence) || initialCursor.sequence < 0) {
+  if (!Number.isSafeInteger(initialCursor.sequence) || initialCursor.sequence < 0) {
     throw new HpdStreamError('Invalid initial journal cursor');
   }
   const controller = new AbortController();
@@ -114,12 +111,11 @@ export async function observeThread(
   const done = (async () => {
     let retries = 0;
     while (!signal.aborted) {
-      let rebase = false;
       try {
         for await (const frame of service.observeLiveEventsWithSse(
           {
             ...scope,
-            after: `${applied.generation}:${applied.sequence}`,
+            after: `${applied.sequence}`,
             hierarchy: options.hierarchy ?? 'exactThread',
             onConnect: () => {
               connected = true;
@@ -133,19 +129,6 @@ export async function observeThread(
           })) {
           signal.throwIfAborted();
           try {
-            if (frame.event === 'thread-journal-rebased') {
-              const candidate = new HpdSseState(applied);
-              try {
-                candidate.apply(frame);
-              } catch (error) {
-                if (!(error instanceof HpdJournalRebasedError) || options.onRebase === undefined) throw error;
-                await options.onRebase({ ...candidate.cursor });
-                applied = candidate.cursor;
-              }
-              rebase = true;
-              break;
-            }
-
             if (frame.event !== 'agent-event' && frame.event !== 'live-agent-event') continue;
             const { event, type, route } = decodeDelivery(frame.data);
             const candidate = new HpdSseState(applied);
@@ -184,10 +167,6 @@ export async function observeThread(
         if (!connected || error instanceof HpdStreamError || (error instanceof HpdApiError
           && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429)) throw error;
         if (retries >= 5) throw error;
-      }
-      if (rebase) {
-        retries = 0;
-        continue;
       }
       if (retries >= 5) throw new HpdStreamError('SSE reconnect attempts exhausted');
       await waitForRetry(Math.min(250 * 2 ** retries++, 4_000), signal);

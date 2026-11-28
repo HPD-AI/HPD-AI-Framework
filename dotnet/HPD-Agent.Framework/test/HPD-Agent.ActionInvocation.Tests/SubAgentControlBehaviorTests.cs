@@ -129,7 +129,7 @@ public sealed class SubAgentControlBehaviorTests
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await new SubAgentChildRegistry(store).RegisterAsync(parent, new SubAgentChildReference
         {
             LocalId = new SubAgentLocalId(localId),

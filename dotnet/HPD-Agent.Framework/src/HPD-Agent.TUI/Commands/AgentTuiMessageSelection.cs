@@ -35,7 +35,7 @@ internal static class AgentTuiMessageSelection
         {
             await foreach (var batch in context.Runtime.ObserveAsync(
                     context.Target,
-                    ThreadJournalCursor.Start(threadState.ObservedCursor.Generation),
+                    ThreadJournalCursor.Start,
                     threadState.ObservedCursor,
                     cancellationToken)
                 .ConfigureAwait(false))

@@ -89,7 +89,7 @@ public sealed class SubAgentContinuationConcurrencyTests
                 SessionId = child.SessionId,
                 ThreadId = child.ThreadId
             }],
-            new ThreadAppendCondition(ThreadJournalCursor.Start(1)));
+            new ThreadAppendCondition(ThreadJournalCursor.Start));
         await new SubAgentChildRegistry(store).RegisterAsync(parent, new SubAgentChildReference
         {
             LocalId = new SubAgentLocalId("worker-1"),
@@ -144,7 +144,7 @@ public sealed class SubAgentContinuationConcurrencyTests
         await foreach (var batch in store.ReadThreadEventsAsync(
                            route,
                            new ThreadEventReadRequest(
-                               ThreadJournalCursor.Start(head.Generation),
+                               ThreadJournalCursor.Start,
                                head.ThreadSequenceNumber)))
             events.AddRange(batch.Events);
         return events;

@@ -22,8 +22,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
     private static readonly string[] EventNames =
     [
         "agent-event",
-        "live-agent-event",
-        "thread-journal-rebased"
+        "live-agent-event"
     ];
 
     private static readonly string[] HierarchyValues =
@@ -452,7 +451,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             .ConfigureAwait(false);
         operation.Description =
             "Replays committed journal facts, then remains attached for live events. " +
-            "Each SSE event has an id in generation:sequence form. Reconnect with " +
+            "Each committed SSE event has an id holding its journal sequence number. Reconnect with " +
             "the after query parameter or Last-Event-ID header. Agent event payloads " +
             "are typed from the application's generated event composition; the catalog " +
             "operation provides the corresponding compatibility digest.";
@@ -479,7 +478,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 Name = "after",
                 In = ParameterLocation.Query,
                 Required = false,
-                Description = "Applied event cursor in generation:sequence form.",
+                Description = "Sequence number of the last applied committed event.",
                 Schema = StringSchema()
             });
         EnsureParameter(
@@ -489,7 +488,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 Name = "Last-Event-ID",
                 In = ParameterLocation.Header,
                 Required = false,
-                Description = "Applied event cursor in generation:sequence form.",
+                Description = "Sequence number of the last applied committed event.",
                 Schema = StringSchema()
             });
 
@@ -503,36 +502,20 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 ["route"] = routeSchema
             }
         };
-        var journalRebased = new OpenApiSchema
-        {
-            Type = JsonSchemaType.Object,
-            Required = new HashSet<string> { "previousGeneration", "currentGeneration" },
-            Properties = new Dictionary<string, IOpenApiSchema>
-            {
-                ["previousGeneration"] = new OpenApiSchema { Type = JsonSchemaType.Integer },
-                ["currentGeneration"] = new OpenApiSchema { Type = JsonSchemaType.Integer }
-            }
-        };
         var eventEnvelope = new OpenApiSchema
         {
             Type = JsonSchemaType.Object,
             Required = new HashSet<string> { "event", "data" },
             Properties = new Dictionary<string, IOpenApiSchema>
             {
-                ["id"] = StringSchema("generation:sequence cursor when the event belongs to the anchor thread."),
+                ["id"] = StringSchema("Journal sequence number when the event is committed to the anchor thread."),
                 ["event"] = new OpenApiSchema
                 {
                     Type = JsonSchemaType.String,
                     Enum = [.. EventNames.Select(static value => (JsonNode)JsonValue.Create(value)!)],
                     Description = "SSE event name."
                 },
-                ["data"] = new OpenApiSchema
-                {
-                    Description =
-                        "Agent delivery data contains the typed event and immutable route. " +
-                        "thread-journal-rebased data contains the previous and current generations.",
-                    OneOf = [eventDelivery, journalRebased]
-                }
+                ["data"] = eventDelivery
             }
         };
 
@@ -562,7 +545,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
         operation.Extensions["x-hpd-runtime-extension-catalog-operation"] = new JsonNodeExtension(
             JsonValue.Create("GetRuntimeAgentExtensionCatalog"));
         operation.Extensions["x-hpd-cursor-format"] = new JsonNodeExtension(
-            JsonValue.Create("generation:sequence"));
+            JsonValue.Create("sequence"));
         operation.Extensions["x-hpd-heartbeat-seconds"] = new JsonNodeExtension(
             JsonValue.Create(15));
         operation.Extensions["x-hpd-event-count"] = new JsonNodeExtension(

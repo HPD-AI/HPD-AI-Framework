@@ -433,7 +433,7 @@ public sealed class RunConfigComposerTests
         public Task<AgentTuiThreadState> GetThreadStateAsync(
             AgentTuiRuntimeScope scope,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start(1), ActiveExecution, []));
+            => Task.FromResult(new AgentTuiThreadState(ThreadJournalCursor.Start, ActiveExecution, []));
     }
 
     private sealed class TestTerminal : ITerminal, ITerminalInput, IManagedTerminalCapabilitySource

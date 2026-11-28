@@ -525,7 +525,7 @@ internal static class SubAgentRuntime
         {
             var head = await store.GetThreadAsync(key.Parent, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("subagent_parent_missing");
-            contextCursor = new ThreadJournalCursor(head.Generation, head.Head);
+            contextCursor = new ThreadJournalCursor(head.Head);
         }
         var reservation = await creationStore.TryReserveSubAgentCreationAsync(
             key,
@@ -1378,7 +1378,7 @@ internal static class SubAgentRuntime
             string? output = null;
             await foreach (var batch in store.ReadThreadEventsAsync(
                                route,
-                               new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+                               new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
                                cancellationToken).ConfigureAwait(false))
             {
                 foreach (var evt in batch.Events)
@@ -1503,10 +1503,10 @@ internal static class SubAgentRuntime
             ?? throw new InvalidOperationException("subagent_child_route_invalid");
         string? executionId = null;
         string? terminal = null;
-        var start = ThreadJournalCursor.Start(head.Generation);
+        var start = ThreadJournalCursor.Start;
         await foreach (var batch in store.ReadThreadEventsAsync(
                            route,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start(head.Generation), head.ThreadSequenceNumber),
+                           new ThreadEventReadRequest(ThreadJournalCursor.Start, head.ThreadSequenceNumber),
                            cancellationToken).ConfigureAwait(false))
         {
             foreach (var evt in batch.Events)
@@ -1515,7 +1515,7 @@ internal static class SubAgentRuntime
                 {
                     executionId = started.ThreadExecutionId;
                     terminal = null;
-                    start = new ThreadJournalCursor(batch.Generation, Math.Max(0, evt.ThreadSequenceNumber - 1));
+                    start = new ThreadJournalCursor(Math.Max(0, evt.ThreadSequenceNumber - 1));
                 }
                 else if (evt is ThreadExecutionFinishedEvent finished && finished.ThreadExecutionId == executionId)
                 {
@@ -1710,7 +1710,7 @@ internal static class SubAgentRuntime
         else
             await store.AppendThreadEventsAsync(new ThreadKey(sessionId, threadId),
                 [ThreadEventFactory.ThreadCreated(thread), handoff with { SessionId = sessionId, ThreadId = threadId }],
-                new ThreadAppendCondition(ThreadJournalCursor.Start(1)), cancellationToken).ConfigureAwait(false);
+                new ThreadAppendCondition(ThreadJournalCursor.Start), cancellationToken).ConfigureAwait(false);
         return thread.Id;
     }
 

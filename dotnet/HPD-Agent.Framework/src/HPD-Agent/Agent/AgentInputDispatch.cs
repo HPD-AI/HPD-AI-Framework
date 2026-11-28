@@ -299,11 +299,6 @@ internal sealed class CompactThreadInputHandler : IAgentInputHandler<CompactThre
             thread.Messages,
             publisher,
             chatLease?.Client,
-            context.RuntimeOptions.SessionStore is { } compactionStore
-                ? CompositeThreadJournalRebaseSeedProvider.Create(
-                    compactionStore,
-                    context.Services?.GetService<IThreadJournalRebaseSeedProvider>())
-                : context.Services?.GetService<IThreadJournalRebaseSeedProvider>(),
             CreateSummarizerOptions(chatLease?.Handle.ResolvedConfig as ChatClientConfig),
             SummarizerIdentity: chatLease?.Handle.ExecutionIdentity);
         await new ThreadCompactionEngine().ExecuteAsync(

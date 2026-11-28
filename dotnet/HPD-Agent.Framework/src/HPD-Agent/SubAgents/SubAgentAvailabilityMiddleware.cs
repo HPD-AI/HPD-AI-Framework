@@ -51,7 +51,6 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
                 IsCreationVisible(action, expanded) &&
                 depth < maximumDepth && action.Definition.Availability.AllowsInvocationFrom(depth))
             .ToArray();
-        long generation = 0;
         long revision = 0;
         var hasRegistryEntries = false;
         if (context.Session?.Store is { } store && context.SessionId is { } sessionId && context.ThreadId is { } threadId)
@@ -60,7 +59,6 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
             var head = await store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false);
             if (head is not null)
             {
-                generation = head.Generation;
                 revision = head.ThreadSequenceNumber;
                 hasRegistryEntries = (await new SubAgentChildRegistry(store)
                     .ProjectAsync(key, head.Cursor, cancellationToken).ConfigureAwait(false)).Entries.Count > 0;
@@ -79,7 +77,7 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
             action.ContextPolicy,
             action.RequiresPermission,
             action.Definition.Availability.MaximumChildDepth)));
-        var projectionKey = new ProjectionKey(parent, generation, revision, depth, digest, catalog.Revision, 1);
+        var projectionKey = new ProjectionKey(parent, revision, depth, digest, catalog.Revision, 1);
         if (_cache.Count >= 256)
             _cache.Clear();
         var function = _cache.GetOrAdd(projectionKey, _ =>
@@ -110,7 +108,6 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
 
     private readonly record struct ProjectionKey(
         ThreadKey Parent,
-        long Generation,
         long Revision,
         int Depth,
         string AvailabilityDigest,
