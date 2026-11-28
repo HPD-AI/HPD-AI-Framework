@@ -2,7 +2,10 @@ using System.Runtime.CompilerServices;
 
 namespace HPD.Agent;
 
-/// <summary>Typed immutable preparation authority embedded in a staged thread descriptor.</summary>
+/// <summary>
+/// The fork operation that created a thread, recorded with the thread's creation. The thread stays
+/// hidden until the operation commits, and keeps the record afterwards.
+/// </summary>
 /// <param name="OperationId">The owning fork operation identifier.</param>
 /// <param name="Source">The root source journal containing the operation authority.</param>
 /// <param name="RequestFingerprint">The immutable canonical request fingerprint.</param>
@@ -171,6 +174,7 @@ public sealed record ThreadForkOperationChangedEvent(ThreadForkOperationRecord O
 
 internal static class ThreadForkVisibility
 {
+    /// <summary>A thread a fork created is visible once its fork operation commits; any other thread is.</summary>
     internal static async ValueTask<bool> IsVisibleAsync(
         ISessionStore store,
         ThreadDescriptor descriptor,
@@ -191,15 +195,6 @@ internal static class ThreadForkVisibility
             return (preparedOperation?.Status is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.ReconciliationRequired) &&
                    string.Equals(preparedOperation.RequestFingerprint, preparation.RequestFingerprint, StringComparison.Ordinal);
         }
-        if (!descriptor.Metadata.TryGetValue("forkOperationId", out var rawOperationId) ||
-            Convert.ToString(rawOperationId) is not { Length: > 0 } operationId)
-            return true;
-        if (!descriptor.Metadata.TryGetValue("forkSourceSessionId", out var rawSession) ||
-            !descriptor.Metadata.TryGetValue("forkSourceThreadId", out var rawThread))
-            return false;
-        var source = new ThreadKey(Convert.ToString(rawSession)!, Convert.ToString(rawThread)!);
-        var operation = await new JournalThreadForkOperationStore(store, source)
-            .GetThreadForkOperationAsync(operationId, cancellationToken).ConfigureAwait(false);
-        return operation?.Status is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.ReconciliationRequired;
+        return true;
     }
 }

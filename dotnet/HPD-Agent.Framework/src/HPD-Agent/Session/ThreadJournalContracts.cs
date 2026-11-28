@@ -37,7 +37,7 @@ public sealed record ThreadDescriptor(
     ThreadKey? Parent,
     IReadOnlyDictionary<string, object> Metadata)
 {
-    /// <summary>Gets typed preparation authority for a staged fork target.</summary>
+    /// <summary>Gets the fork operation that created the thread, when a fork did.</summary>
     public ThreadPreparationDescriptor? Preparation { get; init; }
 }
 

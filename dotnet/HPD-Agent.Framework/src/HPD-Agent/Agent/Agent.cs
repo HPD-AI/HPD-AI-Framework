@@ -7600,9 +7600,6 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(sourceThread);
         ArgumentNullException.ThrowIfNull(forkOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(newThreadId);
-        if (forkOptions.Metadata?.Keys.Any(static key => key is
-                "forkOperationId" or "forkSourceSessionId" or "forkSourceThreadId" or "forkRequestFingerprint") == true)
-            throw new InvalidOperationException("thread_fork_reserved_metadata_key");
         var store = Runtime.SessionStore
             ?? throw new InvalidOperationException(
                 "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
@@ -7747,11 +7744,6 @@ public sealed partial class Agent : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("thread_fork_committed_target_missing");
         }
-        newThread.Metadata["forkOperationId"] = forkOperationId;
-        newThread.Metadata["forkSourceSessionId"] = sourceKey.SessionId;
-        newThread.Metadata["forkSourceThreadId"] = sourceKey.ThreadId;
-        newThread.Metadata["forkRequestFingerprint"] = requestFingerprint;
-
         // Copy thread-scoped middleware state (session-scoped state is shared via Session object)
         foreach (var kvp in sourceThread.MiddlewareState)
         {

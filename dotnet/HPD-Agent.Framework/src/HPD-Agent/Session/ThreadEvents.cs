@@ -30,7 +30,7 @@ public sealed record ThreadCreatedEvent(
     List<string>? ChildThreads = null,
     Dictionary<string, string>? Ancestors = null) : AgentEvent
 {
-    /// <summary>Gets typed fork preparation authority while this event belongs to a staged target.</summary>
+    /// <summary>Gets the fork operation that created the thread, when a fork did.</summary>
     public ThreadPreparationDescriptor? Preparation { get; init; }
 }
 

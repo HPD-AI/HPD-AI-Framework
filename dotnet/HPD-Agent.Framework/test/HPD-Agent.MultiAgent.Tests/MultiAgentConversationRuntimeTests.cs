@@ -91,7 +91,7 @@ public class MultiAgentConversationRuntimeTests
         researcherThread.Should().NotBeNull();
         researcherThread!.ForkedFrom.Should().Be("root");
         researcherThread.Messages.Should().ContainSingle(message => message.Text == "Solve this.");
-        researcherThread.Metadata.Keys.Should().NotContain(["kind", "nodeId", "agentId", "agentName", "workflowName", "createdBy"]);
+        researcherThread.Metadata.Should().BeEmpty();
     }
 
     [Fact]
