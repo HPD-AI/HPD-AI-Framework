@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1604,
+  "TypeCount": 1605,
   "MethodCount": 6217,
-  "ConstructorCount": 1048,
-  "PropertyCount": 5513,
+  "ConstructorCount": 1049,
+  "PropertyCount": 5517,
   "FieldCount": 1159,
   "EventCount": 1,
-  "Fingerprint": "d1f4f10cd205f105c8719a5cc78f6d83496f34e5f80efc2429f062d6c7058ef7",
+  "Fingerprint": "b34437f3519aa9104ded3e3b74af4d71a286006a804dffa4e861ea79b1a79136",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -794,7 +794,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadForkResult\u003E ForkThreadAsync(System.String[]System.String sessionId,System.String[]System.String sourceThreadId,System.String[]System.String newThreadId,System.String[]System.String? fromMessageId,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.ThreadGraph\u003E GetThreadGraphAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateSessionAsync(System.String[]System.String? sessionId = null,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.String\u003E CreateThreadAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
@@ -36124,6 +36124,23 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ThreadExistsException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey thread)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ThreadForkCompaction",
       "Attributes": [
         "[JsonDerivedTypeAttribute(typeof(HPD.Agent.ApplyThreadForkCompaction),\u0022enabled\u0022)]",
@@ -36359,7 +36376,10 @@
       "Properties": [
         "System.String[]HPD.Agent.ThreadForkCompaction Compaction { get; init; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E? Tags { get; init; }",
         "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? Description { get; init; }",
+        "System.String[]System.String? Name { get; init; }",
         "System.String[]System.String? OperationId { get; init; }",
         "System.String[]static HPD.Agent.ThreadForkOptions Default { get; }"
       ],

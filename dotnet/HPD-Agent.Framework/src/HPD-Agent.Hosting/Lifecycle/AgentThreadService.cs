@@ -103,26 +103,30 @@ public sealed class AgentThreadService : IAgentThreadService
         CreateThreadRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadDto>.NotFound;
-
         var threadId = string.IsNullOrWhiteSpace(request.ThreadId)
             ? Guid.NewGuid().ToString()
             : request.ThreadId;
 
-        if (await _host.Store.GetThreadAsync(
-                new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) != null)
+        try
+        {
+            await _host.Agent.CreateThreadAsync(
+                    sessionId,
+                    threadId,
+                    request.Name ?? threadId,
+                    request.Description,
+                    request.Tags,
+                    request.Metadata,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (SessionNotFoundException)
+        {
+            return AgentServiceResult<ThreadDto>.NotFound;
+        }
+        catch (ThreadExistsException)
+        {
             return AgentServiceResult<ThreadDto>.Conflict;
-
-        await _host.Store.CreateThreadAsync(
-                sessionId,
-                threadId,
-                request.Name ?? threadId,
-                request.Description,
-                request.Tags,
-                request.Metadata,
-                cancellationToken)
-            .ConfigureAwait(false);
+        }
 
         var descriptor = await _host.Store.GetThreadAsync(
                 new ThreadKey(sessionId, threadId), cancellationToken)
@@ -162,6 +166,9 @@ public sealed class AgentThreadService : IAgentThreadService
                 request.FromMessageId,
                 new ThreadForkOptions
                 {
+                    Name = string.IsNullOrEmpty(request.Name) ? null : request.Name,
+                    Description = string.IsNullOrEmpty(request.Description) ? null : request.Description,
+                    Tags = request.Tags is { Count: > 0 } ? request.Tags : null,
                     Metadata = request.Metadata,
                     Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
                     OperationId = request.OperationId,
@@ -176,19 +183,17 @@ public sealed class AgentThreadService : IAgentThreadService
                 ex.Message);
         }
 
-        var newThread = await _host.Store.UpdateThreadAsync(
-                sessionId,
-                newThreadId,
-                string.IsNullOrEmpty(request.Name) ? null : request.Name,
-                string.IsNullOrEmpty(request.Description) ? null : request.Description,
-                request.Tags is { Count: > 0 } ? request.Tags : null,
-                cancellationToken: cancellationToken)
+        var newThread = await _host.Store.ProjectThreadAsync(
+                forkResult.Target.SessionId,
+                forkResult.Target.ThreadId,
+                ThreadProjectionPurpose.ThreadHistory,
+                cancellationToken)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Thread '{newThreadId}' not found after fork.");
+            ?? throw new InvalidOperationException($"Thread '{forkResult.Target.ThreadId}' not found after fork.");
 
         return AgentServiceResult<ThreadForkResultDto>.Success(new ThreadForkResultDto(
             forkResult.OperationId,
-            newThread.ToDto(sessionId),
+            newThread.ToDto(forkResult.Target.SessionId),
             forkResult.SourceBoundary.SequenceNumber,
             forkResult.Status));
     }

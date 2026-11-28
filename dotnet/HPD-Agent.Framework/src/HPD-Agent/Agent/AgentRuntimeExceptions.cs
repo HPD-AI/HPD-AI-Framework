@@ -19,6 +19,14 @@ public sealed class AgentDefinitionReadOnlyException(string agentId, string owne
     public string Owner { get; } = owner;
 }
 
+/// <summary>Raised when a thread is created under an id its session already has.</summary>
+public sealed class ThreadExistsException(ThreadKey thread)
+    : InvalidOperationException($"Thread '{thread.ThreadId}' already exists in session '{thread.SessionId}'.")
+{
+    /// <summary>The thread id that is taken.</summary>
+    public ThreadKey Thread { get; } = thread;
+}
+
 /// <summary>Raised when a thread with forked children is deleted without deleting them too.</summary>
 public sealed class ThreadHasChildrenException(ThreadKey thread, IReadOnlyList<string> childThreadIds)
     : InvalidOperationException(

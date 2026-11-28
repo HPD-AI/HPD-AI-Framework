@@ -7687,7 +7687,8 @@ public sealed partial class Agent : IAsyncDisposable
             newThread.Id,
             sourceForkBoundary.SequenceNumber,
             CanonicalizeForkCompaction(forkOptions.Compaction),
-            CanonicalizeForkMetadata(forkOptions.Metadata)))));
+            CanonicalizeForkMetadata(forkOptions.Metadata),
+            CanonicalizeForkDisplay(forkOptions)))));
         var forkOperationStore = new JournalThreadForkOperationStore(store, sourceKey);
         var forkOperation = await forkOperationStore.GetThreadForkOperationAsync(
             forkOperationId, cancellationToken).ConfigureAwait(false);
@@ -7762,6 +7763,10 @@ public sealed partial class Agent : IAsyncDisposable
             foreach (var kvp in forkOptions.Metadata)
                 newThread.Metadata[kvp.Key] = kvp.Value;
         }
+
+        newThread.Name = forkOptions.Name;
+        newThread.Description = forkOptions.Description;
+        newThread.Tags = forkOptions.Tags?.ToList();
 
         Middleware.AgentContext? forkContext = null;
 
@@ -8249,6 +8254,12 @@ public sealed partial class Agent : IAsyncDisposable
             JsonSerializer.SerializeToElement(apply.Compaction, SessionJsonContext.Combined.CompactionSpecification)),
         _ => throw new InvalidOperationException("thread_fork_compaction_invalid")
     };
+
+    private static string CanonicalizeForkDisplay(ThreadForkOptions options) =>
+        "{" + string.Join(",",
+            "\"name\":" + (options.Name is null ? "null" : QuoteJson(options.Name)),
+            "\"description\":" + (options.Description is null ? "null" : QuoteJson(options.Description)),
+            "\"tags\":" + (options.Tags is null ? "null" : "[" + string.Join(",", options.Tags.Select(QuoteJson)) + "]")) + "}";
 
     private static string CanonicalizeForkMetadata(IReadOnlyDictionary<string, object>? metadata)
     {

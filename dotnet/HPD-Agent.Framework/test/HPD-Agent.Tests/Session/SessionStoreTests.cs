@@ -85,7 +85,7 @@ public class SessionStoreTests : AgentTestBase
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await store.CreateSessionAsync("duplicate-routes"));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<ThreadExistsException>(async () =>
             await store.CreateThreadAsync(session.Id, threadId: "main"));
     }
 

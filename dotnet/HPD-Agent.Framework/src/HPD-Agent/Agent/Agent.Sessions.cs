@@ -51,6 +51,7 @@ public sealed partial class Agent
         await store.CreateThreadAsync(
                 session.Id,
                 "main",
+                "main",
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
@@ -63,12 +64,20 @@ public sealed partial class Agent
     /// <param name="sessionId">Session identifier.</param>
     /// <param name="threadId">Thread identifier. If null, a new GUID is generated.</param>
     /// <param name="name">Optional display name for the thread.</param>
+    /// <param name="description">Optional description.</param>
+    /// <param name="tags">Optional tags.</param>
+    /// <param name="metadata">Optional metadata; entries with a null value are ignored.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The created thread ID.</returns>
+    /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
+    /// <exception cref="ThreadExistsException">The session already has a thread with this ID.</exception>
     public async Task<string> CreateThreadAsync(
         string sessionId,
         string? threadId = null,
         string? name = null,
+        string? description = null,
+        IReadOnlyList<string>? tags = null,
+        IReadOnlyDictionary<string, object?>? metadata = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
@@ -81,7 +90,10 @@ public sealed partial class Agent
                 sessionId,
                 threadId,
                 name,
-                cancellationToken: cancellationToken)
+                description,
+                tags,
+                metadata,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return thread.Id;

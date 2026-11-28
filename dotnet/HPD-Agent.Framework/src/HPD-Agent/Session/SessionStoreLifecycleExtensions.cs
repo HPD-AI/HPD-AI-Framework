@@ -51,7 +51,7 @@ public static class SessionStoreLifecycleExtensions
     /// <param name="metadata">Optional metadata; entries with a null value are ignored.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <exception cref="SessionNotFoundException">The session does not exist.</exception>
-    /// <exception cref="InvalidOperationException">A thread with the same ID already exists.</exception>
+    /// <exception cref="ThreadExistsException">A thread with the same ID already exists.</exception>
     public static async ValueTask<Thread> CreateThreadAsync(
         this ISessionStore store,
         string sessionId,
@@ -91,8 +91,7 @@ public static class SessionStoreLifecycleExtensions
         }
         catch (ThreadAppendConflictException)
         {
-            throw new InvalidOperationException(
-                $"Thread '{thread.Id}' already exists in session '{sessionId}'.");
+            throw new ThreadExistsException(new ThreadKey(sessionId, thread.Id));
         }
 
         session.LastActivity = thread.LastActivity;

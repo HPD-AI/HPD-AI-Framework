@@ -19,11 +19,11 @@ public sealed class AgentSessionService : IAgentSessionService
         CreateSessionRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var created = await Store.CreateSessionAsync(request?.SessionId, request?.Metadata, cancellationToken)
+        var sessionId = await _host.Agent.CreateSessionAsync(request?.SessionId, request?.Metadata, cancellationToken)
             .ConfigureAwait(false);
-        await Store.CreateThreadAsync(created.Id, "main", "main", cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-        return ToDto(await Store.LoadSessionAsync(created.Id, cancellationToken).ConfigureAwait(false) ?? created);
+        var session = await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Session '{sessionId}' not found after creation.");
+        return ToDto(session);
     }
 
     public async Task<IReadOnlyList<SessionDto>> SearchSessionsAsync(

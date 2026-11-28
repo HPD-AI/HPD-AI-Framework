@@ -325,19 +325,19 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var id = await _agent.CreateThreadAsync(sessionId, request.ThreadId, request.Name, cancellationToken)
+        var id = await _agent.CreateThreadAsync(
+                sessionId,
+                request.ThreadId,
+                request.Name,
+                request.Description,
+                request.Tags,
+                request.Metadata,
+                cancellationToken)
             .ConfigureAwait(false);
         var store = _agent.Runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, id, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{id}' was not found after creation.");
-
-        ApplyThreadUpdate(thread, new AgentTuiThreadUpdate(
-            request.Name,
-            request.Description,
-            request.Tags,
-            request.Metadata));
-        await store.AppendThreadUpdatedAsync(thread, cancellationToken).ConfigureAwait(false);
         return ToThreadInfo(thread, sessionId);
     }
 
@@ -360,6 +360,9 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 request.FromMessageId,
                 new ThreadForkOptions
                 {
+                    Name = request.Name,
+                    Description = request.Description,
+                    Tags = request.Tags,
                     Metadata = ToObjectDictionary(request.Metadata),
                     OperationId = request.OperationId
                 },
@@ -369,13 +372,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, result.Target.ThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{result.Target.ThreadId}' was not found after fork.");
-
-        ApplyThreadUpdate(thread, new AgentTuiThreadUpdate(
-            request.Name,
-            request.Description,
-            request.Tags,
-            request.Metadata));
-        await store.AppendThreadUpdatedAsync(thread, cancellationToken).ConfigureAwait(false);
         return new AgentTuiThreadForkInfo(
             result.OperationId,
             ToThreadInfo(thread, sessionId),

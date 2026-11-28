@@ -22,6 +22,15 @@ public sealed record ApplyThreadForkCompaction(CompactionSpecification Compactio
 /// <summary>Controls one idempotent thread-fork operation.</summary>
 public sealed record ThreadForkOptions
 {
+    /// <summary>Gets the target thread's display name. Null leaves it unnamed.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Gets the target thread's description.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Gets the target thread's tags.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+
     /// <summary>Gets optional metadata merged into the target thread.</summary>
     public Dictionary<string, object>? Metadata { get; init; }
 

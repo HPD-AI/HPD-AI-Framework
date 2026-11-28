@@ -319,7 +319,7 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                 _sessionId,
                 threadId,
                 context.NodeId,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
         return threadId;

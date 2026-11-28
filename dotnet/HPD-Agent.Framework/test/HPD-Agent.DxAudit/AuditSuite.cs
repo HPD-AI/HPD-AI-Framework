@@ -489,7 +489,7 @@ internal static class AuditSuite
                 "thread-lifecycle",
                 threadId: "branch",
                 name: "Branch",
-                cancellationToken);
+                cancellationToken: cancellationToken);
             Require(branch == "branch", $"CreateThreadAsync returned '{branch}'.");
             _ = await agent.RunAsync(
                 "Branch seed",
