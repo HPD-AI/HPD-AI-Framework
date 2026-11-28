@@ -61,26 +61,21 @@ public sealed class AgentThreadService : IAgentThreadService
         var parent = new ThreadKey(sessionId, threadId);
         if (await _host.Store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
-        var entries = await _host.Store.GetSubAgentsAsync(parent, cancellationToken).ConfigureAwait(false);
-        if (entries is null)
+        var children = await _host.Store.GetSubAgentsAsync(parent, cancellationToken).ConfigureAwait(false);
+        if (children is null)
             return AgentServiceResult<IReadOnlyList<SubAgentDto>>.NotFound;
         var results = new List<SubAgentDto>();
-        foreach (var entry in entries)
+        foreach (var child in children)
         {
-            var child = (entry as SubAgentAvailableChild)?.Child;
             // The listed model is the child's current definition, falling back to the runtime's client.
-            var chat = child is null
-                ? null
-                : (await _host.Agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
-                    ?.Config.Clients.Chat ?? _host.Agent.Config?.Clients.Chat;
-            var descriptor = child?.ChildThread is { } route
-                ? await _host.Store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
-                : null;
+            var chat = (await _host.Agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
+                ?.Config.Clients.Chat ?? _host.Agent.Config?.Clients.Chat;
+            var descriptor = await _host.Store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
             results.Add(new SubAgentDto(
-                entry.LocalId.Value, entry.RoleName, entry.Availability, child?.ChildAgentId,
-                child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
-                child is null ? null : (await _host.Agent.Executions.GetActivityAsync(child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
-                (entry as SubAgentChildTombstone)?.Reason,
+                child.LocalId.Value, child.RoleName, child.ChildAgentId,
+                child.ChildThread.SessionId, child.ChildThread.ThreadId,
+                (await _host.Agent.Executions.GetActivityAsync(child.ChildThread, cancellationToken).ConfigureAwait(false)).Status,
+                descriptor?.MessageCount ?? 0,
                 chat?.Provider?.Key,
                 chat?.ModelName));
         }
@@ -106,14 +101,11 @@ public sealed class AgentThreadService : IAgentThreadService
     }
 
     public async Task<AgentServiceResult<ThreadDto>> CreateThreadAsync(
-        string agentId,
         string sessionId,
         CreateThreadRequest request,
         CancellationToken cancellationToken = default)
     {
         if (await _host.Store.LoadSessionAsync(sessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadDto>.NotFound;
-        if (!await CanResolveAgentAsync(agentId, cancellationToken).ConfigureAwait(false))
             return AgentServiceResult<ThreadDto>.NotFound;
 
         var threadId = string.IsNullOrWhiteSpace(request.ThreadId)
@@ -174,7 +166,6 @@ public sealed class AgentThreadService : IAgentThreadService
                 {
                     Metadata = request.Metadata,
                     Compaction = request.Compaction ?? new InheritThreadForkCompaction(),
-                    SubAgents = request.SubAgents,
                     OperationId = request.OperationId,
                     AgentId = agentId
                 },
@@ -201,9 +192,7 @@ public sealed class AgentThreadService : IAgentThreadService
             forkResult.OperationId,
             newThread.ToDto(sessionId),
             forkResult.SourceBoundary.SequenceNumber,
-            forkResult.SubAgentPolicy,
-            forkResult.Status,
-            forkResult.Children));
+            forkResult.Status));
     }
 
     public async Task<AgentServiceResult<ThreadDto>> UpdateThreadAsync(
@@ -231,43 +220,39 @@ public sealed class AgentThreadService : IAgentThreadService
         bool recursive = false,
         CancellationToken cancellationToken = default)
     {
-        var thread = await _host.Store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
-            .ConfigureAwait(false);
-        if (thread == null)
-            return AgentServiceResult.NotFound;
-
-        if (thread.ChildThreads.Count > 0)
-        {
-            if (!recursive)
-            {
-                return AgentServiceResult.Validation(
-                    "HasChildren",
-                    $"Cannot delete thread with {thread.ChildThreads.Count} child threads. " +
-                    $"Use ?recursive=true to delete the entire subtree, or delete children first: " +
-                    $"{string.Join(", ", thread.ChildThreads)}");
-            }
-
-            if (!_host.Options.AllowRecursiveThreadDelete)
-            {
-                return AgentServiceResult.Validation(
-                    "RecursiveDeleteDisabled",
-                    "Recursive thread deletion is not enabled on this server. " +
-                    "Set AllowRecursiveThreadDelete = true in the host's transport options to enable it.");
-            }
-        }
-
+        // A recursive delete the server does not allow runs as an ordinary delete, so a thread with
+        // children is refused and a childless thread is still deleted.
+        var deleteSubtree = recursive && _host.Options.AllowRecursiveThreadDelete;
         try
         {
-            await _host.Agent.DeleteThreadAsync(sessionId, threadId, recursive, cancellationToken).ConfigureAwait(false);
+            await _host.Agent.DeleteThreadAsync(sessionId, threadId, deleteSubtree, cancellationToken).ConfigureAwait(false);
             return AgentServiceResult.Success;
         }
         catch (KeyNotFoundException)
         {
             return AgentServiceResult.NotFound;
         }
-        catch (InvalidOperationException exception) when (exception.Message.StartsWith("thread_execution_active", StringComparison.Ordinal))
+        catch (ThreadHasChildrenException exception) when (recursive)
         {
-            return AgentServiceResult.Conflict;
+            return AgentServiceResult.Validation(
+                "RecursiveDeleteDisabled",
+                $"Thread '{threadId}' has {exception.ChildThreadIds.Count} child threads, and recursive thread " +
+                "deletion is not enabled on this server. Set AllowRecursiveThreadDelete = true in the host's " +
+                "transport options to enable it.");
+        }
+        catch (ThreadHasChildrenException exception)
+        {
+            return AgentServiceResult.Validation(
+                "HasChildren",
+                $"Cannot delete thread with {exception.ChildThreadIds.Count} child threads. " +
+                $"Use ?recursive=true to delete the entire subtree, or delete children first: " +
+                $"{string.Join(", ", exception.ChildThreadIds)}");
+        }
+        catch (ThreadExecutionActiveException exception)
+        {
+            return AgentServiceResult.ConflictWith(
+                "ThreadExecutionActive",
+                $"Thread '{exception.Thread.ThreadId}' has the live execution '{exception.ThreadExecutionId}'.");
         }
     }
 

@@ -12,12 +12,11 @@ namespace HPD.Agent.ActionInvocation.Tests;
 public sealed class ParentQuestionRoundTripTests
 {
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, true)]
-    public async Task ChildReturnsAttentionAndAnswerResumesSameExecution(bool background, bool initial, bool controlled)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ChildReturnsAttentionAndAnswerResumesSameExecution(bool background, bool initial)
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var models = new ModelRouter();
@@ -41,11 +40,8 @@ public sealed class ParentQuestionRoundTripTests
                 var child = RuntimeAgent(parent, "worker");
                 var request = Assert.Single(child.GetPendingRequests(childKey).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
                 requestedExecution = request.ThreadExecutionId;
-                Assert.Equal(new ThreadKey("session", "main"), request.Controller);
+                Assert.Equal(new ThreadKey("session", "main"), request.Parent);
                 Assert.Equal("waiting for parent", SubAgentActivityReader.ReadAsync(store, childKey).GetAwaiter().GetResult().Status);
-                var stolen = child.AnswerParentQuestionAsync(new(request.RequestId, "Parent", QuestionOutcome.Dismissed, []),
-                    new("session", "unrelated"), CancellationToken.None).GetAwaiter().GetResult();
-                Assert.Equal(AgentRespondStatus.TargetMismatch, stolen.Status);
                 return Call("SubAgents", "answer", """{"arguments":{"request":{"action":"answer","child":"worker-1","requestId":"REQUEST","outcome":"Answered","answers":[{"questionId":"choice","selectedOptionIds":[],"customText":"staging"}]}}}""".Replace("REQUEST", request.RequestId));
             }
             if (step == 2) return Call("WaitChild", "wait", "{}");
@@ -55,19 +51,7 @@ public sealed class ParentQuestionRoundTripTests
             .WithAgentId("parent")
             .WithSessionStore(store)
             .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(parentClient);
-        if (controlled)
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
-            {
-                var submission = await SubAgentRuntime.SubmitControlledInputAsync(store, parent.RuntimeCatalog!.Resolver, new("session", "main"), new("worker-1"),
-                    "worker", childKey, new UserMessagesInputEvent { Messages = [new(ChatRole.User, "Do work")] }, token);
-                Assert.Equal(AgentInputDisposition.Started, submission.Disposition);
-                return (SubAgentActionResult)new SubAgentOperationResult { Status = SubAgentOperationStatus.Running, ThreadExecutionId = submission.ThreadExecutionId };
-            }, new HPDAIFunctionFactoryOptions
-            {
-                Name = "StartChild", ResultType = typeof(SubAgentActionResult), InvocationModePolicy = AgentInvocationModePolicy.SynchronousOnly,
-                SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{},"additionalProperties":false}""").RootElement.Clone()
-            }));
-        else if (initial)
+        if (initial)
             builder.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
             {
                 var result = await SubAgentRuntime.InvokeAsync(new()
@@ -78,7 +62,7 @@ public sealed class ParentQuestionRoundTripTests
                     Input = "Do work", CapabilityId = CapabilityId.Create("test:worker"), ParentContext = context,
                     RequestedMode = background ? AgentInvocationMode.Background : AgentInvocationMode.Synchronous
                 }, token);
-                childKey = (await new SubAgentChildRegistry(store).ProjectAsync(new("session", "main"))).AvailableChildren.Single().Value.ChildThread;
+                childKey = (await new SubAgentChildRegistry(store).ProjectAsync(new("session", "main"))).Children.Single().Value.ChildThread;
                 return (SubAgentActionResult)result.ToolResult!;
             }, new HPDAIFunctionFactoryOptions
             {

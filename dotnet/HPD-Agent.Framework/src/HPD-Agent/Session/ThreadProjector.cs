@@ -69,6 +69,7 @@ internal static class ThreadProjector
             case ThreadCreatedEvent data:
             {
                 ApplyHeader(thread, data);
+                thread.CreatedAt = data.CreatedAt;
                 thread.LastActivity = data.CreatedAt;
                 break;
             }

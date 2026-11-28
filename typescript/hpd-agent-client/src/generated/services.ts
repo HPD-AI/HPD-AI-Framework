@@ -249,22 +249,16 @@ import type {
   HPDAgentStructuredOutputErrorEvent,
   HPDAgentStructuredOutputPartialEvent,
   HPDAgentStructuredOutputStartEvent,
-  HPDAgentSubAgentChildControllerAuthorityEvent,
-  HPDAgentSubAgentChildDetachedEvent,
   HPDAgentSubAgentChildRegisteredEvent,
-  HPDAgentSubAgentChildRemappedEvent,
-  HPDAgentSubAgentChildUnavailableEvent,
   HPDAgentSubAgentContextReceivedEvent,
-  HPDAgentSubAgentControllerGrantedEvent,
   HPDAgentSubAgentCreationAdvancedEvent,
   HPDAgentSubAgentCreationReservedEvent,
-  HPDAgentSubAgentExecutionControllerEvent,
   HPDAgentSubAgentInvocationCancelledEvent,
   HPDAgentSubAgentInvocationCompletedEvent,
   HPDAgentSubAgentInvocationFailedEvent,
   HPDAgentSubAgentInvocationStartedEvent,
+  HPDAgentSubAgentParentOperationEvent,
   HPDAgentSubAgentQuestionRaisedEvent,
-  HPDAgentSubAgentRegistrySeedEvent,
   HPDAgentSubAgentResultSubmittedEvent,
   HPDAgentTextDeltaEvent,
   HPDAgentTextMessageEndEvent,
@@ -473,45 +467,6 @@ import type {
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse404ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse409ApplicationProblemJson,
   InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse500ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecution,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionError,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf1,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf2,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4Result,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse400ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse404ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse409ApplicationProblemJson,
-  InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse500ApplicationProblemJson,
   InlineAudioRunConfigPacing,
   InlineAudioRunConfigPacingBoundaries,
   InlineAudioRunConfigPacingContinuation,
@@ -886,7 +841,7 @@ import type {
   InlineHPDAgentMessageTurnFinishedEventUsageOperationsItemUsage,
   InlineHPDAgentMiddlewareStateChangedEventChangesItem,
   InlineHPDAgentMiddlewareStateSnapshotEventStatesItem,
-  InlineHPDAgentParentQuestionRequestEventController,
+  InlineHPDAgentParentQuestionRequestEventParent,
   InlineHPDAgentParentQuestionRequestEventQuestionsItem,
   InlineHPDAgentParentQuestionRequestEventQuestionsItemOptionsItem,
   InlineHPDAgentPermissionRequestEventChoicesItem,
@@ -909,21 +864,12 @@ import type {
   InlineHPDAgentSkillScriptFailedEventCapabilityId,
   InlineHPDAgentSkillScriptStartedEventCapabilityId,
   InlineHPDAgentSkillScriptTimedOutEventCapabilityId,
-  InlineHPDAgentSubAgentChildControllerAuthorityEventController,
-  InlineHPDAgentSubAgentChildControllerAuthorityEventForkOperationSource,
-  InlineHPDAgentSubAgentChildControllerAuthorityEventLocalId,
-  InlineHPDAgentSubAgentChildDetachedEventLocalId,
   InlineHPDAgentSubAgentChildRegisteredEventChild,
   InlineHPDAgentSubAgentChildRegisteredEventChildCapabilityId,
   InlineHPDAgentSubAgentChildRegisteredEventChildChildThread,
   InlineHPDAgentSubAgentChildRegisteredEventChildLocalId,
-  InlineHPDAgentSubAgentChildRemappedEventChildThread,
-  InlineHPDAgentSubAgentChildRemappedEventLocalId,
-  InlineHPDAgentSubAgentChildUnavailableEventLocalId,
   InlineHPDAgentSubAgentContextReceivedEventSource,
   InlineHPDAgentSubAgentContextReceivedEventSourceCursor,
-  InlineHPDAgentSubAgentControllerGrantedEventChildThread,
-  InlineHPDAgentSubAgentControllerGrantedEventLocalId,
   InlineHPDAgentSubAgentCreationAdvancedEventRecord,
   InlineHPDAgentSubAgentCreationAdvancedEventRecordChildThread,
   InlineHPDAgentSubAgentCreationAdvancedEventRecordError,
@@ -980,60 +926,15 @@ import type {
   InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2,
   InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3,
   InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning,
-  InlineHPDAgentSubAgentExecutionControllerEventController,
   InlineHPDAgentSubAgentQuestionRaisedEventChild,
   InlineHPDAgentSubAgentQuestionRaisedEventQuestionsItem,
   InlineHPDAgentSubAgentQuestionRaisedEventQuestionsItemOptionsItem,
-  InlineHPDAgentSubAgentRegistrySeedEventControllerGrantsItem,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0Child,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildCapabilityId,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildChildThread,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildLocalId,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0LocalId,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1LocalId,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItem,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemChildThread,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemError,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKey,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyCapabilityId,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyParent,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemLocalId,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequest,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestContextSourceCursor,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompaction,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf2,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Evidence,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Summarizer,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProvider,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3,
-  InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning,
-  InlineHPDAgentSubAgentResultSubmittedEventController,
+  InlineHPDAgentSubAgentResultSubmittedEventParent,
   InlineHPDAgentThreadCreatedEventPreparation,
   InlineHPDAgentThreadCreatedEventPreparationSource,
   InlineHPDAgentThreadCreatedEventPreparationSourceBoundary,
   InlineHPDAgentThreadExecutionFinishedEventError,
   InlineHPDAgentThreadForkOperationChangedEventOperation,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItem,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemController,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemOwningParent,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSource,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSourceBoundary,
-  InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemTarget,
-  InlineHPDAgentThreadForkOperationChangedEventOperationPreparedChildrenItem,
   InlineHPDAgentThreadForkOperationChangedEventOperationSource,
   InlineHPDAgentThreadForkOperationChangedEventOperationSourceBoundary,
   InlineHPDAgentThreadForkOperationChangedEventOperationTarget,
@@ -2132,8 +2033,6 @@ import type {
   StringEvalCaseDto,
   StructuredOutputOptions,
   SubAgentDto,
-  SubAgentForkChildOutcome,
-  SubAgentForkOptions,
   SummarizingCompaction,
   SystemInstructionsRunConfig,
   TextToSpeechBoundaryOptions,
@@ -2155,8 +2054,6 @@ import type {
   ThreadForkGroupMemberDto,
   ThreadForkResultDto,
   ThreadGraphDto,
-  ThreadJournalCursor,
-  ThreadKey,
   ThreadProjectionPolicy,
   ThreadRuntimeChildDto,
   ToolCallContent,
@@ -2271,17 +2168,6 @@ export type AgentRuntimeServiceSubmitAgentInputArgs = {
   input: HpdAgentInputEvent & { version: '1.0' };
 };
 
-export type AgentRuntimeServiceSubmitControlledSubAgentInputArgs = {
-  agentId: string;
-  localId: string;
-  sessionId: string;
-  threadId: string;
-  childAgentId: string;
-  childSessionId: string;
-  childThreadId: string;
-  input: HPDAgentAgentOperationNotificationInputEvent | HPDAgentAudioSessionInputEvent | HPDAgentClientToolsClientToolOperationOutcomeEvent | HPDAgentCompactThreadInputEvent | HPDAgentGoalsCreateGoalInputEvent | HPDAgentRuntimeAgentInputEvent | HPDAgentUserMessagesInputEvent;
-};
-
 export class AgentRuntimeService {
   public constructor(private readonly transport: HpdTransport) {}
 
@@ -2301,21 +2187,6 @@ export class AgentRuntimeService {
     const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/inputs`;
     const query = new URLSearchParams();
     return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJson>('POST', path, query, args.input, false, options);
-  }
-
-  public async submitControlledSubAgentInput(args: AgentRuntimeServiceSubmitControlledSubAgentInputArgs, options: RequestOptions = {}): Promise<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJson> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/subagents/${encodeURIComponent(String(args.localId))}/inputs`;
-    const query = new URLSearchParams();
-    if (args.childAgentId !== undefined) {
-      query.set("childAgentId", String(args.childAgentId));
-    }
-    if (args.childSessionId !== undefined) {
-      query.set("childSessionId", String(args.childSessionId));
-    }
-    if (args.childThreadId !== undefined) {
-      query.set("childThreadId", String(args.childThreadId));
-    }
-    return this.transport.requestJson<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJson>('POST', path, query, args.input, false, options);
   }
 
 }
@@ -3133,7 +3004,6 @@ export class SessionsService {
 }
 
 export type ThreadsServiceCreateThreadArgs = {
-  agentId: string;
   sessionId: string;
   input: CreateThreadRequest;
 };
@@ -3179,7 +3049,7 @@ export class ThreadsService {
   public constructor(private readonly transport: HpdTransport) {}
 
   public async createThread(args: ThreadsServiceCreateThreadArgs, options: RequestOptions = {}): Promise<ThreadDto> {
-    const path = `/agents/${encodeURIComponent(String(args.agentId))}/sessions/${encodeURIComponent(String(args.sessionId))}/threads`;
+    const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads`;
     const query = new URLSearchParams();
     return this.transport.requestJson<ThreadDto>('POST', path, query, args.input, false, options);
   }

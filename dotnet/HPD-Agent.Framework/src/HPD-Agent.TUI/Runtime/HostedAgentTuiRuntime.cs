@@ -75,9 +75,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     {
         ArgumentNullException.ThrowIfNull(target);
         var scope = target.Scope;
-        if (target is ControlledSubAgentTuiExecutionTarget &&
-            !await ScopeExistsAsync(scope, cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException("The controlled subagent target is not durable.");
         if (!await SessionExistsAsync(scope.SessionId, cancellationToken).ConfigureAwait(false))
         {
             var createJson = $$"""{"sessionId":{{JsonString(scope.SessionId)}}}""";
@@ -97,7 +94,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         {
             var createThreadJson = $$"""{"threadId":{{JsonString(scope.ThreadId)}}}""";
             using var createThread = await PostJsonEnvelopeAsync(
-                    $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads",
+                    $"sessions/{Escape(scope.SessionId)}/threads",
                     createThreadJson,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -447,20 +444,17 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     }
 
     public async Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         string? threadId = null,
         string? name = null,
         CancellationToken cancellationToken = default)
         => await CreateThreadAsync(
-                agentId,
                 sessionId,
                 new AgentTuiCreateThreadRequest(threadId, name),
                 cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         AgentTuiCreateThreadRequest request,
         CancellationToken cancellationToken = default)
@@ -475,7 +469,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             ("tags", ToJsonArray(request.Tags)),
             ("metadata", ToJsonObject(request.Metadata))));
         using var response = await PostJsonEnvelopeAsync(
-                $"agents/{Escape(agentId)}/sessions/{Escape(sessionId)}/threads",
+                $"sessions/{Escape(sessionId)}/threads",
                 json,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -505,12 +499,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             ("description", JsonValue.Create(request.Description)),
             ("tags", ToJsonArray(request.Tags)),
             ("metadata", ToJsonObject(request.Metadata)),
-            ("operationId", JsonValue.Create(request.OperationId)),
-            ("subAgents", request.SubAgents is null
-                ? null
-                : JsonSerializer.SerializeToNode(
-                    request.SubAgents,
-                    AgentTuiJsonContext.Default.SubAgentForkOptions))));
+            ("operationId", JsonValue.Create(request.OperationId))));
         using var response = await PostJsonEnvelopeAsync(
                 $"agents/{Escape(agentId)}/sessions/{Escape(sessionId)}/threads/{Escape(sourceThreadId)}/fork",
                 json,
@@ -824,9 +813,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         {
             DirectAgentTuiExecutionTarget =>
                 $"agents/{Escape(scope.AgentId)}/sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/inputs",
-            ControlledSubAgentTuiExecutionTarget controlled =>
-                $"agents/{Escape(controlled.ControllerScope.AgentId)}/sessions/{Escape(controlled.ControllerScope.SessionId)}/threads/{Escape(controlled.ControllerScope.ThreadId)}/subagents/{Escape(controlled.LocalId.Value)}/inputs" +
-                $"?childAgentId={Escape(controlled.ChildScope.AgentId)}&childSessionId={Escape(controlled.ChildScope.SessionId)}&childThreadId={Escape(controlled.ChildScope.ThreadId)}",
             _ => throw new InvalidOperationException("Unknown TUI execution target.")
         };
         using var response = await PostJsonEnvelopeAsync(

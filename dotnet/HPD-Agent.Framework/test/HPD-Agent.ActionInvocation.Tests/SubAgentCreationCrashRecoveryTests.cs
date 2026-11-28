@@ -42,7 +42,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         Assert.Equal(parent.ThreadId, child.RuntimeChild.ParentThreadId);
         Assert.Equal(creation.InvocationId, child.RuntimeChild.InvocationId);
         Assert.Equal("Isolated", child.RuntimeChild.ContextPolicy);
-        Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).AvailableChildren);
+        Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
             }, CancellationToken.None));
 
         Assert.Equal("subagent_reserved_route_missing", exception.Message);
-        Assert.Empty((await new SubAgentChildRegistry(store).ProjectAsync(parent)).AvailableChildren);
+        Assert.Empty((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
             }, CancellationToken.None));
 
         Assert.Equal("subagent_exact_route_collision", exception.Message);
-        Assert.Empty((await new SubAgentChildRegistry(store).ProjectAsync(parent)).AvailableChildren);
+        Assert.Empty((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children);
         Assert.Equal(
             SubAgentCreationPhase.ChildCreated,
             (await creationStore.GetSubAgentCreationAsync(key))!.Phase);
@@ -178,7 +178,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
 
         Assert.StartsWith("background_unavailable:", result.Text, StringComparison.Ordinal);
         var projection = await new SubAgentChildRegistry(restart).ProjectAsync(parent);
-        var registered = Assert.Single(projection.AvailableChildren).Value;
+        var registered = Assert.Single(projection.Children).Value;
         Assert.Equal(childCreated.LocalId, registered.LocalId);
         Assert.Equal(childCreated.ChildThread, registered.ChildThread);
         var latest = Assert.IsType<SubAgentCreationRecord>(

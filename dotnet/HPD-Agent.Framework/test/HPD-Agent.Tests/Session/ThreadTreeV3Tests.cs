@@ -271,6 +271,23 @@ public class ThreadTreeV3Tests : AgentTestBase
     }
 
     [Fact]
+    public async Task ProjectedThread_CreatedAt_IsWhenTheThreadWasCreated()
+    {
+        var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var agent = await CreateAgentWithStore(store);
+        var sessionId = await agent.CreateSessionAsync("created-at");
+        var descriptor = await store.GetThreadAsync(new ThreadKey(sessionId, "main"));
+
+        await Task.Delay(50);
+        var first = await store.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        await Task.Delay(50);
+        var second = await store.ProjectThreadAsync(sessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+
+        first!.CreatedAt.Should().Be(descriptor!.CreatedAt.UtcDateTime);
+        second!.CreatedAt.Should().Be(first.CreatedAt);
+    }
+
+    [Fact]
     public async Task ThreadGraph_IsNullForAnUnknownSession()
     {
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);

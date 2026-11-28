@@ -1,3 +1,5 @@
+using HPD.Agent.Validation;
+
 namespace HPD.Agent;
 
 /// <summary>Where an agent definition comes from.</summary>
@@ -76,10 +78,20 @@ public sealed class AgentDefinitions
             : null;
     }
 
+    /// <summary>
+    /// Returns the errors in a definition under the runtime's validation limits. The runtime writes and
+    /// builds only definitions with no errors.
+    /// </summary>
+    public IReadOnlyList<string> Validate(AgentConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return AgentConfigValidator.Validate(config, _catalog.ValidationLimits);
+    }
+
     /// <summary>Saves a new stored definition.</summary>
-    /// <exception cref="InvalidOperationException">
-    /// <c>definition_id_reserved</c> when code owns the id; <c>definition_exists</c> when the store already has it.
-    /// </exception>
+    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
+    /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
+    /// <exception cref="AgentDefinitionExistsException">The store already has the id.</exception>
     public async Task<AgentDefinitionInfo> CreateAsync(
         string id,
         AgentConfig config,
@@ -89,8 +101,7 @@ public sealed class AgentDefinitions
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
-        if (await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false) is not null)
-            throw new InvalidOperationException($"definition_exists: agent definition '{id}' already exists.");
+        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
 
         var now = DateTime.UtcNow;
         var created = new StoredAgent
@@ -101,7 +112,8 @@ public sealed class AgentDefinitions
             UpdatedAt = now,
             Metadata = metadata is null ? null : new Dictionary<string, object>(metadata)
         };
-        await _catalog.Store.SaveAsync(created, cancellationToken).ConfigureAwait(false);
+        if (!await _catalog.Store.CreateAsync(created, cancellationToken).ConfigureAwait(false))
+            throw new AgentDefinitionExistsException(id);
         _catalog.Retire(id);
         return Stored(created);
     }
@@ -116,7 +128,8 @@ public sealed class AgentDefinitions
     /// otherwise <see cref="AgentStoreConcurrencyException"/> is thrown.
     /// </param>
     /// <param name="cancellationToken">Cancels the update.</param>
-    /// <exception cref="InvalidOperationException"><c>definition_id_reserved</c> for a code-owned id.</exception>
+    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
+    /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
     /// <exception cref="KeyNotFoundException">The store has no definition with this id.</exception>
     public async Task<AgentDefinitionInfo> UpdateAsync(
         string id,
@@ -129,6 +142,7 @@ public sealed class AgentDefinitions
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
+        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
         var existing = await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Agent definition '{id}' was not found.");
 
@@ -164,7 +178,7 @@ public sealed class AgentDefinitions
     }
 
     /// <summary>Deletes a stored definition. Returns false when the store has no definition with this id.</summary>
-    /// <exception cref="InvalidOperationException"><c>definition_id_reserved</c> for a code-owned id.</exception>
+    /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
     public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -201,8 +215,8 @@ public sealed class AgentDefinitions
     private void ThrowIfReserved(string id)
     {
         if (id == _catalog.DefaultAgentId)
-            throw new InvalidOperationException($"definition_id_reserved: '{id}' is the runtime's default agent.");
+            throw new AgentDefinitionReadOnlyException(id, "default");
         if (_catalog.IsCodeOwned(id, out var owner))
-            throw new InvalidOperationException($"definition_id_reserved: '{id}' is declared in code by '{owner}'.");
+            throw new AgentDefinitionReadOnlyException(id, owner);
     }
 }

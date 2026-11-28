@@ -2275,7 +2275,8 @@ public partial class AgentBuilder
         var ownsRuntimeCatalog = _runtimeCatalog is null;
         _runtimeCatalog ??= new AgentRuntimeCatalog(
             _runtimeOptions.AgentStore ??= new InMemoryAgentStore(),
-            BuildRuntimeInstanceAsync);
+            BuildRuntimeInstanceAsync,
+            _runtimeOptions.DefinitionValidationLimits);
         // Middleware registered on the builder belongs to the runtime and reaches every agent it runs.
         // Captured before the build adds the middleware this agent's own definition implies.
         if (ownsRuntimeCatalog)
@@ -2773,6 +2774,7 @@ public partial class AgentBuilder
         };
         child._runtimeOptions.AgentId = agentId;
         child._runtimeOptions.AgentStore = _runtimeOptions.AgentStore;
+        child._runtimeOptions.DefinitionValidationLimits = _runtimeOptions.DefinitionValidationLimits;
         child._runtimeOptions.AgentStoreOptions = new AgentStoreOptions { PersistOnBuild = false };
         child._runtimeOptions.SessionStore = _runtimeOptions.SessionStore;
         child._runtimeOptions.SessionStoreOptions = _runtimeOptions.SessionStoreOptions;
@@ -3963,7 +3965,7 @@ public partial class AgentBuilder
 
         // Provider-backed clients are invocation resources. The builder retains only
         // their defaults and runtime services; the run resolver acquires clients lazily.
-        AgentConfigValidator.ValidateAndThrow(_config);
+        AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits);
         var runtimeToolBuild = await BuildToolOptionsAsync(cancellationToken).ConfigureAwait(false);
         return new AgentBuildDependencies(
             CreateAuxiliaryClientSet(),

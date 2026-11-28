@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace HPD.Agent;
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
-public sealed record ParentQuestionRequestEvent(string RequestId, string SourceName, ThreadKey Controller,
+public sealed record ParentQuestionRequestEvent(string RequestId, string SourceName, ThreadKey Parent,
     AgentQuestion[] Questions) : AgentEvent, IAgentRequestEvent<QuestionResponseEvent>;
 
 /// <summary>A reference in the controller journal; the actual request remains owned by the child.</summary>
@@ -28,39 +28,34 @@ internal static class ParentQuestions
         var store = context.GetParentSessionStore() ?? throw new InvalidOperationException("parent_store_required");
         var child = new ThreadKey(context.SessionId!, context.ThreadId!);
         var execution = context.ThreadExecutionId ?? throw new InvalidOperationException("parent_execution_required");
-        var controller = await SubAgentResults.ControllerAsync(store, child, execution, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("parent_controller_missing");
-        // Admission must establish ownership that survives returning NeedsAttention to the controller.
-        if (controller.OperationId is null) throw new InvalidOperationException("parent_question_operation_required");
-        var resolver = context.Services?.GetService<IAgentRuntimeResolver>()
-            ?? throw new InvalidOperationException("parent_runtime_resolver_required");
-        var parent = await store.GetThreadAsync(controller.Controller, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("parent_thread_missing");
-        var activeController = await ThreadExecutionControllerRegistry.For(store)
-            .FindActiveAsync(controller.Controller, cancellationToken).ConfigureAwait(false);
+        var parent = await SubAgentResults.ParentAsync(store, child, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("parent_thread_unknown");
+
+        // When the parent runs this execution as a background operation, that operation shows it is waiting.
+        var operation = await SubAgentResults.ParentOperationAsync(store, child, execution, cancellationToken).ConfigureAwait(false);
         IAgentRuntimeLease? lease = null;
-        var parentAgent = activeController.Agent;
-        if (parentAgent is null)
-        {
-            var parentAgentId = await store.GetLastExecutingAgentIdAsync(
-                    controller.Controller.SessionId, controller.Controller.ThreadId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("parent_thread_agent_unknown");
-            lease = await resolver.GetOrBuildAsync(parentAgentId,
-                controller.Controller.SessionId, controller.Controller.ThreadId, cancellationToken).ConfigureAwait(false);
-            parentAgent = lease.Agent;
-        }
         try
         {
+            if (operation is not null)
+            {
+                var resolver = context.Services?.GetService<IAgentRuntimeResolver>()
+                    ?? throw new InvalidOperationException("parent_runtime_resolver_required");
+                lease = await resolver.GetOrBuildAsync(operation.ParentAgentId,
+                    parent.SessionId, parent.ThreadId, cancellationToken).ConfigureAwait(false);
+            }
+            var parentAgent = lease?.Agent;
             var response = await context.RequestAsync<ParentQuestionRequestEvent, QuestionResponseEvent>(
-                new(Guid.NewGuid().ToString("N"), "Parent", controller.Controller, questions), cancellationToken,
+                new(Guid.NewGuid().ToString("N"), "Parent", parent, questions), cancellationToken,
                 onPublished: async (request, token) =>
                 {
-                    await store.AppendThreadEventsAsync(controller.Controller,
+                    await store.AppendThreadEventsAsync(parent,
                         [new SubAgentQuestionRaisedEvent(request.RequestId, child, execution, questions)],
                         cancellationToken: token).ConfigureAwait(false);
-                    await parentAgent.SetParentQuestionStateAsync(controller.OperationId, true, token).ConfigureAwait(false);
+                    if (parentAgent is not null)
+                        await parentAgent.SetParentQuestionStateAsync(operation!.OperationId, true, token).ConfigureAwait(false);
                 }).ConfigureAwait(false);
-            await parentAgent.SetParentQuestionStateAsync(controller.OperationId, false, cancellationToken).ConfigureAwait(false);
+            if (parentAgent is not null)
+                await parentAgent.SetParentQuestionStateAsync(operation!.OperationId, false, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Serialize(response, QuestionJsonContext.Default.QuestionResponseEvent);
         }
         finally
@@ -104,7 +99,6 @@ internal static class ParentQuestions
         var request = (await PendingAsync(store, child.ChildThread, live.ThreadExecutionId, cancellationToken).ConfigureAwait(false))
             .SingleOrDefault(r => r.RequestId == requestId);
         if (request is null) return new(new(AgentRespondStatus.NotFound, requestId));
-        if (request.Controller != parent) return new(new(AgentRespondStatus.TargetMismatch, requestId));
         var response = new QuestionResponseEvent(requestId, request.SourceName,
             Enum.Parse<QuestionOutcome>(branch.GetProperty("outcome").GetString()!, ignoreCase: true),
             JsonSerializer.Deserialize(branch.GetProperty("answers"), QuestionJsonContext.Default.QuestionAnswerArray)!)
@@ -122,7 +116,7 @@ internal static class ParentQuestions
         }
         try
         {
-            return new(await childAgent.AnswerParentQuestionAsync(response, parent, cancellationToken).ConfigureAwait(false));
+            return new(await childAgent.AnswerParentQuestionAsync(response, cancellationToken).ConfigureAwait(false));
         }
         finally
         {
@@ -139,13 +133,12 @@ internal static class ParentQuestions
         var contextMessageId = "runtime:parent-questions:" + context.ThreadExecutionId;
         context.Messages.RemoveAll(m => m.MessageId == contextMessageId);
         var lines = new List<string>();
-        foreach (var available in registry.Entries.Values.OfType<SubAgentAvailableChild>())
+        foreach (var child in registry.Children.Values)
         {
-            var child = available.Child;
             var live = await ThreadExecutionControllerRegistry.For(store).FindActiveAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
             if (!live.IsActive || live.ThreadExecutionId is null) continue;
             foreach (var question in await PendingAsync(store, child.ChildThread, live.ThreadExecutionId, cancellationToken).ConfigureAwait(false))
-                if (question.Controller == parent)
+                if (question.Parent == parent)
                     lines.Add($"Child {child.LocalId.Value}, request {question.RequestId}: " +
                         JsonSerializer.Serialize(question.Questions, QuestionJsonContext.Default.AgentQuestionArray));
         }
@@ -158,15 +151,8 @@ internal static class ParentQuestions
 
 public sealed partial class Agent
 {
-    internal Task<AgentRespondResult> AnswerParentQuestionAsync(QuestionResponseEvent response, ThreadKey controller,
-        CancellationToken cancellationToken) => CompleteRequestResponseAsync(response, response, cancellationToken, controller).AsTask();
-
-    internal ValueTask<AgentOperationReceipt> StartControlledChildOperationAsync(ThreadKey controller, string operationId,
-        Func<string, CancellationToken, ValueTask<AgentOperationCompletion>> work, IAsyncDisposable owner)
-        => AgentLocalOperationScheduler.StartAsync(_operationRegistry, AgentOperationSourceKind.LocalTool,
-            "controlled-subagent", new AgentExecutionAddress(AgentId, controller.SessionId, controller.ThreadId),
-            null, null, null, new AgentOperationNotificationPolicy(), work,
-            additionalExecutionOwner: owner, requestedOperationId: operationId);
+    internal Task<AgentRespondResult> AnswerParentQuestionAsync(QuestionResponseEvent response,
+        CancellationToken cancellationToken) => CompleteRequestResponseAsync(response, response, cancellationToken).AsTask();
 
     internal async ValueTask SetParentQuestionStateAsync(string operationId, bool waiting, CancellationToken cancellationToken)
     {

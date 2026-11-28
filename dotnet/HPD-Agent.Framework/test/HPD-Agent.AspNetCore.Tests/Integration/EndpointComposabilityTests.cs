@@ -274,7 +274,7 @@ public class EndpointComposabilityTests
         public Task<AgentServiceResult<IReadOnlyList<ThreadDto>>> ListThreadsAsync(string sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<IReadOnlyList<SubAgentDto>>> ListSubAgentsAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadDto>> GetThreadAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<ThreadDto>> CreateThreadAsync(string agentId, string sessionId, CreateThreadRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<ThreadDto>> CreateThreadAsync(string sessionId, CreateThreadRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadForkResultDto>> ForkThreadAsync(string agentId, string sessionId, string threadId, ForkThreadRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadDto>> UpdateThreadAsync(string sessionId, string threadId, UpdateThreadRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult> DeleteThreadAsync(string sessionId, string threadId, bool recursive = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -314,7 +314,6 @@ public class EndpointComposabilityTests
     {
         public Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(ThreadKey anchor, AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(string agentId, string sessionId, string threadId, AgentInputEvent input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<InputSubmissionDto>> SubmitSubAgentInputAsync(string controllerAgentId, string controllerSessionId, string controllerThreadId, SubAgentLocalId localId, string childAgentId, string childSessionId, string childThreadId, AgentInputEvent input, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadRuntimeStateDto>> GetThreadStateAsync(string sessionId, string threadId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult<ThreadContextUsage>> EstimateContextUsageAsync(string agentId, string sessionId, string threadId, AgentRunConfig? runConfig, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public AgentInputEvent ApplyRouteScope(AgentInputEvent input, string agentId, string sessionId, string threadId, string? threadExecutionId = null) => throw new NotSupportedException();

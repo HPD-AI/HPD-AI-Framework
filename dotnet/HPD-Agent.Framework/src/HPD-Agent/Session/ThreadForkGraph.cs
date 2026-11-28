@@ -70,8 +70,7 @@ internal static class ThreadForkGraph
                 continue;
 
             var forks = group
-                // A projected thread's CreatedAt is when it was projected; the descriptor's is when it was created.
-                .OrderBy(thread => descriptors[thread.Id].CreatedAt)
+                .OrderBy(thread => thread.CreatedAt)
                 .ThenBy(thread => thread.Id, StringComparer.Ordinal)
                 .ToList();
 

@@ -270,10 +270,8 @@ public sealed partial class Agent
     /// without it, a thread that has children is not deleted.
     /// </summary>
     /// <exception cref="KeyNotFoundException">The thread does not exist.</exception>
-    /// <exception cref="InvalidOperationException">
-    /// <c>thread_has_children</c> when the thread has children and <paramref name="recursive"/> is false;
-    /// <c>thread_execution_active</c> when the thread or a descendant has a live execution.
-    /// </exception>
+    /// <exception cref="ThreadHasChildrenException">The thread has children and <paramref name="recursive"/> is false.</exception>
+    /// <exception cref="ThreadExecutionActiveException">The thread or a descendant has a live execution.</exception>
     public Task DeleteThreadAsync(
         string sessionId,
         string threadId,
@@ -290,11 +288,7 @@ public sealed partial class Agent
                 .ConfigureAwait(false)
                 ?? throw new KeyNotFoundException($"Thread '{threadId}' not found in session '{sessionId}'.");
             if (thread.ChildThreads.Count > 0 && !recursive)
-            {
-                throw new InvalidOperationException(
-                    $"thread_has_children: thread '{threadId}' has {thread.ChildThreads.Count} child threads " +
-                    $"({string.Join(", ", thread.ChildThreads)}). Delete them first or delete recursively.");
-            }
+                throw new ThreadHasChildrenException(new ThreadKey(sessionId, threadId), thread.ChildThreads.ToArray());
 
             var subtree = new List<Thread>();
             await CollectSubtreeAsync(store, sessionId, thread, subtree, cancellationToken).ConfigureAwait(false);
@@ -304,8 +298,8 @@ public sealed partial class Agent
                 var active = await controller.FindActiveAsync(new ThreadKey(sessionId, member.Id), cancellationToken)
                     .ConfigureAwait(false);
                 if (active.IsActive)
-                    throw new InvalidOperationException(
-                        $"thread_execution_active: thread '{member.Id}' has the live execution '{active.ThreadExecutionId}'.");
+                    throw new ThreadExecutionActiveException(
+                        new ThreadKey(sessionId, member.Id), active.ThreadExecutionId ?? string.Empty);
             }
 
             // Descendants first, so each parent still exists while its child list is updated.

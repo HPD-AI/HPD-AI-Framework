@@ -75,15 +75,6 @@
       special: "clients",
     },
     {
-      key: "defaultSubAgentForkOptions",
-      title: "Subagent fork projection",
-      description: "Durable child-thread topology inherited by parent thread forks.",
-      fields: [
-        { path: "policy", label: "Direct children", type: "select", options: booleanOptions },
-        { path: "descendantPolicy", label: "Descendants", type: "select", options: booleanOptions },
-      ],
-    },
-    {
       key: "toolHarnesses",
       title: "Rich ToolHarness references",
       description: "Owner identity, selected functions, settings payload, and metadata for each capability composition.",

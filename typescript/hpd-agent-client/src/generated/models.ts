@@ -334,7 +334,6 @@ export interface AgentConfig {
   systemInstructions?: string | null;
   maxAgenticIterations?: number | null;
   maxSubAgentDepth?: number | null;
-  defaultSubAgentForkOptions?: SubAgentForkOptions | null;
   continuationExtensionAmount?: number | null;
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
@@ -371,7 +370,6 @@ export interface AgentConfigUpdate {
   systemInstructions?: string | null;
   maxAgenticIterations?: number | null;
   maxSubAgentDepth?: number | null;
-  defaultSubAgentForkOptions?: SubAgentForkOptions | null;
   continuationExtensionAmount?: number | null;
   shutdown?: AgentShutdownOptions | null;
   operationRetention?: AgentOperationRetentionPolicy | null;
@@ -1132,7 +1130,6 @@ export interface ForkThreadRequest {
   tags: Array<string> | null;
   metadata?: unknown;
   compaction?: null | ThreadForkCompaction;
-  subAgents?: null | SubAgentForkOptions;
   operationId?: string | null;
 }
 
@@ -2992,7 +2989,7 @@ export interface HPDAgentParentQuestionRequestEvent {
   type: "PARENT_QUESTION_REQUEST";
   requestId: string;
   sourceName: string;
-  controller: InlineHPDAgentParentQuestionRequestEventController;
+  parent: InlineHPDAgentParentQuestionRequestEventParent;
   questions: Array<InlineHPDAgentParentQuestionRequestEventQuestionsItem>;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -3740,101 +3737,9 @@ export interface HPDAgentStructuredOutputStartEvent {
   exchangeTimestampNs?: number | null;
 }
 
-export interface HPDAgentSubAgentChildControllerAuthorityEvent {
-  type: "SUBAGENT_CHILD_CONTROLLER_AUTHORITY";
-  controller: InlineHPDAgentSubAgentChildControllerAuthorityEventController;
-  localId: InlineHPDAgentSubAgentChildControllerAuthorityEventLocalId;
-  forkOperationId: string;
-  forkOperationSource: InlineHPDAgentSubAgentChildControllerAuthorityEventForkOperationSource;
-  revoked: boolean;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentSubAgentChildDetachedEvent {
-  type: "SUBAGENT_CHILD_DETACHED";
-  localId: InlineHPDAgentSubAgentChildDetachedEventLocalId;
-  reason: string;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
 export interface HPDAgentSubAgentChildRegisteredEvent {
   type: "SUBAGENT_CHILD_REGISTERED";
   child: InlineHPDAgentSubAgentChildRegisteredEventChild;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentSubAgentChildRemappedEvent {
-  type: "SUBAGENT_CHILD_REMAPPED";
-  localId: InlineHPDAgentSubAgentChildRemappedEventLocalId;
-  childThread: InlineHPDAgentSubAgentChildRemappedEventChildThread;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentSubAgentChildUnavailableEvent {
-  type: "SUBAGENT_CHILD_UNAVAILABLE";
-  localId: InlineHPDAgentSubAgentChildUnavailableEventLocalId;
-  availability: number;
-  reason: string;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -3878,28 +3783,6 @@ export interface HPDAgentSubAgentContextReceivedEvent {
   exchangeTimestampNs?: number | null;
 }
 
-export interface HPDAgentSubAgentControllerGrantedEvent {
-  type: "SUBAGENT_CONTROLLER_GRANTED";
-  localId: InlineHPDAgentSubAgentControllerGrantedEventLocalId;
-  childThread: InlineHPDAgentSubAgentControllerGrantedEventChildThread;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
 export interface HPDAgentSubAgentCreationAdvancedEvent {
   type: "SUBAGENT_CREATION_ADVANCED";
   record: InlineHPDAgentSubAgentCreationAdvancedEventRecord;
@@ -3924,29 +3807,6 @@ export interface HPDAgentSubAgentCreationAdvancedEvent {
 export interface HPDAgentSubAgentCreationReservedEvent {
   type: "SUBAGENT_CREATION_RESERVED";
   record: InlineHPDAgentSubAgentCreationReservedEventRecord;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface HPDAgentSubAgentExecutionControllerEvent {
-  type: "SUBAGENT_EXECUTION_CONTROLLER";
-  executionId: string;
-  controller: InlineHPDAgentSubAgentExecutionControllerEventController;
-  operationId?: string | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -4060,6 +3920,29 @@ export interface HPDAgentSubAgentInvocationStartedEvent {
   exchangeTimestampNs?: number | null;
 }
 
+export interface HPDAgentSubAgentParentOperationEvent {
+  type: "SUBAGENT_PARENT_OPERATION";
+  executionId: string;
+  operationId: string;
+  parentAgentId: string;
+  eventId?: string | null;
+  threadSequenceNumber?: number | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  threadExecutionId?: string | null;
+  metadata?: AgentMetadata | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  parentSpanId?: string | null;
+  channel?: number | null;
+  kind?: number | null;
+  direction?: number | null;
+  eventFlowId?: string | null;
+  canInterrupt?: boolean | null;
+  timestamp?: string | null;
+  exchangeTimestampNs?: number | null;
+}
+
 export interface HPDAgentSubAgentQuestionRaisedEvent {
   type: "SUBAGENT_QUESTION_RAISED";
   requestId: string;
@@ -4084,34 +3967,11 @@ export interface HPDAgentSubAgentQuestionRaisedEvent {
   exchangeTimestampNs?: number | null;
 }
 
-export interface HPDAgentSubAgentRegistrySeedEvent {
-  type: "SUBAGENT_REGISTRY_SEED";
-  entries: Array<InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1>;
-  pendingCreations: Array<InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItem>;
-  controllerGrants?: Array<InlineHPDAgentSubAgentRegistrySeedEventControllerGrantsItem> | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: AgentMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
 export interface HPDAgentSubAgentResultSubmittedEvent {
   type: "SUBAGENT_RESULT_SUBMITTED";
   executionId: string;
   callId: string;
-  controller: InlineHPDAgentSubAgentResultSubmittedEventController;
+  parent: InlineHPDAgentSubAgentResultSubmittedEventParent;
   report: string;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -8580,7 +8440,7 @@ export interface InlineHPDAgentMiddlewareStateSnapshotEventStatesItem {
   redacted: boolean;
 }
 
-export interface InlineHPDAgentParentQuestionRequestEventController {
+export interface InlineHPDAgentParentQuestionRequestEventParent {
   sessionId?: string | null;
   threadId?: string | null;
 }
@@ -8713,24 +8573,6 @@ export interface InlineHPDAgentSkillScriptTimedOutEventCapabilityId {
   value: string;
 }
 
-export interface InlineHPDAgentSubAgentChildControllerAuthorityEventController {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentChildControllerAuthorityEventForkOperationSource {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentChildControllerAuthorityEventLocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentChildDetachedEventLocalId {
-  value: string;
-}
-
 export interface InlineHPDAgentSubAgentChildRegisteredEventChild {
   localId: InlineHPDAgentSubAgentChildRegisteredEventChildLocalId;
   roleName: string;
@@ -8756,19 +8598,6 @@ export interface InlineHPDAgentSubAgentChildRegisteredEventChildLocalId {
   value: string;
 }
 
-export interface InlineHPDAgentSubAgentChildRemappedEventChildThread {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentChildRemappedEventLocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentChildUnavailableEventLocalId {
-  value: string;
-}
-
 export interface InlineHPDAgentSubAgentContextReceivedEventSource {
   sessionId?: string | null;
   threadId?: string | null;
@@ -8776,15 +8605,6 @@ export interface InlineHPDAgentSubAgentContextReceivedEventSource {
 
 export interface InlineHPDAgentSubAgentContextReceivedEventSourceCursor {
   sequenceNumber?: number | null;
-}
-
-export interface InlineHPDAgentSubAgentControllerGrantedEventChildThread {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentControllerGrantedEventLocalId {
-  value: string;
 }
 
 export interface InlineHPDAgentSubAgentCreationAdvancedEventRecord {
@@ -9127,11 +8947,6 @@ export interface InlineHPDAgentSubAgentCreationReservedEventRecordRequestHandoff
   output?: number | null;
 }
 
-export interface InlineHPDAgentSubAgentExecutionControllerEventController {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
 export interface InlineHPDAgentSubAgentQuestionRaisedEventChild {
   sessionId?: string | null;
   threadId?: string | null;
@@ -9152,231 +8967,7 @@ export interface InlineHPDAgentSubAgentQuestionRaisedEventQuestionsItemOptionsIt
   description?: string | null;
 }
 
-export interface InlineHPDAgentSubAgentRegistrySeedEventControllerGrantsItem {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0 {
-  $kind?: "available" | null;
-  child: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0Child;
-  localId?: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0LocalId | null;
-  roleName?: string | null;
-  availability?: number | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0Child {
-  localId: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildLocalId;
-  roleName: string;
-  capabilityId: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildCapabilityId;
-  childAgentId: string;
-  childThread: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildChildThread;
-  creationContext: number;
-  creationInvocationId: string;
-  parentToolCallId: string;
-  createdAt: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildCapabilityId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildChildThread {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0ChildLocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf0LocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1 {
-  $kind?: "tombstone" | null;
-  localId: InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1LocalId;
-  roleName: string;
-  availability: number;
-  reason: string;
-  createdAt: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventEntriesItemAnyOf1LocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItem {
-  key: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKey;
-  request: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequest;
-  localId: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemLocalId;
-  childThread: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemChildThread;
-  invocationId: string;
-  threadExecutionId: string;
-  phase: number;
-  revision: number;
-  createdAt: string;
-  terminalStatus?: number | null;
-  terminalOutput?: string | null;
-  agentOperationId?: string | null;
-  error?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemError | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemChildThread {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemError {
-  code: string;
-  message: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKey {
-  parent: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyParent;
-  parentToolCallId: string;
-  capabilityId: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyCapabilityId;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyCapabilityId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemKeyParent {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemLocalId {
-  value: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequest {
-  roleName: string;
-  childAgentId: string;
-  context: number;
-  contextSourceCursor?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestContextSourceCursor | null;
-  inputFingerprint: string;
-  handoffCompaction?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompaction | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestContextSourceCursor {
-  sequenceNumber?: number | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompaction {
-  point: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf2;
-  preservation?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2 | null;
-  strategy: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf0 {
-  $type?: "currentHead" | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf1 {
-  $type?: "message" | null;
-  messageId: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPointAnyOf2 {
-  $type?: "turn" | null;
-  turnId: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf0 {
-  $type?: "none" | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf1 {
-  $type?: "previousTurns" | null;
-  count: number;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2 {
-  $type?: "previousUserMessages" | null;
-  limit: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf1;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf0 {
-  $type?: "count" | null;
-  count: number;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionPreservationAnyOf2LimitAnyOf1 {
-  $type?: "tokenBudget" | null;
-  tokens: number;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf0 {
-  $type?: "removal" | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1 {
-  $type?: "summarizing" | null;
-  summarizer?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Summarizer | null;
-  instructions?: string | null;
-  evidence?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Evidence | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Evidence {
-  includeToolCalls?: boolean | null;
-  includeToolResults?: boolean | null;
-  includeErrors?: boolean | null;
-  maxContentCharacters?: number | null;
-  maxEvidenceCharacters?: number | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1Summarizer {
-  temperature?: number | null;
-  topP?: number | null;
-  topK?: number | null;
-  maxOutputTokens?: number | null;
-  frequencyPenalty?: number | null;
-  presencePenalty?: number | null;
-  seed?: number | null;
-  stopSequences?: Array<string> | null;
-  reasoning?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning | null;
-  provider?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProvider | null;
-  modelName?: string | null;
-  endpoint?: string | null;
-  customHeaders?: Record<string, string> | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProvider {
-  key: string;
-  backend?: string | null;
-  authentication?: InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 | InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf0 {
-  type: "api-key";
-  secretKey: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf1 {
-  type: "oauth";
-  accountId: string;
-  scopes?: Array<string> | null;
-  authorizationProfile?: string | null;
-  storeKey?: string | null;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf2 {
-  type: "external-identity";
-  credentialName: string;
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerProviderAuthenticationAnyOf3 {
-  type: "anonymous";
-}
-
-export interface InlineHPDAgentSubAgentRegistrySeedEventPendingCreationsItemRequestHandoffCompactionStrategyAnyOf1SummarizerReasoning {
-  effort?: number | null;
-  output?: number | null;
-}
-
-export interface InlineHPDAgentSubAgentResultSubmittedEventController {
+export interface InlineHPDAgentSubAgentResultSubmittedEventParent {
   sessionId?: string | null;
   threadId?: string | null;
 }
@@ -9409,54 +9000,10 @@ export interface InlineHPDAgentThreadForkOperationChangedEventOperation {
   target: InlineHPDAgentThreadForkOperationChangedEventOperationTarget;
   sourceBoundary: InlineHPDAgentThreadForkOperationChangedEventOperationSourceBoundary;
   requestFingerprint: string;
-  subAgentPolicy: number;
   status: number;
   revision: number;
-  preparedChildren: Array<InlineHPDAgentThreadForkOperationChangedEventOperationPreparedChildrenItem>;
-  childOutcomes: Array<InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItem>;
   targetSeedFingerprint?: string | null;
   error?: string | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItem {
-  localId: string;
-  policy: number;
-  source?: InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSource | null;
-  target?: InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemTarget | null;
-  availability: number;
-  targetSeedFingerprint?: string | null;
-  sourceBoundary?: InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSourceBoundary | null;
-  owningParent?: InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemOwningParent | null;
-  controller?: InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemController | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemController {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemOwningParent {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSource {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemSourceBoundary {
-  sequenceNumber?: number | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationChildOutcomesItemTarget {
-  sessionId?: string | null;
-  threadId?: string | null;
-}
-
-export interface InlineHPDAgentThreadForkOperationChangedEventOperationPreparedChildrenItem {
-  sessionId?: string | null;
-  threadId?: string | null;
 }
 
 export interface InlineHPDAgentThreadForkOperationChangedEventOperationSource {
@@ -17395,363 +16942,6 @@ export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdInputsPostRe
   instance?: string | null;
 }
 
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJson {
-  disposition: string;
-  threadExecutionId?: string | null;
-  startedAt?: string | null;
-  activeExecution?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecution | null;
-  result?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf1 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf2 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4 | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecution {
-  threadExecutionId: string;
-  agentId: string;
-  sessionId: string;
-  threadId: string;
-  status: string;
-  startedAt: string;
-  finishedAt: string | null;
-  error: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionError | null;
-  operations: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem>;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionError {
-  type: string | null;
-  message: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonActiveExecutionOperationsItem {
-  operationId: string;
-  providerOperationId: string | null;
-  name: string;
-  sourceKind: string;
-  providerStatus: string;
-  observationStatus: string;
-  controlKind: string;
-  controlCapabilities: string;
-  controlHandleId: string | null;
-  version: number;
-  registeredAt: string;
-  startedAt: string | null;
-  updatedAt: string;
-  finishedAt: string | null;
-  completionSummary: string | null;
-  artifactReferences: Array<string> | null;
-  failureCode: string | null;
-  failureMessage: string | null;
-  metadata: Record<string, string> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0 {
-  type?: "completed" | null;
-  turnResult: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResult {
-  text?: string | null;
-  events?: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem> | null;
-  toolCalls?: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem> | null;
-  started?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted | null;
-  finished?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  usage?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage | null;
-  duration?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItem {
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  kind?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: Array<string> | null;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinished {
-  messageTurnId: string;
-  conversationId: string;
-  agentId: string;
-  agentName: string;
-  duration: string;
-  usage: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage;
-  kind?: number | null;
-  iteration?: number | null;
-  terminationReason?: string | null;
-  turnMessageCount?: number | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: unknown;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsage {
-  operations: Array<InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem>;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItem {
-  sourceEventId: string;
-  messageTurnId: string;
-  threadSequenceNumber: number;
-  operationId: string;
-  logicalOperationId: string | null;
-  attempt: number;
-  operationKind: number;
-  family: number;
-  outcome: number;
-  usage: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage | null;
-  providerKey: string | null;
-  modelId: string | null;
-  responseId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedUsageOperationsItemUsage {
-  inputTokenCount?: number | null;
-  outputTokenCount?: number | null;
-  totalTokenCount?: number | null;
-  cachedInputTokenCount?: number | null;
-  reasoningTokenCount?: number | null;
-  additionalCounts?: Record<string, number> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStarted {
-  messageTurnId: string;
-  conversationId: string;
-  agentId: string;
-  agentName: string;
-  kind?: number | null;
-  inputMessageCount?: number | null;
-  isResume?: boolean | null;
-  eventId?: string | null;
-  threadSequenceNumber?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  threadExecutionId?: string | null;
-  metadata?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata | null;
-  traceId?: string | null;
-  spanId?: string | null;
-  parentSpanId?: string | null;
-  channel?: number | null;
-  direction?: number | null;
-  eventFlowId?: string | null;
-  canInterrupt?: boolean | null;
-  timestamp?: string | null;
-  exchangeTimestampNs?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata {
-  agentName: string;
-  agentId: string;
-  parentAgentId?: string | null;
-  agentChain?: unknown;
-  depth?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItem {
-  callId?: string | null;
-  name?: string | null;
-  argumentsJson?: string | null;
-  result?: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult | null;
-  text?: string | null;
-  toolHarnessName?: string | null;
-  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult {
-  text?: string | null;
-  json?: unknown;
-  content?: Array<unknown> | null;
-  resultType?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultUsage {
-  operations: unknown;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf1 {
-  type?: "steered" | null;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf2 {
-  type?: "control" | null;
-  disposition: number;
-  threadExecutionId: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3 {
-  type?: "audioSession" | null;
-  result: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 | InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf0 {
-  type?: "started" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf1 {
-  type?: "updateEvaluated" | null;
-  audioSessionId: string;
-  previousRevision: number;
-  currentRevision: number;
-  disposition: "Unchanged" | "Applied";
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf10 {
-  type?: "rejected" | null;
-  disposition: "RevisionConflict" | "CapabilityNotInstalled" | "SessionNotFound" | "ScopeMismatch" | "CandidateNotFound" | "Unauthorized" | "Unsupported" | "Refused";
-  safeCode: string;
-  currentRevision?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf11 {
-  type?: "outcomeUnknown" | null;
-  operationId: string;
-  audioSessionId?: string | null;
-  currentRevision?: number | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf2 {
-  type?: "inputTurnCommitted" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf3 {
-  type?: "inputTurnDiscarded" | null;
-  audioSessionId: string;
-  candidateId: string;
-  revision: number;
-  safeCode: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf4 {
-  type?: "inputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf5 {
-  type?: "outputStateChanged" | null;
-  audioSessionId: string;
-  revision: number;
-  enabled: boolean;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf6 {
-  type?: "outputInterrupted" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf7 {
-  type?: "outputAlreadyIdle" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf8 {
-  type?: "outputInterruptionUnknown" | null;
-  audioSessionId: string;
-  revision: number;
-  operationId: string;
-  safeCode: string;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf3ResultAnyOf9 {
-  type?: "stopped" | null;
-  audioSessionId: string;
-  revision: number;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4 {
-  type?: "responded" | null;
-  result: InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4Result;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse202ApplicationJsonResultAnyOf4Result {
-  status: number;
-  requestId: string;
-  message?: string | null;
-  accepted?: boolean | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse400ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-  errors?: Record<string, Array<string>> | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse404ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse409ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
-export interface InlineAgentsAgentIdSessionsSessionIdThreadsThreadIdSubagentsLocalIdInputsPostResponse500ApplicationProblemJson {
-  type?: string | null;
-  title?: string | null;
-  status?: number | null;
-  detail?: string | null;
-  instance?: string | null;
-}
-
 export interface InlineClientToolHarnessDefinitionSkillsItem {
   name: string;
   description: string;
@@ -17881,7 +17071,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextE
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamData {
-  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentContinuationRequestEvent | HPDAgentContinuationResponseEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentDocumentProcessedEvent | HPDAgentEventDroppedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalMessagePreparedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentNestedAgentInvokedEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRequestEventProcessedEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildControllerAuthorityEvent | HPDAgentSubAgentChildDetachedEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentChildRemappedEvent | HPDAgentSubAgentChildUnavailableEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentControllerGrantedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentExecutionControllerEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentRegistrySeedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
+  event: HPDAgentAgentCapabilityRefreshPublishedEvent | HPDAgentAgentCapabilityRefreshRejectedEvent | HPDAgentAgentCapabilityRefreshStartedEvent | HPDAgentAgentCompletionEvent | HPDAgentAgentDecisionEvent | HPDAgentAgentOperationNotificationDeliveredEvent | HPDAgentAgentOperationNotificationQueuedEvent | HPDAgentAgentOperationNotificationSuppressedEvent | HPDAgentAgentOperationRegisteredEvent | HPDAgentAgentOperationTombstonedEvent | HPDAgentAgentOperationTransitionedEvent | HPDAgentAgentRequestTerminatedEvent | HPDAgentAgentTurnCapabilitiesPinnedEvent | HPDAgentAgentTurnFinishedEvent | HPDAgentAgentTurnStartedEvent | HPDAgentCircuitBreakerTriggeredEvent | HPDAgentClientToolsClientToolInvokeOutcomeEvent | HPDAgentClientToolsClientToolInvokeRequestEvent | HPDAgentCollapsedToolsVisibleEvent | HPDAgentCollapsingStateEvent | HPDAgentCompactionEvent | HPDAgentContainerExpandedEvent | HPDAgentContentAddedEvent | HPDAgentContentCaptureFinalizedEvent | HPDAgentContentReadEvent | HPDAgentMiddlewareContentReferenceResolutionFailedEvent | HPDAgentMiddlewareContentReferenceResolvedEvent | HPDAgentContentScopeCleanedEvent | HPDAgentMiddlewareContentUploadedEvent | HPDAgentMiddlewareContentUploadFailedEvent | HPDAgentContinuationRequestEvent | HPDAgentContinuationResponseEvent | HPDAgentDeltaSendingActivatedEvent | HPDAgentDocumentProcessedEvent | HPDAgentEventDroppedEvent | HPDAgentFunctionInvocationAuditedEvent | HPDAgentFunctionRetryEvent | HPDAgentGoalsGoalAwaitingInputEvent | HPDAgentGoalsGoalBlockedEvent | HPDAgentGoalsGoalBlockerRejectedEvent | HPDAgentGoalsGoalBlockerReportedEvent | HPDAgentGoalsGoalClearedEvent | HPDAgentGoalsGoalCompletedEvent | HPDAgentGoalsGoalCompletionProposedEvent | HPDAgentGoalsGoalCompletionRejectedEvent | HPDAgentGoalsGoalContinuationScheduledEvent | HPDAgentGoalsGoalContinuationSkippedEvent | HPDAgentGoalsGoalContinuationStartedEvent | HPDAgentGoalsGoalEditedEvent | HPDAgentGoalsGoalFaultedEvent | HPDAgentGoalsGoalPausedEvent | HPDAgentGoalsGoalProgressAccountedEvent | HPDAgentGoalsGoalResumedEvent | HPDAgentGoalsGoalStartedEvent | HPDAgentGoalsGoalUpdatedEvent | HPDAgentGoalsGoalUsageLimitedEvent | HPDAgentMiddlewareHostedFileUploadedEvent | HPDAgentMiddlewareHostedFileUploadFailedEvent | HPDAgentInternalMessagePreparedEvent | HPDAgentInternalParallelToolExecutionEvent | HPDAgentInterruptionHandledEvent | HPDAgentIterationStartEvent | HPDAgentMaxConsecutiveErrorsExceededEvent | HPDAgentMessageTurnErrorEvent | HPDAgentMessageTurnFinishedEvent | HPDAgentMessageTurnStartedEvent | HPDAgentMiddlewareErrorEvent | HPDAgentMiddlewareStateChangedEvent | HPDAgentMiddlewareStateSnapshotEvent | HPDAgentModelCallRetryEvent | HPDAgentNestedAgentInvokedEvent | HPDAgentOperationExecutionOwnerCleanupFailedEvent | HPDAgentParentQuestionRequestEvent | HPDAgentPermissionEvaluatedEvent | HPDAgentPermissionRequestEvent | HPDAgentPermissionResolvedEvent | HPDAgentPermissionResponseEvent | HPDAgentPIIDetectedEvent | HPDAgentPlanUpdatedEvent | HPDAgentProviderOperationUsageEvent | HPDAgentProviderValuationObservationEvent | HPDAgentQuestionResponseEvent | HPDAgentReasoningDeltaEvent | HPDAgentReasoningMessageEndEvent | HPDAgentReasoningMessageStartEvent | HPDAgentRequestEventProcessedEvent | HPDAgentRuntimeAgentDurableEvent | HPDAgentRuntimeAgentLiveEvent | HPDAgentSkillActivatedEvent | HPDAgentSkillActivationFailedEvent | HPDAgentSkillActivationStartedEvent | HPDAgentSkillResourceReadCompletedEvent | HPDAgentSkillResourceReadFailedEvent | HPDAgentSkillResourceReadStartedEvent | HPDAgentSkillScriptCompletedEvent | HPDAgentSkillScriptFailedEvent | HPDAgentSkillScriptStartedEvent | HPDAgentSkillScriptTimedOutEvent | HPDAgentStateSnapshotEvent | HPDAgentStructuredOutputCompleteEvent | HPDAgentStructuredOutputErrorEvent | HPDAgentStructuredOutputPartialEvent | HPDAgentStructuredOutputStartEvent | HPDAgentSubAgentChildRegisteredEvent | HPDAgentSubAgentContextReceivedEvent | HPDAgentSubAgentCreationAdvancedEvent | HPDAgentSubAgentCreationReservedEvent | HPDAgentSubAgentInvocationCancelledEvent | HPDAgentSubAgentInvocationCompletedEvent | HPDAgentSubAgentInvocationFailedEvent | HPDAgentSubAgentInvocationStartedEvent | HPDAgentSubAgentParentOperationEvent | HPDAgentSubAgentQuestionRaisedEvent | HPDAgentSubAgentResultSubmittedEvent | HPDAgentTextDeltaEvent | HPDAgentTextMessageEndEvent | HPDAgentTextMessageStartEvent | HPDAgentThreadCreatedEvent | HPDAgentThreadExecutionFinishedEvent | HPDAgentThreadExecutionStartedEvent | HPDAgentThreadForkOperationChangedEvent | HPDAgentThreadHistoryCompactionCheckpointEvent | HPDAgentThreadMessageReplacedEvent | HPDAgentThreadMiddlewareStateCommittedEvent | HPDAgentThreadUpdatedEvent | HPDAgentToolBodyOperationCommittedFailureEvent | HPDAgentToolCallArgsEvent | HPDAgentToolCallEndEvent | HPDAgentToolCallResultEvent | HPDAgentToolCallStartEvent | HPDAgentToolOutputProjectedEvent | HPDAgentToolOutputProjectionFailedEvent | HPDAgentTotalErrorThresholdExceededEvent | HPDAgentUserAudioTranscriptCompletedEvent | HPDAgentUserAudioTranscriptDeltaEvent | HPDAgentUserAudioTranscriptFailedEvent | HPDAgentUserMessageEvent | HPDAgentUserQuestionRequestEvent;
   route: InlineSessionsSessionIdThreadsThreadIdEventsGetResponse200TextEventStreamDataRoute;
 }
 
@@ -18574,32 +17764,13 @@ export interface StructuredOutputOptions {
 export interface SubAgentDto {
   localId: string;
   role: string;
-  availability: number;
-  agentId: string | null;
-  sessionId: string | null;
-  threadId: string | null;
+  agentId: string;
+  sessionId: string;
+  threadId: string;
   status: string | null;
   messageCount: number;
-  reason: string | null;
   providerKey: string | null;
   modelName: string | null;
-}
-
-export interface SubAgentForkChildOutcome {
-  localId: string;
-  policy: number;
-  source: null | ThreadKey;
-  target: null | ThreadKey;
-  availability: number;
-  targetSeedFingerprint?: string | null;
-  sourceBoundary?: null | ThreadJournalCursor;
-  owningParent?: null | ThreadKey;
-  controller?: null | ThreadKey;
-}
-
-export interface SubAgentForkOptions {
-  policy?: number | null;
-  descendantPolicy?: number | null;
 }
 
 export interface SummarizingCompaction {
@@ -18778,24 +17949,13 @@ export interface ThreadForkResultDto {
   operationId: string;
   target: ThreadDto;
   sourceSequence: number;
-  subAgentPolicy: number;
   status: number;
-  children: Array<SubAgentForkChildOutcome>;
 }
 
 export interface ThreadGraphDto {
   threads: Array<ThreadDto>;
   forkGroups: Array<ThreadForkGroupDto>;
   runtimeChildren: Array<ThreadRuntimeChildDto>;
-}
-
-export interface ThreadJournalCursor {
-  sequenceNumber?: number | null;
-}
-
-export interface ThreadKey {
-  sessionId?: string | null;
-  threadId?: string | null;
 }
 
 export interface ThreadProjectionPolicy {

@@ -37,14 +37,12 @@ internal static class ThreadEndpoints
             .WithHostName(endpointName, "ListThreadSubAgents")
             .WithSummary("List durable subagents owned by a parent thread");
 
-        endpoints.MapPost("/agents/{agentId}/sessions/{sessionId}/threads", (
-                string agentId,
+        endpoints.MapPost("/sessions/{sessionId}/threads", (
                 string sessionId,
                 CreateThreadRequest request,
                 LinkGenerator links,
                 CancellationToken ct) =>
                 CreateThread(
-                    RouteValue.Decode(agentId),
                     RouteValue.Decode(sessionId),
                     request,
                     threads,
@@ -151,7 +149,6 @@ internal static class ThreadEndpoints
     }
 
     private static async Task<Results<Created<ThreadDto>, NotFound, Conflict, ValidationProblem>> CreateThread(
-        string agentId,
         string sessionId,
         CreateThreadRequest request,
         IAgentThreadService threads,
@@ -161,7 +158,7 @@ internal static class ThreadEndpoints
     {
         try
         {
-            var result = await threads.CreateThreadAsync(agentId, sessionId, request, ct);
+            var result = await threads.CreateThreadAsync(sessionId, request, ct);
             return result.Status switch
             {
                 AgentServiceStatus.Success => TypedResults.Created(

@@ -104,10 +104,7 @@ public sealed class HPDAgentRegistrationTests
         await using var provider = BuildProvider(services => services.AddHPDAgent(
             "limited",
             definition,
-            transport: new HPDAgentHostTransportOptions
-            {
-                ValidationLimits = new AgentConfigValidationLimits { MaximumAgenticIterations = 10 }
-            }));
+            agent => agent.WithDefinitionValidationLimits(new AgentConfigValidationLimits { MaximumAgenticIterations = 10 })));
 
         var start = () => StartAsync(provider);
 

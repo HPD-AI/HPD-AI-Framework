@@ -21,17 +21,6 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.AgentId);
 
-        var errors = AgentConfigValidator.Validate(request.Config, _host.Options.ValidationLimits);
-        if (errors.Count > 0)
-            return AgentServiceResult<StoredAgentDto>.Validation("config", errors);
-
-        if (await Definitions.GetAsync(request.AgentId, cancellationToken).ConfigureAwait(false) is not null)
-        {
-            return AgentServiceResult<StoredAgentDto>.ConflictWith(
-                "AgentAlreadyExists",
-                $"Agent definition '{request.AgentId}' already exists.");
-        }
-
         try
         {
             var created = await Definitions.CreateAsync(
@@ -39,9 +28,11 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                 .ConfigureAwait(false);
             return AgentServiceResult<StoredAgentDto>.Success(ToDto(created));
         }
-        catch (InvalidOperationException exception) when (
-            exception.Message.StartsWith("definition_exists", StringComparison.Ordinal) ||
-            exception.Message.StartsWith("definition_id_reserved", StringComparison.Ordinal))
+        catch (ValidationException exception)
+        {
+            return AgentServiceResult<StoredAgentDto>.Validation("config", exception.Errors);
+        }
+        catch (Exception exception) when (exception is AgentDefinitionExistsException or AgentDefinitionReadOnlyException)
         {
             return AgentServiceResult<StoredAgentDto>.ConflictWith(
                 "AgentAlreadyExists",
@@ -89,8 +80,9 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         var existing = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (existing is null)
             return AgentServiceResult<StoredAgentDto>.NotFound;
+        // A patch only applies to an editable definition, so a code definition is refused before patching.
         if (!existing.IsEditable)
-            return ReadOnly<StoredAgentDto>(agentId);
+            return ReadOnly<StoredAgentDto>(agentId, "changed");
 
         // Definitions return a fresh snapshot per read; the patch edits a second one so the first
         // stays the unchanged expected value for the conditional update.
@@ -103,11 +95,8 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                 return AgentServiceResult<StoredAgentDto>.NotFound;
             config = request.Config.ApplyTo(working.Config, patchErrors);
         }
-        var errors = patchErrors
-            .Concat(AgentConfigValidator.Validate(config, _host.Options.ValidationLimits))
-            .ToList();
-        if (errors.Count > 0)
-            return AgentServiceResult<StoredAgentDto>.Validation("config", errors);
+        if (patchErrors.Count > 0)
+            return AgentServiceResult<StoredAgentDto>.Validation("config", patchErrors);
 
         var metadata = request.ClearMetadata is true
             ? null
@@ -119,6 +108,18 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                     agentId, config, metadata, replaceMetadata: true, expected: existing, cancellationToken)
                 .ConfigureAwait(false);
             return AgentServiceResult<StoredAgentDto>.Success(ToDto(updated));
+        }
+        catch (ValidationException exception)
+        {
+            return AgentServiceResult<StoredAgentDto>.Validation("config", exception.Errors);
+        }
+        catch (AgentDefinitionReadOnlyException)
+        {
+            return ReadOnly<StoredAgentDto>(agentId, "changed");
+        }
+        catch (KeyNotFoundException)
+        {
+            return AgentServiceResult<StoredAgentDto>.NotFound;
         }
         catch (AgentStoreConcurrencyException)
         {
@@ -134,24 +135,24 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
 
-        var existing = await Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
-        if (existing is null)
-            return AgentServiceResult.NotFound;
-        if (!existing.IsEditable)
+        try
+        {
+            return await Definitions.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false)
+                ? AgentServiceResult.Success
+                : AgentServiceResult.NotFound;
+        }
+        catch (AgentDefinitionReadOnlyException)
         {
             return AgentServiceResult.ConflictWith(
                 "AgentDefinitionReadOnly",
                 $"Agent definition '{agentId}' is declared in code and cannot be deleted.");
         }
-
-        await Definitions.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false);
-        return AgentServiceResult.Success;
     }
 
-    private static AgentServiceResult<T> ReadOnly<T>(string agentId) =>
+    private static AgentServiceResult<T> ReadOnly<T>(string agentId, string verb) =>
         AgentServiceResult<T>.ConflictWith(
             "AgentDefinitionReadOnly",
-            $"Agent definition '{agentId}' is declared in code and cannot be changed.");
+            $"Agent definition '{agentId}' is declared in code and cannot be {verb}.");
 
     private static StoredAgentDto ToDto(AgentDefinitionInfo definition) => new(
         definition.Id,

@@ -351,8 +351,7 @@ internal sealed class ClientRenderer(
 
     private string RequestBodyType(HpdOperationIr operation)
     {
-        if (string.Equals(operation.OperationId, "SubmitAgentInput", StringComparison.Ordinal) ||
-            string.Equals(operation.OperationId, "SubmitControlledSubAgentInput", StringComparison.Ordinal))
+        if (string.Equals(operation.OperationId, "SubmitAgentInput", StringComparison.Ordinal))
         {
             return "HpdAgentInputEvent";
         }
@@ -369,8 +368,7 @@ internal sealed class ClientRenderer(
             return null;
         if (string.Equals(operation.OperationId, "RespondToAgentRequest", StringComparison.Ordinal))
             return "HpdAgentResponseResult";
-        if (string.Equals(operation.OperationId, "SubmitAgentInput", StringComparison.Ordinal) ||
-            string.Equals(operation.OperationId, "SubmitControlledSubAgentInput", StringComparison.Ordinal))
+        if (string.Equals(operation.OperationId, "SubmitAgentInput", StringComparison.Ordinal))
             return "HpdAgentInputSubmissionResult";
         if (operation.SuccessType is null)
             return null;

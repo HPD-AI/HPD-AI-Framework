@@ -84,7 +84,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
         // Act - Try to create duplicate thread
         var request = new CreateThreadRequest("main", "Duplicate", null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{session!.Id}/threads",
+            $"/sessions/{session!.Id}/threads",
             request);
 
         // Assert
@@ -137,7 +137,7 @@ public class ErrorHandlingTests : IClassFixture<TestWebApplicationFactory>
         // Try to create thread with missing data
         var emptyContent = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
         var response = await _client.PostAsync(
-            $"/agents/test-agent/sessions/{session!.Id}/threads",
+            $"/sessions/{session!.Id}/threads",
             emptyContent);
 
         // Assert - Should handle gracefully

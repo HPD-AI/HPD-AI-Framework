@@ -135,30 +135,13 @@ public static class SessionStoreQueryExtensions
     }
 
     /// <summary>
-    /// The agent that ran the thread's most recent execution, or null when nothing has run on it.
-    /// Agents are independent of threads; this is where to find which agent last answered.
-    /// </summary>
-    public static async Task<string?> GetLastExecutingAgentIdAsync(
-        this ISessionStore store,
-        string sessionId,
-        string threadId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(store);
-        var events = await store.CollectThreadEventsAsync(new ThreadKey(sessionId, threadId), cancellationToken)
-            .ConfigureAwait(false);
-        return events?.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.AgentId;
-    }
-
-    /// <summary>
-    /// Returns the subagents a thread created, ordered by their parent-local id: available children
-    /// with their child thread and agent, and tombstones for children that were detached, deleted, or
-    /// are unavailable. Returns null when the thread does not exist.
+    /// Returns the subagents a thread's history names, ordered by their parent-local id, each with its
+    /// child thread and the agent the parent chose for it. Returns null when the thread does not exist.
     /// </summary>
     /// <param name="store">The session store that owns the thread.</param>
     /// <param name="parent">The parent thread.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    public static async Task<IReadOnlyList<SubAgentRegistryEntry>?> GetSubAgentsAsync(
+    public static async Task<IReadOnlyList<SubAgentChildReference>?> GetSubAgentsAsync(
         this ISessionStore store,
         ThreadKey parent,
         CancellationToken cancellationToken = default)
@@ -170,8 +153,8 @@ public static class SessionStoreQueryExtensions
             return null;
         var registry = await new SubAgentChildRegistry(store)
             .ProjectAsync(parent, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return registry.Entries.Values
-            .OrderBy(static entry => entry.LocalId.Value, StringComparer.Ordinal)
+        return registry.Children.Values
+            .OrderBy(static child => child.LocalId.Value, StringComparer.Ordinal)
             .ToArray();
     }
 

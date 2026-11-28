@@ -144,9 +144,9 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
             var ordinal = projection.Records.Values
                 .Where(record => string.Equals(record.Request.RoleName, request.RoleName, StringComparison.Ordinal))
                 .Select(record => ParseOrdinal(record.LocalId.Value, rolePrefix))
-                .Concat(registry.Entries.Values
-                    .Where(entry => string.Equals(entry.RoleName, request.RoleName, StringComparison.Ordinal))
-                    .Select(entry => ParseOrdinal(entry.LocalId.Value, rolePrefix)))
+                .Concat(registry.Children.Values
+                    .Where(child => string.Equals(child.RoleName, request.RoleName, StringComparison.Ordinal))
+                    .Select(child => ParseOrdinal(child.LocalId.Value, rolePrefix)))
                 .DefaultIfEmpty(0)
                 .Max() + 1;
             var localId = new SubAgentLocalId($"{rolePrefix}{ordinal}");
@@ -325,10 +325,6 @@ internal sealed record SubAgentCreationProjection(
                         break;
                     case SubAgentCreationAdvancedEvent advanced:
                         records[advanced.Record.Key] = advanced.Record;
-                        break;
-                    case SubAgentRegistrySeedEvent seed:
-                        foreach (var record in seed.PendingCreations)
-                            records[record.Key] = record;
                         break;
                 }
             }

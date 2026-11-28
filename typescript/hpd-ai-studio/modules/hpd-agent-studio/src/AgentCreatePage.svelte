@@ -48,7 +48,6 @@
     includeReasoningInModelHistory: false,
     coalesceDeltas: false,
     clients: { transport: 0 },
-    defaultSubAgentForkOptions: { policy: 0, descendantPolicy: 0 },
     collapsing: {
       enabled: true,
       collapseClientTools: false,
@@ -425,22 +424,6 @@
                 onchange={event => set("coalesceDeltas", event.currentTarget.checked)} />Coalesce streaming deltas</label>
               <label class="flex items-center gap-2 text-body-sm"><input type="checkbox" checked={get("agenticLoop.terminateOnUnknownCalls") === true}
                 onchange={event => set("agenticLoop.terminateOnUnknownCalls", event.currentTarget.checked)} />Terminate on unknown function calls</label>
-            </div>
-          </StudioPanel>
-          <StudioPanel title="Subagent fork projection" description="Controls how durable child threads follow a parent fork.">
-            <div class="grid gap-4 md:grid-cols-2">
-              <label class="grid gap-1"><span class="studio-label">Direct children</span>
-                <select class="studio-input" value={numberText(get("defaultSubAgentForkOptions.policy")) || "0"}
-                  onchange={event => setNumber("defaultSubAgentForkOptions.policy", event.currentTarget.value)}>
-                  <option value="0">Detach</option><option value="1">Share</option><option value="2">Fork direct children</option>
-                </select>
-              </label>
-              <label class="grid gap-1"><span class="studio-label">Descendants</span>
-                <select class="studio-input" value={numberText(get("defaultSubAgentForkOptions.descendantPolicy")) || "0"}
-                  onchange={event => setNumber("defaultSubAgentForkOptions.descendantPolicy", event.currentTarget.value)}>
-                  <option value="0">Detach</option><option value="1">Share</option><option value="2">Fork direct children</option>
-                </select>
-              </label>
             </div>
           </StudioPanel>
         {:else if section === "capabilities"}

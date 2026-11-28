@@ -61,7 +61,7 @@ internal sealed class SubAgentAvailabilityMiddleware : IAgentMiddleware
             {
                 revision = head.ThreadSequenceNumber;
                 hasRegistryEntries = (await new SubAgentChildRegistry(store)
-                    .ProjectAsync(key, head.Cursor, cancellationToken).ConfigureAwait(false)).Entries.Count > 0;
+                    .ProjectAsync(key, head.Cursor, cancellationToken).ConfigureAwait(false)).Children.Count > 0;
             }
         }
         var parent = new ThreadKey(context.SessionId ?? string.Empty, context.ThreadId ?? string.Empty);

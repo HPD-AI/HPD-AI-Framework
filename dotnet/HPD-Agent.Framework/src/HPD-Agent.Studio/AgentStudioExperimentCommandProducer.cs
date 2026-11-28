@@ -306,7 +306,7 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                     scopedServices.GetService<IAgentThreadService>() is not { } threads)
                     return CommandResult.Rejected;
                 AgentServiceResult<ThreadDto> result = await threads.CreateThreadAsync(
-                    target.AgentId, sessionId!, new CreateThreadRequest("", name!, null, null),
+                    sessionId!, new CreateThreadRequest("", name!, null, null),
                     cancellationToken).ConfigureAwait(false);
                 if (result.Status != AgentServiceStatus.Success || result.Value is null)
                     return CommandResult.Rejected;

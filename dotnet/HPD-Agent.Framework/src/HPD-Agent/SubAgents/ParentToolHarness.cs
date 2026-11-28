@@ -6,19 +6,22 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-/// <summary>The controller that admitted one child execution, independent of thread creation.</summary>
+/// <summary>
+/// Records that one child execution runs as a background operation of its parent's agent, so that
+/// operation's status can follow the child's questions. It does not decide who the parent is.
+/// </summary>
+/// <param name="ExecutionId">The child execution.</param>
+/// <param name="OperationId">The parent agent's operation running it.</param>
+/// <param name="ParentAgentId">The agent that invoked the child and owns the operation.</param>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
-[HPD.Agent.Serialization.EventType("SUBAGENT_EXECUTION_CONTROLLER")]
-public sealed record SubAgentExecutionControllerEvent(string ExecutionId, ThreadKey Controller) : AgentEvent
-{
-    public string? OperationId { get; init; }
-}
+[HPD.Agent.Serialization.EventType("SUBAGENT_PARENT_OPERATION")]
+public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId, string ParentAgentId) : AgentEvent;
 
-/// <summary>An explicit, immutable result submitted by one controlled execution.</summary>
+/// <summary>An explicit, immutable result one child execution submitted to its parent thread.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_RESULT_SUBMITTED")]
 public sealed record SubAgentResultSubmittedEvent(
-    string ExecutionId, string CallId, ThreadKey Controller, string Report) : AgentEvent;
+    string ExecutionId, string CallId, ThreadKey Parent, string Report) : AgentEvent;
 
 /// <summary>Closed upward communication actions.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action")]
@@ -72,13 +75,23 @@ internal static class SubAgentResults
         return events;
     }
 
-    internal static async Task<SubAgentExecutionControllerEvent?> ControllerAsync(ISessionStore store,
-        ThreadKey key, string execution, CancellationToken cancellationToken)
+    /// <summary>The thread that created this child thread, recorded with the child thread; null for a thread with no parent.</summary>
+    internal static async Task<ThreadKey?> ParentAsync(ISessionStore store, ThreadKey child, CancellationToken cancellationToken)
     {
-        var head = await store.GetThreadEventHeadAsync(key, cancellationToken).ConfigureAwait(false);
+        var descriptor = await store.GetThreadAsync(child, cancellationToken).ConfigureAwait(false);
+        return descriptor?.RuntimeChild is { ParentThreadId: { Length: > 0 } parentThread } runtimeChild
+            ? new ThreadKey(runtimeChild.ParentSessionId ?? child.SessionId, parentThread)
+            : null;
+    }
+
+    /// <summary>The parent operation running this child execution, when its parent runs it in the background.</summary>
+    internal static async Task<SubAgentParentOperationEvent?> ParentOperationAsync(ISessionStore store,
+        ThreadKey child, string execution, CancellationToken cancellationToken)
+    {
+        var head = await store.GetThreadEventHeadAsync(child, cancellationToken).ConfigureAwait(false);
         if (head is null) return null;
-        return (await ReadAsync(store, key, head.Cursor, cancellationToken).ConfigureAwait(false))
-            .OfType<SubAgentExecutionControllerEvent>().LastOrDefault(e => e.ExecutionId == execution);
+        return (await ReadAsync(store, child, head.Cursor, cancellationToken).ConfigureAwait(false))
+            .OfType<SubAgentParentOperationEvent>().LastOrDefault(e => e.ExecutionId == execution);
     }
 
     internal static async Task<SubAgentResultSubmittedEvent> SubmitAsync(ISessionStore store, ThreadKey key,
@@ -100,9 +113,9 @@ internal static class SubAgentResults
             if (events.OfType<ThreadExecutionStartedEvent>().LastOrDefault()?.ThreadExecutionId != execution ||
                 events.OfType<ThreadExecutionFinishedEvent>().Any(e => e.ThreadExecutionId == execution))
                 throw new InvalidOperationException("parent_execution_not_active");
-            var controller = events.OfType<SubAgentExecutionControllerEvent>().LastOrDefault(e => e.ExecutionId == execution)
-                ?? throw new InvalidOperationException("parent_controller_missing");
-            var result = new SubAgentResultSubmittedEvent(execution, callId, controller.Controller, report)
+            var parent = await ParentAsync(store, key, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("parent_thread_unknown");
+            var result = new SubAgentResultSubmittedEvent(execution, callId, parent, report)
             { SessionId = key.SessionId, ThreadId = key.ThreadId, ThreadExecutionId = execution };
             try
             {
@@ -137,10 +150,11 @@ internal sealed class ParentCommunicationMiddleware : IAgentMiddleware
         var userQuestionsEnabled = context.RunConfig.AllowUserQuestions
             ?? context.AgentConfig?.AllowUserQuestions
             ?? false;
+        // The Parent tool is offered on any run of a thread that has a parent.
         var eligible = parentEnabled &&
-            context.RuntimeOptions?.SessionStore is { } store && context.ThreadExecutionId is { } execution &&
+            context.RuntimeOptions?.SessionStore is { } store &&
             context.SessionId is { } session && context.ThreadId is { } thread &&
-            await SubAgentResults.ControllerAsync(store, new(session, thread), execution, cancellationToken).ConfigureAwait(false) is not null;
+            await SubAgentResults.ParentAsync(store, new(session, thread), cancellationToken).ConfigureAwait(false) is not null;
         context.Options.Tools = context.Options.Tools
             .Where(t => (t.Name != "Parent" || eligible) &&
                 (t.Name != "AskUser" || userQuestionsEnabled)).ToList();

@@ -15,10 +15,8 @@ public sealed class AgentConfigValidationLimitTests : IDisposable
 
     public AgentConfigValidationLimitTests()
     {
-        _factory = new TestWebApplicationFactory(new HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions
-        {
-            ValidationLimits = new AgentConfigValidationLimits { MaximumAgenticIterations = 50 }
-        });
+        _factory = new TestWebApplicationFactory(agent =>
+            agent.WithDefinitionValidationLimits(new AgentConfigValidationLimits { MaximumAgenticIterations = 50 }));
         _client = _factory.CreateClient();
     }
 

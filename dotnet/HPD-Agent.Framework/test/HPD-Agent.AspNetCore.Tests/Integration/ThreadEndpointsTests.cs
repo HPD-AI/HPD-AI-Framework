@@ -40,7 +40,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
         var create = await _client.PostAsJsonAsync(
-            $"/agents/{encodedAgentId}/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             new CreateThreadRequest(threadId, threadId, null, null, null));
         create.StatusCode.Should().Be(HttpStatusCode.Created);
 
@@ -215,7 +215,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             request);
 
         // Assert
@@ -236,7 +236,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             request);
 
         // Assert
@@ -253,7 +253,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             request);
 
         // Assert
@@ -275,7 +275,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             request);
 
         // Assert
@@ -292,7 +292,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
         // Act
         var response = await _client.PostAsJsonAsync(
-            "/agents/test-agent/sessions/nonexistent/threads",
+            "/sessions/nonexistent/threads",
             request);
 
         // Assert
@@ -308,7 +308,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Act - Try to create a thread with ID "main" (already exists)
         var request = new CreateThreadRequest("main", "Duplicate", null, null);
         var response = await _client.PostAsJsonAsync(
-            $"/agents/test-agent/sessions/{sessionId}/threads",
+            $"/sessions/{sessionId}/threads",
             request);
 
         // Assert
@@ -465,7 +465,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Arrange
         var sessionId = await CreateTestSession();
         var createRequest = new CreateThreadRequest("to-delete", "Delete Me", null, null);
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads", createRequest);
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createRequest);
 
         // Act
         var response = await _client.DeleteAsync($"/sessions/{sessionId}/threads/to-delete");
@@ -739,7 +739,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Arrange
         var sessionId = await CreateTestSession();
         var createReq = new CreateThreadRequest("upd-test", "Original Name", "Original Desc", null);
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads", createReq);
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createReq);
 
         // Act
         var patchReq = new UpdateThreadRequest("Renamed Thread", null, null);
@@ -758,7 +758,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         // Arrange
         var sessionId = await CreateTestSession();
         var createReq = new CreateThreadRequest("partial-upd", "Original Name", "Keep This Desc", null);
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads", createReq);
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads", createReq);
 
         // Act — only update name, leave description null (omitted)
         var patchReq = new UpdateThreadRequest("New Name", null, null);
@@ -786,7 +786,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     {
         // Arrange
         var sessionId = await CreateTestSession();
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("tag-test", "T", null, null));
 
         // Act
@@ -805,7 +805,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     {
         // Arrange
         var sessionId = await CreateTestSession();
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("metadata-test", "T", null, null, new Dictionary<string, object>
             {
                 ["purpose"] = "draft",
@@ -835,7 +835,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     {
         // Arrange
         var sessionId = await CreateTestSession();
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("ts-test", "T", null, null));
 
         var before = DateTime.UtcNow.AddSeconds(-1);
@@ -854,7 +854,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     {
         // Arrange
         var sessionId = await CreateTestSession();
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads",
+        await _client.PostAsJsonAsync($"/sessions/{sessionId}/threads",
             new CreateThreadRequest("persist-test", "Before", null, null));
 
         // Act

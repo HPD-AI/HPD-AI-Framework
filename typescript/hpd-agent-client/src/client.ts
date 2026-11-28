@@ -185,17 +185,16 @@ export class Threads {
       options));
   }
 
+  /** Creates a thread. Threads belong to no agent: pick one per call or with `withAgent`. */
   async create(
-    agentId: string,
     input: Pick<CreateThreadRequest, 'threadId'> & Partial<CreateThreadRequest>,
     options: RequestOptions = {},
   ): Promise<Thread> {
     const dto = await this.api.threads.createThread({
-      agentId,
       sessionId: this.sessionId,
       input: { name: null, description: null, tags: null, ...input },
     }, options);
-    return new Thread(this.api, dto.sessionId, dto.id, this.defaultAgent, agentId);
+    return this.fromDescriptor(dto);
   }
 
   private fromDescriptor(dto: ThreadDto): Thread {

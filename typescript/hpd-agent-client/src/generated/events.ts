@@ -109,22 +109,16 @@ import type {
   HPDAgentStructuredOutputErrorEvent,
   HPDAgentStructuredOutputPartialEvent,
   HPDAgentStructuredOutputStartEvent,
-  HPDAgentSubAgentChildControllerAuthorityEvent,
-  HPDAgentSubAgentChildDetachedEvent,
   HPDAgentSubAgentChildRegisteredEvent,
-  HPDAgentSubAgentChildRemappedEvent,
-  HPDAgentSubAgentChildUnavailableEvent,
   HPDAgentSubAgentContextReceivedEvent,
-  HPDAgentSubAgentControllerGrantedEvent,
   HPDAgentSubAgentCreationAdvancedEvent,
   HPDAgentSubAgentCreationReservedEvent,
-  HPDAgentSubAgentExecutionControllerEvent,
   HPDAgentSubAgentInvocationCancelledEvent,
   HPDAgentSubAgentInvocationCompletedEvent,
   HPDAgentSubAgentInvocationFailedEvent,
   HPDAgentSubAgentInvocationStartedEvent,
+  HPDAgentSubAgentParentOperationEvent,
   HPDAgentSubAgentQuestionRaisedEvent,
-  HPDAgentSubAgentRegistrySeedEvent,
   HPDAgentSubAgentResultSubmittedEvent,
   HPDAgentTextDeltaEvent,
   HPDAgentTextMessageEndEvent,
@@ -263,22 +257,16 @@ export type HpdAgentEvent =
   | HPDAgentStructuredOutputErrorEvent
   | HPDAgentStructuredOutputPartialEvent
   | HPDAgentStructuredOutputStartEvent
-  | HPDAgentSubAgentChildControllerAuthorityEvent
-  | HPDAgentSubAgentChildDetachedEvent
   | HPDAgentSubAgentChildRegisteredEvent
-  | HPDAgentSubAgentChildRemappedEvent
-  | HPDAgentSubAgentChildUnavailableEvent
   | HPDAgentSubAgentContextReceivedEvent
-  | HPDAgentSubAgentControllerGrantedEvent
   | HPDAgentSubAgentCreationAdvancedEvent
   | HPDAgentSubAgentCreationReservedEvent
-  | HPDAgentSubAgentExecutionControllerEvent
   | HPDAgentSubAgentInvocationCancelledEvent
   | HPDAgentSubAgentInvocationCompletedEvent
   | HPDAgentSubAgentInvocationFailedEvent
   | HPDAgentSubAgentInvocationStartedEvent
+  | HPDAgentSubAgentParentOperationEvent
   | HPDAgentSubAgentQuestionRaisedEvent
-  | HPDAgentSubAgentRegistrySeedEvent
   | HPDAgentSubAgentResultSubmittedEvent
   | HPDAgentTextDeltaEvent
   | HPDAgentTextMessageEndEvent
@@ -418,22 +406,16 @@ export const EventTypes = {
   STRUCTURED_OUTPUT_ERROR: "STRUCTURED_OUTPUT_ERROR",
   STRUCTURED_OUTPUT_PARTIAL: "STRUCTURED_OUTPUT_PARTIAL",
   STRUCTURED_OUTPUT_START: "STRUCTURED_OUTPUT_START",
-  SUBAGENT_CHILD_CONTROLLER_AUTHORITY: "SUBAGENT_CHILD_CONTROLLER_AUTHORITY",
-  SUBAGENT_CHILD_DETACHED: "SUBAGENT_CHILD_DETACHED",
   SUBAGENT_CHILD_REGISTERED: "SUBAGENT_CHILD_REGISTERED",
-  SUBAGENT_CHILD_REMAPPED: "SUBAGENT_CHILD_REMAPPED",
-  SUBAGENT_CHILD_UNAVAILABLE: "SUBAGENT_CHILD_UNAVAILABLE",
   SUBAGENT_CONTEXT_RECEIVED: "SUBAGENT_CONTEXT_RECEIVED",
-  SUBAGENT_CONTROLLER_GRANTED: "SUBAGENT_CONTROLLER_GRANTED",
   SUBAGENT_CREATION_ADVANCED: "SUBAGENT_CREATION_ADVANCED",
   SUBAGENT_CREATION_RESERVED: "SUBAGENT_CREATION_RESERVED",
-  SUBAGENT_EXECUTION_CONTROLLER: "SUBAGENT_EXECUTION_CONTROLLER",
   SUBAGENT_INVOCATION_CANCELLED: "SUBAGENT_INVOCATION_CANCELLED",
   SUBAGENT_INVOCATION_COMPLETED: "SUBAGENT_INVOCATION_COMPLETED",
   SUBAGENT_INVOCATION_FAILED: "SUBAGENT_INVOCATION_FAILED",
   SUBAGENT_INVOCATION_STARTED: "SUBAGENT_INVOCATION_STARTED",
+  SUBAGENT_PARENT_OPERATION: "SUBAGENT_PARENT_OPERATION",
   SUBAGENT_QUESTION_RAISED: "SUBAGENT_QUESTION_RAISED",
-  SUBAGENT_REGISTRY_SEED: "SUBAGENT_REGISTRY_SEED",
   SUBAGENT_RESULT_SUBMITTED: "SUBAGENT_RESULT_SUBMITTED",
   TEXT_DELTA: "TEXT_DELTA",
   TEXT_MESSAGE_END: "TEXT_MESSAGE_END",

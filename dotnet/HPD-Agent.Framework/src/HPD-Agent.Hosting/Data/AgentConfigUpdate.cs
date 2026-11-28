@@ -19,8 +19,6 @@ public sealed class AgentConfigUpdate
     public string SystemInstructions { get; init; } = null!;
     public int? MaxAgenticIterations { get; init; }
     public int? MaxSubAgentDepth { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public SubAgentForkOptions DefaultSubAgentForkOptions { get; init; } = null!;
     public int? ContinuationExtensionAmount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgentShutdownOptions Shutdown { get; init; } = null!;
@@ -109,7 +107,6 @@ public sealed class AgentConfigUpdate
             SystemInstructions = config.SystemInstructions,
             MaxAgenticIterations = config.MaxAgenticIterations,
             MaxSubAgentDepth = config.MaxSubAgentDepth,
-            DefaultSubAgentForkOptions = config.DefaultSubAgentForkOptions,
             ContinuationExtensionAmount = config.ContinuationExtensionAmount,
             Shutdown = config.Shutdown,
             OperationRetention = config.OperationRetention,
@@ -175,8 +172,6 @@ public sealed class AgentConfigUpdate
             config.MaxAgenticIterations = maxAgenticIterations;
         if (MaxSubAgentDepth is { } maxSubAgentDepth)
             config.MaxSubAgentDepth = maxSubAgentDepth;
-        if (DefaultSubAgentForkOptions is not null)
-            config.DefaultSubAgentForkOptions = DefaultSubAgentForkOptions;
         if (ContinuationExtensionAmount is { } continuationExtensionAmount)
             config.ContinuationExtensionAmount = continuationExtensionAmount;
         if (Shutdown is not null) config.Shutdown = Shutdown;

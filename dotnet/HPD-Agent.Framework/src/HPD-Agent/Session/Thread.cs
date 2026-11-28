@@ -90,7 +90,7 @@ public class Thread
     public int? ForkedAtMessageIndex { get; internal set; }
 
     /// <summary>When this thread was created</summary>
-    public DateTime CreatedAt { get; init; }
+    public DateTime CreatedAt { get; internal set; }
 
     /// <summary>Last time this thread was updated</summary>
     public DateTime LastActivity { get; set; }

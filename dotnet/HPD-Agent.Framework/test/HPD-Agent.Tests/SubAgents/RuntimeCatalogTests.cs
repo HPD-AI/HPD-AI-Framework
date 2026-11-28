@@ -171,12 +171,57 @@ public sealed class RuntimeCatalogTests
             .WithHostAutoApproval()
             .BuildAsync();
 
-        var harness = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var harness = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
             agent.Definitions.CreateAsync("test/support-escalation", new AgentConfig()));
-        var self = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var self = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
             agent.Definitions.UpdateAsync(agent.AgentId, new AgentConfig()));
-        Assert.StartsWith("definition_id_reserved", harness.Message);
-        Assert.StartsWith("definition_id_reserved", self.Message);
+        var delete = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
+            agent.Definitions.DeleteAsync(agent.AgentId));
+        Assert.Equal("test/support-escalation", harness.AgentId);
+        Assert.Equal("default", self.Owner);
+        Assert.Equal(agent.AgentId, delete.AgentId);
+    }
+
+    [Fact]
+    public async Task Definitions_CreateRefusesATakenId()
+    {
+        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync();
+        var config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
+        await agent.Definitions.CreateAsync("planner", config);
+
+        var taken = await Assert.ThrowsAsync<AgentDefinitionExistsException>(() =>
+            agent.Definitions.CreateAsync("planner", config));
+
+        Assert.Equal("planner", taken.AgentId);
+    }
+
+    [Fact]
+    public async Task Definitions_ValidateWithTheRuntimesLimits()
+    {
+        var limits = new HPD.Agent.Validation.AgentConfigValidationLimits { MaximumAgenticIterations = 20 };
+        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .WithDefinitionValidationLimits(limits)
+            .BuildAsync();
+        static AgentConfig Planner(int iterations) => new()
+        {
+            Name = "Planner",
+            MaxAgenticIterations = iterations,
+            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        };
+        var tooMany = Planner(50);
+
+        Assert.NotEmpty(agent.Definitions.Validate(tooMany));
+        var create = await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
+            agent.Definitions.CreateAsync("planner", tooMany));
+        Assert.NotEmpty(create.Errors);
+        Assert.Null(await agent.Definitions.GetAsync("planner"));
+
+        await agent.Definitions.CreateAsync("planner", Planner(10));
+        await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
+            agent.Definitions.UpdateAsync("planner", tooMany));
     }
 
     [Fact]

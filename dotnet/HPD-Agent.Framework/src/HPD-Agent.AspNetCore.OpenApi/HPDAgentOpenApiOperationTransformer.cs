@@ -54,11 +54,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
         switch (operationName)
         {
             case "SubmitAgentInput":
-                await DescribeInputSubmissionAsync(operation, context, false, cancellationToken)
-                    .ConfigureAwait(false);
-                break;
-            case "SubmitControlledSubAgentInput":
-                await DescribeInputSubmissionAsync(operation, context, true, cancellationToken)
+                await DescribeInputSubmissionAsync(operation, context, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case "EstimateAgentThreadContextUsage":
@@ -156,7 +152,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             "GetRuntimeAgentExtensionCatalog" => "Runtime Extensions",
             "RegisterRuntimeAgentExtensionSchema" => "Runtime Extensions",
             "RespondToAgentRequest" => "Agent Interactions",
-            "SubmitAgentInput" or "SubmitControlledSubAgentInput" or
+            "SubmitAgentInput" or
                 "EstimateAgentThreadContextUsage" or "GetAgentThreadRuntimeState" => "Agent Runtime",
             "CreateAgent" or "ListAgents" or "GetAgent" or
                 "UpdateAgent" or "DeleteAgent" => "Agents",
@@ -206,7 +202,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
     private static async Task DescribeInputSubmissionAsync(
         OpenApiOperation operation,
         OpenApiOperationTransformerContext context,
-        bool controlledSubAgent,
         CancellationToken cancellationToken)
     {
         RemoveSuccessResponses(operation, keepStatusCode: "202");
@@ -221,9 +216,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 context, publicInputs, cancellationToken)
             .ConfigureAwait(false);
 
-        operation.Description = controlledSubAgent
-            ? "Submits a public input envelope to one durable child-agent controller entry."
-            : "Accepts a typed public input envelope or the legacy { text, clientInputId, runConfig } convenience shape.";
+        operation.Description = "Accepts a typed public input envelope or the legacy { text, clientInputId, runConfig } convenience shape.";
         operation.RequestBody = new OpenApiRequestBody
         {
             Required = true,
@@ -245,40 +238,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                 cancellationToken: cancellationToken,
                 includeBadRequest: true)
             .ConfigureAwait(false);
-
-        if (controlledSubAgent)
-        {
-            EnsureParameter(
-                operation,
-                new OpenApiParameter
-                {
-                    Name = "childAgentId",
-                    In = ParameterLocation.Query,
-                    Required = true,
-                    Description = "Durable child controller agent identifier.",
-                    Schema = StringSchema()
-                });
-            EnsureParameter(
-                operation,
-                new OpenApiParameter
-                {
-                    Name = "childSessionId",
-                    In = ParameterLocation.Query,
-                    Required = true,
-                    Description = "Durable child session identifier.",
-                    Schema = StringSchema()
-                });
-            EnsureParameter(
-                operation,
-                new OpenApiParameter
-                {
-                    Name = "childThreadId",
-                    In = ParameterLocation.Query,
-                    Required = true,
-                    Description = "Durable child thread identifier.",
-                    Schema = StringSchema()
-                });
-        }
     }
 
     private static async Task DescribeContextUsageAsync(

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Serialization;
-using HPD.Agent.Validation;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.AspNetCore.DependencyInjection;
@@ -58,7 +57,6 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
         var agentId = string.IsNullOrWhiteSpace(registration.Name) ? "default" : registration.Name;
         if (definition.Name == new AgentConfig().Name)
             definition.Name = agentId;
-        AgentConfigValidator.ValidateAndThrow(definition, registration.Transport.ValidationLimits);
 
         var builder = new AgentBuilder(definition, composition.Providers)
             .WithEventComposition(composition.Events)

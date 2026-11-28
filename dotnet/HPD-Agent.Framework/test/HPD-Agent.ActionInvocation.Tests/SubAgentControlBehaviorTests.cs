@@ -9,7 +9,7 @@ namespace HPD.Agent.ActionInvocation.Tests;
 public sealed class SubAgentControlBehaviorTests
 {
     [Fact]
-    public async Task ListAndWaitReportTerminalIdleAndDetachedChildren()
+    public async Task ListAndWaitReportTerminalIdleAndMissingChildren()
     {
         var (store, parent, context) = await CreateParentAsync();
         var finished = await RegisterChildAsync(store, parent, "worker-1", "child-1");
@@ -26,8 +26,6 @@ public sealed class SubAgentControlBehaviorTests
             ParentToolCallId = "call-3",
             CreatedAt = DateTimeOffset.UtcNow
         });
-        await store.AppendThreadEventsAsync(parent,
-            [new SubAgentChildDetachedEvent(new SubAgentLocalId("worker-3"), "detached")]);
         await store.AppendThreadEventsAsync(
             finished,
             [
@@ -40,8 +38,6 @@ public sealed class SubAgentControlBehaviorTests
         var listed = Assert.IsType<SubAgentListResult>(await SubAgentRuntime.ControlAsync(
             "list", listJson.RootElement, context, CancellationToken.None));
         Assert.Equal(3, listed.Children.Count);
-        Assert.Contains(listed.Children, child => child.Child == "worker-3" &&
-            child.Availability == SubAgentChildAvailability.Detached);
 
         using var waitJson = JsonDocument.Parse("""{"mode":"all","timeoutSeconds":1}""");
         var waited = Assert.IsType<SubAgentWaitResult>(await SubAgentRuntime.ControlAsync(
@@ -49,7 +45,7 @@ public sealed class SubAgentControlBehaviorTests
         Assert.False(waited.TimedOut);
         Assert.Contains(waited.Children, child => child.Child == "worker-1" && child.Status == "stopped without result");
         Assert.Contains(waited.Children, child => child.Child == "worker-2" && child.Status == "idle");
-        Assert.Contains(waited.Children, child => child.Child == "worker-3" && child.Status == "unavailable");
+        Assert.Contains(waited.Children, child => child.Child == "worker-3" && child.Status == "missing");
     }
 
     [Fact]

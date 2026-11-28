@@ -36,8 +36,9 @@ public class ThreadTreeV3DeleteTests : AgentTestBase
 
         var act = async () => await agent.DeleteThreadAsync(session.Id, "fork-1");
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*child*");
+        var refused = await act.Should().ThrowAsync<ThreadHasChildrenException>();
+        refused.Which.Thread.Should().Be(new ThreadKey(session.Id, "fork-1"));
+        refused.Which.ChildThreadIds.Should().Equal("fork-1a");
     }
 
     [Fact]

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1618,
-  "MethodCount": 6300,
-  "ConstructorCount": 1056,
-  "PropertyCount": 5612,
-  "FieldCount": 1184,
+  "TypeCount": 1609,
+  "MethodCount": 6234,
+  "ConstructorCount": 1050,
+  "PropertyCount": 5553,
+  "FieldCount": 1173,
   "EventCount": 1,
-  "Fingerprint": "0f3422d09163a5c092b1885108e0fadaac3e21a4e717cb2d726f1762362ec916",
+  "Fingerprint": "ebf726b47811d69aaba25cb7cddcda4615f3ef092a58f579a84f26db87df8c98",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -955,7 +955,8 @@
         "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAgentStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.IAgentStore store)",
         "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAgentStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.IAgentStore store,System.String[]System.Action\u003CHPD.Agent.AgentStoreOptions\u003E configure)",
         "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAgentStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.IAgentStore store,System.String[]System.Boolean persistOnBuild)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAgentStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]System.String storagePath,System.String[]System.Boolean persistOnBuild = true)"
+        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAgentStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]System.String storagePath,System.String[]System.Boolean persistOnBuild = true)",
+        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithDefinitionValidationLimits(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.Validation.AgentConfigValidationLimits limits)"
       ],
       "Properties": [],
       "Fields": [],
@@ -1528,7 +1529,6 @@
         "System.String[]HPD.Agent.Planning.PlanModeConfig? PlanMode { get; set; }",
         "System.String[]HPD.Agent.PrivacyConfig? Privacy { get; set; }",
         "System.String[]HPD.Agent.ResilienceConfig? Resilience { get; set; }",
-        "System.String[]HPD.Agent.SubAgentForkOptions DefaultSubAgentForkOptions { get; set; }",
         "System.String[]HPD.Agent.ToolOutputConfig ToolOutputs { get; set; }",
         "System.String[]HPD.Agent.ToolSelectionConfig? ToolSelection { get; set; }",
         "System.String[]HPD.Agent.ValidationConfig? Validation { get; set; }",
@@ -1646,6 +1646,23 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.AgentDefinitionExistsException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String agentId)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.String AgentId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.AgentDefinitionInfo",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -1673,6 +1690,24 @@
         "System.String[]System.Nullable\u003CSystem.DateTime\u003E? UpdatedAt { get; init; }",
         "System.String[]System.String Id { get; init; }",
         "System.String[]System.String? Owner { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentDefinitionReadOnlyException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String agentId,System.String[]System.String owner)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]System.String AgentId { get; }",
+        "System.String[]System.String Owner { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -1719,6 +1754,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
+        "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E Validate(System.String[]HPD.Agent.AgentConfig config)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E GetAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Boolean replaceMetadata = false,System.String[]HPD.Agent.AgentDefinitionInfo? expected = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -3753,8 +3789,7 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.AgentBusyBehavior WhenBusy { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Controller { get; init; }"
+        "System.String[]HPD.Agent.AgentBusyBehavior WhenBusy { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -17297,6 +17332,7 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.Task DeleteAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task SaveAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CHPD.Agent.StoredAgent\u003E LoadAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Boolean\u003E CreateAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Boolean\u003E SaveIfUnchangedAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]HPD.Agent.StoredAgent expected,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListIdsAsync(System.String[]System.Threading.CancellationToken ct = null)"
       ],
@@ -17861,6 +17897,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.StoredAgent\u003E LoadAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E CreateAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E SaveIfUnchangedAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]HPD.Agent.StoredAgent expected,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListIdsAsync(System.String[]System.Threading.CancellationToken ct = null)"
       ],
@@ -18206,6 +18243,7 @@
         "System.String[]System.String[]System.Threading.Tasks.Task DeleteAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task SaveAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.StoredAgent\u003E LoadAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E CreateAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E SaveIfUnchangedAsync(System.String[]HPD.Agent.StoredAgent agent,System.String[]HPD.Agent.StoredAgent expected,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListIdsAsync(System.String[]System.Threading.CancellationToken ct = null)"
       ],
@@ -22116,11 +22154,11 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String RequestId,System.String[]System.String SourceName,System.String[]HPD.Agent.ThreadKey Controller,System.String[]HPD.Agent.AgentQuestion[] Questions)"
+        "System.String[].ctor(System.String[]System.String RequestId,System.String[]System.String SourceName,System.String[]HPD.Agent.ThreadKey Parent,System.String[]HPD.Agent.AgentQuestion[] Questions)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ParentQuestionRequestEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String RequestId,System.String[]out System.String SourceName,System.String[]out HPD.Agent.ThreadKey Controller,System.String[]out HPD.Agent.AgentQuestion[] Questions)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String RequestId,System.String[]out System.String SourceName,System.String[]out HPD.Agent.ThreadKey Parent,System.String[]out HPD.Agent.AgentQuestion[] Questions)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -22129,7 +22167,7 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentQuestion[] Questions { get; init; }",
-        "System.String[]HPD.Agent.ThreadKey Controller { get; init; }",
+        "System.String[]HPD.Agent.ThreadKey Parent { get; init; }",
         "System.String[]System.String RequestId { get; init; }",
         "System.String[]System.String SourceName { get; init; }"
       ],
@@ -31223,19 +31261,15 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.SpeechToTextClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.StateScope))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentActionResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentAvailableChild))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentChildReference))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentChildTombstone))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentClientPropagationScope))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentCreationKey))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentCreationRecord))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentCreationRequest))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentDeclarationIdentity))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentForkChildOutcome))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentListResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentOperationResult))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentRegistryEntry))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentRunConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentRunDefaults))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentTarget))]",
@@ -31587,10 +31621,7 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentActionResult\u003E SubAgentActionResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentActivity\u003E SubAgentActivity { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentAnswerResult\u003E SubAgentAnswerResult { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentAvailableChild\u003E SubAgentAvailableChild { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentChildAvailability\u003E SubAgentChildAvailability { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentChildReference\u003E SubAgentChildReference { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentChildTombstone\u003E SubAgentChildTombstone { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentClientPropagation\u003E SubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentClientPropagationScope\u003E SubAgentClientPropagationScope { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentCreationContext\u003E SubAgentCreationContext { get; }",
@@ -31599,8 +31630,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentCreationRecord\u003E SubAgentCreationRecord { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentCreationRequest\u003E SubAgentCreationRequest { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentDeclarationIdentity\u003E SubAgentDeclarationIdentity { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentForkChildOutcome\u003E SubAgentForkChildOutcome { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentForkPolicy\u003E SubAgentForkPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentListItem\u003E SubAgentListItem { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentListResult\u003E SubAgentListResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentLocalId\u003E SubAgentLocalId { get; }",
@@ -31608,7 +31637,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentOperationResult\u003E SubAgentOperationResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentOperationStatus\u003E SubAgentOperationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentPendingQuestion\u003E SubAgentPendingQuestion { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentRegistryEntry\u003E SubAgentRegistryEntry { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentRunConfig\u003E SubAgentRunConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentRunDefaults\u003E SubAgentRunDefaults { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentTarget\u003E SubAgentTarget { get; }",
@@ -31723,12 +31751,10 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.RuntimeAgentExtensionDescriptor\u003E\u003E IReadOnlyListRuntimeAgentExtensionDescriptor { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Security.AgentSandboxPathGrant\u003E\u003E IReadOnlyListAgentSandboxPathGrant { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Serialization.AgentEventCatalogEntry\u003E\u003E IReadOnlyListAgentEventCatalogEntry { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentForkChildOutcome\u003E\u003E IReadOnlyListSubAgentForkChildOutcome { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentListItem\u003E\u003E IReadOnlyListSubAgentListItem { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentPendingQuestion\u003E\u003E IReadOnlyListSubAgentPendingQuestion { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E\u003E IReadOnlyListSubAgentRunConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentWaitItem\u003E\u003E IReadOnlyListSubAgentWaitItem { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadKey\u003E\u003E IReadOnlyListThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Environment.Contracts.DomainRule\u003E\u003E IReadOnlyListDomainRule { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E\u003E MicrosoftExtensionsAiChatMessageReadOnlyList { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E\u003E IReadOnlyListString { get; }",
@@ -31766,7 +31792,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningOutput\u003E\u003E NullableReasoningOutput { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.SubAgentOperationStatus\u003E\u003E NullableSubAgentOperationStatus { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E\u003E NullableThreadJournalCursor { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Environment.Contracts.CredentialRef\u003E\u003E NullableCredentialRef { get; }",
@@ -32757,8 +32782,7 @@
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Session\u003E UpdateSessionAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E metadata,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Thread\u003E UpdateThreadAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.String? name = null,System.String[]System.String? description = null,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E? tags = null,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Session\u003E\u003E SearchSessionsAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.SessionSearch? search = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRegistryEntry\u003E\u003E GetSubAgentsAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.ThreadKey parent,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.String\u003E GetLastExecutingAgentIdAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentChildReference\u003E\u003E GetSubAgentsAsync(System.String[]HPD.Agent.ISessionStore store,System.String[]HPD.Agent.ThreadKey parent,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -34038,123 +34062,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.SubAgentAvailableChild",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.SubAgentRegistryEntry",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SubAgentAvailableChild\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentRegistryEntry\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentAvailableChild? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.SubAgentRegistryEntry? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentAvailableChild \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
-        "System.String[]HPD.Agent.SubAgentChildReference Child { get; init; }",
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]System.String RoleName { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildAvailability",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.SubAgentChildAvailability Available = 0",
-        "System.String[]const HPD.Agent.SubAgentChildAvailability Deleted = 2",
-        "System.String[]const HPD.Agent.SubAgentChildAvailability Detached = 1",
-        "System.String[]const HPD.Agent.SubAgentChildAvailability Unavailable = 3"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildControllerAuthorityEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_CHILD_CONTROLLER_AUTHORITY\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentChildControllerAuthorityEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey Controller,System.String[]HPD.Agent.SubAgentLocalId LocalId,System.String[]System.String ForkOperationId,System.String[]HPD.Agent.ThreadKey ForkOperationSource,System.String[]System.Boolean Revoked)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentChildControllerAuthorityEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.ThreadKey Controller,System.String[]out HPD.Agent.SubAgentLocalId LocalId,System.String[]out System.String ForkOperationId,System.String[]out HPD.Agent.ThreadKey ForkOperationSource,System.String[]out System.Boolean Revoked)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentChildControllerAuthorityEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]HPD.Agent.ThreadKey Controller { get; init; }",
-        "System.String[]HPD.Agent.ThreadKey ForkOperationSource { get; init; }",
-        "System.String[]System.Boolean Revoked { get; init; }",
-        "System.String[]System.String ForkOperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildDetachedEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_CHILD_DETACHED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentChildDetachedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.SubAgentLocalId LocalId,System.String[]System.String Reason)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentChildDetachedEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.SubAgentLocalId LocalId,System.String[]out System.String Reason)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentChildDetachedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]System.String Reason { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.SubAgentChildReference",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -34212,100 +34119,6 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.SubAgentChildReference Child { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildRemappedEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_CHILD_REMAPPED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentChildRemappedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.SubAgentLocalId LocalId,System.String[]HPD.Agent.ThreadKey ChildThread)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentChildRemappedEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.SubAgentLocalId LocalId,System.String[]out HPD.Agent.ThreadKey ChildThread)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentChildRemappedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]HPD.Agent.ThreadKey ChildThread { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildTombstone",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.SubAgentRegistryEntry",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SubAgentChildTombstone\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentRegistryEntry\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentChildTombstone? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.SubAgentRegistryEntry? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentChildTombstone \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
-        "System.String[]System.String Reason { get; init; }",
-        "System.String[]System.String RoleName { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentChildUnavailableEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_CHILD_UNAVAILABLE\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentChildUnavailableEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.SubAgentLocalId LocalId,System.String[]HPD.Agent.SubAgentChildAvailability Availability,System.String[]System.String Reason)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentChildUnavailableEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.SubAgentLocalId LocalId,System.String[]out HPD.Agent.SubAgentChildAvailability Availability,System.String[]out System.String Reason)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentChildUnavailableEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]System.String Reason { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -34455,38 +34268,6 @@
         "System.String[]System.Int32 FormatVersion { get; init; }",
         "System.String[]System.String MessageId { get; init; }",
         "System.String[]System.String Text { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentControllerGrantedEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_CONTROLLER_GRANTED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentControllerGrantedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.SubAgentLocalId LocalId,System.String[]HPD.Agent.ThreadKey ChildThread)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentControllerGrantedEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.SubAgentLocalId LocalId,System.String[]out HPD.Agent.ThreadKey ChildThread)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentControllerGrantedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]HPD.Agent.ThreadKey ChildThread { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -34714,116 +34495,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.SubAgentExecutionControllerEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_EXECUTION_CONTROLLER\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentExecutionControllerEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String ExecutionId,System.String[]HPD.Agent.ThreadKey Controller)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentExecutionControllerEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ExecutionId,System.String[]out HPD.Agent.ThreadKey Controller)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentExecutionControllerEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.ThreadKey Controller { get; init; }",
-        "System.String[]System.String ExecutionId { get; init; }",
-        "System.String[]System.String? OperationId { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentForkChildOutcome",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SubAgentForkChildOutcome\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String LocalId,System.String[]HPD.Agent.SubAgentForkPolicy Policy,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Source,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Target,System.String[]HPD.Agent.SubAgentChildAvailability Availability,System.String[]System.String? TargetSeedFingerprint = null,System.String[]System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? SourceBoundary = null,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? OwningParent = null,System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Controller = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.SubAgentForkChildOutcome \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentForkChildOutcome? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String LocalId,System.String[]out HPD.Agent.SubAgentForkPolicy Policy,System.String[]out System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Source,System.String[]out System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Target,System.String[]out HPD.Agent.SubAgentChildAvailability Availability,System.String[]out System.String? TargetSeedFingerprint,System.String[]out System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? SourceBoundary,System.String[]out System.Nullable\u003CHPD.Agent.ThreadKey\u003E? OwningParent,System.String[]out System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Controller)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
-        "System.String[]HPD.Agent.SubAgentForkPolicy Policy { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E? SourceBoundary { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Controller { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? OwningParent { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Source { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.ThreadKey\u003E? Target { get; init; }",
-        "System.String[]System.String LocalId { get; init; }",
-        "System.String[]System.String? TargetSeedFingerprint { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentForkOptions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SubAgentForkOptions\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.SubAgentForkOptions \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentForkOptions? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentForkPolicy DescendantPolicy { get; init; }",
-        "System.String[]HPD.Agent.SubAgentForkPolicy Policy { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentForkPolicy",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.SubAgentForkPolicy Detach = 0",
-        "System.String[]const HPD.Agent.SubAgentForkPolicy ForkDirectChildren = 2",
-        "System.String[]const HPD.Agent.SubAgentForkPolicy Share = 1"
-      ],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.SubAgentGeneratedBranchBinder",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -34987,23 +34658,21 @@
         "System.IEquatable\u003CHPD.Agent.SubAgentListItem\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String Child,System.String[]System.String Role,System.String[]HPD.Agent.SubAgentChildAvailability Availability,System.String[]System.DateTimeOffset CreatedAt,System.String[]System.String? Reason,System.String[]HPD.Agent.SubAgentActivity? Activity)"
+        "System.String[].ctor(System.String[]System.String Child,System.String[]System.String Role,System.String[]System.DateTimeOffset CreatedAt,System.String[]HPD.Agent.SubAgentActivity? Activity)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.SubAgentListItem \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentListItem? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Child,System.String[]out System.String Role,System.String[]out HPD.Agent.SubAgentChildAvailability Availability,System.String[]out System.DateTimeOffset CreatedAt,System.String[]out System.String? Reason,System.String[]out HPD.Agent.SubAgentActivity? Activity)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Child,System.String[]out System.String Role,System.String[]out System.DateTimeOffset CreatedAt,System.String[]out HPD.Agent.SubAgentActivity? Activity)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
         "System.String[]HPD.Agent.SubAgentActivity? Activity { get; init; }",
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
         "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
         "System.String[]System.String Child { get; init; }",
-        "System.String[]System.String Role { get; init; }",
-        "System.String[]System.String? Reason { get; init; }"
+        "System.String[]System.String Role { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -35139,6 +34808,39 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.SubAgentParentOperationEvent",
+      "Attributes": [
+        "[DurableEventAttribute(Required=true)]",
+        "[EventTypeAttribute(\u0022SUBAGENT_PARENT_OPERATION\u0022)]"
+      ],
+      "BaseType": "HPD.Agent.AgentEvent",
+      "Interfaces": [
+        "HPD.Events.IEvent",
+        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
+        "System.IEquatable\u003CHPD.Agent.SubAgentParentOperationEvent\u003E",
+        "System.IEquatable\u003CHPD.Events.Event\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ExecutionId,System.String[]System.String OperationId,System.String[]System.String ParentAgentId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentParentOperationEvent? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ExecutionId,System.String[]out System.String OperationId,System.String[]out System.String ParentAgentId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.SubAgentParentOperationEvent \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String ExecutionId { get; init; }",
+        "System.String[]System.String OperationId { get; init; }",
+        "System.String[]System.String ParentAgentId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.SubAgentPendingQuestion",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -35198,66 +34900,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.SubAgentRegistryEntry",
-      "Attributes": [
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.SubAgentAvailableChild),\u0022available\u0022)]",
-        "[JsonDerivedTypeAttribute(typeof(HPD.Agent.SubAgentChildTombstone),\u0022tombstone\u0022)]",
-        "[JsonPolymorphicAttribute(TypeDiscriminatorPropertyName=\u0022$kind\u0022)]"
-      ],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SubAgentRegistryEntry\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.SubAgentRegistryEntry \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.SubAgentRegistryEntry? other)"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.SubAgentChildAvailability Availability { get; init; }",
-        "System.String[]HPD.Agent.SubAgentLocalId LocalId { get; init; }",
-        "System.String[]System.String RoleName { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SubAgentRegistrySeedEvent",
-      "Attributes": [
-        "[DurableEventAttribute(Required=true)]",
-        "[EventTypeAttribute(\u0022SUBAGENT_REGISTRY_SEED\u0022)]"
-      ],
-      "BaseType": "HPD.Agent.AgentEvent",
-      "Interfaces": [
-        "HPD.Events.IEvent",
-        "System.IEquatable\u003CHPD.Agent.AgentEvent\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentRegistrySeedEvent\u003E",
-        "System.IEquatable\u003CHPD.Events.Event\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRegistryEntry\u003E Entries,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentCreationRecord\u003E PendingCreations,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentLocalId\u003E? ControllerGrants = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentRegistrySeedEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRegistryEntry\u003E Entries,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentCreationRecord\u003E PendingCreations,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentLocalId\u003E? ControllerGrants)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.SubAgentRegistrySeedEvent \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentCreationRecord\u003E PendingCreations { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentLocalId\u003E? ControllerGrants { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRegistryEntry\u003E Entries { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.SubAgentResultSubmittedEvent",
       "Attributes": [
         "[DurableEventAttribute(Required=true)]",
@@ -35271,11 +34913,11 @@
         "System.IEquatable\u003CHPD.Events.Event\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String ExecutionId,System.String[]System.String CallId,System.String[]HPD.Agent.ThreadKey Controller,System.String[]System.String Report)"
+        "System.String[].ctor(System.String[]System.String ExecutionId,System.String[]System.String CallId,System.String[]HPD.Agent.ThreadKey Parent,System.String[]System.String Report)"
       ],
       "Methods": [
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SubAgentResultSubmittedEvent? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ExecutionId,System.String[]out System.String CallId,System.String[]out HPD.Agent.ThreadKey Controller,System.String[]out System.String Report)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ExecutionId,System.String[]out System.String CallId,System.String[]out HPD.Agent.ThreadKey Parent,System.String[]out System.String Report)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentEvent? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -35283,7 +34925,7 @@
         "System.String[]System.String[]virtual HPD.Agent.SubAgentResultSubmittedEvent \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.ThreadKey Controller { get; init; }",
+        "System.String[]HPD.Agent.ThreadKey Parent { get; init; }",
         "System.String[]System.String CallId { get; init; }",
         "System.String[]System.String ExecutionId { get; init; }",
         "System.String[]System.String Report { get; init; }"
@@ -35663,7 +35305,7 @@
         "System.String[]System.Collections.Generic.List\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages { get; init; }",
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E ChildThreads { get; set; }",
         "System.String[]System.Collections.Generic.List\u003CSystem.String\u003E? Tags { get; set; }",
-        "System.String[]System.DateTime CreatedAt { get; init; }",
+        "System.String[]System.DateTime CreatedAt { get; internal set; }",
         "System.String[]System.DateTime LastActivity { get; set; }",
         "System.String[]System.Int32 MessageCount { get; }",
         "System.String[]System.Int32 TotalForks { get; }",
@@ -36221,6 +35863,24 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.ThreadExecutionActiveException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String threadExecutionId)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; }",
+        "System.String[]System.String ThreadExecutionId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ThreadExecutionCancelResult",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -36695,13 +36355,10 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.SubAgentForkPolicy SubAgentPolicy { get; init; }",
         "System.String[]HPD.Agent.ThreadForkOperationStatus Status { get; init; }",
         "System.String[]HPD.Agent.ThreadJournalCursor SourceBoundary { get; init; }",
         "System.String[]HPD.Agent.ThreadKey Source { get; init; }",
         "System.String[]HPD.Agent.ThreadKey Target { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentForkChildOutcome\u003E ChildOutcomes { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadKey\u003E PreparedChildren { get; init; }",
         "System.String[]System.Int64 Revision { get; init; }",
         "System.String[]System.String OperationId { get; init; }",
         "System.String[]System.String RequestFingerprint { get; init; }",
@@ -36726,13 +36383,11 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus Aborted = 5",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus ChildrenPreparing = 1",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus Committed = 4",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus ParentPreparing = 2",
+        "System.String[]const HPD.Agent.ThreadForkOperationStatus Aborted = 3",
+        "System.String[]const HPD.Agent.ThreadForkOperationStatus Committed = 2",
         "System.String[]const HPD.Agent.ThreadForkOperationStatus Prepared = 0",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus ReadyToCommit = 3",
-        "System.String[]const HPD.Agent.ThreadForkOperationStatus ReconciliationRequired = 6"
+        "System.String[]const HPD.Agent.ThreadForkOperationStatus ReadyToCommit = 1",
+        "System.String[]const HPD.Agent.ThreadForkOperationStatus ReconciliationRequired = 4"
       ],
       "Events": []
     },
@@ -36778,7 +36433,6 @@
         "System.String[]System.String[]static HPD.Agent.ThreadForkOptions FromMetadata(System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata)"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.SubAgentForkOptions? SubAgents { get; init; }",
         "System.String[]HPD.Agent.ThreadForkCompaction Compaction { get; init; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
         "System.String[]System.String? AgentId { get; init; }",
@@ -36806,12 +36460,10 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.SubAgentForkPolicy SubAgentPolicy { get; init; }",
         "System.String[]HPD.Agent.ThreadForkOperationStatus Status { get; init; }",
         "System.String[]HPD.Agent.ThreadJournalCursor SourceBoundary { get; init; }",
         "System.String[]HPD.Agent.ThreadKey Source { get; init; }",
         "System.String[]HPD.Agent.ThreadKey Target { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentForkChildOutcome\u003E Children { get; init; }",
         "System.String[]System.String OperationId { get; init; }"
       ],
       "Fields": [],
@@ -36838,6 +36490,24 @@
       "Properties": [
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadDescriptor\u003E Threads { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ThreadForkGroup\u003E ForkGroups { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadHasChildrenException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E childThreadIds)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E ChildThreadIds { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -39044,8 +38714,6 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentClientPropagationScope))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentDeclarationIdentity))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentForkChildOutcome))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentForkOptions))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentListResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentOperationResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.SubAgentRunConfig))]",
@@ -39450,13 +39118,9 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentActionResult\u003E SubAgentActionResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentActivity\u003E SubAgentActivity { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentAnswerResult\u003E SubAgentAnswerResult { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentChildAvailability\u003E SubAgentChildAvailability { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentClientPropagation\u003E SubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentClientPropagationScope\u003E SubAgentClientPropagationScope { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentDeclarationIdentity\u003E SubAgentDeclarationIdentity { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentForkChildOutcome\u003E SubAgentForkChildOutcome { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentForkOptions\u003E SubAgentForkOptions { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentForkPolicy\u003E SubAgentForkPolicy { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentListItem\u003E SubAgentListItem { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentListResult\u003E SubAgentListResult { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.SubAgentOperationError\u003E SubAgentOperationError { get; }",
@@ -39581,7 +39245,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Permissions.PermissionOverride\u003E\u003E IReadOnlyListPermissionOverride { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProviderUsageMeasurement\u003E\u003E IReadOnlyListProviderUsageMeasurement { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Security.AgentSandboxPathGrant\u003E\u003E IReadOnlyListAgentSandboxPathGrant { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentForkChildOutcome\u003E\u003E IReadOnlyListSubAgentForkChildOutcome { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentListItem\u003E\u003E IReadOnlyListSubAgentListItem { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentPendingQuestion\u003E\u003E IReadOnlyListSubAgentPendingQuestion { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentWaitItem\u003E\u003E IReadOnlyListSubAgentWaitItem { get; }",
@@ -39636,8 +39299,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.Goals.GoalToolAccess\u003E\u003E NullableGoalToolAccess { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningEffort\u003E\u003E NullableReasoningEffort { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ReasoningOutput\u003E\u003E NullableReasoningOutput { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadJournalCursor\u003E\u003E NullableThreadJournalCursor { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ThreadKey\u003E\u003E NullableThreadKey { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolCallType\u003E\u003E NullableToolCallType { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Agent.ToolOutputFailureMode\u003E\u003E NullableToolOutputFailureMode { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CSystem.Nullable\u003CHPD.Environment.Contracts.CredentialRef\u003E\u003E NullableCredentialRef { get; }",

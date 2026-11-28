@@ -13,13 +13,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent;
 
-/// <summary>Describes admission of a controller-routed child input.</summary>
-/// <param name="Disposition">The authoritative input disposition.</param>
-/// <param name="ThreadExecutionId">The active or newly reserved child execution identifier.</param>
-internal sealed record SubAgentContinuationSubmission(
-    AgentInputDisposition Disposition,
-    string? ThreadExecutionId);
-
 /// <summary>
 /// Runtime services for invoking thread-native subagents.
 /// </summary>
@@ -426,11 +419,15 @@ internal static class SubAgentRuntime
                     contextPolicy,
                     invocationMode), cancellationToken).ConfigureAwait(false);
             }
-            await (agent.Runtime.SessionStore
-                ?? throw new InvalidOperationException("subagent_unavailable: no durable parent session store is configured."))
-                .AppendThreadEventsAsync(new(route.SessionId, route.ThreadId),
-                [new SubAgentExecutionControllerEvent(threadExecutionId, admission.Creation.Key.Parent)
-                { ThreadExecutionId = threadExecutionId, OperationId = admission.Creation.AgentOperationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (admission.Creation.AgentOperationId is { } invokeOperationId &&
+                request.ParentContext?.GetParentAgentMetadata()?.AgentId is { } invokingAgentId)
+            {
+                await (agent.Runtime.SessionStore
+                    ?? throw new InvalidOperationException("subagent_unavailable: no durable parent session store is configured."))
+                    .AppendThreadEventsAsync(new(route.SessionId, route.ThreadId),
+                    [new SubAgentParentOperationEvent(threadExecutionId, invokeOperationId, invokingAgentId)
+                    { ThreadExecutionId = threadExecutionId, OperationId = invokeOperationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
 
             await ExecuteChildAsync(
                 agent,
@@ -738,20 +735,12 @@ internal static class SubAgentRuntime
         if (string.Equals(action, "list", StringComparison.Ordinal))
         {
             var children = new List<SubAgentListItem>();
-            foreach (var registryEntry in projection.Entries.Values.OrderBy(e => e.LocalId.Value, StringComparer.Ordinal))
+            foreach (var listed in projection.Children.Values.OrderBy(c => c.LocalId.Value, StringComparer.Ordinal))
             {
-                children.Add(registryEntry switch
-                {
-                    SubAgentAvailableChild available => new SubAgentListItem(
-                        available.LocalId.Value, available.RoleName, available.Availability,
-                        available.Child.CreatedAt, null,
-                        (await SubAgentActivityReader.ReadAsync(store, available.Child.ChildThread, cancellationToken)
-                            .ConfigureAwait(false)) with { Report = null }),
-                    SubAgentChildTombstone listedTombstone => new SubAgentListItem(
-                        listedTombstone.LocalId.Value, listedTombstone.RoleName, listedTombstone.Availability,
-                        listedTombstone.CreatedAt, listedTombstone.Reason, null),
-                    _ => throw new InvalidOperationException("subagent_registry_entry_invalid")
-                });
+                children.Add(new SubAgentListItem(
+                    listed.LocalId.Value, listed.RoleName, listed.CreatedAt,
+                    (await SubAgentActivityReader.ReadAsync(store, listed.ChildThread, cancellationToken)
+                        .ConfigureAwait(false)) with { Report = null }));
             }
             return new SubAgentListResult(children);
         }
@@ -763,33 +752,12 @@ internal static class SubAgentRuntime
         var localValue = branch.TryGetProperty("child", out var childProperty)
             ? childProperty.GetString()
             : null;
+        // The parent's history names the child; the parent talks to its thread.
         if (string.IsNullOrWhiteSpace(localValue) ||
-            !projection.Entries.TryGetValue(new SubAgentLocalId(localValue), out var entry))
-            return Failure("subagent_unknown", "This child is not registered under the current parent. Use list to inspect available children.");
-        if (entry is SubAgentChildTombstone tombstone)
-            return Failure(
-                tombstone.Availability == SubAgentChildAvailability.Detached
-                    ? "subagent_detached_by_fork"
-                    : "subagent_unavailable",
-                tombstone.Reason,
-                tombstone.LocalId.Value);
-        var child = ((SubAgentAvailableChild)entry).Child;
-        var childDescriptor = await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
-        if (childDescriptor is null ||
-            childDescriptor.Kind != ThreadKind.SubAgent ||
-            !string.Equals(childDescriptor.RuntimeChild?.SubAgentName, child.RoleName, StringComparison.Ordinal) ||
-            !string.Equals(childDescriptor.RuntimeChild?.ParentToolCallId, child.ParentToolCallId, StringComparison.Ordinal))
-            return Failure("subagent_route_mismatch", "The registered child route failed canonical identity validation.", child.LocalId.Value);
-        var ownedByParent =
-            string.Equals(childDescriptor.RuntimeChild?.ParentSessionId, projection.Parent.SessionId, StringComparison.Ordinal) &&
-            string.Equals(childDescriptor.RuntimeChild?.ParentThreadId, projection.Parent.ThreadId, StringComparison.Ordinal);
-        if (!ownedByParent && !await SubAgentControllerAuthority.IsGrantedAsync(
-                store,
-                child.ChildThread,
-                projection.Parent,
-                child.LocalId,
-                cancellationToken).ConfigureAwait(false))
-            return Failure("subagent_controller_grant_required", "This parent has no durable child-keyed controller grant for the shared child.", child.LocalId.Value);
+            !projection.Children.TryGetValue(new SubAgentLocalId(localValue), out var child))
+            return Failure("subagent_unknown", "This thread has no child with that id. Use list to see its children.");
+        if (await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false) is null)
+            return Failure("subagent_thread_missing", "This child's thread no longer exists.", child.LocalId.Value);
 
         if (string.Equals(action, "answer", StringComparison.Ordinal))
             return await ParentQuestions.AnswerAsync(store, child, parentKey, branch, functionContext, cancellationToken).ConfigureAwait(false);
@@ -1021,150 +989,6 @@ internal static class SubAgentRuntime
         };
     }
 
-    /// <summary>
-    /// Submits an ordinary input to an existing child through its owning parent's durable registry entry.
-    /// </summary>
-    /// <remarks>
-    /// The claimed child route is validated against durable registry and thread metadata. No parent run is
-    /// in flight, so the child runs from the runtime and its own definition with the input's run configuration.
-    /// </remarks>
-    internal static async Task<SubAgentContinuationSubmission> SubmitControlledInputAsync(
-        ISessionStore store,
-        IAgentRuntimeResolver resolver,
-        ThreadKey controllerThread,
-        SubAgentLocalId localId,
-        string childAgentId,
-        ThreadKey childThread,
-        AgentInputEvent input,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(resolver);
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentException.ThrowIfNullOrWhiteSpace(childAgentId);
-
-        var projection = await new SubAgentChildRegistry(store)
-            .ProjectAsync(controllerThread, cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-        if (!projection.Entries.TryGetValue(localId, out var entry) || entry is not SubAgentAvailableChild available)
-            throw new InvalidOperationException("subagent_unknown");
-
-        var child = available.Child;
-        if (!string.Equals(child.ChildAgentId, childAgentId, StringComparison.Ordinal) ||
-            child.ChildThread != childThread)
-            throw new InvalidOperationException("subagent_route_mismatch");
-
-        var descriptor = await store.GetThreadAsync(childThread, cancellationToken).ConfigureAwait(false);
-        if (descriptor is null || descriptor.Kind != ThreadKind.SubAgent ||
-            !string.Equals(descriptor.RuntimeChild?.SubAgentName, child.RoleName, StringComparison.Ordinal) ||
-            !string.Equals(descriptor.RuntimeChild?.ParentToolCallId, child.ParentToolCallId, StringComparison.Ordinal))
-            throw new InvalidOperationException("subagent_route_mismatch");
-
-        var ownedByController =
-            string.Equals(descriptor.RuntimeChild?.ParentSessionId, controllerThread.SessionId, StringComparison.Ordinal) &&
-            string.Equals(descriptor.RuntimeChild?.ParentThreadId, controllerThread.ThreadId, StringComparison.Ordinal);
-        if (!ownedByController && !await SubAgentControllerAuthority.IsGrantedAsync(
-                store, childThread, controllerThread, localId, cancellationToken).ConfigureAwait(false))
-            throw new InvalidOperationException("subagent_controller_grant_required");
-
-        var controller = ThreadExecutionControllerRegistry.For(store);
-        var active = await controller.FindActiveAsync(childThread, cancellationToken).ConfigureAwait(false);
-        if (active.IsActive)
-        {
-            // A message for a running child joins its running turn; other input waits for it to finish.
-            if (input is UserMessagesInputEvent { Messages.Count: > 0 } message && active.ThreadExecutionId is { } runningId)
-            {
-                var joined = await controller.SteerAsync(childThread, runningId, message, cancellationToken)
-                    .ConfigureAwait(false);
-                return new SubAgentContinuationSubmission(joined.Disposition, joined.ActiveThreadExecutionId);
-            }
-            return new SubAgentContinuationSubmission(
-                AgentInputDisposition.ActiveExecutionMismatch,
-                active.ThreadExecutionId);
-        }
-
-        var executionId = input.ThreadExecutionId ?? Guid.NewGuid().ToString("N");
-        var reservation = await TryReserveExecutionAsync(
-            store, childThread, executionId, childAgentId, cancellationToken).ConfigureAwait(false);
-        if (!reservation.Reserved)
-            return new SubAgentContinuationSubmission(
-                AgentInputDisposition.ActiveExecutionMismatch,
-                executionId);
-
-        IAgentRuntimeLease? parentLease = null;
-        try
-        {
-            var parentDescriptor = await store.GetThreadAsync(controllerThread, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("subagent_controller_missing");
-            var parentAgentId = await store.GetLastExecutingAgentIdAsync(
-                    controllerThread.SessionId, controllerThread.ThreadId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("subagent_controller_agent_unknown");
-            parentLease = await resolver.GetOrBuildAsync(parentAgentId,
-                controllerThread.SessionId, controllerThread.ThreadId, cancellationToken).ConfigureAwait(false);
-            var operationOwner = parentLease;
-            parentLease = null; // The existing operation scheduler owns cleanup, including registration failure.
-            await operationOwner.Agent.StartControlledChildOperationAsync(controllerThread, $"controlled-{executionId}",
-                async (operationId, token) => new AgentOperationCompletion(
-                    await RunControlledContinuationAsync(resolver, store, controllerThread, child, input,
-                        executionId, operationId, token).ConfigureAwait(false) ?? "Subagent stopped without submitting a result."),
-                operationOwner).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            if (parentLease is not null) await parentLease.DisposeAsync().ConfigureAwait(false);
-            await FinishReservedExecutionAsync(store, childThread, executionId, childAgentId,
-                exception is OperationCanceledException ? ThreadExecutionOutcome.Cancelled : ThreadExecutionOutcome.Failed,
-                exception, CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
-        return new SubAgentContinuationSubmission(AgentInputDisposition.Started, executionId);
-    }
-
-    private static async Task<string?> RunControlledContinuationAsync(
-        IAgentRuntimeResolver resolver,
-        ISessionStore store,
-        ThreadKey parent,
-        SubAgentChildReference child,
-        AgentInputEvent input,
-        string executionId,
-        string operationId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await store.AppendThreadEventAsync(parent.SessionId, parent.ThreadId,
-                ContinuationStarted(child, executionId, input.ClientInputId ?? executionId, AgentInvocationMode.Background),
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            await using var lease = await resolver.GetOrBuildAsync(
-                child.ChildAgentId,
-                child.ChildThread.SessionId,
-                child.ChildThread.ThreadId,
-                cancellationToken).ConfigureAwait(false);
-            await store.AppendThreadEventsAsync(child.ChildThread,
-                [new SubAgentExecutionControllerEvent(executionId, parent) { ThreadExecutionId = executionId, OperationId = operationId }],
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            await ExecuteChildInputAsync(
-                lease.Agent,
-                child.ChildThread,
-                resolver,
-                input,
-                executionId,
-                store,
-                cancellationToken).ConfigureAwait(false);
-            var report = await SubAgentResults.ReadReportAsync(store, child.ChildThread, executionId, CancellationToken.None).ConfigureAwait(false);
-            await store.AppendThreadEventAsync(parent.SessionId, parent.ThreadId,
-                new SubAgentInvocationCompletedEvent(executionId, report),
-                cancellationToken: CancellationToken.None).ConfigureAwait(false);
-            return report;
-        }
-        catch (Exception exception)
-        {
-            await store.AppendThreadEventAsync(parent.SessionId, parent.ThreadId,
-                ContinuationFailed(executionId, exception), cancellationToken: CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
-    }
-
     private static async Task<string?> ContinueChildAsync(
         IAgentRuntimeResolver resolver,
         ISessionStore store,
@@ -1181,9 +1005,10 @@ internal static class SubAgentRuntime
             controllerContext.FunctionCallId, controllerContext.ResolvedInvocationMode), cancellationToken).ConfigureAwait(false);
         try
         {
-            await store.AppendThreadEventsAsync(route,
-                [new SubAgentExecutionControllerEvent(executionId, new(controllerContext.SessionId!, controllerContext.ThreadId!))
-                { ThreadExecutionId = executionId, OperationId = operationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (operationId is not null && controllerContext.GetParentAgentMetadata()?.AgentId is { } invokingAgentId)
+                await store.AppendThreadEventsAsync(route,
+                    [new SubAgentParentOperationEvent(executionId, operationId, invokingAgentId)
+                    { ThreadExecutionId = executionId, OperationId = operationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
             await ExecuteChildAsync(
                 lease.Agent,
                 route,
@@ -1262,44 +1087,6 @@ internal static class SubAgentRuntime
         var executionStore = controllingContext?.GetParentSessionStore() ?? childAgent.Runtime.SessionStore
             ?? throw new InvalidOperationException("subagent_unavailable: no durable child session store is configured.");
         BindExecutionOwnership(reservation, executionStore, childAgent, childThread, threadExecutionId);
-        await childAgent.RunAsync(
-            childAgent.AuthorizeCoordinatorAssignedWork(childInput, reservation),
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Runs a controlled input. No parent run is in flight, so the child runs from the runtime and its
-    /// definition with the input's own run configuration and no parent subagent run configuration.
-    /// </summary>
-    private static async ValueTask ExecuteChildInputAsync(
-        Agent childAgent,
-        ThreadKey childThread,
-        IAgentRuntimeResolver resolver,
-        AgentInputEvent input,
-        string threadExecutionId,
-        ISessionStore store,
-        CancellationToken cancellationToken)
-    {
-        var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, childAgent.ProviderComposition)
-            ?? new AgentRunConfig();
-        runConfig.HarnessOverridePath = "subAgentRunConfig.harnesses";
-        runConfig.Compaction ??= new CompactionRunPolicy();
-        SubAgentCompactionConfiguration.Validate(runConfig.Compaction.Automatic?.Compaction);
-        runConfig.Clients = ResolveRuntimeClients(
-            childAgent.Config,
-            runConfig.Clients,
-            (resolver as AgentRuntimeCatalog.CatalogResolver)?.Catalog.DefaultAgent?.Config);
-        var childInput = input with
-        {
-            SessionId = childThread.SessionId,
-            ThreadId = childThread.ThreadId,
-            AgentId = childAgent.AgentId,
-            ThreadExecutionId = threadExecutionId,
-            RunConfig = runConfig
-        };
-        var reservation = new CoordinatorWorkReservation(
-            childAgent.AgentId, childThread.SessionId, childThread.ThreadId, threadExecutionId);
-        BindExecutionOwnership(reservation, store, childAgent, childThread, threadExecutionId);
         await childAgent.RunAsync(
             childAgent.AuthorizeCoordinatorAssignedWork(childInput, reservation),
             cancellationToken).ConfigureAwait(false);
@@ -1425,7 +1212,7 @@ internal static class SubAgentRuntime
     {
         var requested = branch.TryGetProperty("children", out var childrenElement)
             ? childrenElement.EnumerateArray().Select(static value => value.GetString()!).ToHashSet(StringComparer.Ordinal)
-            : projection.Entries.Keys.Select(static key => key.Value).ToHashSet(StringComparer.Ordinal);
+            : projection.Children.Keys.Select(static key => key.Value).ToHashSet(StringComparer.Ordinal);
         var mode = branch.TryGetProperty("mode", out var modeElement) ? modeElement.GetString() : "all";
         var timeoutSeconds = branch.TryGetProperty("timeoutSeconds", out var timeoutElement)
             ? timeoutElement.GetInt32()
@@ -1436,9 +1223,14 @@ internal static class SubAgentRuntime
         var tasks = new List<Task<SubAgentWaitItem>>();
         foreach (var localId in requested)
         {
-            if (!projection.TryGetAvailable(new SubAgentLocalId(localId), out var child))
+            if (!projection.Children.TryGetValue(new SubAgentLocalId(localId), out var child))
             {
-                observations.Add(new SubAgentWaitItem(localId, null, "unavailable"));
+                observations.Add(new SubAgentWaitItem(localId, null, "unknown"));
+                continue;
+            }
+            if (await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false) is null)
+            {
+                observations.Add(new SubAgentWaitItem(localId, null, "missing"));
                 continue;
             }
             var route = child.ChildThread;

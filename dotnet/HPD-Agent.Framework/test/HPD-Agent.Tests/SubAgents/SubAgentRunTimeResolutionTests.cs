@@ -95,33 +95,30 @@ public sealed class SubAgentRunTimeResolutionTests
     }
 
     [Fact]
-    public async Task ControlledInput_RunsFromTheDefinitionAndRuntimeWithoutParentOverrides()
+    public async Task DirectInput_RunsTheSubagentOnItsThreadFromItsDefinition()
     {
         var harness = new Harness(new InMemorySessionStore(TestEventApplication.Codec));
         harness.Client.EnqueueToolCall("invoke_worker", "invoke-1", new Dictionary<string, object?>());
         harness.EnqueueChildReport("first");
         harness.Client.EnqueueTextResponse("Parent finished.");
-        harness.EnqueueChildReport("controlled");
+        harness.EnqueueChildReport("direct");
 
         await using var parent = await harness.BuildParentAsync(literalKey: false, childClient: "definition-model");
         await parent.StartAsync();
         await harness.RunParentAsync(parent, RunModel("run-model"));
         Assert.Equal("run-model", Assert.Single(harness.CallsOn("child")).Model);
 
+        // A subagent's thread is an ordinary thread: name the agent and the thread.
         harness.ResetCalls();
         var child = await harness.ChildThreadAsync();
-        var result = await parent.RunAsync(new UserMessagesInputEvent
+        await parent.RunAsync(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "Work again.")],
             SessionId = child.SessionId,
             ThreadId = child.ThreadId,
             AgentId = "test/worker"
-        }, new AgentRunOptions { Controller = ParentThread });
+        });
 
-        Assert.Equal(AgentInputDisposition.Started, Assert.IsType<AgentInputResult.Control>(result).Disposition);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        while (!harness.CallsOn("child").Any())
-            await Task.Delay(20, timeout.Token);
         Assert.Equal("definition-model", Assert.Single(harness.CallsOn("child")).Model);
     }
 
@@ -144,7 +141,7 @@ public sealed class SubAgentRunTimeResolutionTests
         internal string LocalId => Assert.IsType<SubAgentOperationResult>(Result!.ToolResult).Child!;
 
         internal async Task<ThreadKey> ChildThreadAsync() =>
-            (await new SubAgentChildRegistry(store).ProjectAsync(ParentThread)).AvailableChildren
+            (await new SubAgentChildRegistry(store).ProjectAsync(ParentThread)).Children
                 .Single().Value.ChildThread;
         internal object? ContinueResult { get; private set; }
 

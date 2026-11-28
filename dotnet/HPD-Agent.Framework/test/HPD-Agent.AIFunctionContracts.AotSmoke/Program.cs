@@ -85,9 +85,7 @@ var forkJson = JsonSerializer.Serialize(new ThreadForkResult
     Source = new ThreadKey("s", "source"),
     Target = new ThreadKey("s", "target"),
     SourceBoundary = new ThreadJournalCursor(2),
-    SubAgentPolicy = SubAgentForkPolicy.Detach,
-    Status = ThreadForkOperationStatus.Committed,
-    Children = []
+    Status = ThreadForkOperationStatus.Committed
 }, HPDJsonContext.Default.ThreadForkResult);
 if (!operationJson.Contains("reviewer-1", StringComparison.Ordinal) ||
     !forkJson.Contains("fork-1", StringComparison.Ordinal))

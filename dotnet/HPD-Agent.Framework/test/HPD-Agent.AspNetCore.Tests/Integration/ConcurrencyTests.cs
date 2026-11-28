@@ -112,7 +112,7 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
         var session = await createResponse.Content.ReadFromJsonAsync<SessionDto>();
 
         // Create second thread
-        await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{session!.Id}/threads",
+        await _client.PostAsJsonAsync($"/sessions/{session!.Id}/threads",
             new CreateThreadRequest("thread2", "Thread 2", null, null));
 
         var request1 = CreateInputJson("Test 1");
@@ -184,7 +184,7 @@ public class ConcurrencyTests : IClassFixture<TestWebApplicationFactory>
 
         // Act - Create 10 threads concurrently
         var tasks = Enumerable.Range(0, 10).Select(i =>
-            _client.PostAsJsonAsync($"/agents/test-agent/sessions/{session!.Id}/threads",
+            _client.PostAsJsonAsync($"/sessions/{session!.Id}/threads",
                 new CreateThreadRequest($"thread-{i}", $"Thread {i}", null, null))
         ).ToArray();
 

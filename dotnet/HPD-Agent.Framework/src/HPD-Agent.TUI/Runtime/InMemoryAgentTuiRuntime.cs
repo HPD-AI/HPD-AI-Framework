@@ -33,11 +33,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var target = requested ?? new DirectAgentTuiExecutionTarget(_defaultScope);
         var scope = target.Scope;
         var store = _agent.Runtime.SessionStore;
-        if (target is ControlledSubAgentTuiExecutionTarget &&
-            (store is null ||
-             await store.LoadSessionAsync(scope.SessionId, cancellationToken).ConfigureAwait(false) is null ||
-             await store.GetThreadAsync(new ThreadKey(scope.SessionId, scope.ThreadId), cancellationToken).ConfigureAwait(false) is null))
-            throw new InvalidOperationException("The controlled subagent target is not durable.");
         if (store is not null &&
             await store.LoadSessionAsync(scope.SessionId, cancellationToken).ConfigureAwait(false) is not null &&
             await store.GetThreadAsync(new ThreadKey(scope.SessionId, scope.ThreadId), cancellationToken).ConfigureAwait(false) is not null)
@@ -313,20 +308,17 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     }
 
     public async Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         string? threadId = null,
         string? name = null,
         CancellationToken cancellationToken = default)
         => await CreateThreadAsync(
-                agentId,
                 sessionId,
                 new AgentTuiCreateThreadRequest(threadId, name),
                 cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         AgentTuiCreateThreadRequest request,
         CancellationToken cancellationToken = default)
@@ -369,7 +361,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 new ThreadForkOptions
                 {
                     Metadata = ToObjectDictionary(request.Metadata),
-                    SubAgents = request.SubAgents,
                     OperationId = request.OperationId
                 },
                 cancellationToken)
@@ -389,9 +380,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             result.OperationId,
             ToThreadInfo(thread, sessionId),
             result.SourceBoundary.SequenceNumber,
-            result.SubAgentPolicy,
-            result.Status,
-            result.Children);
+            result.Status);
     }
 
     public async Task<AgentTuiThreadInfo> UpdateThreadAsync(
@@ -461,22 +450,17 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             .ProjectAsync(new ThreadKey(sessionId, threadId), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         var results = new List<AgentTuiSubAgentInfo>();
-        foreach (var entry in registry.Entries.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
+        foreach (var child in registry.Children.Values.OrderBy(static value => value.LocalId.Value, StringComparer.Ordinal))
         {
-            var child = (entry as SubAgentAvailableChild)?.Child;
             // The listed model is the child's current definition, falling back to the runtime's client.
-            var chat = child is null
-                ? null
-                : (await _agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
-                    ?.Config.Clients.Chat ?? _agent.Config?.Clients.Chat;
-            var descriptor = child?.ChildThread is { } route
-                ? await store.GetThreadAsync(route, cancellationToken).ConfigureAwait(false)
-                : null;
+            var chat = (await _agent.Definitions.GetAsync(child.ChildAgentId, cancellationToken).ConfigureAwait(false))
+                ?.Config.Clients.Chat ?? _agent.Config?.Clients.Chat;
+            var descriptor = await store.GetThreadAsync(child.ChildThread, cancellationToken).ConfigureAwait(false);
             results.Add(new AgentTuiSubAgentInfo(
-                entry.LocalId.Value, entry.RoleName, entry.Availability, child?.ChildAgentId,
-                child?.ChildThread.SessionId, child?.ChildThread.ThreadId,
-                child is null ? null : (await SubAgentActivityReader.ReadAsync(store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status, descriptor?.MessageCount ?? 0,
-                (entry as SubAgentChildTombstone)?.Reason,
+                child.LocalId.Value, child.RoleName, child.ChildAgentId,
+                child.ChildThread.SessionId, child.ChildThread.ThreadId,
+                (await SubAgentActivityReader.ReadAsync(store, child.ChildThread, cancellationToken).ConfigureAwait(false)).Status,
+                descriptor?.MessageCount ?? 0,
                 chat?.Provider?.Key,
                 chat?.ModelName));
         }
@@ -804,39 +788,6 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(input);
         var scope = target.Scope;
-        if (target is ControlledSubAgentTuiExecutionTarget controlled)
-        {
-            var controllerThread = new ThreadKey(controlled.ControllerScope.SessionId, controlled.ControllerScope.ThreadId);
-            var childThread = new ThreadKey(controlled.ChildScope.SessionId, controlled.ChildScope.ThreadId);
-            var subAgents = await _agent.SessionStore.GetSubAgentsAsync(controllerThread, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("subagent_controller_route_mismatch");
-            // The target names the child by the controller's local id; the run names it by its thread.
-            if (subAgents.FirstOrDefault(entry => entry.LocalId == controlled.LocalId) is not SubAgentAvailableChild { Child: var child })
-                throw new InvalidOperationException("subagent_unknown");
-            if (!string.Equals(child.ChildAgentId, controlled.ChildScope.AgentId, StringComparison.Ordinal) || child.ChildThread != childThread)
-                throw new InvalidOperationException("subagent_route_mismatch");
-
-            // The runtime checks that the controller is the child's parent or holds a grant for it.
-            var result = await _agent.RunAsync(
-                input with
-                {
-                    AgentId = controlled.ChildScope.AgentId,
-                    SessionId = childThread.SessionId,
-                    ThreadId = childThread.ThreadId
-                },
-                new AgentRunOptions { Controller = controllerThread },
-                cancellationToken).ConfigureAwait(false);
-            var submission = result as AgentInputResult.Control
-                ?? throw new InvalidOperationException($"Controlled subagent input returned '{result.GetType().Name}'.");
-            return new AgentTuiSubmitResult(
-                submission.Disposition,
-                submission.ThreadExecutionId,
-                submission.ThreadExecutionId is { } id
-                    ? new AgentTuiThreadExecution(
-                        id, scope.AgentId, scope.SessionId, scope.ThreadId, "active", DateTimeOffset.UtcNow)
-                    : null);
-        }
-
         var registration = AgentInputDispatcher.GetBuiltInRegistration(input.GetType());
         if (registration.RoutingClass == AgentInputRoutingClass.ActiveControl)
         {

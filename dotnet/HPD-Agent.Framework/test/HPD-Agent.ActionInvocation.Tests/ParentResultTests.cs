@@ -6,15 +6,15 @@ namespace HPD.Agent.ActionInvocation.Tests;
 public sealed class ParentResultTests
 {
     private static readonly ThreadKey Child = new("session", "child");
-    private static readonly ThreadKey Controller = new("session", "continuing-controller");
+    private static readonly ThreadKey Parent = new("session", "original-creator");
 
     [Fact]
-    public async Task SubmissionUsesExecutionControllerAndIsIdempotent()
+    public async Task SubmissionGoesToTheParentRecordedOnTheThreadAndIsIdempotent()
     {
         var store = await CreateAsync();
         var first = await SubAgentResults.SubmitAsync(store, Child, "run", "call", "verified report", default);
         var retry = await SubAgentResults.SubmitAsync(store, Child, "run", "call", "verified report", default);
-        Assert.Equal(Controller, first.Controller);
+        Assert.Equal(Parent, first.Parent);
         Assert.Equal(first.Report, retry.Report);
         Assert.Single((await store.CollectThreadEventsAsync(Child))!.OfType<SubAgentResultSubmittedEvent>());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -60,8 +60,9 @@ public sealed class ParentResultTests
         var state = SubAgentActivityReader.Project((await store.CollectThreadEventsAsync(Child))!, "next");
         Assert.Equal("running", state.Status);
         Assert.Null(state.Report);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SubAgentResults.SubmitAsync(store, Child, "next", "call", "no controller", default));
+        // Any run of the child thread reports to its parent; the new run submits its own report.
+        var next = await SubAgentResults.SubmitAsync(store, Child, "next", "call", "next report", default);
+        Assert.Equal(Parent, next.Parent);
     }
 
     [Theory]
@@ -94,21 +95,23 @@ public sealed class ParentResultTests
                 })).BuildAsync();
         await agent.CreateSessionAsync("session");
         var store = agent.Runtime.SessionStore!;
-        var key = new ThreadKey("session", "main");
+        // A thread with a parent: the Parent tool is offered on any run of it.
+        var key = new ThreadKey("session", "child");
         await store.AppendThreadEventsAsync(key,
-            [new ThreadExecutionStartedEvent("execution", agent.AgentId, DateTimeOffset.UtcNow),
-             new SubAgentExecutionControllerEvent("execution", Controller) { ThreadExecutionId = "execution" }]);
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
+                ThreadVisibility.Hidden, "session", "main", "worker") { SessionId = "session", ThreadId = "child" },
+             new ThreadExecutionStartedEvent("execution", agent.AgentId, DateTimeOffset.UtcNow)]);
         var input = new UserMessagesInputEvent
         {
-            AgentId = agent.AgentId, SessionId = "session", ThreadId = "main", ThreadExecutionId = "execution",
+            AgentId = agent.AgentId, SessionId = "session", ThreadId = "child", ThreadExecutionId = "execution",
             Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Finish your work")]
         };
-        var reservation = new CoordinatorWorkReservation(agent.AgentId, "session", "main", "execution");
+        var reservation = new CoordinatorWorkReservation(agent.AgentId, "session", "child", "execution");
         reservation.BindPromotion(static _ => ValueTask.CompletedTask, static (_, _, _) => ValueTask.CompletedTask);
         await agent.RunAsync(agent.AuthorizeCoordinatorAssignedWork(input, reservation));
         Assert.Equal(0, sideEffects);
         Assert.Equal("verified result", await SubAgentResults.ReadReportAsync(store, key, "execution", default));
-        var history = await store.ProjectThreadAsync("session", "main", ThreadProjectionPurpose.ThreadHistory);
+        var history = await store.ProjectThreadAsync("session", "child", ThreadProjectionPurpose.ThreadHistory);
         if (mixedBatch)
             Assert.Contains(history!.Messages.SelectMany(m => m.Contents), content =>
                 content is Microsoft.Extensions.AI.FunctionResultContent result && result.CallId == "rejected-touch");
@@ -134,8 +137,7 @@ public sealed class ParentResultTests
         [
             new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
                 ThreadVisibility.Hidden, "session", "original-creator", "worker"),
-            new ThreadExecutionStartedEvent("run", "worker", DateTimeOffset.UtcNow),
-            new SubAgentExecutionControllerEvent("run", Controller) { ThreadExecutionId = "run" }
+            new ThreadExecutionStartedEvent("run", "worker", DateTimeOffset.UtcNow)
         ]);
         return store;
     }

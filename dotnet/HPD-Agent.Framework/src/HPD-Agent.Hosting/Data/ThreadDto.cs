@@ -67,13 +67,11 @@ public record ThreadGraphDto(
 public sealed record SubAgentDto(
     string LocalId,
     string Role,
-    SubAgentChildAvailability Availability,
-    string? AgentId,
-    string? SessionId,
-    string? ThreadId,
+    string AgentId,
+    string SessionId,
+    string ThreadId,
     string? Status,
     int MessageCount,
-    string? Reason,
     string? ProviderKey,
     string? ModelName);
 

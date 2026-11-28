@@ -12,6 +12,9 @@ public interface IAgentStore
 
     Task<StoredAgent?> LoadAsync(string agentId, CancellationToken ct = default);
     Task SaveAsync(StoredAgent agent, CancellationToken ct = default);
+    /// <summary>Atomically saves <paramref name="agent"/> only when the store has no definition with its id.</summary>
+    /// <returns><see langword="true"/> when created; <see langword="false"/> when the id is taken.</returns>
+    Task<bool> CreateAsync(StoredAgent agent, CancellationToken ct = default);
     /// <summary>
     /// Atomically saves <paramref name="agent"/> only when the stored definition still matches
     /// <paramref name="expected"/>.

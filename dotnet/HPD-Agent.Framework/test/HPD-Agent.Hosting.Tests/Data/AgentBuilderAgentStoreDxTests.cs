@@ -343,6 +343,12 @@ public class AgentBuilderAgentStoreDxTests
             await _inner.SaveAsync(agent, ct);
         }
 
+        public async Task<bool> CreateAsync(StoredAgent agent, CancellationToken ct = default)
+        {
+            SaveCount++;
+            return await _inner.CreateAsync(agent, ct);
+        }
+
         public Task<bool> SaveIfUnchangedAsync(
             StoredAgent agent,
             StoredAgent expected,

@@ -50,16 +50,10 @@ public sealed record ThreadForkOperationRecord
     public required ThreadJournalCursor SourceBoundary { get; init; }
     /// <summary>Gets the immutable hash of the complete fork request.</summary>
     public required string RequestFingerprint { get; init; }
-    /// <summary>Gets the effective direct-child policy.</summary>
-    public required SubAgentForkPolicy SubAgentPolicy { get; init; }
     /// <summary>Gets the current durable operation phase.</summary>
     public required ThreadForkOperationStatus Status { get; init; }
     /// <summary>Gets the conditional-write revision.</summary>
     public required long Revision { get; init; }
-    /// <summary>Gets all child routes prepared before parent visibility.</summary>
-    public required IReadOnlyList<ThreadKey> PreparedChildren { get; init; }
-    /// <summary>Gets the authoritative deterministic direct-child outcomes.</summary>
-    public required IReadOnlyList<SubAgentForkChildOutcome> ChildOutcomes { get; init; }
     /// <summary>Gets the immutable target seed hash once planning is complete.</summary>
     public string? TargetSeedFingerprint { get; init; }
     /// <summary>Gets a bounded terminal or reconciliation error.</summary>
@@ -145,13 +139,7 @@ internal sealed class JournalThreadForkOperationStore(ISessionStore store, Threa
     {
         null => next == ThreadForkOperationStatus.Prepared,
         ThreadForkOperationStatus.Prepared =>
-            next is ThreadForkOperationStatus.ChildrenPreparing or ThreadForkOperationStatus.Aborted,
-        ThreadForkOperationStatus.ChildrenPreparing =>
-            next is ThreadForkOperationStatus.ChildrenPreparing or ThreadForkOperationStatus.ParentPreparing or
-                ThreadForkOperationStatus.Aborted,
-        ThreadForkOperationStatus.ParentPreparing =>
-            next is ThreadForkOperationStatus.ReadyToCommit or ThreadForkOperationStatus.Committed or
-                ThreadForkOperationStatus.Aborted,
+            next is ThreadForkOperationStatus.ReadyToCommit or ThreadForkOperationStatus.Aborted,
         ThreadForkOperationStatus.ReadyToCommit =>
             next is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.Aborted,
         ThreadForkOperationStatus.Committed => next == ThreadForkOperationStatus.ReconciliationRequired,

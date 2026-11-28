@@ -19,6 +19,21 @@ public static class AgentBuilderAgentStoreExtensions
     }
 
     /// <summary>
+    /// Sets the limits every definition the runtime builds or writes is validated against: the builder's
+    /// own definition, code-declared and stored definitions, and <see cref="AgentDefinitions.CreateAsync"/>
+    /// and <see cref="AgentDefinitions.UpdateAsync"/>.
+    /// </summary>
+    public static AgentBuilder WithDefinitionValidationLimits(
+        this AgentBuilder builder,
+        Validation.AgentConfigValidationLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(limits);
+        builder.RuntimeOptions.DefinitionValidationLimits = limits;
+        return builder;
+    }
+
+    /// <summary>
     /// Configures the agent store used to resolve <see cref="StoredAgent"/> definitions at runtime.
     /// Required when using sub-agents via <c>StoredAgentId</c>.
     /// </summary>

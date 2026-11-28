@@ -131,7 +131,8 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
         }
         if (config is null) return null;
         HPDAgentHost? host = services.GetService<HPDAgentHost>();
-        return AgentConfigValidator.Validate(config, host?.Options.ValidationLimits).Count == 0 ? config : null;
+        var errors = host is null ? AgentConfigValidator.Validate(config) : host.Agent.Definitions.Validate(config);
+        return errors.Count == 0 ? config : null;
     }
 
     private static bool TargetMatches(ApplicationTarget target, StudioProducerInvocation invocation) =>

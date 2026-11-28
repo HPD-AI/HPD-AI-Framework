@@ -72,6 +72,29 @@ public sealed class HpdBaseAgentStore : IAgentStore
     }
 
     /// <inheritdoc />
+    public async Task<bool> CreateAsync(
+        StoredAgent agent,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentException.ThrowIfNullOrWhiteSpace(agent.Id);
+
+        HpdBaseAgentDefinition definition = ToDefinition(agent);
+        BaseResult<BaseUpsertResult<HpdBaseAgentDefinition>> saved =
+            await _session.Collection(HpdBaseAgentDefinition.Collection).UpsertAsync(
+                RecordId.Create(RecordKey(agent.Id)),
+                definition,
+                definition,
+                RecordUpsertExistenceCondition.CreateOnly,
+                cancellationToken: ct).ConfigureAwait(false);
+        if (saved is BaseFailure<BaseUpsertResult<HpdBaseAgentDefinition>> failure &&
+            failure.Status == OperationStatus.Conflict)
+            return false;
+        saved.RequireValue();
+        return true;
+    }
+
+    /// <inheritdoc />
     public async Task<bool> SaveIfUnchangedAsync(
         StoredAgent agent,
         StoredAgent expected,

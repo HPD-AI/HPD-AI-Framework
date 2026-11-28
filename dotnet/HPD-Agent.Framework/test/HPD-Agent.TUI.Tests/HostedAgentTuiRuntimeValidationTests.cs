@@ -212,7 +212,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         handler.Requests.Should().Equal(
             "GET sessions/session",
             "GET sessions/session/threads/main",
-            "POST agents/agent/sessions/session/threads");
+            "POST sessions/session/threads");
         handler.CreateThreadBody.Should().Be("{\"threadId\":\"main\"}");
     }
 
@@ -547,7 +547,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
 
-            if (request.Method == HttpMethod.Post && path == "agents/agent/sessions/session/threads")
+            if (request.Method == HttpMethod.Post && path == "sessions/session/threads")
             {
                 CreateThreadBody = await request.Content!.ReadAsStringAsync(cancellationToken);
                 return new HttpResponseMessage(HttpStatusCode.Created);

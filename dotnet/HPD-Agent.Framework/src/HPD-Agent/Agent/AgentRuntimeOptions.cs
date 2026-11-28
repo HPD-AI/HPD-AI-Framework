@@ -33,6 +33,9 @@ internal sealed class AgentRuntimeOptions
 
     public IAgentStore? AgentStore { get; set; }
 
+    /// <summary>Limits every definition the runtime builds or writes is validated against.</summary>
+    public Validation.AgentConfigValidationLimits? DefinitionValidationLimits { get; set; }
+
     public AgentStoreOptions? AgentStoreOptions { get; set; }
 
     public SessionStoreOptions? SessionStoreOptions { get; set; }

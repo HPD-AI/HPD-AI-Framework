@@ -97,6 +97,24 @@ public class JsonAgentStore : IAgentStore
         }
     }
 
+    public async Task<bool> CreateAsync(StoredAgent agent, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using FileStream storeLock = await AcquireStoreLockAsync(ct).ConfigureAwait(false);
+            if (File.Exists(GetAgentFilePath(agent.Id)))
+                return false;
+            await SaveCoreAsync(agent, ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<bool> SaveIfUnchangedAsync(
         StoredAgent agent, StoredAgent expected, CancellationToken ct = default)
     {

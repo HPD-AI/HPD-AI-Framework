@@ -37,6 +37,13 @@ public class TestWebApplicationFactory : IDisposable
 
     private readonly HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions? _transport;
 
+    internal TestWebApplicationFactory(Action<AgentBuilder> configureAgent)
+    {
+        _configureAgent = configureAgent ?? throw new ArgumentNullException(nameof(configureAgent));
+    }
+
+    private readonly Action<AgentBuilder>? _configureAgent;
+
     /// <summary>
     /// Gets the shared FakeChatClient used by all agents in tests.
     /// Use this to queue responses before making requests.
@@ -89,9 +96,13 @@ public class TestWebApplicationFactory : IDisposable
                 services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
                     "test-agent",
                     TestAgentDefinitions.Create("test-agent"),
-                    agent => agent
-                        .WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}"))
-                        .WithCircuitBreaker(5),
+                    agent =>
+                    {
+                        agent
+                            .WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}"))
+                            .WithCircuitBreaker(5);
+                        _configureAgent?.Invoke(agent);
+                    },
                     _transport);
                 _configureServices?.Invoke(services);
             })

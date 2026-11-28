@@ -1214,12 +1214,6 @@ HPD.Agent.TUI.Runtime.AgentTuiAgentInfo.Name.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiAgentInfo.Name.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiAgentInfo.UpdatedAt.get -> System.DateTimeOffset
 HPD.Agent.TUI.Runtime.AgentTuiAgentInfo.UpdatedAt.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary.AgentTuiClientSelectionSummary(string? ProviderKey, string? ModelName) -> void
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary.ModelName.get -> string?
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary.ModelName.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary.ProviderKey.get -> string?
-HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary.ProviderKey.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiCreateAgentRequest
 HPD.Agent.TUI.Runtime.AgentTuiCreateAgentRequest.AgentId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiCreateAgentRequest.AgentId.init -> void
@@ -1258,7 +1252,7 @@ HPD.Agent.TUI.Runtime.AgentTuiEventDeliveryMode.Historical = 0 -> HPD.Agent.TUI.
 HPD.Agent.TUI.Runtime.AgentTuiEventDeliveryMode.Live = 2 -> HPD.Agent.TUI.Runtime.AgentTuiEventDeliveryMode
 HPD.Agent.TUI.Runtime.AgentTuiExecutionTarget
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest
-HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.AgentTuiForkThreadRequest(string? FromMessageId, string? NewThreadId = null, string? Name = null, string? Description = null, System.Collections.Generic.IReadOnlyList<string!>? Tags = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? Metadata = null, HPD.Agent.SubAgentForkOptions? SubAgents = null, string? OperationId = null) -> void
+HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.AgentTuiForkThreadRequest(string? FromMessageId, string? NewThreadId = null, string? Name = null, string? Description = null, System.Collections.Generic.IReadOnlyList<string!>? Tags = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? Metadata = null, string? OperationId = null) -> void
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.Description.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.Description.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.FromMessageId.get -> string?
@@ -1271,8 +1265,6 @@ HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.NewThreadId.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.NewThreadId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.OperationId.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.OperationId.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.SubAgents.get -> HPD.Agent.SubAgentForkOptions?
-HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.SubAgents.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>?
 HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest.Tags.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiOperation
@@ -1348,11 +1340,9 @@ HPD.Agent.TUI.Runtime.AgentTuiSessionUpdate.AgentTuiSessionUpdate(System.Collect
 HPD.Agent.TUI.Runtime.AgentTuiSessionUpdate.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
 HPD.Agent.TUI.Runtime.AgentTuiSessionUpdate.Metadata.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.AgentId.get -> string?
+HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.AgentId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.AgentId.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.AgentTuiSubAgentInfo(string! LocalId, string! Role, HPD.Agent.SubAgentChildAvailability Availability, string? AgentId, string? SessionId, string? ThreadId, string? Status, int MessageCount, string? Reason, string? ProviderKey = null, string? ModelName = null) -> void
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Availability.get -> HPD.Agent.SubAgentChildAvailability
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Availability.init -> void
+HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.AgentTuiSubAgentInfo(string! LocalId, string! Role, string! AgentId, string! SessionId, string! ThreadId, string? Status, int MessageCount, string? ProviderKey = null, string? ModelName = null) -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.LocalId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.LocalId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.MessageCount.get -> int
@@ -1361,15 +1351,13 @@ HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ModelName.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ModelName.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ProviderKey.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ProviderKey.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Reason.get -> string?
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Reason.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Role.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Role.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.SessionId.get -> string?
+HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.SessionId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.SessionId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Status.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.Status.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ThreadId.get -> string?
+HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ThreadId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo.ThreadId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiSubmitResult
 HPD.Agent.TUI.Runtime.AgentTuiSubmitResult.ActiveExecution.get -> HPD.Agent.TUI.Runtime.AgentTuiThreadExecution?
@@ -1443,19 +1431,13 @@ HPD.Agent.TUI.Runtime.AgentTuiThreadForkGroupMember.Name.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkGroupMember.ThreadId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkGroupMember.ThreadId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.AgentTuiThreadForkInfo(string! OperationId, HPD.Agent.TUI.Runtime.AgentTuiThreadInfo! Target, long SourceGeneration, long SourceSequence, HPD.Agent.SubAgentForkPolicy SubAgentPolicy, HPD.Agent.ThreadForkOperationStatus Status, System.Collections.Generic.IReadOnlyList<HPD.Agent.SubAgentForkChildOutcome!>! Children) -> void
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Children.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.SubAgentForkChildOutcome!>!
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Children.init -> void
+HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.AgentTuiThreadForkInfo(string! OperationId, HPD.Agent.TUI.Runtime.AgentTuiThreadInfo! Target, long SourceSequence, HPD.Agent.ThreadForkOperationStatus Status) -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.OperationId.get -> string!
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.OperationId.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SourceGeneration.get -> long
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SourceGeneration.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SourceSequence.get -> long
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SourceSequence.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Status.get -> HPD.Agent.ThreadForkOperationStatus
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Status.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SubAgentPolicy.get -> HPD.Agent.SubAgentForkPolicy
-HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.SubAgentPolicy.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Target.get -> HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!
 HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo.Target.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadGraph
@@ -1467,15 +1449,13 @@ HPD.Agent.TUI.Runtime.AgentTuiThreadGraph.RuntimeChildren.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadGraph.Threads.get -> System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
 HPD.Agent.TUI.Runtime.AgentTuiThreadGraph.Threads.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo
-HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.AgentTuiThreadInfo(string! Id, string! SessionId, string! DefaultAgentId, string! Name, string? Description, System.DateTimeOffset CreatedAt, System.DateTimeOffset LastActivity, int MessageCount = 0, string? ForkedFrom = null, string? ForkedAtMessageId = null, int? ForkedAtMessageIndex = null, int TotalForks = 0, System.Collections.Generic.IReadOnlyList<string!>? Tags = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Ancestors = null, HPD.Agent.ThreadKind Kind = HPD.Agent.ThreadKind.MainAgent, HPD.Agent.ThreadVisibility Visibility = HPD.Agent.ThreadVisibility.Visible, string? ParentSessionId = null, string? ParentThreadId = null, string? SubAgentName = null, string? InvocationId = null, string? SubAgentSourceKind = null, string? ParentToolCallId = null, string? ContextPolicy = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? Metadata = null) -> void
+HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.AgentTuiThreadInfo(string! Id, string! SessionId, string! Name, string? Description, System.DateTimeOffset CreatedAt, System.DateTimeOffset LastActivity, int MessageCount = 0, string? ForkedFrom = null, string? ForkedAtMessageId = null, int? ForkedAtMessageIndex = null, int TotalForks = 0, System.Collections.Generic.IReadOnlyList<string!>? Tags = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Ancestors = null, HPD.Agent.ThreadKind Kind = HPD.Agent.ThreadKind.MainAgent, HPD.Agent.ThreadVisibility Visibility = HPD.Agent.ThreadVisibility.Visible, string? ParentSessionId = null, string? ParentThreadId = null, string? SubAgentName = null, string? InvocationId = null, string? SubAgentSourceKind = null, string? ParentToolCallId = null, string? ContextPolicy = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? Metadata = null) -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Ancestors.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Ancestors.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.ContextPolicy.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.ContextPolicy.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.CreatedAt.get -> System.DateTimeOffset
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.CreatedAt.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.DefaultAgentId.get -> string!
-HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.DefaultAgentId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Description.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Description.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.ForkedAtMessageId.get -> string?
@@ -1517,13 +1497,11 @@ HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.TotalForks.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Visibility.get -> HPD.Agent.ThreadVisibility
 HPD.Agent.TUI.Runtime.AgentTuiThreadInfo.Visibility.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild
-HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.AgentTuiThreadRuntimeChild(string! ThreadId, string! SessionId, string! DefaultAgentId, string! ParentSessionId, string! ParentThreadId, string! Name, HPD.Agent.ThreadKind Kind, HPD.Agent.ThreadVisibility Visibility, string? SubAgentName, string? InvocationId, string? SubAgentSourceKind, string? ParentToolCallId, string? ContextPolicy, string? Status, int MessageCount, System.DateTimeOffset CreatedAt, System.DateTimeOffset LastActivity) -> void
+HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.AgentTuiThreadRuntimeChild(string! ThreadId, string! SessionId, string! ParentSessionId, string! ParentThreadId, string! Name, HPD.Agent.ThreadKind Kind, HPD.Agent.ThreadVisibility Visibility, string? SubAgentName, string? InvocationId, string? SubAgentSourceKind, string? ParentToolCallId, string? ContextPolicy, string? Status, int MessageCount, System.DateTimeOffset CreatedAt, System.DateTimeOffset LastActivity) -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.ContextPolicy.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.ContextPolicy.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.CreatedAt.get -> System.DateTimeOffset
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.CreatedAt.init -> void
-HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.DefaultAgentId.get -> string!
-HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.DefaultAgentId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.InvocationId.get -> string?
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.InvocationId.init -> void
 HPD.Agent.TUI.Runtime.AgentTuiThreadRuntimeChild.Kind.get -> HPD.Agent.ThreadKind
@@ -1574,16 +1552,6 @@ HPD.Agent.TUI.Runtime.AgentTuiUpdateAgentRequest
 HPD.Agent.TUI.Runtime.AgentTuiUpdateAgentRequest.AgentTuiUpdateAgentRequest(HPD.Agent.AgentConfig! Config) -> void
 HPD.Agent.TUI.Runtime.AgentTuiUpdateAgentRequest.Config.get -> HPD.Agent.AgentConfig!
 HPD.Agent.TUI.Runtime.AgentTuiUpdateAgentRequest.Config.init -> void
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ChildScope.get -> HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope!
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ChildScope.init -> void
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ClientSelection.get -> HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary?
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ClientSelection.init -> void
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ControlledSubAgentTuiExecutionTarget(HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope! ChildScope, HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope! ControllerScope, HPD.Agent.SubAgentLocalId LocalId, HPD.Agent.TUI.Runtime.AgentTuiClientSelectionSummary? ClientSelection = null) -> void
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ControllerScope.get -> HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope!
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.ControllerScope.init -> void
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.LocalId.get -> HPD.Agent.SubAgentLocalId
-HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.LocalId.init -> void
 HPD.Agent.TUI.Runtime.DirectAgentTuiExecutionTarget
 HPD.Agent.TUI.Runtime.DirectAgentTuiExecutionTarget.DirectAgentTuiExecutionTarget(HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope! scope) -> void
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime
@@ -1592,8 +1560,8 @@ HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CancelExecutionAsync(HPD.Agent.TUI.R
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CanSwitchAgents.get -> bool
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateAgentAsync(HPD.Agent.TUI.Runtime.AgentTuiCreateAgentRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiAgentInfo!>!
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateSessionAsync(string? sessionId = null, string? title = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiSessionInfo!>!
-HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateThreadAsync(string! agentId, string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
-HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateThreadAsync(string! agentId, string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateThreadAsync(string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.CreateThreadAsync(string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.DeleteAgentAsync(string! agentId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.DeleteSessionAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 HPD.Agent.TUI.Runtime.HostedAgentTuiRuntime.DeleteThreadAsync(string! sessionId, string! threadId, bool recursive = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -1653,8 +1621,8 @@ HPD.Agent.TUI.Runtime.IAgentTuiSessionRuntime.SearchSessionsAsync(HPD.Agent.TUI.
 HPD.Agent.TUI.Runtime.IAgentTuiSessionRuntime.UpdateSessionAsync(string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiSessionUpdate! update, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiSessionInfo!>!
 HPD.Agent.TUI.Runtime.IAgentTuiSessionThreadRuntime
 HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime
-HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.CreateThreadAsync(string! agentId, string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
-HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.CreateThreadAsync(string! agentId, string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.CreateThreadAsync(string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.CreateThreadAsync(string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
 HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.DeleteThreadAsync(string! sessionId, string! threadId, bool recursive = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.ForkThreadAsync(string! agentId, string! sessionId, string! sourceThreadId, HPD.Agent.TUI.Runtime.AgentTuiForkThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadForkInfo!>!
 HPD.Agent.TUI.Runtime.IAgentTuiThreadRuntime.GetThreadAsync(string! sessionId, string! threadId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo?>!
@@ -1677,8 +1645,8 @@ HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CancelExecutionAsync(HPD.Agent.TUI
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CanSwitchAgents.get -> bool
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateAgentAsync(HPD.Agent.TUI.Runtime.AgentTuiCreateAgentRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiAgentInfo!>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateSessionAsync(string? sessionId = null, string? title = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiSessionInfo!>!
-HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateThreadAsync(string! agentId, string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
-HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateThreadAsync(string! agentId, string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateThreadAsync(string! sessionId, HPD.Agent.TUI.Runtime.AgentTuiCreateThreadRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
+HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.CreateThreadAsync(string! sessionId, string? threadId = null, string? name = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo!>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.DeleteAgentAsync(string! agentId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.DeleteSessionAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.DeleteThreadAsync(string! sessionId, string! threadId, bool recursive = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -1691,7 +1659,7 @@ HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.GetSessionAsync(string! sessionId,
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.GetThreadAsync(string! sessionId, string! threadId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadInfo?>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.GetThreadGraphAsync(string! sessionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadGraph!>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.GetThreadStateAsync(HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope! scope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<HPD.Agent.TUI.Runtime.AgentTuiThreadState!>!
-HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.InMemoryAgentTuiRuntime(HPD.Agent.Agent! agent, HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope? defaultScope = null, HPD.Agent.IAgentRuntimeResolver? runtimeResolver = null) -> void
+HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.InMemoryAgentTuiRuntime(HPD.Agent.Agent! agent, HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope? defaultScope = null) -> void
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.ListAgentsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Runtime.AgentTuiAgentInfo!>!>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.ListSessionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Runtime.AgentTuiSessionInfo!>!>!
 HPD.Agent.TUI.Runtime.InMemoryAgentTuiRuntime.ListSubAgentsAsync(string! sessionId, string! threadId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<HPD.Agent.TUI.Runtime.AgentTuiSubAgentInfo!>!>!
@@ -1712,7 +1680,6 @@ override HPD.Agent.TUI.Observability.AgentTuiPerformanceEvent.Kind.get -> HPD.Ev
 override HPD.Agent.TUI.Observability.AgentTuiPerformanceEvent.Kind.init -> void
 override HPD.Agent.TUI.Observability.MarkdownProjectionMeasured.FormatSummary() -> string!
 override HPD.Agent.TUI.Observability.TranscriptViewRendered.FormatSummary() -> string!
-override HPD.Agent.TUI.Runtime.ControlledSubAgentTuiExecutionTarget.Scope.get -> HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope!
 override HPD.Agent.TUI.Runtime.DirectAgentTuiExecutionTarget.Scope.get -> HPD.Agent.TUI.Runtime.AgentTuiRuntimeScope!
 static HPD.Agent.TUI.AgentTuiModelCapabilities.None.get -> HPD.Agent.TUI.AgentTuiModelCapabilities!
 static HPD.Agent.TUI.Composition.AgentTuiDialogResult<T>.Back() -> HPD.Agent.TUI.Composition.AgentTuiDialogResult<T>

@@ -65,7 +65,7 @@ public sealed class EndpointModuleMappingTests
             .Should().Be($"/hpd/api/sessions/{session!.Id}");
 
         using var createThread = await client.PostAsJsonAsync(
-            $"/hpd/api/agents/test-agent/sessions/{session.Id}/threads",
+            $"/hpd/api/sessions/{session.Id}/threads",
             new CreateThreadRequest("custom-thread", "Custom", null, null));
         createThread.StatusCode.Should().Be(HttpStatusCode.Created);
         createThread.Headers.Location!.ToString()

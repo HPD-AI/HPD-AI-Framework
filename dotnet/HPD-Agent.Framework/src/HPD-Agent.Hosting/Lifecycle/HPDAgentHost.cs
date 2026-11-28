@@ -81,7 +81,4 @@ public sealed record HPDAgentHostTransportOptions
 {
     /// <summary>Whether <c>DELETE …/threads/{id}?recursive=true</c> may delete a subtree.</summary>
     public bool AllowRecursiveThreadDelete { get; init; }
-
-    /// <summary>Limits applied to definitions created or updated over HTTP.</summary>
-    public HPD.Agent.Validation.AgentConfigValidationLimits? ValidationLimits { get; init; }
 }

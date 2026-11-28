@@ -23,7 +23,6 @@ public interface IAgentThreadService
         CancellationToken cancellationToken = default);
 
     Task<AgentServiceResult<ThreadDto>> CreateThreadAsync(
-        string agentId,
         string sessionId,
         CreateThreadRequest request,
         CancellationToken cancellationToken = default);

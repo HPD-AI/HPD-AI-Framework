@@ -26,6 +26,14 @@ public class InMemoryAgentStore : IAgentStore
         return Task.CompletedTask;
     }
 
+    public Task<bool> CreateAsync(StoredAgent agent, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentException.ThrowIfNullOrWhiteSpace(agent.Id);
+        ct.ThrowIfCancellationRequested();
+        lock (_gate) return Task.FromResult(_agents.TryAdd(agent.Id, agent));
+    }
+
     public Task<bool> SaveIfUnchangedAsync(
         StoredAgent agent, StoredAgent expected, CancellationToken ct = default)
     {

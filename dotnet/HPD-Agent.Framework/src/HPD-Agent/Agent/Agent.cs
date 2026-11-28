@@ -2583,11 +2583,9 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         var signal = new AgentRunStartSignal();
-        var completion = options?.Controller is { } controller
-            ? RunControlledAsync(input, controller, signal, cancellationToken)
-            : RunCoreAsync(
-                input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
-                cancellationToken);
+        var completion = RunCoreAsync(
+            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+            cancellationToken);
         _ = completion.ContinueWith(
             static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
             signal,
@@ -2597,52 +2595,25 @@ public sealed partial class Agent : IAsyncDisposable
         return new AgentRun(signal.Task, completion);
     }
 
-    /// <summary>
-    /// Admits input to a subagent's child thread on behalf of <paramref name="controller"/>. The
-    /// controller's registry names the child; the parent link or a controller grant authorizes it.
-    /// </summary>
-    private async Task<AgentInputResult> RunControlledAsync(
-        AgentInputEvent input,
-        ThreadKey controller,
-        AgentRunStartSignal signal,
-        CancellationToken cancellationToken)
-    {
-        ValidateThreadKey(controller);
-        if (string.IsNullOrWhiteSpace(input.AgentId) ||
-            string.IsNullOrWhiteSpace(input.SessionId) ||
-            string.IsNullOrWhiteSpace(input.ThreadId))
-            throw new ArgumentException(
-                "Controlled input requires the subagent's agent id and its child thread's session and thread ids.",
-                nameof(input));
-        var catalog = RuntimeCatalog
-            ?? throw new InvalidOperationException("Controlled subagent input requires the agent's runtime catalog.");
-        var store = SessionStore;
-        var child = new ThreadKey(input.SessionId!, input.ThreadId!);
-        var registry = await new SubAgentChildRegistry(store)
-            .ProjectAsync(controller, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var localId = registry.AvailableChildren
-            .Where(entry => entry.Value.ChildThread == child)
-            .Select(static entry => (SubAgentLocalId?)entry.Key)
-            .FirstOrDefault()
-            ?? throw new InvalidOperationException("subagent_unknown");
-        var submission = await SubAgentRuntime.SubmitControlledInputAsync(
-            store,
-            catalog.Resolver,
-            controller,
-            localId,
-            input.AgentId!,
-            child,
-            input with { AgentId = null },
-            cancellationToken).ConfigureAwait(false);
-        if (submission.Disposition == AgentInputDisposition.Started && submission.ThreadExecutionId is { } executionId)
-            signal.Started(executionId, DateTimeOffset.UtcNow);
-        return new AgentInputResult.Control(submission.Disposition, submission.ThreadExecutionId);
-    }
-
     private async Task<AgentInputResult> RunCoreAsync(
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
+        // Control input targets the thread's running execution; whichever agent runs it handles it,
+        // so the agent the input names does not matter.
+        if (AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
+            input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread &&
+            Runtime.SessionStore is { } controlStore)
+        {
+            var running = await ThreadExecutionControllerRegistry.For(controlStore)
+                .FindActiveAsync(new ThreadKey(controlSession, controlThread), cancellationToken).ConfigureAwait(false);
+            if (running is { IsActive: true, Agent: { } owner })
+            {
+                input = input with { AgentId = null };
+                if (!ReferenceEquals(owner, this))
+                    return await owner.RunCoreAsync(input, cancellationToken).ConfigureAwait(false);
+            }
+        }
         // An input addressed to another agent runs on that agent's instance, in the same stores,
         // under the same execution owner per thread.
         if (input.AgentId is { Length: > 0 } targetId &&
@@ -3035,7 +3006,7 @@ public sealed partial class Agent : IAsyncDisposable
     private async ValueTask<AgentRespondResult> CompleteRequestResponseAsync(
         IAgentResponseEvent response,
         HPD.Events.Event responseEvent,
-        CancellationToken cancellationToken, ThreadKey? respondingController = null)
+        CancellationToken cancellationToken)
     {
         var coordinator = GetActiveEventCoordinator();
         var pending = coordinator.GetPendingRequests().FirstOrDefault(p =>
@@ -3052,8 +3023,6 @@ public sealed partial class Agent : IAsyncDisposable
                 SessionId = source.SessionId, ThreadId = source.ThreadId, ThreadExecutionId = source.ThreadExecutionId
             };
         }
-        if (pending?.Request is ParentQuestionRequestEvent parentQuestion && parentQuestion.Controller != respondingController)
-            return new AgentRespondResult(AgentRespondStatus.TargetMismatch, response.RequestId, "This request requires its execution controller.");
         if (pending?.Request is PermissionRequestEvent permissionRequest && responseEvent is PermissionResponseEvent permissionResponse)
         {
             try { HPD.Agent.Permissions.PermissionValidation.ValidateResponse(permissionRequest, permissionResponse); }
@@ -7711,15 +7680,12 @@ public sealed partial class Agent : IAsyncDisposable
         }
 
         var forkOperationId = forkOptions.OperationId ?? Guid.NewGuid().ToString("N");
-        var effectiveSubAgentOptions = forkOptions.SubAgents ?? RequireConfig().DefaultSubAgentForkOptions;
         var requestFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
             sourceKey.SessionId,
             sourceKey.ThreadId,
             newThread.SessionId,
             newThread.Id,
             sourceForkBoundary.SequenceNumber,
-            effectiveSubAgentOptions.Policy,
-            effectiveSubAgentOptions.DescendantPolicy,
             CanonicalizeForkCompaction(forkOptions.Compaction),
             CanonicalizeForkMetadata(forkOptions.Metadata)))));
         var forkOperationStore = new JournalThreadForkOperationStore(store, sourceKey);
@@ -7734,11 +7700,8 @@ public sealed partial class Agent : IAsyncDisposable
                 Target = new ThreadKey(newThread.SessionId, newThread.Id),
                 SourceBoundary = sourceForkBoundary,
                 RequestFingerprint = requestFingerprint,
-                SubAgentPolicy = effectiveSubAgentOptions.Policy,
                 Status = ThreadForkOperationStatus.Prepared,
-                Revision = 1,
-                PreparedChildren = [],
-                ChildOutcomes = []
+                Revision = 1
             };
             await forkOperationStore.WriteThreadForkOperationAsync(
                 forkOperation,
@@ -7762,7 +7725,7 @@ public sealed partial class Agent : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             return existing ?? throw new InvalidOperationException("thread_fork_committed_target_missing");
         }
-        else if ((forkOperation.Status is ThreadForkOperationStatus.ParentPreparing or ThreadForkOperationStatus.ReadyToCommit) &&
+        else if (forkOperation.Status == ThreadForkOperationStatus.ReadyToCommit &&
                  await store.GetThreadEventHeadAsync(forkOperation.Target, cancellationToken).ConfigureAwait(false) is not null)
         {
             await ValidateForkTargetOwnershipAsync(
@@ -7898,112 +7861,9 @@ public sealed partial class Agent : IAsyncDisposable
         }
 
         var targetKey = new ThreadKey(newThread.SessionId, newThread.Id);
-        IReadOnlyList<AgentEvent> registryEvents;
-        try
-        {
-            if (forkOperation.Status == ThreadForkOperationStatus.Prepared)
-            {
-                forkOperation = forkOperation with
-                {
-                    Status = ThreadForkOperationStatus.ChildrenPreparing,
-                    Revision = forkOperation.Revision + 1
-                };
-                await forkOperationStore.WriteThreadForkOperationAsync(
-                    forkOperation,
-                    new ThreadForkOperationWriteCondition(forkOperation.Revision - 1),
-                    cancellationToken).ConfigureAwait(false);
-            }
-            registryEvents = await PlanSubAgentRegistryForForkAsync(
-                store,
-                new ThreadKey(sourceThread.SessionId, sourceThread.Id),
-                targetKey,
-                sourceForkBoundary,
-                forkOperationId,
-                requestFingerprint,
-                forkOptions.SubAgents ?? RequireConfig().DefaultSubAgentForkOptions,
-                forkOperationStore,
-                cancellationToken).ConfigureAwait(false);
-            forkOperation = await forkOperationStore.GetThreadForkOperationAsync(
-                forkOperationId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("thread_fork_operation_missing");
-            if (forkOperation.Status == ThreadForkOperationStatus.Aborted)
-                throw new InvalidOperationException($"thread_fork_operation_aborted:{forkOperation.Error}");
-            if (forkOperation.Status is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.ReconciliationRequired)
-            {
-                await ValidateForkTargetOwnershipAsync(
-                    store, forkOperation.Target, forkOperation, cancellationToken).ConfigureAwait(false);
-                return await store.ProjectThreadAsync(
-                    forkOperation.Target.SessionId,
-                    forkOperation.Target.ThreadId,
-                    ThreadProjectionPurpose.ForkConstruction,
-                    cancellationToken).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("thread_fork_committed_target_missing");
-            }
-        }
-        catch (Exception exception)
-        {
-            await AbortForkOperationAsync(forkOperationStore, forkOperation, exception).ConfigureAwait(false);
-            throw;
-        }
         List<AgentEvent> plannedTargetEvents;
         try
         {
-        var projectedEntries = registryEvents.OfType<SubAgentRegistrySeedEvent>()
-            .SelectMany(static evt => evt.Entries)
-            .ToArray();
-        var preparedChildren = forkOperation.PreparedChildren.Concat(projectedEntries
-            .OfType<SubAgentAvailableChild>()
-            .Select(static entry => entry.Child.ChildThread))
-            .Distinct()
-            .ToArray();
-        var sourceRegistryForOutcomes = await new SubAgentChildRegistry(store)
-            .ProjectAsync(sourceKey, sourceForkBoundary, cancellationToken).ConfigureAwait(false);
-        var outcomes = new List<SubAgentForkChildOutcome>();
-        foreach (var entry in projectedEntries)
-        {
-            var projectedChild = (entry as SubAgentAvailableChild)?.Child;
-            string? childSeed = null;
-            ThreadJournalCursor? childBoundary = null;
-            if (effectiveSubAgentOptions.Policy == SubAgentForkPolicy.ForkDirectChildren &&
-                projectedChild is { } executable)
-            {
-                var admittedChild = forkOperation.ChildOutcomes.FirstOrDefault(outcome =>
-                    outcome.OwningParent == sourceKey &&
-                    outcome.Target == executable.ChildThread &&
-                    string.Equals(outcome.LocalId, executable.LocalId.Value, StringComparison.Ordinal))
-                    ?? throw new InvalidOperationException("thread_fork_prepared_child_missing");
-                childSeed = admittedChild.TargetSeedFingerprint
-                    ?? throw new InvalidOperationException("thread_fork_prepared_child_seed_missing");
-                childBoundary = admittedChild.SourceBoundary
-                    ?? throw new InvalidOperationException("thread_fork_prepared_child_boundary_missing");
-            }
-            outcomes.Add(new SubAgentForkChildOutcome(
-                entry.LocalId.Value,
-                effectiveSubAgentOptions.Policy,
-                sourceRegistryForOutcomes.Entries.GetValueOrDefault(entry.LocalId) is SubAgentAvailableChild sourceAvailable
-                    ? sourceAvailable.Child.ChildThread
-                    : null,
-                projectedChild?.ChildThread,
-                entry.Availability,
-                childSeed,
-                childBoundary,
-                sourceKey,
-                targetKey));
-        }
-        foreach (var admittedOutcome in forkOperation.ChildOutcomes.Where(outcome =>
-                     sourceRegistryForOutcomes.Entries.Values.Any(entry =>
-                         outcome.OwningParent == sourceKey &&
-                         string.Equals(entry.LocalId.Value, outcome.LocalId, StringComparison.Ordinal))))
-        {
-            var plannedOutcome = outcomes.FirstOrDefault(outcome =>
-                outcome.OwningParent == admittedOutcome.OwningParent &&
-                string.Equals(outcome.LocalId, admittedOutcome.LocalId, StringComparison.Ordinal));
-            if (plannedOutcome is null || plannedOutcome != admittedOutcome)
-                throw new InvalidOperationException("thread_fork_child_seed_changed");
-        }
-        outcomes.InsertRange(0, forkOperation.ChildOutcomes.Where(admitted =>
-            outcomes.All(planned => planned.OwningParent != admitted.OwningParent ||
-                !string.Equals(planned.LocalId, admitted.LocalId, StringComparison.Ordinal))));
         newThread.Preparation = new ThreadPreparationDescriptor(
             forkOperationId, sourceKey, requestFingerprint);
         if (targetJournalEvents is not null)
@@ -8037,32 +7897,17 @@ public sealed partial class Agent : IAsyncDisposable
         }
         plannedTargetEvents.AddRange(HPD.Agent.Planning.PlanJournalSnapshots.Create(newThread)
             .Where(seed => plannedTargetEvents.All(existing => existing.EventId != seed.EventId)));
-        plannedTargetEvents.AddRange(registryEvents);
         var targetSeedFingerprint = ComputeTargetSeedFingerprint(store.EventCodec, plannedTargetEvents);
         if (forkOperation.TargetSeedFingerprint is { } admittedTargetSeed &&
             !string.Equals(admittedTargetSeed, targetSeedFingerprint, StringComparison.Ordinal))
             throw new InvalidOperationException("thread_fork_target_seed_changed");
-        if (forkOperation.Status == ThreadForkOperationStatus.ChildrenPreparing)
-        {
-            forkOperation = forkOperation with
-            {
-                Status = ThreadForkOperationStatus.ParentPreparing,
-                Revision = forkOperation.Revision + 1,
-                PreparedChildren = preparedChildren,
-                ChildOutcomes = outcomes.ToArray(),
-                TargetSeedFingerprint = targetSeedFingerprint
-            };
-            await forkOperationStore.WriteThreadForkOperationAsync(
-                forkOperation,
-                new ThreadForkOperationWriteCondition(forkOperation.Revision - 1),
-                cancellationToken).ConfigureAwait(false);
-        }
-        if (forkOperation.Status == ThreadForkOperationStatus.ParentPreparing)
+        if (forkOperation.Status == ThreadForkOperationStatus.Prepared)
         {
             forkOperation = forkOperation with
             {
                 Status = ThreadForkOperationStatus.ReadyToCommit,
-                Revision = forkOperation.Revision + 1
+                Revision = forkOperation.Revision + 1,
+                TargetSeedFingerprint = targetSeedFingerprint
             };
             await forkOperationStore.WriteThreadForkOperationAsync(
                 forkOperation,
@@ -8211,9 +8056,7 @@ public sealed partial class Agent : IAsyncDisposable
             Source = operation.Source,
             Target = operation.Target,
             SourceBoundary = operation.SourceBoundary,
-            SubAgentPolicy = operation.SubAgentPolicy,
-            Status = operation.Status,
-            Children = operation.ChildOutcomes
+            Status = operation.Status
         };
     }
 
@@ -8412,12 +8255,10 @@ public sealed partial class Agent : IAsyncDisposable
         };
     }
 
+    // Events that describe the thread itself are rebuilt for a fork; everything else, including the
+    // subagents its history created, is copied as data.
     private static bool IsThreadStructuralEvent(AgentEvent evt) =>
         evt is ThreadCreatedEvent or ThreadUpdatedEvent or ThreadMiddlewareStateCommittedEvent or
-            SubAgentChildRegisteredEvent or SubAgentChildDetachedEvent or SubAgentChildRemappedEvent or
-            SubAgentChildUnavailableEvent or SubAgentRegistrySeedEvent or
-            SubAgentControllerGrantedEvent or SubAgentCreationReservedEvent or SubAgentCreationAdvancedEvent or
-            SubAgentChildControllerAuthorityEvent or
             ThreadForkOperationChangedEvent;
 
     private static string CanonicalizeForkCompaction(ThreadForkCompaction compaction) => compaction switch
@@ -8591,342 +8432,6 @@ public sealed partial class Agent : IAsyncDisposable
                 conflict.Message == "thread_fork_operation_conflict" && attempt < 15) { }
         }
         throw new InvalidOperationException("thread_fork_abort_conflict", exception);
-    }
-
-    private static async ValueTask<IReadOnlyList<AgentEvent>> PlanSubAgentRegistryForForkAsync(
-        ISessionStore store,
-        ThreadKey source,
-        ThreadKey target,
-        ThreadJournalCursor sourceBoundary,
-        string forkOperationId,
-        string requestFingerprint,
-        SubAgentForkOptions options,
-        IThreadForkOperationStore operationStore,
-        CancellationToken cancellationToken)
-    {
-        var sourceRegistry = await new SubAgentChildRegistry(store)
-            .ProjectAsync(source, sourceBoundary, cancellationToken).ConfigureAwait(false);
-        if (sourceRegistry.Entries.Count == 0) return Array.Empty<AgentEvent>();
-        var entries = new List<SubAgentRegistryEntry>();
-        var grants = new List<AgentEvent>();
-        foreach (var sourceEntry in sourceRegistry.Entries.Values.OrderBy(static entry => entry.LocalId.Value, StringComparer.Ordinal))
-        {
-            if (sourceEntry is SubAgentChildTombstone existingTombstone)
-            {
-                entries.Add(existingTombstone with { });
-                continue;
-            }
-            var child = ((SubAgentAvailableChild)sourceEntry).Child;
-            SubAgentRegistryEntry projectedEntry;
-            SubAgentChildReference? projectedChild = null;
-            if (options.Policy == SubAgentForkPolicy.Detach)
-            {
-                projectedEntry = new SubAgentChildTombstone
-                {
-                    LocalId = child.LocalId,
-                    RoleName = child.RoleName,
-                    Availability = SubAgentChildAvailability.Detached,
-                    Reason = "This subagent was not carried into the current conversation branch. Start a new role action to continue independently.",
-                    CreatedAt = child.CreatedAt
-                };
-            }
-            else
-            {
-                projectedChild = options.Policy switch
-                {
-                    SubAgentForkPolicy.Share => child,
-                    SubAgentForkPolicy.ForkDirectChildren => await ForkDirectRuntimeChildAsync(
-                        store, child, target, source, forkOperationId, requestFingerprint, options, operationStore, cancellationToken).ConfigureAwait(false),
-                    _ => throw new ArgumentOutOfRangeException(nameof(options))
-                };
-                projectedEntry = new SubAgentAvailableChild { Child = projectedChild };
-            }
-            entries.Add(projectedEntry);
-            var rootOperation = await operationStore.GetThreadForkOperationAsync(forkOperationId, cancellationToken)
-                .ConfigureAwait(false) ?? throw new InvalidOperationException("thread_fork_operation_missing");
-            if (source != rootOperation.Source && options.Policy is not SubAgentForkPolicy.ForkDirectChildren)
-            {
-                await EnsureForkChildOutcomeAsync(
-                    operationStore,
-                    forkOperationId,
-                    new SubAgentForkChildOutcome(
-                        projectedEntry.LocalId.Value,
-                        options.Policy,
-                        child.ChildThread,
-                        projectedChild?.ChildThread,
-                        projectedEntry.Availability,
-                        OwningParent: source,
-                        Controller: target),
-                    cancellationToken).ConfigureAwait(false);
-            }
-            if (options.Policy == SubAgentForkPolicy.Share && projectedChild is { } shared)
-            {
-                await SubAgentControllerAuthority.GrantAsync(
-                    store,
-                    shared.ChildThread,
-                    target,
-                    shared.LocalId,
-                    forkOperationId,
-                    rootOperation.Source,
-                    cancellationToken).ConfigureAwait(false);
-                grants.Add(new SubAgentControllerGrantedEvent(shared.LocalId, shared.ChildThread)
-                {
-                    SessionId = target.SessionId,
-                    ThreadId = target.ThreadId
-                });
-            }
-        }
-        var seed = new SubAgentRegistrySeedEvent(
-            entries,
-            [],
-            grants.OfType<SubAgentControllerGrantedEvent>().Select(static grant => grant.LocalId).ToArray())
-        {
-            SessionId = target.SessionId,
-            ThreadId = target.ThreadId
-        };
-        return [seed, .. grants];
-    }
-
-    private static async ValueTask<SubAgentChildReference> ForkDirectRuntimeChildAsync(
-        ISessionStore store,
-        SubAgentChildReference source,
-        ThreadKey targetParent,
-        ThreadKey sourceParent,
-        string forkOperationId,
-        string requestFingerprint,
-        SubAgentForkOptions options,
-        IThreadForkOperationStore operationStore,
-        CancellationToken cancellationToken)
-    {
-        var sourceKey = source.ChildThread;
-        var descriptor = await store.GetThreadAsync(sourceKey, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("subagent_fork_boundary_unavailable");
-        var operationSuffix = forkOperationId[..Math.Min(12, forkOperationId.Length)];
-        var parentDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{targetParent.SessionId}\u001f{targetParent.ThreadId}")))[..16].ToLowerInvariant();
-        var targetSessionId = source.CreationContext == SubAgentCreationContext.Isolated
-            ? $"fork/{operationSuffix}/isolated/{parentDigest}/{source.LocalId.Value}"
-            : targetParent.SessionId;
-        var targetKey = new ThreadKey(
-            targetSessionId,
-            $"{targetParent.ThreadId}/subagent/{source.LocalId.Value}/{forkOperationId[..Math.Min(12, forkOperationId.Length)]}");
-        var targetAlreadyExists = await store.GetThreadEventHeadAsync(targetKey, cancellationToken)
-            .ConfigureAwait(false) is not null;
-        var admittedOperation = await operationStore.GetThreadForkOperationAsync(forkOperationId, cancellationToken)
-            .ConfigureAwait(false) ?? throw new InvalidOperationException("thread_fork_operation_missing");
-        var admittedOutcome = admittedOperation.ChildOutcomes.FirstOrDefault(outcome =>
-            outcome.OwningParent == sourceParent &&
-            string.Equals(outcome.LocalId, source.LocalId.Value, StringComparison.Ordinal));
-        var childMetadata = descriptor.Metadata.Count == 0
-            ? new Dictionary<string, object>(StringComparer.Ordinal)
-            : new Dictionary<string, object>(descriptor.Metadata, StringComparer.Ordinal);
-        childMetadata["forkOperationId"] = forkOperationId;
-        childMetadata["forkSourceSessionId"] = admittedOperation.Source.SessionId;
-        childMetadata["forkSourceThreadId"] = admittedOperation.Source.ThreadId;
-        childMetadata["forkRequestFingerprint"] = requestFingerprint;
-        var created = new ThreadCreatedEvent(
-            descriptor.Name,
-            descriptor.Description,
-            descriptor.Tags.ToList(),
-            childMetadata,
-            DateTime.UtcNow,
-            ThreadKind.SubAgent,
-            ThreadVisibility.Hidden,
-            targetParent.SessionId,
-            targetParent.ThreadId,
-            source.RoleName,
-            InvocationId: source.CreationInvocationId,
-            ParentToolCallId: source.ParentToolCallId,
-            ContextPolicy: source.CreationContext.ToString(),
-            ForkedFrom: sourceKey.ThreadId)
-        {
-            SessionId = targetKey.SessionId,
-            ThreadId = targetKey.ThreadId,
-            Preparation = new ThreadPreparationDescriptor(
-                forkOperationId,
-                admittedOperation.Source,
-                childMetadata["forkRequestFingerprint"].ToString()!)
-        };
-        var sourceEvents = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(
-            sourceKey,
-            new ThreadEventReadRequest(
-                ThreadJournalCursor.Start,
-                admittedOutcome?.SourceBoundary?.SequenceNumber),
-            cancellationToken).ConfigureAwait(false))
-        {
-            sourceEvents.AddRange(batch.Events);
-        }
-        var active = new HashSet<string>(StringComparer.Ordinal);
-        long? latestCompletedBoundary = null;
-        foreach (var evt in sourceEvents)
-        {
-            if (evt is ThreadExecutionStartedEvent started)
-                active.Add(started.ThreadExecutionId);
-            else if (evt is ThreadExecutionFinishedEvent finished)
-            {
-                active.Remove(finished.ThreadExecutionId);
-                latestCompletedBoundary = evt.ThreadSequenceNumber;
-            }
-        }
-        long? through = admittedOutcome?.SourceBoundary?.SequenceNumber;
-        if (admittedOutcome is null && active.Count > 0)
-            through = latestCompletedBoundary
-                ?? throw new InvalidOperationException("subagent_fork_boundary_unavailable");
-        var staged = new List<AgentEvent> { created };
-        staged.AddRange(sourceEvents
-            .Where(evt => through is null || evt.ThreadSequenceNumber <= through.Value)
-            .Where(static evt => !IsThreadStructuralEvent(evt))
-            .Select(evt => CloneEventForThread(evt, targetKey.SessionId, targetKey.ThreadId)));
-        var childBoundary = new ThreadJournalCursor(through ?? sourceEvents.LastOrDefault()?.ThreadSequenceNumber ?? 0);
-        if (admittedOutcome?.SourceBoundary is { } admittedBoundary && admittedBoundary != childBoundary)
-            throw new InvalidOperationException("thread_fork_child_boundary_changed");
-        var descendantEvents = await PlanSubAgentRegistryForForkAsync(
-            store,
-            sourceKey,
-            targetKey,
-            childBoundary,
-            forkOperationId,
-            requestFingerprint,
-            new SubAgentForkOptions
-            {
-                Policy = options.DescendantPolicy,
-                DescendantPolicy = SubAgentForkPolicy.Detach
-            },
-            operationStore,
-            cancellationToken).ConfigureAwait(false);
-        staged.AddRange(descendantEvents);
-        var childSeedFingerprint = ComputeTargetSeedFingerprint(store.EventCodec, staged);
-        if (admittedOutcome?.TargetSeedFingerprint is { } admittedSeed &&
-            !string.Equals(admittedSeed, childSeedFingerprint, StringComparison.Ordinal))
-            throw new InvalidOperationException("thread_fork_child_seed_changed");
-        staged[0] = created with
-        {
-            Preparation = created.Preparation! with
-            {
-                TargetSeedFingerprint = childSeedFingerprint,
-                SourceBoundary = childBoundary
-            }
-        };
-        var childOutcome = new SubAgentForkChildOutcome(
-            source.LocalId.Value,
-            SubAgentForkPolicy.ForkDirectChildren,
-            sourceKey,
-            targetKey,
-            SubAgentChildAvailability.Available,
-            childSeedFingerprint,
-            childBoundary,
-            sourceParent,
-            targetParent);
-        await EnsureForkChildOutcomeAsync(
-            operationStore, forkOperationId, childOutcome, cancellationToken).ConfigureAwait(false);
-        if (targetAlreadyExists)
-        {
-            await ValidateForkChildTargetAsync(
-                store, targetKey, forkOperationId, childBoundary, childSeedFingerprint, CancellationToken.None)
-                .ConfigureAwait(false);
-            return source with { ChildThread = targetKey };
-        }
-        if (source.CreationContext == SubAgentCreationContext.Isolated)
-        {
-            var isolatedSession = new Session(targetSessionId)
-            {
-                Preparation = new SessionPreparationDescriptor(
-                    forkOperationId,
-                    admittedOperation.Source,
-                    childMetadata["forkRequestFingerprint"].ToString()!,
-                    childSeedFingerprint)
-            };
-            isolatedSession.Metadata["forkOperationId"] = forkOperationId;
-            isolatedSession.Metadata["forkSourceSessionId"] = admittedOperation.Source.SessionId;
-            isolatedSession.Metadata["forkSourceThreadId"] = admittedOperation.Source.ThreadId;
-            isolatedSession.Metadata["forkTargetSeedFingerprint"] = childSeedFingerprint;
-            var preparation = await store.TryPrepareSessionAsync(isolatedSession, cancellationToken).ConfigureAwait(false);
-            if (preparation == SessionPreparationResult.Conflict)
-                throw new InvalidOperationException("session_fork_target_collision");
-        }
-        try
-        {
-            await store.AppendThreadEventsAsync(
-                targetKey,
-                staged,
-                new ThreadAppendCondition(ThreadJournalCursor.Start),
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            await ValidateForkChildTargetAsync(
-                store, targetKey, forkOperationId, childBoundary, childSeedFingerprint, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        return source with { ChildThread = targetKey };
-    }
-
-    private static async ValueTask EnsureForkChildOutcomeAsync(
-        IThreadForkOperationStore operationStore,
-        string forkOperationId,
-        SubAgentForkChildOutcome childOutcome,
-        CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; attempt < 16; attempt++)
-        {
-            var operation = await operationStore.GetThreadForkOperationAsync(forkOperationId, cancellationToken)
-                .ConfigureAwait(false) ?? throw new InvalidOperationException("thread_fork_operation_missing");
-            var admitted = operation.ChildOutcomes.FirstOrDefault(outcome =>
-                outcome.OwningParent == childOutcome.OwningParent &&
-                string.Equals(outcome.LocalId, childOutcome.LocalId, StringComparison.Ordinal));
-            if (admitted is not null)
-            {
-                if (admitted != childOutcome)
-                    throw new InvalidOperationException("thread_fork_child_seed_changed");
-                return;
-            }
-            var advanced = operation with
-            {
-                Revision = operation.Revision + 1,
-                PreparedChildren = childOutcome.Target is { } target && !operation.PreparedChildren.Contains(target)
-                    ? operation.PreparedChildren.Append(target).ToArray()
-                    : operation.PreparedChildren,
-                ChildOutcomes = operation.ChildOutcomes.Append(childOutcome).ToArray()
-            };
-            try
-            {
-                await operationStore.WriteThreadForkOperationAsync(
-                    advanced,
-                    new ThreadForkOperationWriteCondition(operation.Revision),
-                    cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            catch (InvalidOperationException conflict) when (
-                conflict.Message == "thread_fork_operation_conflict" && attempt < 15) { }
-        }
-        throw new InvalidOperationException("thread_fork_operation_conflict");
-    }
-
-    private static async ValueTask ValidateForkChildTargetAsync(
-        ISessionStore store,
-        ThreadKey target,
-        string forkOperationId,
-        ThreadJournalCursor sourceBoundary,
-        string targetSeedFingerprint,
-        CancellationToken cancellationToken)
-    {
-        var existingEvents = new List<AgentEvent>();
-        await foreach (var batch in store.ReadThreadEventsAsync(
-                           target,
-                           new ThreadEventReadRequest(ThreadJournalCursor.Start),
-                           cancellationToken).ConfigureAwait(false))
-            existingEvents.AddRange(batch.Events);
-        var existingCreated = existingEvents.OfType<ThreadCreatedEvent>().FirstOrDefault();
-        if (existingCreated?.Preparation is not { } preparation ||
-            !string.Equals(preparation.OperationId, forkOperationId, StringComparison.Ordinal) ||
-            preparation.SourceBoundary != sourceBoundary ||
-            !string.Equals(preparation.TargetSeedFingerprint, targetSeedFingerprint, StringComparison.Ordinal) ||
-            !string.Equals(
-                ComputeTargetSeedFingerprint(store.EventCodec, existingEvents),
-                targetSeedFingerprint,
-                StringComparison.Ordinal))
-            throw new InvalidOperationException("thread_fork_target_collision");
     }
 
     private static int ExpandForkCopyThroughIndex(IReadOnlyList<ChatMessage> messages, int requestedIndex)

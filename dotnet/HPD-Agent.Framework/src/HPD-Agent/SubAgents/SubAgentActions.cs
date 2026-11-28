@@ -613,9 +613,7 @@ public sealed record SubAgentOperationResult : SubAgentActionResult
 public sealed record SubAgentListItem(
     string Child,
     string Role,
-    SubAgentChildAvailability Availability,
     DateTimeOffset CreatedAt,
-    string? Reason,
     SubAgentActivity? Activity);
 
 /// <summary>Structured result returned by the <c>list</c> action.</summary>

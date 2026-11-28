@@ -32,7 +32,6 @@ public sealed class AgentStudioLifecycleCommandTests
           "includeReasoningInModelHistory": false,
           "coalesceDeltas": false,
           "clients": { "transport": 0 },
-          "defaultSubAgentForkOptions": { "policy": 0, "descendantPolicy": 0 },
           "collapsing": {
             "enabled": true,
             "collapseClientTools": false,
@@ -752,7 +751,7 @@ public sealed class AgentStudioLifecycleCommandTests
                 : AgentServiceResult<ThreadDto>.NotFound);
 
         public Task<AgentServiceResult<ThreadDto>> CreateThreadAsync(
-            string agentId, string sessionId, CreateThreadRequest request,
+            string sessionId, CreateThreadRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

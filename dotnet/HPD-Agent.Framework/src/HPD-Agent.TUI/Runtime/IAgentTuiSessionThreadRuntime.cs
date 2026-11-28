@@ -45,14 +45,12 @@ public interface IAgentTuiThreadRuntime
         CancellationToken cancellationToken = default);
 
     Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         string? threadId = null,
         string? name = null,
         CancellationToken cancellationToken = default);
 
     Task<AgentTuiThreadInfo> CreateThreadAsync(
-        string agentId,
         string sessionId,
         AgentTuiCreateThreadRequest request,
         CancellationToken cancellationToken = default);
@@ -119,27 +117,22 @@ public sealed record AgentTuiForkThreadRequest(
     string? Description = null,
     IReadOnlyList<string>? Tags = null,
     IReadOnlyDictionary<string, object?>? Metadata = null,
-    SubAgentForkOptions? SubAgents = null,
     string? OperationId = null);
 
 public sealed record AgentTuiThreadForkInfo(
     string OperationId,
     AgentTuiThreadInfo Target,
     long SourceSequence,
-    SubAgentForkPolicy SubAgentPolicy,
-    ThreadForkOperationStatus Status,
-    IReadOnlyList<SubAgentForkChildOutcome> Children);
+    ThreadForkOperationStatus Status);
 
 public sealed record AgentTuiSubAgentInfo(
     string LocalId,
     string Role,
-    SubAgentChildAvailability Availability,
-    string? AgentId,
-    string? SessionId,
-    string? ThreadId,
+    string AgentId,
+    string SessionId,
+    string ThreadId,
     string? Status,
     int MessageCount,
-    string? Reason,
     string? ProviderKey = null,
     string? ModelName = null);
 

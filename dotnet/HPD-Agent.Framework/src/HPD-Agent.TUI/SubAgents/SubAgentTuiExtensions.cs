@@ -79,18 +79,9 @@ public static class SubAgentTuiExtensions
             }
 
             var child = selected.Value.Child!;
-            if (child.Availability != SubAgentChildAvailability.Available ||
-                child.AgentId is null || child.SessionId is null || child.ThreadId is null)
-            {
-                AddNotice(context, child.Reason ?? "This subagent is unavailable.", TranscriptSeverity.Warning);
-                return null;
-            }
+            // A subagent's thread is an ordinary thread: the TUI opens it with the child's agent.
             await context.SwitchTargetAsync(
-                new ControlledSubAgentTuiExecutionTarget(
-                    new AgentTuiRuntimeScope(child.AgentId, child.SessionId, child.ThreadId),
-                    context.Scope,
-                    new SubAgentLocalId(child.LocalId),
-                    new AgentTuiClientSelectionSummary(child.ProviderKey, child.ModelName)),
+                new DirectAgentTuiExecutionTarget(new AgentTuiRuntimeScope(child.AgentId, child.SessionId, child.ThreadId)),
                 cancellationToken).ConfigureAwait(false);
             return null;
         }, CancellationToken.None).ConfigureAwait(false);
@@ -104,7 +95,7 @@ public static class SubAgentTuiExtensions
         var child = choice.Child!;
         var task = $"{child.LocalId} · {child.Role}";
         var messages = child.MessageCount == 1 ? "1 message" : $"{child.MessageCount} messages";
-        return $"{task}  {child.Availability}  {child.Status ?? "idle"}  {messages}";
+        return $"{task}  {child.Status ?? "idle"}  {messages}";
     }
 
     private static void AddNotice(

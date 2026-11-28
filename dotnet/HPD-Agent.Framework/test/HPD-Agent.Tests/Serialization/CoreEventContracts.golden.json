@@ -1,8 +1,8 @@
 {
   "Version": "1.0",
-  "Digest": "ec1278a1fa1a83d5732689c46136ece24b88df2609be25cddf5c48e2e172e3b2",
-  "BehaviorDigest": "a8f47ebc846d8b09f9e42e42af0468a21ed674cd4d332a02e8e6861abfb755d2",
-  "EventCount": 144,
+  "Digest": "c88929fc289196988b52e018a4836079a12479f0601ec20cbe44a52ecb5e8192",
+  "BehaviorDigest": "93a2504d4f7c6b7755506412e751dcb5ed3c020b68bd49261ee5fa13d7c29c70",
+  "EventCount": 138,
   "Events": [
     {
       "Discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
@@ -510,7 +510,7 @@
     },
     {
       "Discriminator": "PARENT_QUESTION_REQUEST",
-      "ContractDigest": "065c957ba481f83ba06b9fc17c250bac88a888f23fdbebb33efb77183c97a44e",
+      "ContractDigest": "5d9775a48cffc5adcf1c2cc53a2cc433d31f83ca08cbb09e01ea62af2c6bad4c",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -726,20 +726,6 @@
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "SUBAGENT_CHILD_CONTROLLER_AUTHORITY",
-      "ContractDigest": "89c75accabe006546cee956f862d426206535e8f3670358fb51f0a4d2ac74792",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "SUBAGENT_CHILD_DETACHED",
-      "ContractDigest": "be24b426e5573f8e64917656c01627d17458c04dbeb063ecfdbc5813ff779d03",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
       "Discriminator": "SUBAGENT_CHILD_REGISTERED",
       "ContractDigest": "7847501e87e0b31dd700c3388f1bd42114c86df72865eed0a959cb5fd27c04f6",
       "Durability": "Durable",
@@ -747,29 +733,8 @@
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "SUBAGENT_CHILD_REMAPPED",
-      "ContractDigest": "499e6d95d98218129983a2267c37b5c9c168673cde83db7ca99fd73bf891ea2f",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "SUBAGENT_CHILD_UNAVAILABLE",
-      "ContractDigest": "557b68e1d98dcac4acc147acd93cf95ce594a83601c817164682b657c5eaa8b7",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
       "Discriminator": "SUBAGENT_CONTEXT_RECEIVED",
       "ContractDigest": "b737cedbaa474dd8688947b28ecf7bc5bf896b6fe72f11a0272162e94d48645e",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "SUBAGENT_CONTROLLER_GRANTED",
-      "ContractDigest": "499e6d95d98218129983a2267c37b5c9c168673cde83db7ca99fd73bf891ea2f",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -784,13 +749,6 @@
     {
       "Discriminator": "SUBAGENT_CREATION_RESERVED",
       "ContractDigest": "3069d6af5e92cb60f8adad8416b94dd7fa11a13b1665b901c4b372c67576ae85",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
-      "Discriminator": "SUBAGENT_EXECUTION_CONTROLLER",
-      "ContractDigest": "17789585a7a6e3ffc495dadb857ee221100485595105df3ba699d0227fc57c13",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -824,6 +782,13 @@
       "ModuleId": "hpd.agent.core"
     },
     {
+      "Discriminator": "SUBAGENT_PARENT_OPERATION",
+      "ContractDigest": "be763b5bc00d3f966551c2ed93419124526e6e408f86fd53f742d313ab9db358",
+      "Durability": "Durable",
+      "RequiresDurable": true,
+      "ModuleId": "hpd.agent.core"
+    },
+    {
       "Discriminator": "SUBAGENT_QUESTION_RAISED",
       "ContractDigest": "689750edf84584b33432936d25efe50e5f2890377851a2d6922c288bb2bbe3be",
       "Durability": "Durable",
@@ -831,15 +796,8 @@
       "ModuleId": "hpd.agent.core"
     },
     {
-      "Discriminator": "SUBAGENT_REGISTRY_SEED",
-      "ContractDigest": "b505a142ad0a075a6472306010817c866a8ec3d69287e6831a942829e5ceb35e",
-      "Durability": "Durable",
-      "RequiresDurable": true,
-      "ModuleId": "hpd.agent.core"
-    },
-    {
       "Discriminator": "SUBAGENT_RESULT_SUBMITTED",
-      "ContractDigest": "248b836831dd46edc9b1fea177b5815c63ab040b73a3298516aec092485775ae",
+      "ContractDigest": "e9832d796f2f66558bc0066a942694b0907d636a6aa1bb4ec587803008d81755",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

@@ -308,7 +308,6 @@ internal static class ConsoleSessionThreadCommands
         var threadId = args.Count >= 2 ? args[1] : null;
         var name = args.Count >= 3 ? string.Join(' ', args.Skip(2)) : null;
         var thread = await runtime.CreateThreadAsync(
-                context.Scope.AgentId,
                 context.Scope.SessionId,
                 threadId,
                 name)
