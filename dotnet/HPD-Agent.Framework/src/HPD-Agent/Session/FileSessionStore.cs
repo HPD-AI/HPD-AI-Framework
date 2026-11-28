@@ -355,7 +355,7 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             return null;
         await EnsurePendingDeltasRecoveredAsync(thread, cancellationToken).ConfigureAwait(false);
         var descriptor = await GetRuntime(thread).GetDescriptorAsync(cancellationToken).ConfigureAwait(false);
-        return descriptor is not null && descriptor.Kind != ThreadKind.FrameworkInternal &&
+        return descriptor is not null &&
             await ThreadForkVisibility.IsVisibleAsync(this, descriptor, cancellationToken).ConfigureAwait(false)
                 ? descriptor
                 : null;
@@ -389,9 +389,8 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             var descriptor = await GetRuntime(key).GetDescriptorAsync(cancellationToken).ConfigureAwait(false);
             if (descriptor is not null && descriptor.Key != key)
                 continue;
-            if (descriptor is null || descriptor.Kind == ThreadKind.FrameworkInternal ||
-                !await ThreadForkVisibility.IsVisibleAsync(this, descriptor, cancellationToken).ConfigureAwait(false) ||
-                (!request.IncludeHidden && descriptor.Visibility == ThreadVisibility.Hidden))
+            if (descriptor is null ||
+                !await ThreadForkVisibility.IsVisibleAsync(this, descriptor, cancellationToken).ConfigureAwait(false))
                 continue;
             yield return descriptor;
             if (++count >= request.MaxCount)

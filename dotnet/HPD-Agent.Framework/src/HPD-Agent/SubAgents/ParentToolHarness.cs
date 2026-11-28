@@ -12,10 +12,9 @@ namespace HPD.Agent;
 /// </summary>
 /// <param name="ExecutionId">The child execution.</param>
 /// <param name="OperationId">The parent agent's operation running it.</param>
-/// <param name="ParentAgentId">The agent that invoked the child and owns the operation.</param>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_PARENT_OPERATION")]
-public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId, string ParentAgentId) : AgentEvent;
+public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId) : AgentEvent;
 
 /// <summary>An explicit, immutable result one child execution submitted to its parent thread.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
@@ -79,9 +78,7 @@ internal static class SubAgentResults
     internal static async Task<ThreadKey?> ParentAsync(ISessionStore store, ThreadKey child, CancellationToken cancellationToken)
     {
         var descriptor = await store.GetThreadAsync(child, cancellationToken).ConfigureAwait(false);
-        return descriptor?.RuntimeChild is { ParentThreadId: { Length: > 0 } parentThread } runtimeChild
-            ? new ThreadKey(runtimeChild.ParentSessionId ?? child.SessionId, parentThread)
-            : null;
+        return descriptor?.Parent;
     }
 
     /// <summary>The parent operation running this child execution, when its parent runs it in the background.</summary>
@@ -92,6 +89,18 @@ internal static class SubAgentResults
         if (head is null) return null;
         return (await ReadAsync(store, child, head.Cursor, cancellationToken).ConfigureAwait(false))
             .OfType<SubAgentParentOperationEvent>().LastOrDefault(e => e.ExecutionId == execution);
+    }
+
+    /// <summary>The agent that registered <paramref name="operationId"/> on the parent thread, from the parent's own journal.</summary>
+    internal static async Task<string?> OperationAgentAsync(ISessionStore store,
+        ThreadKey parent, string operationId, CancellationToken cancellationToken)
+    {
+        var head = await store.GetThreadEventHeadAsync(parent, cancellationToken).ConfigureAwait(false);
+        if (head is null) return null;
+        return (await ReadAsync(store, parent, head.Cursor, cancellationToken).ConfigureAwait(false))
+            .OfType<AgentOperationRegisteredEvent>()
+            .FirstOrDefault(registered => registered.Operation.OperationId == operationId)?
+            .Operation.Address.AgentId;
     }
 
     internal static async Task<SubAgentResultSubmittedEvent> SubmitAsync(ISessionStore store, ThreadKey key,

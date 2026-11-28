@@ -23,19 +23,18 @@ public sealed record ThreadEventAppendResult(
     ThreadJournalCursor CurrentCursor);
 
 /// <summary>Lightweight metadata for a thread journal. Reading it never projects event history.</summary>
+/// <param name="Parent">The thread that created this thread, when one did.</param>
 public sealed record ThreadDescriptor(
     ThreadKey Key,
     string? Name,
     string? Description,
     IReadOnlyList<string> Tags,
-    ThreadKind Kind,
-    ThreadVisibility Visibility,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     long Head,
     int MessageCount,
     ThreadForkDescriptor? Fork,
-    ThreadRuntimeChildDescriptor? RuntimeChild,
+    ThreadKey? Parent,
     IReadOnlyDictionary<string, object> Metadata)
 {
     /// <summary>Gets typed preparation authority for a staged fork target.</summary>
@@ -47,19 +46,7 @@ public sealed record ThreadForkDescriptor(
     string? MessageId,
     int? MessageIndex);
 
-public sealed record ThreadRuntimeChildDescriptor(
-    string? ParentSessionId,
-    string? ParentThreadId,
-    string? SubAgentName,
-    string? InvocationId,
-    string? SubAgentSourceKind,
-    string? ParentToolCallId,
-    string? ContextPolicy,
-    string? Status);
-
-public sealed record ThreadListRequest(
-    bool IncludeHidden = true,
-    int MaxCount = int.MaxValue);
+public sealed record ThreadListRequest(int MaxCount = int.MaxValue);
 
 /// <summary>Metadata-only view of the current journal head.</summary>
 public sealed record ThreadEventHead(

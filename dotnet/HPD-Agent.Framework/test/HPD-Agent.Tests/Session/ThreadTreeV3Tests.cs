@@ -572,7 +572,7 @@ public class ThreadTreeV3Tests : AgentTestBase
             childThreads: []);
 
     private static IReadOnlyList<ThreadForkGroup> Groups(params Thread[] threads)
-        => ThreadForkGraph.BuildVisibleForkGroups(
+        => ThreadForkGraph.BuildForkGroups(
             threads,
             threads.ToDictionary(static thread => thread.Id, Describe, StringComparer.Ordinal));
 
@@ -582,8 +582,6 @@ public class ThreadTreeV3Tests : AgentTestBase
             thread.Name,
             thread.Description,
             [],
-            thread.Kind,
-            thread.Visibility,
             thread.CreatedAt,
             thread.LastActivity,
             0,

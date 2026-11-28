@@ -407,7 +407,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var store = _agent.Runtime.SessionStore;
         if (store is null)
         {
-            return new AgentTuiThreadGraph([], [], []);
+            return new AgentTuiThreadGraph([], []);
         }
 
         var descriptors = await store.CollectThreadDescriptorsAsync(
@@ -435,8 +435,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 .OrderByDescending(static thread => thread.LastActivity)
                 .ThenBy(static thread => thread.Id, StringComparer.Ordinal)
                 .ToArray(),
-            (graph?.ForkGroups ?? []).Select(group => ToForkGroup(group, threadsById)).ToArray(),
-            BuildRuntimeChildren(threads));
+            (graph?.ForkGroups ?? []).Select(group => ToForkGroup(group, threadsById)).ToArray());
     }
 
     public async Task<IReadOnlyList<AgentTuiSubAgentInfo>> ListSubAgentsAsync(
@@ -522,54 +521,12 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 static pair => pair.Key,
                 static pair => pair.Value,
                 StringComparer.Ordinal),
-            thread.Kind,
-            thread.Visibility,
             thread.ParentSessionId,
             thread.ParentThreadId,
-            thread.SubAgentName,
-            thread.InvocationId,
-            thread.SubAgentSourceKind,
-            thread.ParentToolCallId,
-            thread.ContextPolicy,
             thread.Metadata.ToDictionary(
                 static pair => pair.Key,
                 static pair => (object?)pair.Value,
                 StringComparer.Ordinal));
-
-    private static IReadOnlyList<AgentTuiThreadRuntimeChild> BuildRuntimeChildren(IReadOnlyList<Thread> threads)
-    {
-        return threads
-            .Where(IsRuntimeChildThread)
-            .OrderBy(static thread => thread.ParentThreadId, StringComparer.Ordinal)
-            .ThenBy(static thread => thread.CreatedAt)
-            .ThenBy(static thread => thread.Id, StringComparer.Ordinal)
-            .Select(ToRuntimeChild)
-            .ToArray();
-    }
-
-    private static bool IsRuntimeChildThread(Thread thread) =>
-        !string.IsNullOrWhiteSpace(thread.ParentThreadId) ||
-        thread.Kind != ThreadKind.MainAgent ||
-        thread.Visibility == ThreadVisibility.Hidden;
-
-    private static AgentTuiThreadRuntimeChild ToRuntimeChild(Thread thread)
-        => new(
-            thread.Id,
-            thread.SessionId,
-            thread.ParentSessionId ?? thread.SessionId,
-            thread.ParentThreadId ?? thread.ForkedFrom ?? string.Empty,
-            thread.GetDisplayName(),
-            thread.Kind,
-            thread.Visibility,
-            thread.SubAgentName,
-            thread.InvocationId,
-            thread.SubAgentSourceKind,
-            thread.ParentToolCallId,
-            thread.ContextPolicy,
-            thread.SubAgentStatus,
-            thread.MessageCount,
-            thread.CreatedAt,
-            thread.LastActivity);
 
     private static AgentTuiThreadForkGroup ToForkGroup(
         ThreadForkGroup group,

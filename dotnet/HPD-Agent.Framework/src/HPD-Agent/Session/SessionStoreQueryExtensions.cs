@@ -118,7 +118,6 @@ public static class SessionStoreQueryExtensions
                 var set = metadata
                     .Where(entry => !IsNull(entry.Value))
                     .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal);
-                thread.ApplyRuntimeMetadata(set);
                 foreach (var (key, value) in metadata)
                 {
                     if (IsNull(value))

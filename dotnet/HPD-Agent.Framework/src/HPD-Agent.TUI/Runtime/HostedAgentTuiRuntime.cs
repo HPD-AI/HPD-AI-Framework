@@ -560,7 +560,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return new AgentTuiThreadGraph([], [], []);
+            return new AgentTuiThreadGraph([], []);
         }
 
         if (!response.IsSuccessStatusCode)
@@ -1332,22 +1332,14 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             GetOptionalInt32(element, "totalForks") ?? 0,
             ReadStringArray(element, "tags"),
             ReadStringMap(element, "ancestors"),
-            GetOptionalEnum(element, "kind", ThreadKind.MainAgent),
-            GetOptionalEnum(element, "visibility", ThreadVisibility.Visible),
             GetOptionalString(element, "parentSessionId"),
             GetOptionalString(element, "parentThreadId"),
-            GetOptionalString(element, "subAgentName"),
-            GetOptionalString(element, "invocationId"),
-            GetOptionalString(element, "subAgentSourceKind"),
-            GetOptionalString(element, "parentToolCallId"),
-            GetOptionalString(element, "contextPolicy"),
             ReadObjectMap(element, "metadata"));
 
     private static AgentTuiThreadGraph ParseThreadGraph(JsonElement element) =>
         new(
             ReadArray(element, "threads", ParseThreadInfo),
-            ReadArray(element, "forkGroups", ParseForkGroup),
-            ReadArray(element, "runtimeChildren", ParseRuntimeChild));
+            ReadArray(element, "forkGroups", ParseForkGroup));
 
     private static AgentTuiThreadForkGroup ParseForkGroup(JsonElement element) =>
         new(
@@ -1366,25 +1358,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             GetOptionalBoolean(element, "isSource") ?? false,
             GetOptionalString(element, "choiceMessageId"),
             GetOptionalInt32(element, "choiceMessageIndex"),
-            GetOptionalInt32(element, "messageCount") ?? 0,
-            GetRequiredDateTimeOffset(element, "createdAt"),
-            GetRequiredDateTimeOffset(element, "lastActivity"));
-
-    private static AgentTuiThreadRuntimeChild ParseRuntimeChild(JsonElement element) =>
-        new(
-            GetRequiredString(element, "threadId"),
-            GetRequiredString(element, "sessionId"),
-            GetRequiredString(element, "parentSessionId"),
-            GetRequiredString(element, "parentThreadId"),
-            GetRequiredString(element, "name"),
-            GetOptionalEnum(element, "kind", ThreadKind.MainAgent),
-            GetOptionalEnum(element, "visibility", ThreadVisibility.Visible),
-            GetOptionalString(element, "subAgentName"),
-            GetOptionalString(element, "invocationId"),
-            GetOptionalString(element, "subAgentSourceKind"),
-            GetOptionalString(element, "parentToolCallId"),
-            GetOptionalString(element, "contextPolicy"),
-            GetOptionalString(element, "status"),
             GetOptionalInt32(element, "messageCount") ?? 0,
             GetRequiredDateTimeOffset(element, "createdAt"),
             GetRequiredDateTimeOffset(element, "lastActivity"));

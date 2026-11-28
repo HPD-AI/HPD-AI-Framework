@@ -48,9 +48,7 @@ public sealed class AgentThreadService : IAgentThreadService
             .Select(thread => thread.ToDto(childCounts.GetValueOrDefault(thread.Key.ThreadId)))
             .ToList();
         var forkGroups = graph.ForkGroups.Select(ToDto).ToArray();
-        var runtimeChildren = BuildDescriptorRuntimeChildren(threads);
-
-        return AgentServiceResult<ThreadGraphDto>.Success(new ThreadGraphDto(dtos, forkGroups, runtimeChildren));
+        return AgentServiceResult<ThreadGraphDto>.Success(new ThreadGraphDto(dtos, forkGroups));
     }
 
     public async Task<AgentServiceResult<IReadOnlyList<SubAgentDto>>> ListSubAgentsAsync(
@@ -279,43 +277,4 @@ public sealed class AgentThreadService : IAgentThreadService
                 member.Thread.MessageCount,
                 member.Thread.CreatedAt.UtcDateTime,
                 member.Thread.UpdatedAt.UtcDateTime)).ToArray());
-
-    private static IReadOnlyList<ThreadRuntimeChildDto> BuildDescriptorRuntimeChildren(
-        IReadOnlyList<ThreadDescriptor> threads)
-        => threads
-            .Where(thread => thread.RuntimeChild is not null ||
-                thread.Kind != ThreadKind.MainAgent ||
-                thread.Visibility == ThreadVisibility.Hidden)
-            .OrderBy(thread => thread.RuntimeChild?.ParentThreadId, StringComparer.Ordinal)
-            .ThenBy(thread => thread.CreatedAt)
-            .ThenBy(thread => thread.Key.ThreadId, StringComparer.Ordinal)
-            .Select(thread => new ThreadRuntimeChildDto(
-                thread.Key.ThreadId,
-                thread.Key.SessionId,
-                thread.RuntimeChild?.ParentSessionId ?? thread.Key.SessionId,
-                thread.RuntimeChild?.ParentThreadId ?? thread.Fork?.SourceThreadId ?? string.Empty,
-                thread.Name ?? thread.Key.ThreadId,
-                thread.Kind,
-                thread.Visibility,
-                thread.RuntimeChild?.SubAgentName,
-                MetadataString(thread.Metadata, "subAgentId"),
-                thread.RuntimeChild?.InvocationId,
-                thread.RuntimeChild?.SubAgentSourceKind,
-                thread.RuntimeChild?.ParentToolCallId,
-                thread.RuntimeChild?.ContextPolicy,
-                thread.RuntimeChild?.Status,
-                thread.MessageCount,
-                thread.CreatedAt.UtcDateTime,
-                thread.UpdatedAt.UtcDateTime))
-            .ToArray();
-
-    private static string? MetadataString(IReadOnlyDictionary<string, object> metadata, string key) =>
-        metadata.TryGetValue(key, out var value)
-            ? value switch
-            {
-                string text => text,
-                System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.String } element => element.GetString(),
-                _ => null
-            }
-            : null;
 }

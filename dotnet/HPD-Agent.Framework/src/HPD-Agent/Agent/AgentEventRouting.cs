@@ -112,7 +112,7 @@ internal static class AgentEventRoutes
         var seen = new HashSet<ThreadKey> { origin };
         var current = origin;
         while (await store.GetThreadAsync(current, cancellationToken).ConfigureAwait(false) is { } descriptor &&
-            ValidateParentPair(descriptor.RuntimeChild?.ParentSessionId, descriptor.RuntimeChild?.ParentThreadId) is { } parent)
+            descriptor.Parent is { } parent)
         {
             if (!seen.Add(parent))
                 throw new InvalidOperationException("A cycle was detected in persisted runtime thread lineage.");

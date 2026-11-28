@@ -40,7 +40,10 @@ internal static class ParentQuestions
             {
                 var resolver = context.Services?.GetService<IAgentRuntimeResolver>()
                     ?? throw new InvalidOperationException("parent_runtime_resolver_required");
-                lease = await resolver.GetOrBuildAsync(operation.ParentAgentId,
+                var parentAgentId = await SubAgentResults.OperationAgentAsync(
+                        store, parent, operation.OperationId, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("parent_operation_unavailable");
+                lease = await resolver.GetOrBuildAsync(parentAgentId,
                     parent.SessionId, parent.ThreadId, cancellationToken).ConfigureAwait(false);
             }
             var parentAgent = lease?.Agent;

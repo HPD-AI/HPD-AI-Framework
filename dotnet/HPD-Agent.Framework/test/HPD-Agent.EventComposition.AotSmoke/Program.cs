@@ -72,11 +72,7 @@ var parent = new ThreadKey(subAgentSessionId, parentThread.Id);
 var childRoute = new ThreadKey(parent.SessionId, "worker-thread");
 await firstStore.AppendThreadEventAsync(childRoute.SessionId, childRoute.ThreadId,
     new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-        ThreadKind.SubAgent, ThreadVisibility.Hidden,
-        parent.SessionId, parent.ThreadId, "worker",
-        InvocationId: "invocation",
-        ParentToolCallId: "call",
-        ContextPolicy: "Fresh"));
+        parent.SessionId, parent.ThreadId));
 await new SubAgentChildRegistry(firstStore).RegisterAsync(parent, new SubAgentChildReference
 {
     LocalId = new SubAgentLocalId("worker-1"),

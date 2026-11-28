@@ -158,7 +158,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
     }
 
     [Fact]
-    public async Task ListThreadsAsync_ParsesNumericThreadKindAndVisibility()
+    public async Task ListThreadsAsync_ParsesParentThread()
     {
         using var http = new HttpClient(new JsonHandler("""
             [
@@ -168,8 +168,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
                 "name": "explore",
                 "createdAt": "2026-07-21T00:00:00Z",
                 "lastActivity": "2026-07-21T00:01:00Z",
-                "kind": 1,
-                "visibility": 1
+                "parentSessionId": "session-1",
+                "parentThreadId": "main"
               }
             ]
             """))
@@ -185,8 +185,8 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
         var thread = (await runtime.ListThreadsAsync("session-1")).Should().ContainSingle().Subject;
 
-        thread.Kind.Should().Be(ThreadKind.SubAgent);
-        thread.Visibility.Should().Be(ThreadVisibility.Hidden);
+        thread.ParentSessionId.Should().Be("session-1");
+        thread.ParentThreadId.Should().Be("main");
     }
 
     [Fact]

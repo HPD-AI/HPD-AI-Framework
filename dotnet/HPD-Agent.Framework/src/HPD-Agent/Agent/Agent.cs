@@ -7757,33 +7757,13 @@ public sealed partial class Agent : IAsyncDisposable
             newThread.MiddlewareState[kvp.Key] = kvp.Value;
         }
 
+        if (forkOptions.Metadata != null)
+        {
+            foreach (var kvp in forkOptions.Metadata)
+                newThread.Metadata[kvp.Key] = kvp.Value;
+        }
+
         Middleware.AgentContext? forkContext = null;
-        try
-        {
-            if (forkOptions.Metadata != null)
-            {
-                var extensionMetadata = new Dictionary<string, object>(forkOptions.Metadata, StringComparer.Ordinal);
-                newThread.ApplyRuntimeMetadata(extensionMetadata);
-                foreach (var kvp in extensionMetadata)
-                    newThread.Metadata[kvp.Key] = kvp.Value;
-            }
-        }
-        catch (Exception exception)
-        {
-            forkContext ??= CreateDiagnosticAgentContext(
-                eventCoordinator: GetActiveEventCoordinator(),
-                session: sourceThread.Session,
-                thread: newThread,
-                cancellationToken: cancellationToken);
-            await MiddlewareErrorRouter.ReportAsync(
-                forkContext,
-                _middlewarePipeline,
-                exception,
-                ErrorSource.ThreadFork,
-                cancellationToken).ConfigureAwait(false);
-            await AbortForkOperationAsync(forkOperationStore, forkOperation, exception).ConfigureAwait(false);
-            throw;
-        }
 
         IReadOnlyList<AgentEvent>? targetJournalEvents = null;
         try

@@ -31,11 +31,6 @@ public partial class CodingToolHarness
                 functions: ReadOnlyCodingFunctions,
                 maxIterations: 15),
             SubAgentContextPolicy.ModelChoice,
-            metadata: new Dictionary<string, object>
-            {
-                ["codingRole"] = "explore",
-                ["workspaceAccess"] = "read-only"
-            },
             invocationModePolicy: AgentInvocationModePolicy.ModelChoice,
             operationNotification: null);
     }
@@ -53,11 +48,6 @@ public partial class CodingToolHarness
                 functions: WorkerCodingFunctions,
                 maxIterations: 30),
             SubAgentContextPolicy.ModelChoice,
-            metadata: new Dictionary<string, object>
-            {
-                ["codingRole"] = "worker",
-                ["workspaceAccess"] = "read-write"
-            },
             invocationModePolicy: AgentInvocationModePolicy.ModelChoice,
             operationNotification: null);
     }
@@ -75,11 +65,6 @@ public partial class CodingToolHarness
                 functions: ReadOnlyCodingFunctions,
                 maxIterations: 15),
             SubAgentContextPolicy.ModelChoice,
-            metadata: new Dictionary<string, object>
-            {
-                ["codingRole"] = "reviewer",
-                ["workspaceAccess"] = "read-only"
-            },
             invocationModePolicy: AgentInvocationModePolicy.ModelChoice,
             operationNotification: null);
     }

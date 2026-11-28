@@ -118,9 +118,7 @@ public sealed class SubAgentControlBehaviorTests
         await store.AppendThreadEventsAsync(
             route,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                ThreadKind.SubAgent, ThreadVisibility.Hidden,
-                parent.SessionId, parent.ThreadId, "worker",
-                ParentToolCallId: $"call-{localId}")
+                parent.SessionId, parent.ThreadId)
             {
                 SessionId = route.SessionId,
                 ThreadId = route.ThreadId

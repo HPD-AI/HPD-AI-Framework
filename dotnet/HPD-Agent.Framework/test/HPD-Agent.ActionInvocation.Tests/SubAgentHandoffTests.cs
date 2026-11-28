@@ -68,10 +68,7 @@ public class SubAgentHandoffTests
         if (extraSummary) Assert.Contains("CHILD BRIEFING", handoff.Text);
         else { Assert.Contains("EXISTING SUMMARY", handoff.Text); Assert.Contains("RECENT CORRECTION", handoff.Text); }
         Assert.Equal(before!.Head, (await store.GetThreadAsync(new("parent", "main")))!.Head);
-        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "parent", "child", new()
-        {
-            ["kind"] = "subagent", ["parentSessionId"] = "parent", ["parentThreadId"] = "main", ["subAgentName"] = "worker"
-        }, default, handoff);
+        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "parent", "child", new("parent", "main"), default, handoff);
         var events = (await store.CollectThreadEventsAsync(new("parent", "child")))!;
         Assert.Equal(2, events.Count);
         Assert.Single(events.OfType<SubAgentContextReceivedEvent>());
@@ -97,7 +94,7 @@ public class SubAgentHandoffTests
         await agent.CreateSessionAsync("session");
         var store = agent.Runtime.SessionStore!;
         var context = new SubAgentContextReceivedEvent("context", "BACKGROUND", new("session", "main"), new(1));
-        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "session", "child", null, default, context);
+        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "session", "child", new("session", "main"), default, context);
         var child = (await store.ProjectThreadAsync("session", "child", ThreadProjectionPurpose.ModelContext))!;
         var summary = new FakeChatClient(); summary.EnqueueTextResponse("NEW SUMMARY");
         var prepared = (await new ThreadCompactionEngine().PrepareAsync(new(child, child.Messages, null, summary), SummarySpec))!;
@@ -123,9 +120,8 @@ public class SubAgentHandoffTests
         var handoff = await agent.PrepareSubAgentContextAsync(new("s", "main"), null, default, cursor);
         Assert.Contains("AT RESERVATION", handoff.Text);
         Assert.DoesNotContain("LATER ACTIVITY", handoff.Text);
-        var metadata = new Dictionary<string, object> { ["kind"] = "subagent" };
-        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "s", "child", metadata, default, handoff);
-        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "s", "child", metadata, default, handoff);
+        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "s", "child", new("s", "main"), default, handoff);
+        await SubAgentRuntime.CreateEmptyThreadAsync(agent, "s", "child", new("s", "main"), default, handoff);
         Assert.Single((await store.CollectThreadEventsAsync(new("s", "child")))!.OfType<SubAgentContextReceivedEvent>());
     }
 

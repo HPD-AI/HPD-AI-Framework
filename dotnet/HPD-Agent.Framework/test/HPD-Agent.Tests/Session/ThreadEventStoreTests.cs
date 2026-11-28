@@ -379,8 +379,8 @@ public class ThreadEventStoreTests : AgentTestBase
             using var descriptor = JsonDocument.Parse(await File.ReadAllTextAsync(descriptorPath));
             Assert.Equal("hpd.agent.thread-descriptor", descriptor.RootElement.GetProperty("schema").GetString());
             Assert.Equal(2, descriptor.RootElement.GetProperty("descriptor").GetProperty("head").GetInt64());
-            Assert.Equal("MainAgent", descriptor.RootElement.GetProperty("descriptor").GetProperty("kind").GetString());
-            Assert.Equal("Visible", descriptor.RootElement.GetProperty("descriptor").GetProperty("visibility").GetString());
+            Assert.False(descriptor.RootElement.GetProperty("descriptor").TryGetProperty("kind", out _));
+            Assert.False(descriptor.RootElement.GetProperty("descriptor").TryGetProperty("parent", out _));
 
             var document = await store.CollectThreadEventsAsync(session.Id, thread.Id, TestCancellationToken);
             Assert.NotNull(document);

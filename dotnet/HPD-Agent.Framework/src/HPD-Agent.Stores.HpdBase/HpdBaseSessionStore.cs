@@ -450,8 +450,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             return null;
 
         ThreadDescriptor descriptor = DeserializeDescriptor(record.Value, thread);
-        return descriptor.Kind != ThreadKind.FrameworkInternal &&
-               await ThreadForkVisibility.IsVisibleAsync(
+        return await ThreadForkVisibility.IsVisibleAsync(
                    this, descriptor, cancellationToken).ConfigureAwait(false)
             ? descriptor
             : null;
@@ -480,10 +479,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         {
             ThreadKey thread = new(record.Value.SessionId, record.Value.ThreadId);
             ThreadDescriptor descriptor = DeserializeDescriptor(record.Value, thread);
-            if (descriptor.Kind == ThreadKind.FrameworkInternal ||
-                (!request.IncludeHidden &&
-                 descriptor.Visibility == ThreadVisibility.Hidden) ||
-                !await ThreadForkVisibility.IsVisibleAsync(
+            if (!await ThreadForkVisibility.IsVisibleAsync(
                     this, descriptor, cancellationToken).ConfigureAwait(false))
             {
                 continue;
@@ -1285,8 +1281,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                     null,
                     null,
                     [],
-                    ThreadKind.MainAgent,
-                    ThreadVisibility.Visible,
                     DateTimeOffset.UtcNow,
                     DateTimeOffset.UtcNow,
                     0,

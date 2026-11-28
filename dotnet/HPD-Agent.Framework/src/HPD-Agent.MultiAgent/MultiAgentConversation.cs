@@ -262,15 +262,13 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                 ?? throw new InvalidOperationException($"Session '{_sessionId}' was not initialized.");
             session.Store = _store;
             var root = session.CreateThread(rootThreadId);
-            root.Metadata["name"] = "Workflow";
+            root.Name = "Workflow";
             await _store.SaveInitialThreadAsync(_sessionId, root, cancellationToken).ConfigureAwait(false);
             thread = await _store.ProjectThreadAsync(_sessionId, rootThreadId, ThreadProjectionPurpose.ModelContext, cancellationToken).ConfigureAwait(false);
         }
 
         if (thread != null)
         {
-            ApplyWorkflowMetadata(thread, nodeId: null, agent: null);
-
             if (_config.Mode == MultiAgentConversationMode.ForkThreadPerAgent && thread.Messages.Count == 0)
             {
                 var messageId = $"workflow-input-{Normalize(_executionId)}";
@@ -283,8 +281,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                     ],
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             }
-
-            await _store.AppendThreadUpdatedAsync(thread, cancellationToken).ConfigureAwait(false);
         }
 
         return rootThreadId;
@@ -315,8 +311,7 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                 rootThreadId,
                 threadId,
                 forkPoint,
-                BuildThreadMetadata(context.NodeId, context.Agent),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -327,13 +322,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var thread = await _store.ProjectThreadAsync(_sessionId, threadId, ThreadProjectionPurpose.ModelContext, cancellationToken).ConfigureAwait(false);
-        if (thread != null)
-        {
-            ApplyWorkflowMetadata(thread, context.NodeId, context.Agent);
-            await _store.AppendThreadUpdatedAsync(thread, cancellationToken).ConfigureAwait(false);
-        }
-
         return threadId;
     }
 
@@ -341,14 +329,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
     {
         var prefix = NormalizeThreadId(_config.ThreadPrefix);
         return $"{prefix}-{Normalize(_executionId)}-{Normalize(nodeId)}";
-    }
-
-    private void ApplyWorkflowMetadata(HPD.Agent.Thread thread, string? nodeId, Agent.Agent? agent)
-    {
-        foreach (var kvp in BuildThreadMetadata(nodeId, agent))
-        {
-            thread.Metadata[kvp.Key] = kvp.Value;
-        }
     }
 
     private void ApplySessionMetadata(Session session)
@@ -372,32 +352,6 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
             ["threadPrefix"] = NormalizeThreadId(_config.ThreadPrefix),
             ["createdBy"] = "multi-agent"
         };
-    }
-
-    private Dictionary<string, object> BuildThreadMetadata(string? nodeId, Agent.Agent? agent)
-    {
-        var metadata = new Dictionary<string, object>(StringComparer.Ordinal)
-        {
-            ["kind"] = "multi-agent",
-            ["workflowName"] = _workflowName,
-            ["workflowExecutionId"] = _executionId,
-            ["conversationMode"] = _config.Mode.ToString(),
-            ["visibility"] = "visible",
-            ["createdBy"] = "multi-agent"
-        };
-
-        if (!string.IsNullOrWhiteSpace(nodeId))
-        {
-            metadata["nodeId"] = nodeId!;
-        }
-
-        if (agent != null)
-        {
-            metadata["agentId"] = agent.AgentId;
-            metadata["agentName"] = agent.Name;
-        }
-
-        return metadata;
     }
 
     private static string NormalizeThreadId(string value)

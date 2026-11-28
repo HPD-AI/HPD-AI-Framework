@@ -9,20 +9,19 @@ namespace HPD.Agent;
 internal static class ThreadForkGraph
 {
     /// <summary>
-    /// Returns the visible main-agent threads whose history the fork groups read: every fork and
+    /// Returns the threads whose history the fork groups read: every fork and
     /// every thread on its lineage.
     /// </summary>
     public static IReadOnlyList<ThreadDescriptor> SelectThreadsToProject(IReadOnlyList<ThreadDescriptor> descriptors)
     {
         var byId = descriptors.ToDictionary(descriptor => descriptor.Key.ThreadId, StringComparer.Ordinal);
         var selected = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var descriptor in descriptors.Where(static descriptor => descriptor.Fork is not null && IsVisibleBranch(descriptor)))
+        foreach (var descriptor in descriptors.Where(static descriptor => descriptor.Fork is not null))
         {
             var current = descriptor;
             while (selected.Add(current.Key.ThreadId) &&
                 current.Fork is { } fork &&
-                byId.TryGetValue(fork.SourceThreadId, out var source) &&
-                IsVisibleBranch(source))
+                byId.TryGetValue(fork.SourceThreadId, out var source))
             {
                 current = source;
             }
@@ -32,27 +31,25 @@ internal static class ThreadForkGraph
     }
 
     /// <summary>
-    /// Builds fork groups for ordinary user-visible branches.
+    /// Builds fork groups for every forked thread.
     /// Direct lineage remains on <see cref="Thread.ForkedFrom"/>; groups are semantic
     /// choice points based on canonical shared context.
     /// </summary>
     /// <param name="threads">The projected threads <see cref="SelectThreadsToProject"/> chose.</param>
     /// <param name="descriptors">The session's thread descriptors, by thread id.</param>
-    public static IReadOnlyList<ThreadForkGroup> BuildVisibleForkGroups(
+    public static IReadOnlyList<ThreadForkGroup> BuildForkGroups(
         IReadOnlyList<Thread> threads,
         IReadOnlyDictionary<string, ThreadDescriptor> descriptors)
     {
         var threadsById = threads.ToDictionary(thread => thread.Id, StringComparer.Ordinal);
         var groups = threads
-            .Where(IsVisibleBranchThread)
             .Where(thread => thread.ForkedFrom != null)
             .Select(thread => new
             {
                 Thread = thread,
                 Key = ResolveForkGroupKey(thread, threadsById)
             })
-            .Where(entry => threadsById.TryGetValue(entry.Key.SourceThreadId, out var sourceThread) &&
-                IsVisibleBranchThread(sourceThread))
+            .Where(entry => threadsById.ContainsKey(entry.Key.SourceThreadId))
             .GroupBy(
                 entry => entry.Key,
                 entry => entry.Thread,
@@ -65,8 +62,6 @@ internal static class ThreadForkGraph
         foreach (var group in groups)
         {
             if (!threadsById.TryGetValue(group.Key.SourceThreadId, out var sourceThread))
-                continue;
-            if (!IsVisibleBranchThread(sourceThread))
                 continue;
 
             var forks = group
@@ -128,7 +123,7 @@ internal static class ThreadForkGraph
             return forkThread;
 
         if (forkThread.ForkedAtMessageId is not { Length: > 0 } forkedAtMessageId)
-            return ResolveRootThread(forkThread, threadsById) ?? directSource;
+            return ResolveRootThread(forkThread, threadsById);
 
         foreach (var ancestor in EnumerateForkGroupSourceCandidates(forkThread, directSource, threadsById))
         {
@@ -139,15 +134,12 @@ internal static class ThreadForkGraph
         return directSource;
     }
 
-    private static Thread? ResolveRootThread(
+    private static Thread ResolveRootThread(
         Thread thread,
         IReadOnlyDictionary<string, Thread> threadsById)
     {
         foreach (var ancestor in EnumerateOrderedAncestors(thread, threadsById))
-        {
-            if (IsVisibleBranchThread(ancestor))
-                return ancestor;
-        }
+            return ancestor;
 
         var current = thread;
         while (current.ForkedFrom is { Length: > 0 } parentId &&
@@ -156,7 +148,7 @@ internal static class ThreadForkGraph
             current = parent;
         }
 
-        return IsVisibleBranchThread(current) ? current : null;
+        return current;
     }
 
     private static IEnumerable<Thread> EnumerateForkGroupSourceCandidates(
@@ -167,11 +159,11 @@ internal static class ThreadForkGraph
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var ancestor in EnumerateOrderedAncestors(forkThread, threadsById))
         {
-            if (seen.Add(ancestor.Id) && IsVisibleBranchThread(ancestor))
+            if (seen.Add(ancestor.Id))
                 yield return ancestor;
         }
 
-        if (seen.Add(directSource.Id) && IsVisibleBranchThread(directSource))
+        if (seen.Add(directSource.Id))
             yield return directSource;
     }
 
@@ -191,14 +183,6 @@ internal static class ThreadForkGraph
                 yield return ancestor;
         }
     }
-
-    private static bool IsVisibleBranchThread(Thread thread) =>
-        thread.Kind == ThreadKind.MainAgent &&
-        thread.Visibility == ThreadVisibility.Visible;
-
-    private static bool IsVisibleBranch(ThreadDescriptor thread) =>
-        thread.Kind == ThreadKind.MainAgent &&
-        thread.Visibility == ThreadVisibility.Visible;
 
     private static string CreateForkGroupId(string sourceThreadId, string? forkedAtMessageId) =>
         $"{sourceThreadId}@{forkedAtMessageId ?? "root"}";

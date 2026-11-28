@@ -29,7 +29,6 @@ public class SubAgentRuntimeTests
             "Reviews in the background.",
             MinimalConfig(),
             contextPolicy: SubAgentContextPolicy.Handoff,
-            metadata: null,
             invocationModePolicy: AgentInvocationModePolicy.BackgroundOnly,
             operationNotification: null);
 
@@ -57,7 +56,6 @@ public class SubAgentRuntimeTests
             "Reviews in the background.",
             MinimalConfig(),
             contextPolicy: SubAgentContextPolicy.Handoff,
-            metadata: null,
             invocationModePolicy: AgentInvocationModePolicy.BackgroundOnly,
             operationNotification: null);
 
@@ -83,7 +81,6 @@ public class SubAgentRuntimeTests
             "Reviews in the background.",
             MinimalConfig(),
             contextPolicy: SubAgentContextPolicy.Handoff,
-            metadata: null,
             invocationModePolicy: AgentInvocationModePolicy.BackgroundOnly,
             operationNotification: null);
 
@@ -293,8 +290,7 @@ public class SubAgentRuntimeTests
             "Reviewer",
             "Reviews the current thread.",
             MinimalConfig(),
-            contextPolicy: SubAgentContextPolicy.Handoff,
-            metadata: new Dictionary<string, object> { ["purpose"] = "review-current-thread" });
+            contextPolicy: SubAgentContextPolicy.Handoff);
 
         var route = await SubAgentRuntime.ResolveInvocationRouteAsync(
             agent, subAgent, context, "review-storage", CancellationToken.None);
@@ -308,34 +304,12 @@ public class SubAgentRuntimeTests
         childThread.Messages[0].Text.Should().Contain("Parent context").And.Contain("Parent answer");
         childThread.ForkedFrom.Should().BeNull();
         childThread.MiddlewareState.Should().BeEmpty();
-        childThread.Kind.Should().Be(ThreadKind.SubAgent);
-        childThread.SubAgentName.Should().Be("Reviewer");
         childThread.ParentSessionId.Should().Be("parent-session");
         childThread.ParentThreadId.Should().Be("main");
-        childThread.Visibility.Should().Be(ThreadVisibility.Hidden);
-        childThread.Metadata["purpose"].Should().Be("review-current-thread");
-        childThread.Metadata.Should().NotContainKey("kind");
-        childThread.Metadata.Should().NotContainKey("parentThreadId");
+        childThread.Metadata.Should().BeEmpty();
 
         var descriptor = await store.GetThreadAsync(new ThreadKey(route.SessionId, route.ThreadId));
-        descriptor!.RuntimeChild!.SubAgentName.Should().Be("Reviewer");
-
-        await store.AppendThreadEventsAsync(
-            new ThreadKey(route.SessionId, route.ThreadId),
-            [Scope(route, new ThreadExecutionStartedEvent("child-run", "Reviewer", DateTimeOffset.UtcNow))]);
-        descriptor = await store.GetThreadAsync(new ThreadKey(route.SessionId, route.ThreadId));
-        descriptor!.RuntimeChild!.Status.Should().Be(ThreadExecutionStatus.Active);
-
-        await store.AppendThreadEventsAsync(
-            new ThreadKey(route.SessionId, route.ThreadId),
-            [Scope(route, new ThreadExecutionFinishedEvent(
-                "child-run",
-                "Reviewer",
-                ThreadExecutionOutcome.Failed,
-                DateTimeOffset.UtcNow,
-                new ThreadExecutionError("TestFailure", "Test failure.")))]);
-        descriptor = await store.GetThreadAsync(new ThreadKey(route.SessionId, route.ThreadId));
-        descriptor!.RuntimeChild!.Status.Should().Be(ThreadExecutionStatus.Failed);
+        descriptor!.Parent.Should().Be(new ThreadKey("parent-session", "main"));
 
         context.ResultMetadata.TryGet<string>("subAgentStatus", out var status).Should().BeTrue();
         status.Should().Be("started");
@@ -371,8 +345,8 @@ public class SubAgentRuntimeTests
         var childThread = await store.ProjectThreadAsync(route.SessionId, route.ThreadId, ThreadProjectionPurpose.ThreadHistory);
         childThread.Should().NotBeNull();
         childThread!.Messages.Should().BeEmpty();
-        childThread.Kind.Should().Be(ThreadKind.SubAgent);
-        childThread.Metadata.Should().NotContainKey("kind");
+        childThread.ParentThreadId.Should().Be("main");
+        childThread.Metadata.Should().BeEmpty();
     }
 
     private static async Task<Agent> BuildAgentAsync(

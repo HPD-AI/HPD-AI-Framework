@@ -45,15 +45,8 @@ public static class DtoMappingExtensions
             thread.Ancestors,
             thread.TotalForks,
             thread.Metadata.Count > 0 ? thread.Metadata : null,
-            thread.Kind,
-            thread.Visibility,
             thread.ParentSessionId,
-            thread.ParentThreadId,
-            thread.SubAgentName,
-            thread.InvocationId,
-            thread.SubAgentSourceKind,
-            thread.ParentToolCallId,
-            thread.ContextPolicy);
+            thread.ParentThreadId);
     }
 
     public static ThreadDto ToDto(this ThreadDescriptor descriptor, int totalForks = 0)
@@ -77,15 +70,8 @@ public static class DtoMappingExtensions
             descriptor.Metadata.Count > 0
                 ? new Dictionary<string, object>(descriptor.Metadata, StringComparer.Ordinal)
                 : null,
-            descriptor.Kind,
-            descriptor.Visibility,
-            descriptor.RuntimeChild?.ParentSessionId,
-            descriptor.RuntimeChild?.ParentThreadId,
-            descriptor.RuntimeChild?.SubAgentName,
-            descriptor.RuntimeChild?.InvocationId,
-            descriptor.RuntimeChild?.SubAgentSourceKind,
-            descriptor.RuntimeChild?.ParentToolCallId,
-            descriptor.RuntimeChild?.ContextPolicy);
+            descriptor.Parent?.SessionId,
+            descriptor.Parent?.ThreadId);
     }
 
     /// <summary>

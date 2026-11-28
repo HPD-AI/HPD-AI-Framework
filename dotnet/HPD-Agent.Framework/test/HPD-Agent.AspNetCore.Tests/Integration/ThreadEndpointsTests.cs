@@ -590,7 +590,6 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         group.Members.Select(member => member.ThreadId)
             .Should().Equal("main", "fork-1", "fork-2");
         group.Members[0].IsSource.Should().BeTrue();
-        graph.RuntimeChildren.Should().BeEmpty();
     }
 
     [Fact]
@@ -647,7 +646,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task GetThreadGraph_SeparatesRuntimeChildrenFromVisibleForkGroups()
+    public async Task GetThreadGraph_TreatsForkMetadataAsApplicationData()
     {
         // Arrange
         var sessionId = await CreateTestSession();
@@ -657,22 +656,16 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             new ForkThreadRequest("visible-fork", forkMessageId, "Visible fork", null, null));
         await _client.PostAsJsonAsync($"/agents/test-agent/sessions/{sessionId}/threads/main/fork",
             new ForkThreadRequest(
-                "subagent-research",
+                "tagged-fork",
                 forkMessageId,
-                "Research subagent",
+                "Tagged fork",
                 null,
                 null,
                 new Dictionary<string, object>
                 {
                     ["kind"] = "subagent",
                     ["visibility"] = "hidden",
-                    ["parentSessionId"] = sessionId,
-                    ["parentThreadId"] = "main",
-                    ["subAgentName"] = "research",
-                    ["invocationId"] = "run-1",
-                    ["subAgentSourceKind"] = "InlineConfig",
-                    ["parentToolCallId"] = "tool-1",
-                    ["contextPolicy"] = "Fork"
+                    ["parentThreadId"] = "main"
                 }));
 
         // Act
@@ -682,23 +675,13 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var graph = await response.Content.ReadFromJsonAsync<ThreadGraphDto>();
         graph.Should().NotBeNull();
-        graph!.Threads.Should().Contain(thread => thread.Id == "subagent-research");
+        var tagged = graph!.Threads.Should().ContainSingle(thread => thread.Id == "tagged-fork").Subject;
+        tagged.ParentThreadId.Should().BeNull();
+        tagged.Metadata.Should().ContainKeys("kind", "visibility", "parentThreadId");
 
         var group = graph.ForkGroups.Should().ContainSingle().Subject;
         group.Members.Select(member => member.ThreadId)
-            .Should().Equal("main", "visible-fork");
-
-        var child = graph.RuntimeChildren.Should().ContainSingle().Subject;
-        child.ThreadId.Should().Be("subagent-research");
-        child.ParentSessionId.Should().Be(sessionId);
-        child.ParentThreadId.Should().Be("main");
-        child.Kind.Should().Be(ThreadKind.SubAgent);
-        child.Visibility.Should().Be(ThreadVisibility.Hidden);
-        child.SubAgentName.Should().Be("research");
-        child.InvocationId.Should().Be("run-1");
-        child.SubAgentSourceKind.Should().Be("InlineConfig");
-        child.ParentToolCallId.Should().Be("tool-1");
-        child.ContextPolicy.Should().Be("Fork");
+            .Should().Equal("main", "visible-fork", "tagged-fork");
     }
 
     [Fact]
@@ -716,7 +699,6 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         graph.Should().NotBeNull();
         graph!.Threads.Should().ContainSingle(thread => thread.Id == "main");
         graph.ForkGroups.Should().BeEmpty();
-        graph.RuntimeChildren.Should().BeEmpty();
     }
 
     [Fact]

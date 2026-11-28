@@ -1278,7 +1278,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         {
             cancellationToken.ThrowIfCancellationRequested();
             await foreach (ThreadDescriptor descriptor in store.ListThreadsAsync(
-                               sessionId, new ThreadListRequest(IncludeHidden: true, MaxCount: 500),
+                               sessionId, new ThreadListRequest(MaxCount: 500),
                                cancellationToken).ConfigureAwait(false))
             {
                 if (threadBudget-- <= 0 || eventBudget <= 0) break;
@@ -2271,13 +2271,11 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("id", value.Id);
         writer.WriteString("sessionId", value.SessionId);
         writer.WriteString("name", value.Name);
-        writer.WriteString("kind", value.Kind.ToString());
-        writer.WriteString("visibility", value.Visibility.ToString());
         WriteTimestamp(writer, "createdAt", value.CreatedAt);
         writer.WriteString("lastActivity", value.LastActivity);
         writer.WriteNumber("messageCount", value.MessageCount);
         writer.WriteNumber("totalForks", value.TotalForks);
-        if (value.SubAgentName is not null) writer.WriteString("subAgentName", value.SubAgentName);
+        if (value.ParentThreadId is not null) writer.WriteString("parentThreadId", value.ParentThreadId);
         writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(
             new StudioAgentThreadResource(applicationId, value.SessionId, value.Id)));
     }

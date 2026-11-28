@@ -121,7 +121,7 @@ public sealed partial class Agent
         }
 
         var byId = descriptors.ToDictionary(descriptor => descriptor.Key.ThreadId, StringComparer.Ordinal);
-        return new ThreadGraph(descriptors, ThreadForkGraph.BuildVisibleForkGroups(threads, byId));
+        return new ThreadGraph(descriptors, ThreadForkGraph.BuildForkGroups(threads, byId));
     }
 
     /// <summary>

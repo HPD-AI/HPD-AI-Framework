@@ -30,7 +30,8 @@ public class MultiAgentConversationRuntimeTests
 
         var thread = await store.ProjectThreadAsync("workflow-session", "workflow", ThreadProjectionPurpose.ThreadHistory);
         thread.Should().NotBeNull();
-        thread!.Metadata["conversationMode"].Should().Be(nameof(MultiAgentConversationMode.SharedWorkflowThread));
+        thread!.Name.Should().Be("Workflow");
+        thread.Metadata.Should().BeEmpty();
 
         var session = await store.LoadSessionAsync("workflow-session");
         session.Should().NotBeNull();
@@ -61,7 +62,7 @@ public class MultiAgentConversationRuntimeTests
 
         var thread = await store.ProjectThreadAsync("workflow-session", researcher.ThreadId!, ThreadProjectionPurpose.ThreadHistory);
         thread.Should().NotBeNull();
-        thread!.Metadata["nodeId"].Should().Be("researcher");
+        thread!.Metadata.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public class MultiAgentConversationRuntimeTests
         researcherThread.Should().NotBeNull();
         researcherThread!.ForkedFrom.Should().Be("root");
         researcherThread.Messages.Should().ContainSingle(message => message.Text == "Solve this.");
-        researcherThread.Metadata["nodeId"].Should().Be("researcher");
+        researcherThread.Metadata.Keys.Should().NotContain(["kind", "nodeId", "agentId", "agentName", "workflowName", "createdBy"]);
     }
 
     [Fact]

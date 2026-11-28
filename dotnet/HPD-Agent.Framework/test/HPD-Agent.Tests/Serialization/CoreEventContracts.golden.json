@@ -1,6 +1,6 @@
 {
   "Version": "1.0",
-  "Digest": "214700d32a79a92d62b9e47b6924ee9656c37b4d0c0bbb164a22c51c90226ecc",
+  "Digest": "aff61175e25fd9a9e858feb02ef426c87a31eb1174692a002bc1078b5915a820",
   "BehaviorDigest": "93a2504d4f7c6b7755506412e751dcb5ed3c020b68bd49261ee5fa13d7c29c70",
   "EventCount": 138,
   "Events": [
@@ -783,7 +783,7 @@
     },
     {
       "Discriminator": "SUBAGENT_PARENT_OPERATION",
-      "ContractDigest": "be763b5bc00d3f966551c2ed93419124526e6e408f86fd53f742d313ab9db358",
+      "ContractDigest": "c6f5efd7b69090e7add7ad125589e89360c61281688c61290c270f3746842714",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -825,7 +825,7 @@
     },
     {
       "Discriminator": "THREAD_CREATED",
-      "ContractDigest": "869af7fff6e7d774c87f4ceee9407130c85e6065969d9df683017ac12d00a020",
+      "ContractDigest": "4c3d9269fce53e638176939ee4c0aedaf551f053a4281c16648c5a77f2e8c7c5",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"
@@ -874,7 +874,7 @@
     },
     {
       "Discriminator": "THREAD_UPDATED",
-      "ContractDigest": "2e8c2808acbfe817459194091a90fb87134b7c1ee498491be69c7f211f060a99",
+      "ContractDigest": "95fa255505f7de370d2bc17832e241078e7043e9b322bfabbf4c47a03fa3fcab",
       "Durability": "Durable",
       "RequiresDurable": true,
       "ModuleId": "hpd.agent.core"

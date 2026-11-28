@@ -80,7 +80,6 @@ public static class SessionStoreLifecycleExtensions
             var set = metadata
                 .Where(static entry => entry.Value is not null)
                 .ToDictionary(static entry => entry.Key, static entry => entry.Value!, StringComparer.Ordinal);
-            thread.ApplyRuntimeMetadata(set);
             foreach (var (key, value) in set)
                 thread.Metadata[key] = value;
         }

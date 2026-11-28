@@ -4,20 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace HPD.Agent;
 
-public enum ThreadKind
-{
-    MainAgent,
-    SubAgent,
-    /// <summary>Framework-owned journal excluded from conversation and runtime surfaces.</summary>
-    FrameworkInternal
-}
-
-public enum ThreadVisibility
-{
-    Visible,
-    Hidden
-}
-
 /// <summary>
 /// Thread represents a conversation path within a session.
 /// Its durable history is the thread event stream; <see cref="Messages"/> is the
@@ -120,39 +106,11 @@ public class Thread
     /// </summary>
     public Dictionary<string, object> Metadata { get; init; }
 
-    /// <summary>
-    /// Runtime classification for this thread. Infrastructure uses this instead of magic metadata keys.
-    /// </summary>
-    public ThreadKind Kind { get; set; } = ThreadKind.MainAgent;
+    /// <summary>Session of the thread that created this thread, when one did.</summary>
+    public string? ParentSessionId { get; internal set; }
 
-    /// <summary>
-    /// Whether this thread should be shown in ordinary thread lists.
-    /// Subagent threads default to hidden.
-    /// </summary>
-    public ThreadVisibility Visibility { get; set; } = ThreadVisibility.Visible;
-
-    /// <summary>Parent session for runtime child threads such as subagents.</summary>
-    public string? ParentSessionId { get; set; }
-
-    /// <summary>Parent thread for runtime child threads such as subagents.</summary>
-    public string? ParentThreadId { get; set; }
-
-    /// <summary>Name of the subagent associated with this thread, when Kind is SubAgent.</summary>
-    public string? SubAgentName { get; set; }
-
-    public string? SubAgentStatus { get; set; }
-
-    /// <summary>Delegation invocation that created this subagent thread.</summary>
-    public string? InvocationId { get; set; }
-
-    /// <summary>Source kind for the subagent definition, when Kind is SubAgent.</summary>
-    public string? SubAgentSourceKind { get; set; }
-
-    /// <summary>Parent tool call id that created this child thread.</summary>
-    public string? ParentToolCallId { get; set; }
-
-    /// <summary>Resolved context used to create this subagent thread.</summary>
-    public string? ContextPolicy { get; set; }
+    /// <summary>The thread that created this thread, when one did.</summary>
+    public string? ParentThreadId { get; internal set; }
 
     /// <summary>
     /// Full ancestry chain for multi-level fork tracking.
@@ -278,16 +236,8 @@ public class Thread
         Dictionary<string, string> middlewareState,
         Dictionary<string, object>? metadata,
         List<string>? childThreads,
-        ThreadKind kind = ThreadKind.MainAgent,
-        ThreadVisibility visibility = ThreadVisibility.Visible,
         string? parentSessionId = null,
-        string? parentThreadId = null,
-        string? subAgentName = null,
-        string? subAgentStatus = null,
-        string? invocationId = null,
-        string? subAgentSourceKind = null,
-        string? parentToolCallId = null,
-        string? contextPolicy = null)
+        string? parentThreadId = null)
     {
         Id = id;
         SessionId = sessionId;
@@ -301,17 +251,9 @@ public class Thread
         Description = description;
         Tags = tags;
         Metadata = metadata ?? [];
-        Kind = kind;
-        Visibility = visibility;
         ParentSessionId = parentSessionId;
         ParentThreadId = parentThreadId;
         AgentEventRoutes.ValidateParentPair(parentSessionId, parentThreadId);
-        SubAgentName = subAgentName;
-        SubAgentStatus = subAgentStatus;
-        InvocationId = invocationId;
-        SubAgentSourceKind = subAgentSourceKind;
-        ParentToolCallId = parentToolCallId;
-        ContextPolicy = contextPolicy;
         Ancestors = ancestors;
         MiddlewareState = middlewareState;
 
@@ -351,55 +293,11 @@ public class Thread
         LastActivity = DateTime.UtcNow;
     }
 
-    internal void ApplyRuntimeMetadata(Dictionary<string, object>? metadata)
+    /// <summary>Records the thread that created this thread.</summary>
+    internal void SetParent(ThreadKey parent)
     {
-        if (metadata == null)
-            return;
-
-        if (TryRemoveString(metadata, "kind", out var kind) &&
-            string.Equals(kind, "subagent", StringComparison.OrdinalIgnoreCase))
-        {
-            Kind = ThreadKind.SubAgent;
-        }
-
-        if (TryRemoveString(metadata, "visibility", out var visibility))
-        {
-            Visibility = string.Equals(visibility, "hidden", StringComparison.OrdinalIgnoreCase)
-                ? ThreadVisibility.Hidden
-                : ThreadVisibility.Visible;
-        }
-
-        if (TryRemoveString(metadata, "parentSessionId", out var parentSessionId))
-            ParentSessionId = parentSessionId;
-        if (TryRemoveString(metadata, "parentThreadId", out var parentThreadId))
-            ParentThreadId = parentThreadId;
-        if (TryRemoveString(metadata, "subAgentName", out var subAgentName))
-            SubAgentName = subAgentName;
-        if (TryRemoveString(metadata, "invocationId", out var invocationId))
-            InvocationId = invocationId;
-        if (TryRemoveString(metadata, "subAgentSourceKind", out var subAgentSourceKind))
-            SubAgentSourceKind = subAgentSourceKind;
-        if (TryRemoveString(metadata, "parentToolCallId", out var parentToolCallId))
-            ParentToolCallId = parentToolCallId;
-        if (TryRemoveString(metadata, "contextPolicy", out var contextPolicy))
-            ContextPolicy = contextPolicy;
-
-        AgentEventRoutes.ValidateParentPair(ParentSessionId, ParentThreadId);
-
-        metadata.Remove("createdBy");
-    }
-
-    private static bool TryRemoveString(Dictionary<string, object> metadata, string key, out string? value)
-    {
-        if (metadata.TryGetValue(key, out var raw))
-        {
-            metadata.Remove(key);
-            value = Convert.ToString(raw);
-            return !string.IsNullOrWhiteSpace(value);
-        }
-
-        value = null;
-        return false;
+        ParentSessionId = parent.SessionId;
+        ParentThreadId = parent.ThreadId;
     }
 
     /// <summary>

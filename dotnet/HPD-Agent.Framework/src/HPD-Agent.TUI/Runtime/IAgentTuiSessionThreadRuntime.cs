@@ -156,21 +156,13 @@ public sealed record AgentTuiThreadInfo(
     int TotalForks = 0,
     IReadOnlyList<string>? Tags = null,
     IReadOnlyDictionary<string, string>? Ancestors = null,
-    ThreadKind Kind = ThreadKind.MainAgent,
-    ThreadVisibility Visibility = ThreadVisibility.Visible,
     string? ParentSessionId = null,
     string? ParentThreadId = null,
-    string? SubAgentName = null,
-    string? InvocationId = null,
-    string? SubAgentSourceKind = null,
-    string? ParentToolCallId = null,
-    string? ContextPolicy = null,
     IReadOnlyDictionary<string, object?>? Metadata = null);
 
 public sealed record AgentTuiThreadGraph(
     IReadOnlyList<AgentTuiThreadInfo> Threads,
-    IReadOnlyList<AgentTuiThreadForkGroup> ForkGroups,
-    IReadOnlyList<AgentTuiThreadRuntimeChild> RuntimeChildren);
+    IReadOnlyList<AgentTuiThreadForkGroup> ForkGroups);
 
 public sealed record AgentTuiThreadForkGroup(
     string Id,
@@ -187,24 +179,6 @@ public sealed record AgentTuiThreadForkGroupMember(
     bool IsSource,
     string? ChoiceMessageId,
     int? ChoiceMessageIndex,
-    int MessageCount,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset LastActivity);
-
-public sealed record AgentTuiThreadRuntimeChild(
-    string ThreadId,
-    string SessionId,
-    string ParentSessionId,
-    string ParentThreadId,
-    string Name,
-    ThreadKind Kind,
-    ThreadVisibility Visibility,
-    string? SubAgentName,
-    string? InvocationId,
-    string? SubAgentSourceKind,
-    string? ParentToolCallId,
-    string? ContextPolicy,
-    string? Status,
     int MessageCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset LastActivity);

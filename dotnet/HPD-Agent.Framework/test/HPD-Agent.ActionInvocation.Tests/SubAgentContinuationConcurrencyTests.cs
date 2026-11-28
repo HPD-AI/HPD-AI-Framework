@@ -82,9 +82,7 @@ public sealed class SubAgentContinuationConcurrencyTests
         await store.AppendThreadEventsAsync(
             child,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                ThreadKind.SubAgent, ThreadVisibility.Hidden,
-                parent.SessionId, parent.ThreadId, "worker",
-                ParentToolCallId: "call-worker")
+                parent.SessionId, parent.ThreadId)
             {
                 SessionId = child.SessionId,
                 ThreadId = child.ThreadId

@@ -38,11 +38,11 @@ public sealed class SubAgentCreationCrashRecoveryTests
         Assert.Equal(parent.SessionId, creation.ChildThread.SessionId);
         var child = Assert.IsType<ThreadDescriptor>(await store.GetThreadAsync(creation.ChildThread));
         Assert.Equal(creation.ChildThread, child.Key);
-        Assert.Equal(parent.SessionId, child.RuntimeChild!.ParentSessionId);
-        Assert.Equal(parent.ThreadId, child.RuntimeChild.ParentThreadId);
-        Assert.Equal(creation.InvocationId, child.RuntimeChild.InvocationId);
-        Assert.Equal("Fresh", child.RuntimeChild.ContextPolicy);
-        Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children);
+        Assert.Equal(parent, child.Parent);
+        Assert.Empty(child.Metadata);
+        var registered = Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children).Value;
+        Assert.Equal(creation.InvocationId, registered.CreationInvocationId);
+        Assert.Equal(SubAgentCreationContext.Fresh, registered.CreationContext);
     }
 
     [Fact]
@@ -98,11 +98,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         await store.AppendThreadEventsAsync(
             reserved.Record.ChildThread,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                ThreadKind.SubAgent, ThreadVisibility.Hidden,
-                parent.SessionId, "tampered-parent", "worker",
-                InvocationId: reserved.Record.InvocationId,
-                ParentToolCallId: key.ParentToolCallId,
-                ContextPolicy: "Fresh")
+                parent.SessionId, "tampered-parent")
             {
                 SessionId = reserved.Record.ChildThread.SessionId,
                 ThreadId = reserved.Record.ChildThread.ThreadId
@@ -186,8 +182,8 @@ public sealed class SubAgentCreationCrashRecoveryTests
         Assert.Equal(SubAgentCreationPhase.Registered, latest.Phase);
         var children = new List<ThreadDescriptor>();
         await foreach (var descriptor in restart.ListThreadsAsync(
-                           parent.SessionId, new ThreadListRequest { IncludeHidden = true }))
-            if (descriptor.Kind == ThreadKind.SubAgent) children.Add(descriptor);
+                           parent.SessionId, new ThreadListRequest()))
+            if (descriptor.Parent == parent) children.Add(descriptor);
         Assert.Single(children);
         Assert.Equal(childCreated.ChildThread, children[0].Key);
     }
@@ -207,18 +203,14 @@ public sealed class SubAgentCreationCrashRecoveryTests
     private static SubAgent CreateDefinition(
         SubAgentContextPolicy contextPolicy = SubAgentContextPolicy.Fresh) => SubAgent.FromConfig(
         "worker-agent", "worker", "Does work.", new AgentConfig(),
-        contextPolicy, metadata: null,
+        contextPolicy,
         AgentInvocationModePolicy.BackgroundOnly, operationNotification: null);
 
     private static async Task AppendExactChildAsync(ISessionStore store, SubAgentCreationRecord creation) =>
         _ = await store.AppendThreadEventsAsync(
             creation.ChildThread,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                ThreadKind.SubAgent, ThreadVisibility.Hidden,
-                creation.Key.Parent.SessionId, creation.Key.Parent.ThreadId, creation.Request.RoleName,
-                InvocationId: creation.InvocationId,
-                ParentToolCallId: creation.Key.ParentToolCallId,
-                ContextPolicy: "Fresh")
+                creation.Key.Parent.SessionId, creation.Key.Parent.ThreadId)
             {
                 SessionId = creation.ChildThread.SessionId,
                 ThreadId = creation.ChildThread.ThreadId

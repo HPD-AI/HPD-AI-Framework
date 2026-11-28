@@ -419,13 +419,12 @@ internal static class SubAgentRuntime
                     contextPolicy,
                     invocationMode), cancellationToken).ConfigureAwait(false);
             }
-            if (admission.Creation.AgentOperationId is { } invokeOperationId &&
-                request.ParentContext?.GetParentAgentMetadata()?.AgentId is { } invokingAgentId)
+            if (admission.Creation.AgentOperationId is { } invokeOperationId)
             {
                 await (agent.Runtime.SessionStore
                     ?? throw new InvalidOperationException("subagent_unavailable: no durable parent session store is configured."))
                     .AppendThreadEventsAsync(new(route.SessionId, route.ThreadId),
-                    [new SubAgentParentOperationEvent(threadExecutionId, invokeOperationId, invokingAgentId)
+                    [new SubAgentParentOperationEvent(threadExecutionId, invokeOperationId)
                     { ThreadExecutionId = threadExecutionId, OperationId = invokeOperationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
@@ -565,8 +564,7 @@ internal static class SubAgentRuntime
         }
         if (creation.Phase == SubAgentCreationPhase.ChildCreated)
         {
-            await ValidateCreatedChildRouteAsync(
-                store, creation, definition, contextPolicy, cancellationToken).ConfigureAwait(false);
+            await ValidateCreatedChildRouteAsync(store, creation, cancellationToken).ConfigureAwait(false);
             var child = new SubAgentChildReference
             {
                 LocalId = creation.LocalId,
@@ -590,22 +588,11 @@ internal static class SubAgentRuntime
     private static async ValueTask ValidateCreatedChildRouteAsync(
         ISessionStore store,
         SubAgentCreationRecord creation,
-        SubAgent definition,
-        SubAgentContextPolicy contextPolicy,
         CancellationToken cancellationToken)
     {
-        var descriptor = await store.GetThreadAsync(creation.ChildThread, cancellationToken).ConfigureAwait(false);
-        var runtimeChild = descriptor?.RuntimeChild;
-        if (descriptor is null)
-            throw new InvalidOperationException("subagent_reserved_route_missing");
-        if (descriptor.Kind != ThreadKind.SubAgent ||
-            runtimeChild is null ||
-            !string.Equals(runtimeChild.ParentSessionId, creation.Key.Parent.SessionId, StringComparison.Ordinal) ||
-            !string.Equals(runtimeChild.ParentThreadId, creation.Key.Parent.ThreadId, StringComparison.Ordinal) ||
-            !string.Equals(runtimeChild.SubAgentName, definition.Name, StringComparison.Ordinal) ||
-            !string.Equals(runtimeChild.ParentToolCallId, creation.Key.ParentToolCallId, StringComparison.Ordinal) ||
-            !string.Equals(runtimeChild.InvocationId, creation.InvocationId, StringComparison.Ordinal) ||
-            !string.Equals(runtimeChild.ContextPolicy, contextPolicy.ToString(), StringComparison.Ordinal))
+        var descriptor = await store.GetThreadAsync(creation.ChildThread, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("subagent_reserved_route_missing");
+        if (descriptor.Parent != creation.Key.Parent)
             throw new InvalidOperationException("subagent_exact_route_collision");
     }
 
@@ -1004,9 +991,9 @@ internal static class SubAgentRuntime
             controllerContext.FunctionCallId, controllerContext.ResolvedInvocationMode), cancellationToken).ConfigureAwait(false);
         try
         {
-            if (operationId is not null && controllerContext.GetParentAgentMetadata()?.AgentId is { } invokingAgentId)
+            if (operationId is not null)
                 await store.AppendThreadEventsAsync(route,
-                    [new SubAgentParentOperationEvent(executionId, operationId, invokingAgentId)
+                    [new SubAgentParentOperationEvent(executionId, operationId)
                     { ThreadExecutionId = executionId, OperationId = operationId }], cancellationToken: cancellationToken).ConfigureAwait(false);
             await ExecuteChildAsync(
                 lease.Agent,
@@ -1451,7 +1438,7 @@ internal static class SubAgentRuntime
         Agent agent,
         string sessionId,
         string threadId,
-        Dictionary<string, object>? metadata,
+        ThreadKey parent,
         CancellationToken cancellationToken,
         SubAgentContextReceivedEvent? handoff = null)
     {
@@ -1468,7 +1455,7 @@ internal static class SubAgentRuntime
 
         if (await store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) is { } existing)
         {
-            if (existing.Kind != ThreadKind.SubAgent)
+            if (existing.Parent != parent)
                 throw new InvalidOperationException("subagent_exact_route_collision");
             return threadId;
         }
@@ -1477,13 +1464,7 @@ internal static class SubAgentRuntime
         {
             Session = session
         };
-        if (metadata != null)
-        {
-            var extensionMetadata = new Dictionary<string, object>(metadata, StringComparer.Ordinal);
-            thread.ApplyRuntimeMetadata(extensionMetadata);
-            foreach (var kvp in extensionMetadata)
-                thread.Metadata[kvp.Key] = kvp.Value;
-        }
+        thread.SetParent(parent);
 
         session.LastActivity = thread.LastActivity;
         await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
@@ -1576,12 +1557,14 @@ internal static class SubAgentRuntime
         ThreadJournalCursor? sourceCursor = null,
         CompactionSpecification? handoffCompaction = null)
     {
-        var metadata = BuildMetadata(subAgent, functionContext, storageName, invocationId, contextPolicy);
+        var parent = new ThreadKey(
+            functionContext?.SessionId ?? throw new InvalidOperationException("subagent_creation_requires_parent_context"),
+            functionContext.ThreadId ?? throw new InvalidOperationException("subagent_creation_requires_parent_context"));
         var exactStore = agent.Runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         if (await exactStore.GetThreadAsync(route, cancellationToken).ConfigureAwait(false) is { } existing)
         {
-            if (existing.Kind != ThreadKind.SubAgent)
+            if (existing.Parent != parent)
                 throw new InvalidOperationException("subagent_exact_route_collision");
             return;
         }
@@ -1591,18 +1574,15 @@ internal static class SubAgentRuntime
             case SubAgentContextPolicy.Fresh:
             {
                 await CreateEmptyThreadAsync(
-                    agent, route.SessionId, route.ThreadId, metadata, cancellationToken).ConfigureAwait(false);
+                    agent, route.SessionId, route.ThreadId, parent, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             case SubAgentContextPolicy.Handoff:
             {
-                var parent = new ThreadKey(
-                    functionContext?.SessionId ?? throw new InvalidOperationException("Parent session is required for context handoff."),
-                    functionContext.ThreadId ?? throw new InvalidOperationException("Parent thread is required for context handoff."));
                 var handoff = await agent.PrepareSubAgentContextAsync(
                     parent, handoffCompaction, cancellationToken, sourceCursor).ConfigureAwait(false);
-                await CreateEmptyThreadAsync(agent, route.SessionId, route.ThreadId, metadata,
+                await CreateEmptyThreadAsync(agent, route.SessionId, route.ThreadId, parent,
                     cancellationToken, handoff).ConfigureAwait(false);
                 return;
             }
@@ -1616,35 +1596,6 @@ internal static class SubAgentRuntime
     {
         var prefix = $"subagent/{Normalize(subAgent.Name)}";
         return $"{prefix}/{Normalize(storageName)}/{runId[..Math.Min(12, runId.Length)]}";
-    }
-
-    private static Dictionary<string, object> BuildMetadata(
-        SubAgent subAgent,
-        FunctionExecutionContext? functionContext,
-        string storageName,
-        string runId,
-        SubAgentContextPolicy contextPolicy)
-    {
-        var metadata = subAgent.Metadata is null
-            ? new Dictionary<string, object>(StringComparer.Ordinal)
-            : new Dictionary<string, object>(subAgent.Metadata, StringComparer.Ordinal);
-
-        // Runtime-owned routing fields are authoritative and cannot be replaced by
-        // application metadata supplied on the reusable subagent definition.
-        metadata["kind"] = "subagent";
-        metadata["subAgentName"] = subAgent.Name;
-        metadata["subAgentLocalStorageName"] = storageName;
-        metadata["subAgentSourceKind"] = subAgent.Configuration.GetType().Name;
-        metadata["parentSessionId"] = functionContext?.SessionId ?? string.Empty;
-        metadata["parentThreadId"] = functionContext?.ThreadId ?? string.Empty;
-        metadata["parentToolCallId"] = functionContext?.FunctionCallId ?? string.Empty;
-        metadata["invocationId"] = runId;
-        metadata["contextPolicy"] = contextPolicy.ToString();
-        metadata["visibility"] = "hidden";
-        metadata["createdBy"] = "subagent";
-        metadata["subAgentId"] = subAgent.AgentId;
-
-        return metadata;
     }
 
     private static string GetCreationStorageName(SubAgentInvocationRequest request)

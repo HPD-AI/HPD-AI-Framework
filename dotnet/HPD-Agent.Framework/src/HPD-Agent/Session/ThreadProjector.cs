@@ -89,27 +89,6 @@ internal static class ThreadProjector
                 break;
             }
 
-            case ThreadExecutionStartedEvent:
-            {
-                if (thread.Kind == ThreadKind.SubAgent)
-                    thread.SubAgentStatus = ThreadExecutionStatus.Active;
-                break;
-            }
-
-            case ThreadExecutionFinishedEvent completed:
-            {
-                if (thread.Kind == ThreadKind.SubAgent)
-                {
-                    thread.SubAgentStatus = completed.Outcome switch
-                    {
-                        ThreadExecutionOutcome.Failed => ThreadExecutionStatus.Failed,
-                        ThreadExecutionOutcome.Cancelled => ThreadExecutionStatus.Cancelled,
-                        _ => ThreadExecutionStatus.Succeeded
-                    };
-                }
-                break;
-            }
-
             case ContentAddedEvent data:
             {
                 if (data.Content is null)
@@ -322,15 +301,8 @@ internal static class ThreadProjector
             data.Description,
             data.Tags,
             data.ThreadMetadata,
-            data.ThreadKind,
-            data.Visibility,
             data.ParentSessionId,
             data.ParentThreadId,
-            data.SubAgentName,
-            data.InvocationId,
-            data.SubAgentSourceKind,
-            data.ParentToolCallId,
-            data.ContextPolicy,
             data.ForkedFrom,
             data.ForkedAtMessageId,
             data.ForkedAtMessageIndex,
@@ -346,15 +318,8 @@ internal static class ThreadProjector
             data.Description,
             data.Tags,
             data.ThreadMetadata,
-            data.ThreadKind,
-            data.Visibility,
             data.ParentSessionId,
             data.ParentThreadId,
-            data.SubAgentName,
-            data.InvocationId,
-            data.SubAgentSourceKind,
-            data.ParentToolCallId,
-            data.ContextPolicy,
             data.ForkedFrom,
             data.ForkedAtMessageId,
             data.ForkedAtMessageIndex,
@@ -368,15 +333,8 @@ internal static class ThreadProjector
         string? description,
         List<string>? tags,
         Dictionary<string, object>? threadMetadata,
-        ThreadKind kind,
-        ThreadVisibility visibility,
         string? parentSessionId,
         string? parentThreadId,
-        string? subAgentName,
-        string? invocationId,
-        string? subAgentSourceKind,
-        string? parentToolCallId,
-        string? contextPolicy,
         string? forkedFrom,
         string? forkedAtMessageId,
         int? forkedAtMessageIndex,
@@ -388,15 +346,8 @@ internal static class ThreadProjector
         thread.Description = description;
         thread.Tags = tags;
         ReplaceMetadata(thread.Metadata, threadMetadata);
-        thread.Kind = kind;
-        thread.Visibility = visibility;
         thread.ParentSessionId = parentSessionId;
         thread.ParentThreadId = parentThreadId;
-        thread.SubAgentName = subAgentName;
-        thread.InvocationId = invocationId;
-        thread.SubAgentSourceKind = subAgentSourceKind;
-        thread.ParentToolCallId = parentToolCallId;
-        thread.ContextPolicy = contextPolicy;
         thread.SetForkMetadata(forkedFrom, forkedAtMessageId, forkedAtMessageIndex, ancestors);
         thread.SetTreeMetadata(forkedFrom, forkedAtMessageId, forkedAtMessageIndex, childThreads);
     }

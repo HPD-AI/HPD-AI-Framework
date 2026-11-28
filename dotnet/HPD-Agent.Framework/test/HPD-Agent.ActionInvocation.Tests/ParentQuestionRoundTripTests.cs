@@ -58,7 +58,7 @@ public sealed class ParentQuestionRoundTripTests
                 {
                     Definition = SubAgent.FromConfig("worker", "worker", "Do work", new AgentConfig
                     { Clients = new() { Chat = Model("worker") } },
-                        SubAgentContextPolicy.Fresh, null, AgentInvocationModePolicy.ModelChoice, null),
+                        SubAgentContextPolicy.Fresh, AgentInvocationModePolicy.ModelChoice, null),
                     Input = "Do work", CapabilityId = CapabilityId.Create("test:worker"), ParentContext = context,
                     RequestedMode = background ? AgentInvocationMode.Background : AgentInvocationMode.Synchronous
                 }, token);
@@ -79,8 +79,7 @@ public sealed class ParentQuestionRoundTripTests
         {
         await parent.Definitions.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
-            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, ThreadKind.SubAgent,
-                ThreadVisibility.Hidden, "session", "main", "worker", ParentToolCallId: "seed")]);
+            [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main")]);
         await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
         {
             LocalId = new("worker-1"), RoleName = "worker", CapabilityId = CapabilityId.Create("test:worker"),
@@ -161,8 +160,7 @@ public sealed class ParentQuestionRoundTripTests
 
         async Task Register(ThreadKey controller, ThreadKey child, string agentId)
         {
-            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow,
-                ThreadKind.SubAgent, ThreadVisibility.Hidden, controller.SessionId, controller.ThreadId, agentId, ParentToolCallId: "seed")]);
+            await store.AppendThreadEventsAsync(child, [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, controller.SessionId, controller.ThreadId)]);
             await new SubAgentChildRegistry(store).RegisterAsync(controller, new SubAgentChildReference
             {
                 LocalId = new(agentId + "-1"), RoleName = agentId, CapabilityId = CapabilityId.Create("test:" + agentId),

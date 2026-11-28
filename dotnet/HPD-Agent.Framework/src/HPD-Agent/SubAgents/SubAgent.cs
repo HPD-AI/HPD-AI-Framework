@@ -124,11 +124,6 @@ public sealed class SubAgent
     public Type[] ToolHarnessTypes { get; init; } = Array.Empty<Type>();
 
     /// <summary>
-    /// Optional thread metadata defaults applied to subagent-created threads.
-    /// </summary>
-    public Dictionary<string, object>? Metadata { get; init; }
-
-    /// <summary>
     /// Returns an equivalent declaration with the supplied depth availability.
     /// </summary>
     public SubAgent WithAvailability(SubAgentAvailability availability)
@@ -144,8 +139,7 @@ public sealed class SubAgent
             Availability = availability,
             InvocationModePolicy = InvocationModePolicy,
             OperationNotification = OperationNotification,
-            ToolHarnessTypes = ToolHarnessTypes,
-            Metadata = Metadata
+            ToolHarnessTypes = ToolHarnessTypes
         };
     }
 
@@ -162,27 +156,7 @@ public sealed class SubAgent
             description,
             agentConfig,
             contextPolicy,
-            metadata: null,
             invocationModePolicy: AgentInvocationModePolicy.SynchronousOnly,
-            operationNotification: null,
-            toolharnessTypes);
-
-    public static SubAgent FromConfig(
-        string agentId,
-        string name,
-        string description,
-        AgentConfig agentConfig,
-        SubAgentContextPolicy contextPolicy,
-        Dictionary<string, object>? metadata,
-        params Type[] toolharnessTypes)
-        => FromConfig(
-            agentId,
-            name,
-            description,
-            agentConfig,
-            contextPolicy,
-            metadata,
-            AgentInvocationModePolicy.SynchronousOnly,
             operationNotification: null,
             toolharnessTypes);
 
@@ -194,7 +168,6 @@ public sealed class SubAgent
     /// <param name="description">The model-facing subagent tool description.</param>
     /// <param name="agentConfig">The child agent configuration.</param>
     /// <param name="contextPolicy">The child context policy.</param>
-    /// <param name="metadata">Optional metadata applied to subagent-created threads.</param>
     /// <param name="invocationModePolicy">The allowed synchronous/background invocation policy.</param>
     /// <param name="operationNotification">The notification rule used for background invocations.</param>
     /// <param name="toolharnessTypes">Tool harness types registered on the child agent.</param>
@@ -205,7 +178,6 @@ public sealed class SubAgent
         string description,
         AgentConfig agentConfig,
         SubAgentContextPolicy contextPolicy,
-        Dictionary<string, object>? metadata,
         AgentInvocationModePolicy invocationModePolicy,
         AgentOperationNotificationPolicy? operationNotification,
         params Type[] toolharnessTypes)
@@ -225,8 +197,7 @@ public sealed class SubAgent
             InvocationModePolicy = invocationModePolicy,
             OperationNotification = operationNotification
                 ?? new AgentOperationNotificationPolicy(),
-            ToolHarnessTypes = toolharnessTypes ?? Array.Empty<Type>(),
-            Metadata = metadata
+            ToolHarnessTypes = toolharnessTypes ?? Array.Empty<Type>()
         };
     }
 
@@ -241,7 +212,6 @@ public sealed class SubAgent
             name,
             description,
             contextPolicy,
-            metadata: null,
             invocationModePolicy: AgentInvocationModePolicy.SynchronousOnly,
             operationNotification: null,
             toolharnessTypes);
@@ -253,7 +223,6 @@ public sealed class SubAgent
     /// <param name="name">The model-facing subagent tool name.</param>
     /// <param name="description">The model-facing subagent tool description.</param>
     /// <param name="contextPolicy">The child context policy.</param>
-    /// <param name="metadata">Optional metadata applied to subagent-created threads.</param>
     /// <param name="invocationModePolicy">The allowed synchronous/background invocation policy.</param>
     /// <param name="operationNotification">The notification rule used for background invocations.</param>
     /// <param name="toolharnessTypes">Tool harness types registered on the child agent.</param>
@@ -263,24 +232,6 @@ public sealed class SubAgent
         string name,
         string description,
         SubAgentContextPolicy contextPolicy,
-        Dictionary<string, object>? metadata,
-        params Type[] toolharnessTypes)
-        => FromAgentId(
-            agentId,
-            name,
-            description,
-            contextPolicy,
-            metadata,
-            AgentInvocationModePolicy.SynchronousOnly,
-            operationNotification: null,
-            toolharnessTypes);
-
-    public static SubAgent FromAgentId(
-        string agentId,
-        string name,
-        string description,
-        SubAgentContextPolicy contextPolicy,
-        Dictionary<string, object>? metadata,
         AgentInvocationModePolicy invocationModePolicy,
         AgentOperationNotificationPolicy? operationNotification,
         params Type[] toolharnessTypes)
@@ -299,8 +250,7 @@ public sealed class SubAgent
             InvocationModePolicy = invocationModePolicy,
             OperationNotification = operationNotification
                 ?? new AgentOperationNotificationPolicy(),
-            ToolHarnessTypes = toolharnessTypes ?? Array.Empty<Type>(),
-            Metadata = metadata
+            ToolHarnessTypes = toolharnessTypes ?? Array.Empty<Type>()
         };
     }
 
@@ -312,7 +262,6 @@ public sealed class SubAgent
         string name,
         string description,
         SubAgentContextPolicy contextPolicy = SubAgentContextPolicy.Handoff,
-        Dictionary<string, object>? metadata = null,
         AgentInvocationModePolicy invocationModePolicy = AgentInvocationModePolicy.SynchronousOnly,
         AgentOperationNotificationPolicy? operationNotification = null,
         params Type[] toolharnessTypes)
@@ -330,8 +279,7 @@ public sealed class SubAgent
             InvocationModePolicy = invocationModePolicy,
             OperationNotification = operationNotification
                 ?? new AgentOperationNotificationPolicy(),
-            ToolHarnessTypes = toolharnessTypes ?? [],
-            Metadata = metadata
+            ToolHarnessTypes = toolharnessTypes ?? []
         };
     }
 

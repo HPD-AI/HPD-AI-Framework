@@ -16,15 +16,8 @@ namespace HPD.Agent.Hosting.Data;
 /// <param name="MessageCount">Number of messages in this thread</param>
 /// <param name="Tags">Optional tags for categorizing threads</param>
 /// <param name="Metadata">Arbitrary thread-level metadata (optional)</param>
-/// <param name="Kind">Runtime classification for this thread</param>
-/// <param name="Visibility">Default list visibility for this thread</param>
-/// <param name="ParentSessionId">Parent session for runtime child threads</param>
-/// <param name="ParentThreadId">Parent thread for runtime child threads</param>
-/// <param name="SubAgentName">Subagent name when this is a subagent thread</param>
-/// <param name="InvocationId">Delegation invocation that created this subagent thread.</param>
-/// <param name="SubAgentSourceKind">Subagent definition source kind when this is a subagent thread</param>
-/// <param name="ParentToolCallId">Parent tool call id that created this runtime child thread</param>
-/// <param name="ContextPolicy">Resolved subagent context used to create the thread</param>
+/// <param name="ParentSessionId">Session of the thread that created this thread, when one did</param>
+/// <param name="ParentThreadId">The thread that created this thread, when one did</param>
 /// <param name="Ancestors">Full ancestry chain for multi-level fork tracking</param>
 /// <param name="TotalForks">Count of direct child threads</param>
 public record ThreadDto(
@@ -42,26 +35,17 @@ public record ThreadDto(
     Dictionary<string, string>? Ancestors,
     int TotalForks,
     Dictionary<string, object>? Metadata = null,
-    ThreadKind Kind = ThreadKind.MainAgent,
-    ThreadVisibility Visibility = ThreadVisibility.Visible,
     string? ParentSessionId = null,
-    string? ParentThreadId = null,
-    string? SubAgentName = null,
-    string? InvocationId = null,
-    string? SubAgentSourceKind = null,
-    string? ParentToolCallId = null,
-    string? ContextPolicy = null);
+    string? ParentThreadId = null);
 
 /// <summary>
 /// Session-level thread graph for branch navigation.
 /// </summary>
 /// <param name="Threads">All thread metadata in the session.</param>
 /// <param name="ForkGroups">Fork-point groups derived from thread lineage.</param>
-/// <param name="RuntimeChildren">Runtime child threads attached to parent threads.</param>
 public record ThreadGraphDto(
     IReadOnlyList<ThreadDto> Threads,
-    IReadOnlyList<ThreadForkGroupDto> ForkGroups,
-    IReadOnlyList<ThreadRuntimeChildDto> RuntimeChildren);
+    IReadOnlyList<ThreadForkGroupDto> ForkGroups);
 
 /// <summary>Registry-backed durable subagent summary scoped to one parent thread.</summary>
 public sealed record SubAgentDto(
@@ -111,44 +95,6 @@ public record ThreadForkGroupMemberDto(
     bool IsSource,
     string? ChoiceMessageId,
     int? ChoiceMessageIndex,
-    int MessageCount,
-    DateTime CreatedAt,
-    DateTime LastActivity);
-
-/// <summary>
-/// Runtime child thread metadata, such as hidden subagent threads attached to a parent thread.
-/// </summary>
-/// <param name="ThreadId">Runtime child thread id.</param>
-/// <param name="SessionId">Session containing the runtime child.</param>
-/// <param name="ParentSessionId">Parent session id.</param>
-/// <param name="ParentThreadId">Parent thread id.</param>
-/// <param name="Name">Display name for this runtime child.</param>
-/// <param name="Kind">Runtime classification.</param>
-/// <param name="Visibility">Default list visibility.</param>
-/// <param name="SubAgentName">Subagent name when applicable.</param>
-/// <param name="SubAgentId">Agent the delegation ran, from the child's <c>subAgentId</c> metadata, when applicable.</param>
-/// <param name="InvocationId">Delegation invocation when applicable.</param>
-/// <param name="SubAgentSourceKind">Subagent definition source kind when applicable.</param>
-/// <param name="ParentToolCallId">Parent tool call id when applicable.</param>
-/// <param name="ContextPolicy">Resolved subagent context when applicable.</param>
-/// <param name="MessageCount">Number of messages in the runtime child thread.</param>
-/// <param name="CreatedAt">When this thread was created.</param>
-/// <param name="LastActivity">Last time this thread was updated.</param>
-public record ThreadRuntimeChildDto(
-    string ThreadId,
-    string SessionId,
-    string ParentSessionId,
-    string ParentThreadId,
-    string Name,
-    ThreadKind Kind,
-    ThreadVisibility Visibility,
-    string? SubAgentName,
-    string? SubAgentId,
-    string? InvocationId,
-    string? SubAgentSourceKind,
-    string? ParentToolCallId,
-    string? ContextPolicy,
-    string? Status,
     int MessageCount,
     DateTime CreatedAt,
     DateTime LastActivity);
