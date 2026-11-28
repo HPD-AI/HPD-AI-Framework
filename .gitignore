@@ -88,3 +88,6 @@ HPDOS/backend/.hpdos/**/*.db-wal
 HPDOS/backend/.hpdos/**/*.sqlite
 HPDOS/backend/.hpdos/**/*.sqlite-shm
 HPDOS/backend/.hpdos/**/*.sqlite-wal
+
+# Real Twilio call settings (credentials)
+**/twilio-real-call.env

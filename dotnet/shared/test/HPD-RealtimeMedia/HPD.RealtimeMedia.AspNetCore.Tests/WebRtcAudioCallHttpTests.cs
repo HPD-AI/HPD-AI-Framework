@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HPD.Audio.Calls;
+using HPD.Audio.Carriers.Tests;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
@@ -268,6 +269,9 @@ public sealed class WebRtcAudioCallHttpTests
             var calls = new AudioCallHost(handler);
             var endpoint = new WebRtcAudioCallEndpoint(calls, Options);
             app.MapWebRtcAudioCalls(endpoint);
+
+            // Carrier routes beside the signaling routes stay out of the contract.
+            app.MapCarrierCalls(calls, "/phone", carriers => carriers.Add(new FakeCarrier()));
             app.MapOpenApi();
             await app.StartAsync();
             return new Host(app, calls, endpoint);

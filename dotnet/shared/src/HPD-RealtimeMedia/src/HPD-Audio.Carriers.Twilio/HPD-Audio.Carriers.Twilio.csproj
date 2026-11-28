@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Carriers.Twilio</RootNamespace>
+    <AssemblyName>HPD.Audio.Carriers.Twilio</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Carriers.Twilio</PackageId>
+    <Description>Twilio for HPD carrier calls: TwilioCarrier (webhook signatures, TwiML, the call-status callback, REST hang-up and dialing) and TwilioProtocol for Twilio Media Streams, without the Twilio SDK.</Description>
+    <PackageTags>hpd;audio;telephony;carrier;twilio;media-streams;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Carriers.Twilio.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
+  </ItemGroup>
+
+</Project>

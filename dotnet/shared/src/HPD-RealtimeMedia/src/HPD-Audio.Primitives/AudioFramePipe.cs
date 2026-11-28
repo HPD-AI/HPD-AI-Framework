@@ -276,6 +276,8 @@ public sealed class BoundedAudioFramePipe : IAudioSource, IAudioSink
             return new ValueTask<AudioReadResult>(new AudioReadResult { HasFrame = true, Frame = frame });
         }
 
+        PendingWrite? promotedWriter;
+        PendingFlush[] flushes;
         lock (gate)
         {
             if (disposed)
@@ -283,15 +285,36 @@ public sealed class BoundedAudioFramePipe : IAudioSource, IAudioSink
                 throw new AudioSourceException(AudioStreamErrorKind.Disposed, "The bounded audio frame pipe is disposed.");
             }
 
-            if (completing)
+            // A writer may have queued a frame between the TryRead above and taking the lock here;
+            // check again under the lock so that frame is not left waiting for the next write.
+            if (count > 0)
             {
-                return new ValueTask<AudioReadResult>(new AudioReadResult { HasFrame = false });
+                frame = DequeueFrame();
+                flushes = DrainReadyFlushes();
+                promotedWriter = PromotePendingWriter();
             }
-
-            var reader = new PendingRead();
-            if (cancellationToken.CanBeCanceled)
+            else
             {
-                reader.CancellationRegistration = cancellationToken.Register(
+                if (completing)
+                {
+                    return new ValueTask<AudioReadResult>(new AudioReadResult { HasFrame = false });
+                }
+
+                return Wait(cancellationToken);
+            }
+        }
+
+        CompleteFlushes(flushes);
+        promotedWriter?.TryComplete();
+        return new ValueTask<AudioReadResult>(new AudioReadResult { HasFrame = true, Frame = frame });
+
+        // Called with the lock held.
+        ValueTask<AudioReadResult> Wait(CancellationToken token)
+        {
+            var reader = new PendingRead();
+            if (token.CanBeCanceled)
+            {
+                reader.CancellationRegistration = token.Register(
                     static state => ((PendingRead)state!).TryCancel(),
                     reader);
             }

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Carriers</RootNamespace>
+    <AssemblyName>HPD.Audio.Carriers</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Carriers</PackageId>
+    <Description>Carrier-neutral phone calls for HPD realtime media: CarrierAudioCall over a carrier's media WebSocket, the Carrier base for provider packages, and the framework-neutral CarrierCallEndpoint with signed stream tokens.</Description>
+    <PackageTags>hpd;audio;telephony;carrier;websocket;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Carriers.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Codecs.G711\HPD-Audio.Codecs.G711.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+  </ItemGroup>
+
+</Project>

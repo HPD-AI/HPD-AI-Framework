@@ -121,6 +121,16 @@ public sealed class AudioCallHostTests
     }
 
     [Fact]
+    public async Task MaxCalls_IsExposed_SoFrontEndsCanRefuseBeforeSetup()
+    {
+        await using var limited = new AudioCallHost((call, ct) => Task.CompletedTask, new AudioCallHostOptions { MaxCalls = 3 });
+        await using var unlimited = new AudioCallHost((call, ct) => Task.CompletedTask);
+
+        Assert.Equal(3, limited.MaxCalls);
+        Assert.Null(unlimited.MaxCalls);
+    }
+
+    [Fact]
     public async Task EndAsync_UsesTheGivenReason_AndDisposingTheHostStopsTheRest()
     {
         var host = new AudioCallHost((call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));

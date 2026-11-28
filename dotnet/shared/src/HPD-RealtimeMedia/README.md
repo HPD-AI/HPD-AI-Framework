@@ -153,6 +153,48 @@ Every failure is an `AudioCallException` (in `HPD.Audio.Calls`) whose `Reason`, 
 `RenegotiationRejected`, `InvalidState`, `UnknownCall`, `Busy` or `InvalidRequest`. A call that fails after
 it started reports the same reason on `call.Failure` and moves `call.State` to `Failed`.
 
+### Phone calls
+
+`MapCarrierCalls` answers phone calls from a carrier's media streams into the same
+`AudioCallHost`. Provider packages add their carrier to the builder, for example `AddTwilio`
+from `HPD-Audio.Carriers.Twilio`; the ASP.NET Core package names no provider:
+
+```csharp
+app.UseWebSockets(); // media streams arrive over WebSockets
+
+app.MapCarrierCalls(calls, "/phone", carriers =>
+{
+    carriers.PublicBaseUrl = "https://example.ngrok.app"; // the URL the carrier calls
+    carriers.AddTwilio(new TwilioCarrierOptions { AccountSid = sid, AuthToken = token });
+});
+```
+
+For each carrier, `MapCarrierCalls` maps:
+
+- `POST /phone/{carrier}`: the call webhook. A signed webhook gets the carrier's answer, which
+  points the media stream at `wss://{public host}/phone/{carrier}/media/{token}` with a
+  single-use token bound to the call. A host at `MaxCalls` answers with the carrier's busy reject.
+- `GET /phone/{carrier}/media/{token}`: the media WebSocket. The token and the upgrade signature
+  are checked before the upgrade; the call then runs in the host until it ends.
+- `POST /phone/{carrier}/{path}` for each of the carrier's `ExtraWebhookPaths`, such as a call
+  status callback.
+
+A bad signature or token is a 403 with an empty body. A webhook that is not an
+`application/x-www-form-urlencoded` form of at most 64 KB, and a media request without a
+WebSocket upgrade, are `invalid_request` problems (400). The routes are tagged `CarrierCalls`
+and stay out of the OpenAPI contract. When the application stops, the endpoint ends its calls
+with `AudioCallEnd.HostStopped` and disposes the carriers. To own the endpoint yourself, build a
+`CarrierCallEndpoint` and map it with `app.MapCarrierCalls(endpoint, "/phone")`.
+
+Carriers sign the public URL they call, byte for byte. Behind a TLS-terminating proxy or tunnel,
+set `PublicBaseUrl`. Without it the URL is rebuilt from the request (scheme, host, path base,
+path, and the raw query), which matches only when `UseForwardedHeaders` restores
+`X-Forwarded-Proto` and `X-Forwarded-Host` from known proxies.
+
+Without ASP.NET Core, call `CarrierCallEndpoint.HandleWebhookAsync`,
+`HandleExtraWebhookAsync`, `AuthorizeMediaSocket`, and `RunMediaSocketAsync` from any web
+framework, passing each request's URL as received.
+
 ## Clients
 
 Clients are generated from one contract, so every language gets the same API:
@@ -193,7 +235,7 @@ Reference `HPD-Audio.WebRTC` alone to supply your own DTLS implementation throug
 ```text
 dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia            the convenience package: defaults with BouncyCastle DTLS
-  HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, AudioCallProblem, and the OpenAPI contract
+  HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, MapCarrierCalls, AudioCallProblem, and the OpenAPI contract
   HPD.Audio.WebRTC             WebRtcAudioCall, WebRtcAudioCallEndpoint, DTLS-SRTP keying
   HPD.Audio.Rtp                RtpAudioCall, RtpAudioSession, RtpAudioCodec, the RTP audio pumps
   HPD.Audio.Calls              AudioCall, AudioCallHost, AudioCallState, AudioCallException
@@ -245,7 +287,7 @@ dotnet/shared/test/HPD-RealtimeMedia/
   HPD.Media.Transport.Tests.Datagrams
   HPD.Media.WebRTC.Tests.AotSmoke
   HPD.Media.AotSmoke.App
-  HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mapping and the committed contract
+  HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mappings (signaling and carrier calls) and the committed contract
   HPD.RealtimeMedia.Sdk.Tests            contract reader, client drift, server-side conformance
   HPD.Media.WebRTC.BrowserHarness        manual interop with a real browser
 ```
@@ -299,7 +341,10 @@ session pairs (16 kHz mono, and 48 kHz stereo split into several packets per fra
 session pair with the jitter buffer and pacing on, the
 resampler (a 1 kHz tone 8 kHz to 48 kHz and back within 0.1 dB), and a
 full `WebRtcAudioCall` over loopback through `AudioCallHost` and
-`WebRtcAudioCallEndpoint` with the endpoint JSON.
+`WebRtcAudioCallEndpoint` with the endpoint JSON, a Twilio carrier call through
+`CarrierCallEndpoint` over a loopback WebSocket (signatures, TwiML, stream tokens,
+media, DTMF, marks, clear, stop, and a REST hang-up against a fake API), and an
+`AudioBridge` between 8 kHz mono and 48 kHz stereo legs.
 
 Warning-filtered local macOS ARM64 validation:
 

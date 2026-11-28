@@ -16,6 +16,9 @@
     <Project Path="src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj" />
     <Project Path="src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj" />
     <Project Path="src/HPD-Audio.Calls/HPD-Audio.Calls.csproj" />
+    <Project Path="src/HPD-Audio.Carriers/HPD-Audio.Carriers.csproj" />
+    <Project Path="src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj" />
+    <Project Path="src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" />
     <Project Path="src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
     <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
@@ -57,6 +60,9 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Pump.Tests.Allocation/HPD.Audio.Pump.Tests.Allocation.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Rtp.Tests.Pipeline/HPD.Audio.Rtp.Tests.Pipeline.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Calls.Tests/HPD.Audio.Calls.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Carriers.Tests/HPD.Audio.Carriers.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Carriers.Twilio.Tests/HPD.Audio.Carriers.Twilio.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Bridging.Tests/HPD.Audio.Bridging.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Media/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Architecture.Tests/HPD.Media.Architecture.Tests.csproj" />

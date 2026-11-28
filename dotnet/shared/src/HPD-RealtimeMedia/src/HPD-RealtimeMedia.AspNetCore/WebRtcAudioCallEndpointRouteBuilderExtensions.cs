@@ -90,7 +90,7 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         }
         catch (AudioCallException exception)
         {
-            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
+            await AudioCallProblemWriter.WriteAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
         }
     }
 
@@ -109,7 +109,7 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         }
         catch (AudioCallException exception)
         {
-            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
+            await AudioCallProblemWriter.WriteAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
         }
     }
 
@@ -128,7 +128,7 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         }
         catch (AudioCallException exception)
         {
-            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
+            await AudioCallProblemWriter.WriteAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
         }
     }
 
@@ -145,24 +145,14 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or BadHttpRequestException)
         {
-            await WriteProblemAsync(context, Malformed(exception.Message)).ConfigureAwait(false);
+            await AudioCallProblemWriter.WriteAsync(context, Malformed(exception.Message)).ConfigureAwait(false);
             return null;
         }
 
-        await WriteProblemAsync(context, Malformed("The request body was empty.")).ConfigureAwait(false);
+        await AudioCallProblemWriter.WriteAsync(context, Malformed("The request body was empty.")).ConfigureAwait(false);
         return null;
     }
 
     private static AudioCallProblem Malformed(string detail) =>
         AudioCallProblem.From(new AudioCallException(AudioCallFailure.InvalidRequest, "The request body is not valid signaling JSON: " + detail));
-
-    private static Task WriteProblemAsync(HttpContext context, AudioCallProblem problem)
-    {
-        context.Response.StatusCode = problem.Status;
-        return context.Response.WriteAsJsonAsync(
-            problem,
-            AudioCallProblemJsonContext.Default.AudioCallProblem,
-            "application/problem+json",
-            context.RequestAborted);
-    }
 }

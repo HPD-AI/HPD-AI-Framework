@@ -56,6 +56,12 @@ public sealed class AudioCallHost : IAsyncDisposable
     /// <summary>Gets the number of calls in progress.</summary>
     public int ActiveCalls => calls.Count;
 
+    /// <summary>
+    /// Gets how many calls may run at once, or null for no limit. Signaling front ends compare it with
+    /// <see cref="ActiveCalls"/> to refuse a call before it is set up.
+    /// </summary>
+    public int? MaxCalls => options.MaxCalls;
+
     /// <summary>Gets a running call by id.</summary>
     public bool TryGetCall(string id, [NotNullWhen(true)] out AudioCall? call)
     {

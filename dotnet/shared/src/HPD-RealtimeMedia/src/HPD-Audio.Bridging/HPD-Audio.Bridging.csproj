@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Bridging</RootNamespace>
+    <AssemblyName>HPD.Audio.Bridging</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Bridging</PackageId>
+    <Description>Bridges two HPD realtime media calls of any kind: AudioBridge forwards each leg's audio to the other with resampling and channel mixing, forwards DTMF, bounds latency, and ends both legs together.</Description>
+    <PackageTags>hpd;audio;calls;bridge;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Bridging.Tests" />
+  </ItemGroup>
+
+</Project>

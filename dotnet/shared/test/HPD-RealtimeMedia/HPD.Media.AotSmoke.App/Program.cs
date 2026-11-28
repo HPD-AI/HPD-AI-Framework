@@ -2,10 +2,14 @@
 
 using System.Buffers;
 using System.Net;
+using System.Net.WebSockets;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Audio.Bridging;
 using HPD.Audio.Calls;
+using HPD.Audio.Carriers;
+using HPD.Audio.Carriers.Twilio;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
@@ -71,6 +75,7 @@ SmokeL16RtpAudioSessions();
 SmokeJitterBufferAndPacingRtpAudioSessions();
 SmokeResampler();
 SmokeWebRtcAudioCall();
+SmokeCarrierCall();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
 return 0;
@@ -1251,6 +1256,242 @@ static void SmokeWebRtcAudioCall()
     Require(candidates is { PcId: "pc_1" } && candidates.Candidates[0].SdpMLineIndex == 0, "The endpoint candidate JSON did not parse.");
 }
 
+static void SmokeCarrierCall()
+{
+    const string accountSid = "AC0123456789abcdef0123456789abcdef";
+    const string callSid = "CA0123456789abcdef0123456789abcdef";
+    const string authToken = "smoke-auth-token";
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+    // Signatures: the SDK's vector (RequestValidatorTest), computed and validated.
+    KeyValuePair<string, string>[] vectorForm =
+    [
+        new("CallSid", "CA1234567890ABCDE"),
+        new("Caller", "+14158675309"),
+        new("Digits", "1234"),
+        new("From", "+14158675309"),
+        new("To", "+18005551212")
+    ];
+    const string vectorUrl = "https://mycompany.com/myapp.php?foo=1&bar=2";
+    Require(TwilioCarrier.ComputeSignature("12345", vectorUrl, vectorForm) == "RSOYDt4T1cUTdK1PDd93/VVr8B8=", "The Twilio signature did not match the SDK vector.");
+    Require(TwilioCarrier.ValidateSignature("12345", vectorUrl, vectorForm, "RSOYDt4T1cUTdK1PDd93/VVr8B8="), "The SDK vector's signature did not validate.");
+    Require(!TwilioCarrier.ValidateSignature("12345", vectorUrl, vectorForm, "RSOYDt4T1cUTdK1PDd93/VVr8B8"), "A wrong signature validated.");
+
+    var api = new SmokeTwilioApi();
+    using var carrier = new TwilioCarrier(new TwilioCarrierOptions { AccountSid = accountSid, AuthToken = authToken, HttpHandler = api });
+
+    // TwiML, with the caller's number as a stream parameter and XML escaping.
+    var announced = new CarrierIncomingCall { Carrier = TwilioCarrier.CarrierName, CallId = callSid, From = "+14158675309", To = "+18005551212", AccountId = accountSid };
+    CarrierHttpResponse connect = carrier.Connect(announced, "wss://smoke.example/phone/twilio/media/t", new Dictionary<string, string> { ["agent"] = "a&b" });
+    Require(connect.Status == 200 && connect.ContentType == "text/xml" &&
+        connect.Body!.Contains("<Connect><Stream url=\"wss://smoke.example/phone/twilio/media/t\">", StringComparison.Ordinal) &&
+        connect.Body.Contains("name=\"hpd_from\" value=\"+14158675309\"", StringComparison.Ordinal) &&
+        connect.Body.Contains("value=\"a&amp;b\"", StringComparison.Ordinal) &&
+        connect.Body.EndsWith("</Connect></Response>", StringComparison.Ordinal), "The Twilio TwiML for a connected call is wrong.");
+    Require(carrier.Reject(CarrierRejectReason.Busy).Body!.Contains("<Reject reason=\"busy\"", StringComparison.Ordinal), "The Twilio TwiML for a busy call is wrong.");
+
+    // A call through the endpoint: a signed webhook mints a token, the signed upgrade spends it,
+    // and the media socket (a loopback WebSocket pair) admits a carrier call into the host.
+    var admitted = new TaskCompletionSource<CarrierAudioCall>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var host = new AudioCallHost(async (call, ct) =>
+    {
+        admitted.TrySetResult((CarrierAudioCall)call);
+        await call.WaitForEndAsync();
+    });
+    var endpoint = new CarrierCallEndpoint(host, new CarrierCallEndpointOptions { Carriers = [carrier] });
+    try
+    {
+        const string webhookUrl = "https://smoke.example/phone/twilio";
+        KeyValuePair<string, string>[] form = [new("AccountSid", accountSid), new("CallSid", callSid), new("From", "+14158675309"), new("To", "+18005551212")];
+        string body = string.Join('&', form.Select(field => field.Key + "=" + Uri.EscapeDataString(field.Value)));
+        CarrierHttpResponse twiml = endpoint.HandleWebhookAsync(TwilioCarrier.CarrierName, new CarrierHttpRequest
+        {
+            Url = webhookUrl,
+            Method = "POST",
+            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["X-Twilio-Signature"] = TwilioCarrier.ComputeSignature(authToken, webhookUrl, form) },
+            Body = System.Text.Encoding.UTF8.GetBytes(body),
+            ContentType = "application/x-www-form-urlencoded"
+        }, timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(twiml.Status == 200 && twiml.Body is not null, "The signed Twilio webhook was not answered.");
+        string streamUrl = System.Xml.Linq.XDocument.Parse(twiml.Body!).Root!.Element("Connect")!.Element("Stream")!.Attribute("url")!.Value;
+        Require(streamUrl.StartsWith("wss://smoke.example/phone/twilio/media/", StringComparison.Ordinal), "The TwiML stream URL is not the wss media route.");
+        CarrierHttpResponse unsigned = endpoint.HandleWebhookAsync(TwilioCarrier.CarrierName, new CarrierHttpRequest
+        {
+            Url = webhookUrl,
+            Method = "POST",
+            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            Body = System.Text.Encoding.UTF8.GetBytes(body),
+            ContentType = "application/x-www-form-urlencoded"
+        }, timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(unsigned.Status == 403 && unsigned.Body is null, "An unsigned Twilio webhook was not refused with an empty 403.");
+
+        string token = streamUrl[(streamUrl.LastIndexOf('/') + 1)..];
+        var upgrade = new CarrierHttpRequest
+        {
+            Url = "https://smoke.example/phone/twilio/media/" + token,
+            Method = "GET",
+            Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["X-Twilio-Signature"] = TwilioCarrier.ComputeSignature(authToken, streamUrl, []) }
+        };
+        Require(endpoint.AuthorizeMediaSocket(TwilioCarrier.CarrierName, token, upgrade, out CarrierMediaGrant? grant) is null && grant?.CallId == callSid, "The signed upgrade with a fresh token was refused.");
+        Require(endpoint.AuthorizeMediaSocket(TwilioCarrier.CarrierName, token, upgrade, out _)?.Status == 403, "A spent stream token was accepted again.");
+
+        (WebSocket server, WebSocket client) = SmokeWebSocketPair();
+        Task media = endpoint.RunMediaSocketAsync(grant!, server, timeout.Token);
+        using var twilio = new SmokeTwilioPeer(client);
+        twilio.Send("""{"event":"connected","protocol":"Call","version":"1.0.0"}""");
+        twilio.Send($$$"""{"event":"start","sequenceNumber":"1","start":{"accountSid":"{{{accountSid}}}","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","callSid":"{{{callSid}}}","tracks":["inbound"],"mediaFormat":{"encoding":"audio/x-mulaw","sampleRate":8000,"channels":1},"customParameters":{"hpd_from":"+14158675309","hpd_to":"+18005551212","hpd_direction":"inbound"}},"streamSid":"{{{SmokeTwilioPeer.StreamSid}}}"}""");
+        CarrierAudioCall call = admitted.Task.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(call.Id == callSid && call.Info.From == "+14158675309" && call.Info.MediaFormat.SampleRate == 8000 && call.State == AudioCallState.Connected, "The admitted carrier call does not describe the stream's start.");
+
+        // Inbound: five 20 ms mu-law messages of a 1 kHz tone arrive as 8 kHz frames.
+        byte[] mulaw = new byte[160];
+        for (int i = 0; i < mulaw.Length; i++)
+        {
+            mulaw[i] = HPD.Audio.Codecs.G711.G711Codec.EncodeSample((short)Math.Round(10000 * Math.Sin(2 * Math.PI * 1000 * i / 8000)), AudioEncoding.Pcmu);
+        }
+
+        string payload = Convert.ToBase64String(mulaw);
+        for (int chunk = 1; chunk <= 5; chunk++)
+        {
+            twilio.Send($$"""{"event":"media","sequenceNumber":"{{chunk + 1}}","media":{"track":"inbound","chunk":"{{chunk}}","timestamp":"{{(chunk - 1) * 20}}","payload":"{{payload}}"},"streamSid":"{{SmokeTwilioPeer.StreamSid}}"}""");
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            AudioReadResult read = call.InboundAudio!.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            Require(read.HasFrame && read.Frame.Format.SampleRate == 8000 && read.Frame.Format.ChannelCount == 1 && read.Frame.SamplesPerChannel == 160, "A Twilio media message did not arrive as a 20 ms 8 kHz frame.");
+        }
+
+        // DTMF from the caller. The reader subscribes on its first MoveNextAsync, before the digit.
+        IAsyncEnumerator<DtmfEvent> digits = call.ReadDtmfAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+        Task<bool> next = digits.MoveNextAsync().AsTask();
+        twilio.Send($$$"""{"event":"dtmf","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","sequenceNumber":"7","dtmf":{"track":"inbound_track","digit":"5"}}""");
+        Require(next.GetAwaiter().GetResult() && digits.Current.Digit == DtmfDigit.Five && digits.Current.Source == DtmfSource.Carrier, "The Twilio DTMF digit did not arrive as a carrier digit.");
+        digits.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+        // Outbound: frames go out as 160-byte media messages, a flush completes on the mark echo,
+        // and a clear reaches Twilio.
+        var frame = new AudioFrame { Data = new byte[320], Format = call.OutboundAudio!.PreferredFormat!.Value, SamplesPerChannel = 160 };
+        for (int i = 0; i < 5; i++)
+        {
+            call.OutboundAudio.WriteAsync(frame, timeout.Token).AsTask().GetAwaiter().GetResult();
+        }
+
+        call.OutboundAudio.FlushAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        Require(twilio.MediaMessages == 5 && twilio.PayloadBytes == 800 && twilio.MarksEchoed >= 1 && call.CarrierStatistics.MarksAcknowledged >= 1, "The outbound frames or the flush mark did not reach Twilio.");
+        call.ClearOutboundAudioAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+        SmokeWaitUntil(() => twilio.Clears == 1, timeout.Token, "The clear did not reach Twilio.");
+
+        // Twilio's stop ends the call as a remote hang-up, with no REST request.
+        twilio.Send($$$"""{"event":"stop","sequenceNumber":"8","streamSid":"{{{SmokeTwilioPeer.StreamSid}}}","stop":{"accountSid":"{{{accountSid}}}","callSid":"{{{callSid}}}"}}""");
+        call.WaitForEndAsync().WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        media.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(call.End == AudioCallEnd.RemoteHungUp && host.ActiveCalls == 0 && api.Requests.Count == 0, "Twilio's stop did not end the call as a remote hang-up without REST.");
+    }
+    finally
+    {
+        endpoint.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        host.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    // REST hang-up: Basic auth, the call's URL, and Status=completed, against a fake handler.
+    Require(carrier.HangUpAsync(callSid, timeout.Token).AsTask().GetAwaiter().GetResult(), "The REST hang-up did not succeed.");
+    SmokeTwilioRequest hangUp = api.Requests.Single();
+    string expectedAuth = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(accountSid + ":" + authToken));
+    Require(hangUp.Method == "POST" && hangUp.Url == $"https://api.twilio.com/2010-04-01/Accounts/{accountSid}/Calls/{callSid}.json" &&
+        hangUp.Authorization == expectedAuth && hangUp.Body == "Status=completed", "The REST hang-up request is wrong.");
+
+    SmokeBridge();
+}
+
+static void SmokeBridge()
+{
+    // An 8 kHz mono leg (a phone) and a 48 kHz stereo leg (a browser), bridged both ways.
+    AudioFormat phoneFormat = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
+    AudioFormat browserFormat = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 48000, ChannelCount = 2 };
+    var phone = new SmokeBridgeLeg("smoke-phone", phoneFormat);
+    var browser = new SmokeBridgeLeg("smoke-browser", browserFormat);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    phone.Connect();
+    browser.Connect();
+    AudioBridge bridge = AudioBridge.Start(phone, browser);
+    try
+    {
+        // One second of 1 kHz from the phone and 440 Hz from the browser, in 20 ms frames.
+        for (int frame = 0; frame < 50; frame++)
+        {
+            short[] narrow = new short[160];
+            for (int i = 0; i < narrow.Length; i++)
+            {
+                narrow[i] = (short)Math.Round(10000 * Math.Sin(2 * Math.PI * 1000 * ((frame * 160) + i) / 8000));
+            }
+
+            short[] wide = new short[960 * 2];
+            for (int i = 0; i < 960; i++)
+            {
+                wide[2 * i] = wide[(2 * i) + 1] = (short)Math.Round(10000 * Math.Sin(2 * Math.PI * 440 * ((frame * 960) + i) / 48000));
+            }
+
+            phone.Receive(narrow, 160);
+            browser.Receive(wide, 960);
+            Thread.Sleep(2);
+        }
+
+        SmokeWaitUntil(() => browser.Sent.SampleCount >= 48000 * 2 * 9 / 10 && phone.Sent.SampleCount >= 8000 * 9 / 10, timeout.Token, "The bridge did not forward a second of audio each way.");
+        Require(browser.Sent.AllFormats(browserFormat) && phone.Sent.AllFormats(phoneFormat), "The bridge wrote a frame in the wrong format.");
+        short[] toBrowser = browser.Sent.Samples();
+        short[] left = new short[toBrowser.Length / 2];
+        for (int i = 0; i < left.Length; i++)
+        {
+            left[i] = toBrowser[2 * i];
+            Require(toBrowser[2 * i] == toBrowser[(2 * i) + 1], "The bridge did not copy the phone's mono audio into both browser channels.");
+        }
+
+        double sentRms = 10000 / Math.Sqrt(2);
+        double toBrowserGain = 20 * Math.Log10(SmokeRms(left.AsSpan(4800, 28800)) / sentRms);
+        double toPhoneGain = 20 * Math.Log10(SmokeRms(phone.Sent.Samples().AsSpan(800, 4800)) / sentRms);
+        Require(Math.Abs(toBrowserGain) <= 1 && Math.Abs(toPhoneGain) <= 1, $"The bridge changed the level by {toBrowserGain:F2} dB to the browser and {toPhoneGain:F2} dB to the phone.");
+
+        phone.HangUpAsync(AudioCallEnd.RemoteHungUp).AsTask().GetAwaiter().GetResult();
+        bridge.Completion.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+        Require(ReferenceEquals(bridge.EndedBy, phone) && browser.End == AudioCallEnd.HungUp, "The phone hanging up did not hang up the browser leg.");
+    }
+    finally
+    {
+        bridge.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        phone.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        browser.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+static (WebSocket Server, WebSocket Client) SmokeWebSocketPair()
+{
+    var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    try
+    {
+        var client = new TcpClient();
+        client.Connect((IPEndPoint)listener.LocalEndpoint);
+        TcpClient accepted = listener.AcceptTcpClient();
+        WebSocket server = WebSocket.CreateFromStream(accepted.GetStream(), new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.Zero });
+        WebSocket peer = WebSocket.CreateFromStream(client.GetStream(), new WebSocketCreationOptions { IsServer = false, KeepAliveInterval = TimeSpan.Zero });
+        return (server, peer);
+    }
+    finally
+    {
+        listener.Stop();
+    }
+}
+
+static void SmokeWaitUntil(Func<bool> condition, CancellationToken cancellationToken, string message)
+{
+    while (!condition())
+    {
+        Require(!cancellationToken.IsCancellationRequested, message);
+        Thread.Sleep(5);
+    }
+}
+
 static WebRtcDescriptionOptions CreateSmokeAudioDescriptionOptions()
 {
     return new WebRtcDescriptionOptions
@@ -1582,6 +1823,242 @@ internal sealed class SmokeInMemoryDatagramPath : IDatagramPath
         peer!.inbound.Writer.TryWrite(payload.ToArray());
         return ValueTask.CompletedTask;
     }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Twilio's side of a media socket: sends what the test scripts, counts media and clears, and echoes marks at once.</summary>
+internal sealed class SmokeTwilioPeer : IDisposable
+{
+    public const string StreamSid = "MZ0123456789abcdef0123456789abcdef";
+
+    private readonly WebSocket socket;
+    private readonly SemaphoreSlim sendGate = new(1, 1);
+    private readonly Task receiving;
+    private int mediaMessages;
+    private int payloadBytes;
+    private int marksEchoed;
+    private int clears;
+
+    public SmokeTwilioPeer(WebSocket socket)
+    {
+        this.socket = socket;
+        receiving = Task.Run(ReceiveAsync);
+    }
+
+    public int MediaMessages => Volatile.Read(ref mediaMessages);
+
+    public int PayloadBytes => Volatile.Read(ref payloadBytes);
+
+    public int MarksEchoed => Volatile.Read(ref marksEchoed);
+
+    public int Clears => Volatile.Read(ref clears);
+
+    public void Send(string json)
+    {
+        sendGate.Wait();
+        try
+        {
+            socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            sendGate.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        socket.Abort();
+        try
+        {
+            receiving.GetAwaiter().GetResult();
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or OperationCanceledException or IOException)
+        {
+        }
+
+        socket.Dispose();
+        sendGate.Dispose();
+    }
+
+    private async Task ReceiveAsync()
+    {
+        byte[] buffer = new byte[64 * 1024];
+        while (true)
+        {
+            int length = 0;
+            ValueWebSocketReceiveResult result;
+            do
+            {
+                result = await socket.ReceiveAsync(buffer.AsMemory(length), CancellationToken.None);
+                length += result.Count;
+            }
+            while (!result.EndOfMessage);
+
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+                return;
+            }
+
+            using var message = System.Text.Json.JsonDocument.Parse(buffer.AsMemory(0, length));
+            System.Text.Json.JsonElement root = message.RootElement;
+            Require(root.GetProperty("streamSid").GetString() == StreamSid, "A message to Twilio named another stream.");
+            switch (root.GetProperty("event").GetString())
+            {
+                case "media":
+                    Interlocked.Increment(ref mediaMessages);
+                    Interlocked.Add(ref payloadBytes, root.GetProperty("media").GetProperty("payload").GetBytesFromBase64().Length);
+                    break;
+                case "mark":
+                    string name = root.GetProperty("mark").GetProperty("name").GetString()!;
+                    Send($$$"""{"event":"mark","sequenceNumber":"9","streamSid":"{{{StreamSid}}}","mark":{"name":"{{{name}}}"}}""");
+                    Interlocked.Increment(ref marksEchoed);
+                    break;
+                case "clear":
+                    Interlocked.Increment(ref clears);
+                    break;
+                default:
+                    throw new InvalidOperationException("Twilio got a message it does not accept.");
+            }
+        }
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+}
+
+internal sealed record SmokeTwilioRequest(string Method, string Url, string? Authorization, string Body);
+
+/// <summary>Twilio's REST API: records each request and answers 200 with a completed call.</summary>
+internal sealed class SmokeTwilioApi : HttpMessageHandler
+{
+    private readonly List<SmokeTwilioRequest> requests = [];
+
+    public IReadOnlyList<SmokeTwilioRequest> Requests
+    {
+        get
+        {
+            lock (requests)
+            {
+                return [.. requests];
+            }
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+        lock (requests)
+        {
+            requests.Add(new SmokeTwilioRequest(request.Method.Method, request.RequestUri!.AbsoluteUri, request.Headers.Authorization?.ToString(), body));
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"sid":"CA0123456789abcdef0123456789abcdef","status":"completed"}""", System.Text.Encoding.UTF8, "application/json")
+        };
+    }
+}
+
+/// <summary>A call leg the smoke drives: audio written into its inbound side, and what it sends recorded.</summary>
+internal sealed class SmokeBridgeLeg : AudioCall
+{
+    private readonly AudioFormat format;
+
+    public SmokeBridgeLeg(string id, AudioFormat format)
+        : base(id, new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
+    {
+        this.format = format;
+        Sent = new SmokeRecordingSink(format);
+        CreateAudioEndpoints(format, canReceive: true, canSend: true);
+    }
+
+    public SmokeRecordingSink Sent { get; }
+
+    public override AudioCallStatistics Statistics => default;
+
+    public void Connect()
+    {
+        AttachOutbound(Sent);
+        SetConnected();
+    }
+
+    public void Receive(short[] interleaved, int samplesPerChannel) =>
+        InboundFrameSink!.TryWrite(new AudioFrameView(System.Runtime.InteropServices.MemoryMarshal.AsBytes(interleaved.AsSpan()), format, samplesPerChannel));
+
+    protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
+
+    private sealed record SmokeBridgeLegOptions : AudioCallOptions;
+}
+
+/// <summary>A clearable sink that copies every frame it is given.</summary>
+internal sealed class SmokeRecordingSink(AudioFormat format) : IClearableAudioSink
+{
+    private readonly List<short> samples = [];
+    private bool formatsMatch = true;
+
+    public AudioFormat? PreferredFormat => format;
+
+    public AudioSinkState State => AudioSinkState.Open;
+
+    public TimeSpan QueuedDuration => TimeSpan.Zero;
+
+    public int SampleCount
+    {
+        get
+        {
+            lock (samples)
+            {
+                return samples.Count;
+            }
+        }
+    }
+
+    public short[] Samples()
+    {
+        lock (samples)
+        {
+            return [.. samples];
+        }
+    }
+
+    public bool AllFormats(AudioFormat expected)
+    {
+        lock (samples)
+        {
+            return formatsMatch && expected.Equals(format);
+        }
+    }
+
+    public bool TryWrite(in AudioFrame frame)
+    {
+        lock (samples)
+        {
+            formatsMatch &= frame.Format.Equals(format);
+            samples.AddRange(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(frame.Data.Span));
+        }
+
+        return true;
+    }
+
+    public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+    {
+        TryWrite(frame);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ClearAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+    public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+    public ValueTask CompleteAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

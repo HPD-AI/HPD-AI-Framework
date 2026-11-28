@@ -1,0 +1,582 @@
+{
+  "description": "Twilio carrier conformance fixtures, server side only: Media Streams messages in and out (TwilioProtocol), webhook and media-socket signatures (the Twilio SDK's RequestValidatorTest vectors plus HPD's own cases), and TwiML (TwilioCarrier). HPD.Audio.Carriers.Twilio.Tests runs every fixture. A 'message' is JSON written without escaping '+' or '/'; a 'raw' message is used byte for byte. Signature 'params' are ordered key-value pairs and may repeat a key.",
+  "carrier": "twilio",
+  "fixtures": [
+    {
+      "kind": "inbound",
+      "name": "connected opens the stream",
+      "message": { "event": "connected", "protocol": "Call", "version": "1.0.0" },
+      "expected": { "kind": "Connected" }
+    },
+    {
+      "kind": "inbound",
+      "name": "start describes the call, takes the parties from the hpd parameters, and keeps the other parameters",
+      "message": {
+        "event": "start",
+        "sequenceNumber": "1",
+        "start": {
+          "accountSid": "AC0123456789abcdef0123456789abcdef",
+          "streamSid": "MZ00000000000000000000000000000001",
+          "callSid": "CA0123456789abcdef0123456789abcdef",
+          "tracks": [ "inbound" ],
+          "mediaFormat": { "encoding": "audio/x-mulaw", "sampleRate": 8000, "channels": 1 },
+          "customParameters": { "hpd_from": "+14158675309", "hpd_to": "+18005551212", "hpd_direction": "outbound", "hpd_future": "dropped", "lobby": "7", "greeting": "a&b <c>" }
+        },
+        "streamSid": "MZ00000000000000000000000000000001"
+      },
+      "expected": {
+        "kind": "Start",
+        "callId": "CA0123456789abcdef0123456789abcdef",
+        "streamId": "MZ00000000000000000000000000000001",
+        "accountId": "AC0123456789abcdef0123456789abcdef",
+        "from": "+14158675309",
+        "to": "+18005551212",
+        "direction": "Outbound",
+        "customParameters": { "greeting": "a&b <c>", "lobby": "7" },
+        "encoding": "Pcmu",
+        "sampleRate": 8000,
+        "channels": 1
+      }
+    },
+    {
+      "kind": "inbound",
+      "name": "a start without media format or parameters is an inbound PCMU call at 8000 Hz",
+      "message": { "event": "start", "start": { "accountSid": "AC0123456789abcdef0123456789abcdef", "streamSid": "MZ00000000000000000000000000000002", "callSid": "CA0123456789abcdef0123456789abcdef" } },
+      "expected": {
+        "kind": "Start",
+        "callId": "CA0123456789abcdef0123456789abcdef",
+        "streamId": "MZ00000000000000000000000000000002",
+        "accountId": "AC0123456789abcdef0123456789abcdef",
+        "from": null,
+        "to": null,
+        "direction": "Inbound",
+        "customParameters": {},
+        "encoding": "Pcmu",
+        "sampleRate": 8000,
+        "channels": 1
+      }
+    },
+    {
+      "kind": "inbound",
+      "name": "a start in A-law with the rate as a string surfaces PCMA",
+      "message": { "event": "start", "start": { "streamSid": "MZ00000000000000000000000000000003", "callSid": "CA0123456789abcdef0123456789abcdef", "mediaFormat": { "encoding": "audio/x-alaw", "sampleRate": "8000", "channels": 1 } } },
+      "expected": {
+        "kind": "Start",
+        "callId": "CA0123456789abcdef0123456789abcdef",
+        "streamId": "MZ00000000000000000000000000000003",
+        "accountId": null,
+        "from": null,
+        "to": null,
+        "direction": "Inbound",
+        "customParameters": {},
+        "encoding": "Pcma",
+        "sampleRate": 8000,
+        "channels": 1
+      }
+    },
+    {
+      "kind": "inbound",
+      "name": "a start without a callSid is malformed",
+      "message": { "event": "start", "start": { "streamSid": "MZ00000000000000000000000000000001" } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "a start in an encoding HPD cannot name is malformed",
+      "message": { "event": "start", "start": { "streamSid": "MZ00000000000000000000000000000001", "callSid": "CA0123456789abcdef0123456789abcdef", "mediaFormat": { "encoding": "audio/opus", "sampleRate": 48000, "channels": 2 } } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "media as Twilio sends it, with chunk and timestamp as strings",
+      "message": { "event": "media", "sequenceNumber": "3", "media": { "track": "inbound", "chunk": "1", "timestamp": "5", "payload": "/38AgH4=" }, "streamSid": "MZ00000000000000000000000000000001" },
+      "expected": { "kind": "Media", "payloadHex": "ff7f00807e", "timestamp": 5, "chunk": 1 }
+    },
+    {
+      "kind": "inbound",
+      "name": "media with chunk, timestamp, and sequence number as numbers",
+      "message": { "event": "media", "sequenceNumber": 4, "media": { "track": "inbound", "chunk": 2, "timestamp": 25, "payload": "++++" } },
+      "expected": { "kind": "Media", "payloadHex": "fbefbe", "timestamp": 25, "chunk": 2 }
+    },
+    {
+      "kind": "inbound",
+      "name": "the event may follow the media object",
+      "raw": "{\"media\":{\"payload\":\"/38AgH4=\",\"timestamp\":\"45\",\"chunk\":\"3\",\"track\":\"inbound\"},\"streamSid\":\"MZ00000000000000000000000000000001\",\"event\":\"media\"}",
+      "expected": { "kind": "Media", "payloadHex": "ff7f00807e", "timestamp": 45, "chunk": 3 }
+    },
+    {
+      "kind": "inbound",
+      "name": "an escaped base64 payload is unescaped before decoding",
+      "raw": "{\"event\":\"media\",\"media\":{\"track\":\"inbound\",\"chunk\":\"4\",\"timestamp\":\"65\",\"payload\":\"\\/38AgH4\\u003D\"}}",
+      "expected": { "kind": "Media", "payloadHex": "ff7f00807e", "timestamp": 65, "chunk": 4 }
+    },
+    {
+      "kind": "inbound",
+      "name": "media without a track is the caller's",
+      "message": { "event": "media", "media": { "payload": "/38AgH4=" } },
+      "expected": { "kind": "Media", "payloadHex": "ff7f00807e", "timestamp": null, "chunk": null }
+    },
+    {
+      "kind": "inbound",
+      "name": "media on the outbound track is ignored",
+      "message": { "event": "media", "media": { "track": "outbound", "chunk": "1", "timestamp": "5", "payload": "/38AgH4=" } },
+      "expected": { "kind": "None" }
+    },
+    {
+      "kind": "inbound",
+      "name": "media without a payload is malformed",
+      "message": { "event": "media", "media": { "track": "inbound", "chunk": "1", "timestamp": "5" } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "media whose payload is not base64 is malformed",
+      "message": { "event": "media", "media": { "track": "inbound", "payload": "not base64!" } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "a chunk that is not an integer is malformed",
+      "message": { "event": "media", "media": { "track": "inbound", "chunk": "one", "payload": "/38AgH4=" } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "dtmf carries one key",
+      "message": { "event": "dtmf", "streamSid": "MZ00000000000000000000000000000001", "sequenceNumber": "5", "dtmf": { "track": "inbound_track", "digit": "#" } },
+      "expected": { "kind": "Dtmf", "digit": "#" }
+    },
+    {
+      "kind": "inbound",
+      "name": "dtmf with an unknown key is malformed",
+      "message": { "event": "dtmf", "dtmf": { "track": "inbound_track", "digit": "x" } },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "mark echoes a name",
+      "message": { "event": "mark", "sequenceNumber": "4", "streamSid": "MZ00000000000000000000000000000001", "mark": { "name": "hpd-7" } },
+      "expected": { "kind": "Mark", "name": "hpd-7" }
+    },
+    {
+      "kind": "inbound",
+      "name": "an escaped mark name is unescaped",
+      "raw": "{\"event\":\"mark\",\"mark\":{\"name\":\"hpd\\u002D8\"}}",
+      "expected": { "kind": "Mark", "name": "hpd-8" }
+    },
+    {
+      "kind": "inbound",
+      "name": "stop ends the stream",
+      "message": { "event": "stop", "sequenceNumber": "9", "streamSid": "MZ00000000000000000000000000000001", "stop": { "accountSid": "AC0123456789abcdef0123456789abcdef", "callSid": "CA0123456789abcdef0123456789abcdef" } },
+      "expected": { "kind": "Stop" }
+    },
+    {
+      "kind": "inbound",
+      "name": "an event HPD does not know is ignored",
+      "message": { "event": "transcription", "transcription": { "text": "hello" } },
+      "expected": { "kind": "None" }
+    },
+    {
+      "kind": "inbound",
+      "name": "a message without an event is malformed",
+      "message": { "streamSid": "MZ00000000000000000000000000000001" },
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "a message that is not a JSON object is malformed",
+      "raw": "[\"media\"]",
+      "expected": { "error": true }
+    },
+    {
+      "kind": "inbound",
+      "name": "a message that is not JSON is malformed",
+      "raw": "{\"event\":\"media\",",
+      "expected": { "error": true }
+    },
+    {
+      "kind": "outbound",
+      "name": "media carries the stream id and base64 audio",
+      "streamSid": "MZ00000000000000000000000000000001",
+      "write": "media",
+      "payloadHex": "ff7f00807e",
+      "expectedRaw": "{\"event\":\"media\",\"streamSid\":\"MZ00000000000000000000000000000001\",\"media\":{\"payload\":\"/38AgH4=\"}}"
+    },
+    {
+      "kind": "outbound",
+      "name": "base64 '+' and '/' are written unescaped",
+      "streamSid": "MZ00000000000000000000000000000001",
+      "write": "media",
+      "payloadHex": "fbefbe",
+      "expectedRaw": "{\"event\":\"media\",\"streamSid\":\"MZ00000000000000000000000000000001\",\"media\":{\"payload\":\"++++\"}}"
+    },
+    {
+      "kind": "outbound",
+      "name": "a mark carries its name",
+      "streamSid": "MZ00000000000000000000000000000001",
+      "write": "mark",
+      "markName": "hpd-12",
+      "expectedRaw": "{\"event\":\"mark\",\"streamSid\":\"MZ00000000000000000000000000000001\",\"mark\":{\"name\":\"hpd-12\"}}"
+    },
+    {
+      "kind": "outbound",
+      "name": "clear names only the stream",
+      "streamSid": "MZ00000000000000000000000000000001",
+      "write": "clear",
+      "expectedRaw": "{\"event\":\"clear\",\"streamSid\":\"MZ00000000000000000000000000000001\"}"
+    },
+    {
+      "kind": "outbound",
+      "name": "Twilio has no in-band hang-up",
+      "streamSid": "MZ00000000000000000000000000000001",
+      "write": "hangup",
+      "expectedRaw": null
+    },
+    {
+      "kind": "sequence",
+      "name": "nothing is written before the start; the start's stream id addresses every message after it",
+      "steps": [
+        { "write": "media", "payloadHex": "ff", "expectedError": true },
+        { "in": { "event": "connected", "protocol": "Call", "version": "1.0.0" }, "expected": { "kind": "Connected" } },
+        { "in": { "event": "start", "sequenceNumber": "1", "start": { "accountSid": "AC0123456789abcdef0123456789abcdef", "streamSid": "MZ0000000000000000000000000000abcd", "callSid": "CA0123456789abcdef0123456789abcdef", "tracks": [ "inbound" ], "mediaFormat": { "encoding": "audio/x-mulaw", "sampleRate": 8000, "channels": 1 }, "customParameters": {} } }, "expected": { "kind": "Start" } },
+        { "in": { "event": "media", "sequenceNumber": "2", "media": { "track": "inbound", "chunk": "1", "timestamp": "0", "payload": "/38AgH4=" } }, "expected": { "kind": "Media", "payloadHex": "ff7f00807e", "timestamp": 0, "chunk": 1 } },
+        { "write": "media", "payloadHex": "ff7f00807e", "expectedRaw": "{\"event\":\"media\",\"streamSid\":\"MZ0000000000000000000000000000abcd\",\"media\":{\"payload\":\"/38AgH4=\"}}" },
+        { "write": "mark", "markName": "hpd-1", "expectedRaw": "{\"event\":\"mark\",\"streamSid\":\"MZ0000000000000000000000000000abcd\",\"mark\":{\"name\":\"hpd-1\"}}" },
+        { "in": { "event": "mark", "sequenceNumber": "3", "mark": { "name": "hpd-1" } }, "expected": { "kind": "Mark", "name": "hpd-1" } },
+        { "write": "clear", "expectedRaw": "{\"event\":\"clear\",\"streamSid\":\"MZ0000000000000000000000000000abcd\"}" },
+        { "in": { "event": "dtmf", "sequenceNumber": "4", "dtmf": { "track": "inbound_track", "digit": "5" } }, "expected": { "kind": "Dtmf", "digit": "5" } },
+        { "write": "hangup", "expectedRaw": null },
+        { "in": { "event": "stop", "sequenceNumber": "5", "stop": { "accountSid": "AC0123456789abcdef0123456789abcdef", "callSid": "CA0123456789abcdef0123456789abcdef" } }, "expected": { "kind": "Stop" } }
+      ]
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionary",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCase",
+      "secret": "12345",
+      "url": "https://MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "g9IN/x4Cft2g517EjYvEvM/W7LU=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCaseWithPort",
+      "secret": "12345",
+      "url": "https://MyCompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "PCqOZm8cnu/L6+u5i5fuEd+Iac4=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCaseAddsPortHttp",
+      "secret": "12345",
+      "url": "http://MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "XY7AlKOKL6im4yWyX84gldUrtis=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateCredentialsArePreserved",
+      "secret": "12345",
+      "url": "http://username:password@MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "PJ08CxXr7KLPjEQCTc8LkUSMwSM=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateCredentialsArePreservedUpperCaseScheme",
+      "secret": "12345",
+      "url": "HTTP://username:password@MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "hy/l8pca+LFms4cvRdv8uiP6NGc=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateCredentialsArePreservedMixedCaseCreds",
+      "secret": "12345",
+      "url": "http://Username:Password@MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "SkTSKyDJH9kUlhItI0slbgZ1UsI=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCaseWithIncorrectSignature",
+      "secret": "12345",
+      "url": "https://MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCaseWithPortWithIncorrectSignature",
+      "secret": "12345",
+      "url": "https://MyCompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDictionaryMixedCaseAddsPortHttpWithIncorrectSignature",
+      "secret": "12345",
+      "url": "http://MyCompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateFailsWhenIncorrect",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "NOTRSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateRemovesPortHttps",
+      "secret": "12345",
+      "url": "https://mycompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateRemovesPortHttp",
+      "secret": "12345",
+      "url": "http://mycompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "Zmvh+3yNM1Phv2jhDCwEM3q5ebU=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateAddsPortHttps",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "kvajT1Ptam85bY51eRf/AJRuM3w=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateAddsPortHttp",
+      "secret": "12345",
+      "url": "http://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "0ZXoZLH/DfblKGATFgpif+LLRf4=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateAddsCustomPortHttps",
+      "secret": "12345",
+      "url": "https://mycompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "CYn1h0gLBdNxDGkKJg6hYohgeD8=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateAddsCustomPortHttp",
+      "secret": "12345",
+      "url": "http://mycompany.com:1234/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "Zmvh+3yNM1Phv2jhDCwEM3q5ebU=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateHmacSha256",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "033hgUJA9M/hXIZsYjwkerEP/DBm35nEri5FhCYjA5s=",
+      "algorithm": "HmacSha256",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateHmacSha256: an HMAC-SHA256 signature does not pass as HMAC-SHA1",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "033hgUJA9M/hXIZsYjwkerEP/DBm35nEri5FhCYjA5s=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateHmacSha256: an HMAC-SHA1 signature does not pass as HMAC-SHA256",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha256",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateDefaultsToHmacSha1WhenAlgorithmMissing: a settings header without an algorithm means HMAC-SHA1",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": "HmacSha1",
+      "settingsHeader": "key=webhooks_sharedkey_01abc",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "SDK TestValidateFailsForUnknownAlgorithm",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "From", "+14158675309" ], [ "Digits", "1234" ], [ "To", "+18005551212" ], [ "Caller", "+14158675309" ] ],
+      "signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8=",
+      "algorithm": null,
+      "settingsHeader": "key=webhooks_sharedkey_01abc,algorithm=HMAC_MD5",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "HPD: a media socket's upgrade is signed over its wss URL with no parameters",
+      "secret": "12345",
+      "url": "wss://example.ngrok.app/phone/twilio/media/AQAAAAAAAGZ3TuJ1c2VkLW9uY2UQQ0Ex",
+      "params": [],
+      "signature": "UAcswiJ9Q1VFC8/+DUNGjQ/gyhI=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "HPD deviation: a wss URL's default port is 443, so a signature over :443 matches the URL without a port",
+      "secret": "12345",
+      "url": "wss://example.ngrok.app/phone/twilio/media/AQAAAAAAAGZ3TuJ1c2VkLW9uY2UQQ0Ex",
+      "params": [],
+      "signature": "UqiMCrhl5rdid9u+xgKRHQir9GE=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "HPD deviation: a signature over wss :80 (the SDK's variant) does not match",
+      "secret": "12345",
+      "url": "wss://example.ngrok.app/phone/twilio/media/AQAAAAAAAGZ3TuJ1c2VkLW9uY2UQQ0Ex",
+      "params": [],
+      "signature": "5j/SjVmuT3znbyPU419W3E3Aqk0=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "signature",
+      "name": "HPD: a local ws URL with its port",
+      "secret": "12345",
+      "url": "ws://localhost:5211/phone/twilio/media/tok",
+      "params": [],
+      "signature": "4rTp5ZObMr3GxnE98sM+r6kbz9g=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "HPD: values with spaces, '&', '%', '+', and '=' are signed decoded",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CAaa" ], [ "SpeechResult", "hello world & more" ], [ "Note", "50% off: a+b=c" ] ],
+      "signature": "50Dd3aD4lhoiXkC4JQQxss4c9dI=",
+      "algorithm": "HmacSha1",
+      "valid": true
+    },
+    {
+      "kind": "signature",
+      "name": "HPD deviation: a form that repeats a key is refused, even when the signature covers its first value",
+      "secret": "12345",
+      "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+      "params": [ [ "CallSid", "CA1234567890ABCDE" ], [ "Digits", "1" ], [ "Digits", "2" ] ],
+      "signature": "3mxWe+6bRNdOE3eUHbpx/K6OzKA=",
+      "algorithm": "HmacSha1",
+      "valid": false
+    },
+    {
+      "kind": "twiml",
+      "name": "an inbound call connects to the stream with the parties as parameters",
+      "answer": "connect",
+      "streamUrl": "wss://example.ngrok.app/phone/twilio/media/AQAAAAAAAGZ3TuJ1c2VkLW9uY2UQQ0Ex",
+      "from": "+14158675309",
+      "to": "+18005551212",
+      "direction": "Inbound",
+      "parameters": {},
+      "expected": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Response><Connect><Stream url=\"wss://example.ngrok.app/phone/twilio/media/AQAAAAAAAGZ3TuJ1c2VkLW9uY2UQQ0Ex\"><Parameter name=\"hpd_from\" value=\"+14158675309\" /><Parameter name=\"hpd_to\" value=\"+18005551212\" /><Parameter name=\"hpd_direction\" value=\"inbound\" /></Stream></Connect></Response>"
+    },
+    {
+      "kind": "twiml",
+      "name": "an outbound call adds the answer's parameters in key order, escaped, without reserved names",
+      "answer": "connect",
+      "streamUrl": "wss://example.ngrok.app/phone/twilio/media/tok",
+      "from": "+18005551212",
+      "to": "+14158675309",
+      "direction": "Outbound",
+      "parameters": { "zone": "a&b<c>\"d\"", "hpd_from": "spoofed", "agent": "sales" },
+      "expected": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Response><Connect><Stream url=\"wss://example.ngrok.app/phone/twilio/media/tok\"><Parameter name=\"hpd_from\" value=\"+18005551212\" /><Parameter name=\"hpd_to\" value=\"+14158675309\" /><Parameter name=\"hpd_direction\" value=\"outbound\" /><Parameter name=\"agent\" value=\"sales\" /><Parameter name=\"zone\" value=\"a&amp;b&lt;c&gt;&quot;d&quot;\" /></Stream></Connect></Response>"
+    },
+    {
+      "kind": "twiml",
+      "name": "an anonymous caller has no hpd_from",
+      "answer": "connect",
+      "streamUrl": "ws://localhost:5211/phone/twilio/media/tok",
+      "from": null,
+      "to": "+18005551212",
+      "direction": "Inbound",
+      "parameters": {},
+      "expected": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Response><Connect><Stream url=\"ws://localhost:5211/phone/twilio/media/tok\"><Parameter name=\"hpd_to\" value=\"+18005551212\" /><Parameter name=\"hpd_direction\" value=\"inbound\" /></Stream></Connect></Response>"
+    },
+    {
+      "kind": "twiml",
+      "name": "a full host answers busy",
+      "answer": "reject",
+      "reason": "Busy",
+      "expected": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Response><Reject reason=\"busy\" /></Response>"
+    },
+    {
+      "kind": "twiml",
+      "name": "a refused call is rejected",
+      "answer": "reject",
+      "reason": "Rejected",
+      "expected": "<?xml version=\"1.0\" encoding=\"utf-8\"?><Response><Reject reason=\"rejected\" /></Response>"
+    }
+  ]
+}

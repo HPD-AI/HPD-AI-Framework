@@ -27,8 +27,9 @@ connections if the firewall asks, or the call cannot connect.
 | File | Demonstrates | Port |
 | --- | --- | --- |
 | [`two-calls.cs`](two-calls.cs) | HPD places a call to itself over loopback; no browser. | none |
-| [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and forward each one's audio to the other. | 5206 |
+| [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and connect them with `AudioBridge`. | 5206 |
 | [`own-signaling.cs`](own-signaling.cs) | Serve signaling from `HttpListener` instead of ASP.NET Core. | 5207 |
+| [`phone-bridge.cs`](phone-bridge.cs) | Answer a phone call through Twilio and bridge it to a browser call with `AudioBridge`; needs a Twilio account and a public HTTPS tunnel. | 5211 |
 
 ## Clients And Networks
 
@@ -51,6 +52,7 @@ reference the packages instead:
 ```bash
 dotnet add package HPD-RealtimeMedia
 dotnet add package HPD-RealtimeMedia.AspNetCore
+dotnet add package HPD-Audio.Carriers.Twilio # phone calls through Twilio
 npm install @hpd/realtime-media-client
 ```
 

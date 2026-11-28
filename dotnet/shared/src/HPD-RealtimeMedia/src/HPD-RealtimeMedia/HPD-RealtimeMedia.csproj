@@ -5,7 +5,7 @@
     <AssemblyName>HPD.RealtimeMedia</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia</PackageId>
-    <Description>One install for HPD realtime media audio calls: the call model and host, WebRTC calls with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</Description>
+    <Description>One install for HPD realtime media audio calls: the call model and host, WebRTC calls with BouncyCastle DTLS, Opus (bundled libopus) and G.711 wired in, and AudioBridge for connecting two calls.</Description>
     <PackageTags>hpd;media;webrtc;audio;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
     <ProjectReference Include="..\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus.Native\HPD-Audio.Codecs.Opus.Native.csproj" />

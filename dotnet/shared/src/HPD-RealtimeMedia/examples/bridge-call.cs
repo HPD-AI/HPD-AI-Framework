@@ -3,21 +3,23 @@
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
-// Bridge call: the server pairs two browser callers and forwards each one's audio to the other.
+// Bridge call: the server pairs two browser callers and connects them with AudioBridge.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/bridge-call.cs
 //
 // Then open http://localhost:5206/ in two Chrome tabs and click Call in each. The first caller
-// waits; when the second connects, each hears the other. With both tabs on one machine, each tab
-// plays the other tab's microphone, which is the same microphone, so wear headphones. Hang up one
-// tab and the server ends the other call too. A third caller waits for the next caller.
+// waits; when the second connects, AudioBridge forwards each caller's audio to the other,
+// converting the sample rate and channel count when the two calls negotiated different codecs.
+// With both tabs on one machine, each tab plays the other tab's microphone, which is the same
+// microphone, so wear headphones. Hang up one tab and the bridge hangs up the other call too.
+// A third caller waits for the next caller.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /guides/place-a-call, /getting-started/work-with-audio, /guides/multiple-endpoints
 
+using HPD.Audio.Bridging;
 using HPD.Audio.Calls;
-using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
@@ -47,63 +49,38 @@ async Task BridgeAsync(AudioCall call, CancellationToken ct)
         return;
     }
 
-    Leg me = lobby.Join(call);
-    bool warned = false;
-    using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, me.Ended.Token);
-    try
+    if (lobby.Join(call) is not { } partner)
     {
-        // Read until this caller hangs up, or until the partner's leg cancels ours.
-        while (await call.InboundAudio!.ReadAsync(stop.Token) is { HasFrame: true } read)
+        // The first caller waits. The second caller's handler runs the bridge, which hangs up this
+        // call when the partner leaves; returning earlier would end this call.
+        Console.WriteLine("Caller connected: waiting for a partner");
+        try
         {
-            if (me.Partner?.Call.OutboundAudio is not { } other)
-            {
-                continue; // Nobody to talk to yet: drop the audio.
-            }
-
-            // Both legs negotiate their own codec. Same codec, same format: pass the frame
-            // through. Otherwise drop it; converting is beyond this example.
-            AudioFormat from = read.Frame.Format;
-            AudioFormat to = other.PreferredFormat!.Value;
-            if (from.SampleRate != to.SampleRate || from.ChannelCount != to.ChannelCount)
-            {
-                if (!warned)
-                {
-                    Console.WriteLine($"Dropping audio: {from.SampleRate} Hz {from.ChannelCount} ch does not match {to.SampleRate} Hz {to.ChannelCount} ch");
-                    warned = true;
-                }
-
-                continue;
-            }
-
-            other.TryWrite(read.Frame);
+            await call.WaitForEndAsync();
+        }
+        finally
+        {
+            lobby.Leave(call);
         }
 
-        Console.WriteLine(call.Failure is { } reason ? $"Caller left: {reason}" : "Caller left");
+        return;
     }
-    catch (OperationCanceledException) when (me.Ended.IsCancellationRequested)
+
+    Console.WriteLine("Second caller connected: bridged");
+    try
     {
-        Console.WriteLine("Partner left, ending this call");
-    }
-    catch (OperationCanceledException)
-    {
-        Console.WriteLine(call.Failure is { } reason ? $"Caller left: {reason}" : "Caller left");
+        // Completion completes when either caller hangs up, after the bridge hangs up the other.
+        await using var bridge = AudioBridge.Start(partner, call);
+        await bridge.Completion;
+
+        AudioBridgeStatistics stats = bridge.Statistics;
+        string who = ReferenceEquals(bridge.EndedBy, call) ? "Second" : "First";
+        Console.WriteLine($"{who} caller left: bridge ended ({stats.FirstToSecondFrames} and {stats.SecondToFirstFrames} frames forwarded, {stats.DroppedForLatency} dropped for latency)");
     }
     catch (Exception exception)
     {
         Console.WriteLine($"Bridge failed: {exception.Message}");
     }
-    finally
-    {
-        lobby.Leave(me); // Ends the partner's call too: its handler returns, and the host hangs up.
-    }
-}
-
-// One caller in the bridge. Ended cancels the caller's read loop when the partner leaves.
-sealed class Leg(AudioCall call)
-{
-    public AudioCall Call { get; } = call;
-    public CancellationTokenSource Ended { get; } = new();
-    public Leg? Partner { get; set; }
 }
 
 // Holds at most one waiting caller. The next caller pairs with it; a caller after that waits
@@ -111,45 +88,33 @@ sealed class Leg(AudioCall call)
 sealed class Lobby
 {
     private readonly Lock gate = new();
-    private Leg? waiting;
+    private AudioCall? waiting;
 
-    public Leg Join(AudioCall call)
+    // Returns the waiting caller to bridge with, or null when this caller now waits.
+    public AudioCall? Join(AudioCall call)
     {
-        var leg = new Leg(call);
         lock (gate)
         {
-            if (waiting is { } other)
+            if (waiting is { End: null } other)
             {
                 waiting = null;
-                leg.Partner = other;
-                other.Partner = leg;
-                Console.WriteLine("Second caller connected: bridged");
+                return other;
             }
-            else
-            {
-                waiting = leg;
-                Console.WriteLine("Caller connected: waiting for a partner");
-            }
-        }
 
-        return leg;
+            waiting = call;
+            return null;
+        }
     }
 
-    public void Leave(Leg leg)
+    public void Leave(AudioCall call)
     {
-        Leg? partner;
         lock (gate)
         {
-            leg.Ended.Cancel();
-            if (waiting == leg)
+            if (waiting == call)
             {
                 waiting = null;
             }
-
-            partner = leg.Partner;
         }
-
-        partner?.Ended.Cancel();
     }
 }
 

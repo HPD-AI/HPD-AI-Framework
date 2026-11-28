@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- The phone bridge tests run real-time audio; one target framework at a time. -->
+    <TestTfmsInParallel>false</TestTfmsInParallel>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +27,18 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia.AspNetCore\HPD-RealtimeMedia.AspNetCore.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Carriers.Twilio\HPD-Audio.Carriers.Twilio.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The fake carrier, its media-socket peer, and the audio measurements from the carrier core tests. -->
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\FakeCarrier.cs" Link="Shared\FakeCarrier.cs" />
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\FakeCarrierPeer.cs" Link="Shared\FakeCarrierPeer.cs" />
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\TestAudio.cs" Link="Shared\TestAudio.cs" />
+    <!-- The emulated Twilio media socket and REST API from the Twilio tests, for the phone bridge test. -->
+    <Compile Include="..\HPD.Audio.Carriers.Twilio.Tests\Shared\FakeTwilio.cs" Link="Shared\FakeTwilio.cs" />
+    <Compile Include="..\HPD.Audio.Carriers.Twilio.Tests\Shared\FakeTwilioApi.cs" Link="Shared\FakeTwilioApi.cs" />
   </ItemGroup>
 
 </Project>

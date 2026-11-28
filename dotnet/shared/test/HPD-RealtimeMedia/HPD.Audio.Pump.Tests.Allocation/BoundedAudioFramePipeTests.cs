@@ -43,6 +43,32 @@ public sealed class BoundedAudioFramePipeTests
     }
 
     [Fact]
+    public async Task ReadAsync_SeesAFrameWrittenWhileItWasAboutToWait()
+    {
+        // A writer racing a reader that just found the pipe empty must not leave its frame queued
+        // until the next write: each frame is read before the next one is written.
+        var pipe = new BoundedAudioFramePipe(Format, capacity: 4);
+        const int Frames = 20_000;
+        var reader = Task.Run(async () =>
+        {
+            for (int i = 0; i < Frames; i++)
+            {
+                AudioReadResult read = await pipe.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(read.HasFrame);
+                Assert.Equal(i, read.Frame.SequenceNumber);
+            }
+        });
+
+        for (int i = 0; i < Frames; i++)
+        {
+            Assert.True(pipe.TryWrite(new AudioFrame { Data = new byte[2], Format = Format, SamplesPerChannel = 1, SequenceNumber = i }));
+            Assert.True(SpinWait.SpinUntil(() => pipe.Count == 0, TimeSpan.FromSeconds(5)), $"Frame {i} was left in the pipe.");
+        }
+
+        await reader;
+    }
+
+    [Fact]
     public void Constructor_RejectsUnusableFormat()
     {
         Assert.Throws<ArgumentException>(() => new BoundedAudioFramePipe(Format with { SampleRate = 0 }, capacity: 1));
