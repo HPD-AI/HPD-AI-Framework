@@ -37,7 +37,7 @@ public sealed class BouncyCastleDtlsOptions
     /// client retransmits with a doubling timer, so a short linger can stop listening before the
     /// retransmission arrives and leave the client to time out. It ends early when the path
     /// completes. Enable it only on a path that carries nothing but
-    /// DTLS, such as the DTLS view of <c>WebRtcAudioMediaSession</c>; on a shared path the lingering
+    /// DTLS, such as the keying view of <c>RtpAudioSession</c>; on a shared path the lingering
     /// reader would consume media.
     /// </summary>
     public TimeSpan ServerRetransmitLinger { get; init; } = TimeSpan.Zero;

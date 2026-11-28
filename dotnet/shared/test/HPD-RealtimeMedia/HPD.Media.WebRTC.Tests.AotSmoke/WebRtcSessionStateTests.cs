@@ -369,9 +369,9 @@ a=setup:{setup}
 """.ReplaceLineEndings("\r\n");
     }
 
-    private static WebRtcAudioSessionDescriptionOptions CreateOptions(string usernameFragment, string password)
+    private static WebRtcDescriptionOptions CreateOptions(string usernameFragment, string password)
     {
-        return new WebRtcAudioSessionDescriptionOptions
+        return new WebRtcDescriptionOptions
         {
             LocalIceCredentials = new IceCredentials
             {
@@ -379,11 +379,14 @@ a=setup:{setup}
                 Password = password
             },
             LocalCertificate = Certificate,
-            PayloadTypes = new byte[] { 111, 0 },
-            RtpMaps = new[]
+            Audio = new SdpAudioOfferOptions
             {
-                new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                PayloadTypes = new byte[] { 111, 0 },
+                RtpMaps = new[]
+                {
+                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
+                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                }
             }
         };
     }

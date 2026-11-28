@@ -3,7 +3,7 @@
   "info": {
     "title": "HPD Realtime Media signaling",
     "description": "Offer/answer and candidate trickle for WebRtcAudioCallEndpoint, in the JSON shape of pipecat\u0027s SmallWebRTC.",
-    "version": "1.0.0"
+    "version": "2.0.0"
   },
   "paths": {
     "/offer": {
@@ -39,7 +39,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -49,7 +49,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -59,7 +59,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -69,7 +69,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -101,7 +101,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -111,7 +111,7 @@
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebRtcAudioCallProblem"
+                  "$ref": "#/components/schemas/AudioCallProblem"
                 }
               }
             }
@@ -122,7 +122,7 @@
   },
   "components": {
     "schemas": {
-      "WebRtcAudioCallFailure": {
+      "AudioCallFailure": {
         "enum": [
           "offer_rejected",
           "answer_rejected",
@@ -137,7 +137,7 @@
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
       },
-      "WebRtcAudioCallProblem": {
+      "AudioCallProblem": {
         "required": [
           "type",
           "title",
@@ -168,10 +168,10 @@
           },
           "reason": {
             "description": "Gets why the request was refused.",
-            "$ref": "#/components/schemas/WebRtcAudioCallFailure"
+            "$ref": "#/components/schemas/AudioCallFailure"
           }
         },
-        "description": "The \u0060application/problem\u002Bjson\u0060 body (RFC 9457) for a refused signaling request. Clients\nbranch on \u0060reason\u0060; the other members are for people."
+        "description": "The \u0060application/problem\u002Bjson\u0060 body (RFC 9457) for a refused signaling request, shared by\nevery HTTP signaling front end. Clients\nbranch on \u0060reason\u0060; the other members are for people."
       },
       "WebRtcCandidate": {
         "required": [

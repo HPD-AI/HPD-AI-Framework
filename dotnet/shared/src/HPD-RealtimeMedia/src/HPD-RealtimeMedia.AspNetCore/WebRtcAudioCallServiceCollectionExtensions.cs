@@ -12,10 +12,10 @@ namespace HPD.RealtimeMedia.AspNetCore;
 public static class WebRtcAudioCallServiceCollectionExtensions
 {
     /// <summary>The OpenAPI document name the HPD realtime media clients are generated from.</summary>
-    public const string OpenApiDocumentName = "hpd-realtime-media-v1";
+    public const string OpenApiDocumentName = "hpd-realtime-media-v2";
 
     /// <summary>The signaling contract version, written to the document's <c>info.version</c>.</summary>
-    public const string ContractVersion = "1.0.0";
+    public const string ContractVersion = "2.0.0";
 
     /// <summary>Adds the source-generated signaling JSON to the HTTP JSON options.</summary>
     public static IServiceCollection AddWebRtcAudioCalls(this IServiceCollection services)
@@ -24,14 +24,14 @@ public static class WebRtcAudioCallServiceCollectionExtensions
         services.ConfigureHttpJsonOptions(json =>
         {
             json.SerializerOptions.TypeInfoResolverChain.Insert(0, WebRtcAudioCallJsonContext.Default);
-            json.SerializerOptions.TypeInfoResolverChain.Insert(0, WebRtcAudioCallProblemJsonContext.Default);
+            json.SerializerOptions.TypeInfoResolverChain.Insert(0, AudioCallProblemJsonContext.Default);
         });
         return services;
     }
 
     /// <summary>
     /// Adds an OpenAPI document holding only the signaling operations, served by
-    /// <c>app.MapOpenApi()</c> at <c>/openapi/hpd-realtime-media-v1.json</c>. Clients in every
+    /// <c>app.MapOpenApi()</c> at <c>/openapi/hpd-realtime-media-v2.json</c>. Clients in every
     /// language are generated from this document.
     /// </summary>
     public static IServiceCollection AddWebRtcAudioCallOpenApi(this IServiceCollection services, string documentName = OpenApiDocumentName)

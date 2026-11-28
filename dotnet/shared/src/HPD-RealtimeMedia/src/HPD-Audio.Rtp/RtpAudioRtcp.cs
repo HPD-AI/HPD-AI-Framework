@@ -7,7 +7,7 @@ using System.Text;
 using HPD.Media.Rtcp;
 using HPD.Media.Transport;
 
-namespace HPD.Audio.WebRTC;
+namespace HPD.Audio.Rtp;
 
 /// <summary>
 /// RTCP for one audio session (RFC 3550 section 6): reception statistics for the remote stream,
@@ -19,13 +19,13 @@ namespace HPD.Audio.WebRTC;
 /// to be consistent only with themselves: the peer echoes them back as LSR, and the round trip is
 /// measured against the same clock.
 /// </remarks>
-internal sealed class WebRtcAudioRtcp
+internal sealed class RtpAudioRtcp
 {
     private const int MaxInboundSources = 8;
     private const int MaxReportBlocks = 31;
     private const long NtpEpochOffsetSeconds = 2_208_988_800L;
 
-    private readonly WebRtcAudioSecurityContext security;
+    private readonly IPacketProtectorFactory protectors;
     private readonly object gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly DateTimeOffset anchor = DateTimeOffset.UtcNow;
@@ -40,11 +40,11 @@ internal sealed class WebRtcAudioRtcp
     private long authenticatedPackets;
     private long rejectedPackets;
 
-    public WebRtcAudioRtcp(WebRtcAudioSecurityContext security, uint localSsrc)
+    public RtpAudioRtcp(IPacketProtectorFactory protectors, uint localSsrc)
     {
-        this.security = security;
+        this.protectors = protectors;
         LocalSsrc = localSsrc;
-        outboundProtector = security.CreateRtcpProtector(PacketDirection.Outbound, localSsrc);
+        outboundProtector = protectors.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Outbound, localSsrc);
 
         // RFC 7022: a random, per-session CNAME that reveals nothing about the host.
         byte[] cname = Encoding.ASCII.GetBytes(Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)));
@@ -129,7 +129,7 @@ internal sealed class WebRtcAudioRtcp
                     return false;
                 }
 
-                protector = security.CreateRtcpProtector(PacketDirection.Inbound, senderSsrc);
+                protector = protectors.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Inbound, senderSsrc);
                 if (protector.Unprotect(datagram, length, out clearLength) != PacketProtectionStatus.Success)
                 {
                     Interlocked.Increment(ref rejectedPackets);

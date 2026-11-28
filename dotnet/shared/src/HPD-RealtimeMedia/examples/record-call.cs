@@ -18,6 +18,7 @@
 // Docs: /getting-started/work-with-audio, /concepts/audio-frames
 
 using System.Buffers.Binary;
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -30,12 +31,11 @@ var app = builder.Build();
 
 string folder = Path.Combine(Here(), "recordings");
 
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
-    // The endpoint discards handler exceptions, so log them here.
     try
     {
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
         Console.WriteLine("Call connected");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}.wav");
@@ -48,9 +48,10 @@ await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Opti
         Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls);
+app.MapWebRtcAudioCalls(webrtc);
 app.Run();
 
 // Reads frames until the call ends, then returns the recorded duration.

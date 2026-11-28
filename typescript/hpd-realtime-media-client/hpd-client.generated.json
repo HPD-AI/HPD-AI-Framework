@@ -2,9 +2,9 @@
   "generatorVersion": "0.1.0",
   "irVersion": "1.0",
   "packageName": "@hpd/realtime-media-client",
-  "contractVersion": "1.0.0",
-  "sourceOpenApiSha256": "sha256:03aae9f59c3597578566768896173ada4a4ec0859c3f654deabaabaa918284d7",
-  "irSha256": "sha256:74cd82b06f4d97888872e7c818a44018bb0edf6474b915046c954b0012464994",
+  "contractVersion": "2.0.0",
+  "sourceOpenApiSha256": "sha256:488bcbc37ddf3bd7d31d1548ee72e8e0aa8ab0964424bd6b9be02be698a94ac5",
+  "irSha256": "sha256:9e8b1ba704a20f32170080ea476e96ef98ae1458a9a168e48b818322dafafb7d",
   "operations": 2,
   "models": 6,
   "reasons": [

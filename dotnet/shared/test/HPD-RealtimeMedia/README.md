@@ -1,9 +1,17 @@
 # HPD-RealtimeMedia Tests
 
-Realtime media test projects live here. The first validation suites should track
-the contract proposal's pre-freeze gates:
+Realtime media test projects live here:
 
 ```text
+HPD.Buffers.Tests.Ownership
+HPD.Audio.Calls.Tests                 AudioCallHost admission, handler lifetime, call state
+HPD.Audio.Codecs.Tests.Allocation
+HPD.Audio.Codecs.Opus.Tests
+HPD.Audio.Pump.Tests.Allocation
+HPD.Audio.Rtp.Tests.Pipeline          RtpAudioSession, the RTP audio pumps, RTCP
+HPD.Media.Architecture.Tests
+HPD.Media.Diagnostics.Tests.Telemetry
+HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcAudioCall end-to-end tests
 HPD.Media.Rtp.Tests.Vectors
 HPD.Media.Rtp.Audio.Tests.Vectors
 HPD.Media.Rtp.Audio.Sdp.Tests.Vectors
@@ -14,12 +22,20 @@ HPD.Media.Rtcp.Twcc.Tests.Vectors
 HPD.Media.Sdp.Tests.Vectors
 HPD.Media.Srtp.Tests.Vectors
 HPD.Media.Transport.Tests.Datagrams
-HPD.Media.Diagnostics.Tests.Telemetry
-HPD.Media.Architecture.Tests
-HPD.Audio.Codecs.Tests.Allocation
-HPD.Audio.Pump.Tests.Allocation
 HPD.Media.WebRTC.Tests.AotSmoke
 HPD.Media.AotSmoke.App
+HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mapping and contracts/hpd-realtime-media-v2.json
+HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance
+HPD.Media.WebRTC.BrowserHarness       manual interop with a real browser
+```
+
+The committed signaling contract is `dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json`.
+After an intended change to the signaling surface, rewrite it from the served document, then
+regenerate the TypeScript client from it:
+
+```bash
+HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1 dotnet test dotnet/shared/test/HPD-RealtimeMedia/HPD.RealtimeMedia.AspNetCore.Tests -f net11.0
+dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json --output typescript/hpd-realtime-media-client
 ```
 
 Build and test output should filter warning lines when possible so failures

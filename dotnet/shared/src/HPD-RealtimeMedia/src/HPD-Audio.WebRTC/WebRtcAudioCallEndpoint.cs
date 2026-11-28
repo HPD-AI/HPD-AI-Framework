@@ -1,8 +1,9 @@
 #nullable enable
 
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using HPD.Audio.Calls;
 
 namespace HPD.Audio.WebRTC;
 
@@ -76,48 +77,34 @@ public sealed class WebRtcCandidate
 [JsonSerializable(typeof(WebRtcCandidateRequest))]
 public sealed partial class WebRtcAudioCallJsonContext : JsonSerializerContext;
 
-/// <summary>Configures <see cref="WebRtcAudioCallEndpoint"/>.</summary>
-public sealed class WebRtcAudioCallEndpointOptions
-{
-    /// <summary>Gets a value indicating whether only one call may run at a time; a second new call is refused.</summary>
-    public bool SingleCall { get; init; }
-}
-
 /// <summary>
-/// Turns HTTP signaling into calls: a new <c>pc_id</c> answers a new call, a known one renegotiates
-/// it (an ICE restart included), and candidates trickle in by id. The JSON shape matches pipecat's
-/// SmallWebRTC, so its clients work unchanged. Map it into any web framework:
+/// Turns HTTP signaling into WebRTC calls run by an <see cref="AudioCallHost"/>: a new <c>pc_id</c>
+/// answers a new call, a known one renegotiates it (an ICE restart included), and candidates trickle
+/// in by id. The JSON shape matches pipecat's SmallWebRTC, so its clients work unchanged. Map it into
+/// any web framework:
 /// <code>
-/// app.MapPost("/offer", (WebRtcOfferRequest r) => calls.HandleOfferAsync(r));
-/// app.MapPatch("/offer", (WebRtcCandidateRequest r) => calls.HandleCandidatesAsync(r));
+/// app.MapPost("/offer", (WebRtcOfferRequest r) => webrtc.HandleOfferAsync(r));
+/// app.MapPatch("/offer", (WebRtcCandidateRequest r) => webrtc.HandleCandidatesAsync(r));
 /// </code>
 /// </summary>
 /// <remarks>
-/// <c>onCall</c> runs for each new call; when it returns, the call ends. A call that fails or closes
-/// is removed. Errors surface as <see cref="WebRtcAudioCallException"/>; map
-/// <see cref="WebRtcAudioCallFailure.UnknownCall"/> to 404 and the rest to 400 or 409 as suits.
+/// The host runs its handler for each new call and ends the call when the handler returns. Errors
+/// surface as <see cref="AudioCallException"/>; map <see cref="AudioCallFailure.UnknownCall"/> to 404
+/// and the rest to 400 or 409 as suits. Several endpoints, for example with different options, can
+/// share one host.
 /// </remarks>
 public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
 {
+    private readonly AudioCallHost host;
     private readonly WebRtcAudioCallOptions options;
-    private readonly Func<WebRtcAudioCall, Task> onCall;
-    private readonly WebRtcAudioCallEndpointOptions endpointOptions;
-    private readonly ConcurrentDictionary<string, WebRtcAudioCall> calls = new();
-    private readonly ConcurrentDictionary<string, Task> running = new();
-    private readonly SemaphoreSlim admission = new(1, 1);
+    private readonly ConcurrentDictionary<string, byte> admitted = new(StringComparer.Ordinal);
 
-    public WebRtcAudioCallEndpoint(
-        WebRtcAudioCallOptions options,
-        Func<WebRtcAudioCall, Task> onCall,
-        WebRtcAudioCallEndpointOptions? endpointOptions = null)
+    /// <summary>Initializes an endpoint that admits calls with <paramref name="options"/> into <paramref name="host"/>.</summary>
+    public WebRtcAudioCallEndpoint(AudioCallHost host, WebRtcAudioCallOptions options)
     {
+        this.host = host ?? throw new ArgumentNullException(nameof(host));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
-        this.onCall = onCall ?? throw new ArgumentNullException(nameof(onCall));
-        this.endpointOptions = endpointOptions ?? new WebRtcAudioCallEndpointOptions();
     }
-
-    /// <summary>Gets the number of calls in progress.</summary>
-    public int ActiveCalls => calls.Count;
 
     /// <summary>Answers a new call or renegotiates an existing one.</summary>
     public async Task<WebRtcOfferResponse> HandleOfferAsync(WebRtcOfferRequest request, CancellationToken cancellationToken = default)
@@ -126,10 +113,10 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
         // The contract makes `type` optional: a missing or empty type is an offer.
         if (!string.IsNullOrEmpty(request.Type) && !string.Equals(request.Type, "offer", StringComparison.OrdinalIgnoreCase))
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.OfferRejected, $"Expected an offer, got '{request.Type}'.");
+            throw new AudioCallException(AudioCallFailure.OfferRejected, $"Expected an offer, got '{request.Type}'.");
         }
 
-        if (request.PcId is { } id && calls.TryGetValue(id, out WebRtcAudioCall? existing))
+        if (request.PcId is { } id && TryGetCall(id, out WebRtcAudioCall? existing))
         {
             if (request.RestartPc != true)
             {
@@ -137,40 +124,29 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
                 return new WebRtcOfferResponse { Sdp = answer, PcId = id };
             }
 
-            await EndAsync(id).ConfigureAwait(false);
+            await host.EndAsync(id, AudioCallEnd.RemoteHungUp).ConfigureAwait(false);
         }
         else if (request.PcId is not null && request.RestartPc != true)
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
+            throw new AudioCallException(AudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
-        await admission.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (endpointOptions.SingleCall && !calls.IsEmpty)
-            {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.Busy, "A call is already in progress.");
-            }
-
-            WebRtcAudioCall call = await WebRtcAudioCall.AnswerAsync(request.Sdp, options, cancellationToken).ConfigureAwait(false);
-            string pcId = request.PcId ?? "pc_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
-            calls[pcId] = call;
-            running[pcId] = RunAsync(pcId, call);
-            return new WebRtcOfferResponse { Sdp = call.LocalDescription, PcId = pcId };
-        }
-        finally
-        {
-            admission.Release();
-        }
+        string pcId = request.PcId ?? WebRtcAudioCall.NewId();
+        WebRtcAudioCall call = await host.AdmitAsync(
+            pcId,
+            ct => WebRtcAudioCall.AnswerAsync(request.Sdp, options, pcId, ct),
+            cancellationToken).ConfigureAwait(false);
+        Track(pcId);
+        return new WebRtcOfferResponse { Sdp = call.LocalDescription, PcId = pcId };
     }
 
     /// <summary>Adds trickled candidates to a call.</summary>
     public async Task HandleCandidatesAsync(WebRtcCandidateRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!calls.TryGetValue(request.PcId, out WebRtcAudioCall? call))
+        if (!TryGetCall(request.PcId, out WebRtcAudioCall? call))
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
+            throw new AudioCallException(AudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
         foreach (WebRtcCandidate candidate in request.Candidates)
@@ -187,59 +163,41 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
         }
     }
 
-    /// <summary>Ends every call.</summary>
+    /// <summary>Ends every call this endpoint admitted; the host keeps running.</summary>
     public async ValueTask DisposeAsync()
     {
-        foreach (string id in calls.Keys)
+        foreach (string id in admitted.Keys)
         {
-            await EndAsync(id).ConfigureAwait(false);
+            await host.EndAsync(id, AudioCallEnd.HostStopped).ConfigureAwait(false);
         }
+
+        admitted.Clear();
     }
 
-    private async Task RunAsync(string pcId, WebRtcAudioCall call)
+    private bool TryGetCall(string id, [NotNullWhen(true)] out WebRtcAudioCall? call)
     {
-        Task handler = Task.Run(() => onCall(call));
-        Task ended = WatchForEndAsync(call);
-        try
+        // Only calls this endpoint admitted: another front end's call is not a WebRTC peer here.
+        if (admitted.ContainsKey(id) && host.TryGetCall(id, out AudioCall? found) && found is WebRtcAudioCall webrtc)
         {
-            await Task.WhenAny(handler, ended).ConfigureAwait(false);
+            call = webrtc;
+            return true;
         }
-        finally
+
+        call = null;
+        return false;
+    }
+
+    private void Track(string id)
+    {
+        admitted[id] = 0;
+
+        // Forget ids whose calls have ended, so the set stays as small as the running calls.
+        foreach (string known in admitted.Keys)
         {
-            if (calls.TryGetValue(pcId, out WebRtcAudioCall? stored) && ReferenceEquals(stored, call))
+            if (!host.TryGetCall(known, out _))
             {
-                calls.TryRemove(pcId, out _);
+                admitted.TryRemove(known, out _);
             }
-
-            await call.DisposeAsync().ConfigureAwait(false);
-
-            // The handler sees its call close and should return; the endpoint does not wait on it,
-            // so a handler that never returns cannot hold up ending calls or disposing the endpoint.
-            _ = handler.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
-        }
-    }
-
-    private static async Task WatchForEndAsync(WebRtcAudioCall call)
-    {
-        await foreach (WebRtcAudioCallState state in call.ReadStateChangesAsync().ConfigureAwait(false))
-        {
-            if (state is WebRtcAudioCallState.Failed or WebRtcAudioCallState.Closed)
-            {
-                return;
-            }
-        }
-    }
-
-    private async Task EndAsync(string pcId)
-    {
-        if (calls.TryRemove(pcId, out WebRtcAudioCall? call))
-        {
-            await call.DisposeAsync().ConfigureAwait(false);
-        }
-
-        if (running.TryRemove(pcId, out Task? task))
-        {
-            await task.ConfigureAwait(false);
         }
     }
 }

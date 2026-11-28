@@ -6,12 +6,12 @@ using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
 
-namespace HPD.Audio.WebRTC;
+namespace HPD.Audio.Rtp;
 
 /// <summary>
-/// Classifies WebRTC RTP audio inbound processing results without exceptions for packet flow.
+/// Classifies RTP audio inbound processing results without exceptions for packet flow.
 /// </summary>
-public enum WebRtcAudioInboundStatus
+public enum RtpAudioInboundStatus
 {
     /// <summary>The packet was accepted and decoded.</summary>
     Success = 0,
@@ -36,9 +36,9 @@ public enum WebRtcAudioInboundStatus
 }
 
 /// <summary>
-/// Moves one inbound WebRTC SRTP/RTP audio packet through unprotect, RTP parse, payload-map resolution, and realtime decode.
+/// Moves one inbound RTP or SRTP audio packet through unprotect, RTP parse, payload-map resolution, and realtime decode.
 /// </summary>
-public sealed class WebRtcAudioInboundPump
+public sealed class RtpAudioInboundPump
 {
     private readonly IPacketProtector rtpProtector;
     private IRtpAudioFormatMap formatMap;
@@ -51,9 +51,9 @@ public sealed class WebRtcAudioInboundPump
     private ulong formatMapVersion;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="WebRtcAudioInboundPump"/> class.
+    /// Initializes a new instance of the <see cref="RtpAudioInboundPump"/> class.
     /// </summary>
-    public WebRtcAudioInboundPump(
+    public RtpAudioInboundPump(
         IPacketProtector rtpProtector,
         IRtpAudioFormatMap formatMap,
         IRealtimeAudioDecoder decoder,
@@ -78,11 +78,11 @@ public sealed class WebRtcAudioInboundPump
     /// <summary>
     /// Unprotects and decodes one complete inbound RTP packet in place.
     /// </summary>
-    public WebRtcAudioInboundStatus ProcessPacket(Span<byte> packet, int inputLength)
+    public RtpAudioInboundStatus ProcessPacket(Span<byte> packet, int inputLength)
     {
         if ((uint)inputLength > (uint)packet.Length)
         {
-            return WebRtcAudioInboundStatus.InvalidRtpPacket;
+            return RtpAudioInboundStatus.InvalidRtpPacket;
         }
 
         if (formatMap.Version != formatMapVersion)
@@ -97,31 +97,31 @@ public sealed class WebRtcAudioInboundPump
         PacketProtectionStatus protectionStatus = rtpProtector.Unprotect(packet, inputLength, out int unprotectedLength);
         if (protectionStatus != PacketProtectionStatus.Success)
         {
-            return WebRtcAudioInboundStatus.PacketProtectionFailed;
+            return RtpAudioInboundStatus.PacketProtectionFailed;
         }
 
         RtpPacketStatus rtpStatus = RtpPacketReader.TryParse(packet[..unprotectedLength], out RtpPacketView view);
         if (rtpStatus != RtpPacketStatus.Success)
         {
-            return WebRtcAudioInboundStatus.InvalidRtpPacket;
+            return RtpAudioInboundStatus.InvalidRtpPacket;
         }
 
         if (view.Header.PayloadType > 127 ||
             !formatMap.TryGetFormat(view.Header.PayloadType, out RtpAudioFormatBinding binding))
         {
-            return WebRtcAudioInboundStatus.UnknownPayloadType;
+            return RtpAudioInboundStatus.UnknownPayloadType;
         }
 
         if (!IsFormatUsable(binding.EncodedFormat) ||
             !FormatsMatch(decoder.OutputFormat, binding.EncodedFormat))
         {
-            return WebRtcAudioInboundStatus.UnsupportedFormat;
+            return RtpAudioInboundStatus.UnsupportedFormat;
         }
 
         TimeSpan duration = ResolveDuration(view.Header, binding);
         if (duration <= TimeSpan.Zero)
         {
-            return WebRtcAudioInboundStatus.InvalidRtpPacket;
+            return RtpAudioInboundStatus.InvalidRtpPacket;
         }
 
         var input = new AudioDecodeInputView(
@@ -135,19 +135,19 @@ public sealed class WebRtcAudioInboundPump
         AudioCodecStatus decodeStatus = decoder.Decode(input, sink);
         if (decodeStatus == AudioCodecStatus.SinkBackpressure)
         {
-            return WebRtcAudioInboundStatus.SinkBackpressure;
+            return RtpAudioInboundStatus.SinkBackpressure;
         }
 
         if (decodeStatus != AudioCodecStatus.Success)
         {
-            return WebRtcAudioInboundStatus.DecodeFailed;
+            return RtpAudioInboundStatus.DecodeFailed;
         }
 
         hasPreviousPacket = true;
         previousSsrc = view.Header.Ssrc;
         previousTimestamp = view.Header.Timestamp;
         previousDuration = duration;
-        return WebRtcAudioInboundStatus.Success;
+        return RtpAudioInboundStatus.Success;
     }
 
     private TimeSpan ResolveDuration(in RtpHeader header, in RtpAudioFormatBinding binding)

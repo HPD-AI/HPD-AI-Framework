@@ -14,6 +14,7 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /getting-started/answer-a-browser-call
 
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -24,34 +25,29 @@ builder.WebHost.UseUrls("http://localhost:5201");
 builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
+// The host runs the handler for each call and hangs up when it returns. A handler that throws is
+// reported with Trace.TraceError and its call ends.
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
-    // The endpoint discards handler exceptions, so log them here.
-    try
+    await call.WaitForConnectedAsync(ct);
+    Console.WriteLine("Call connected");
+    while (true)
     {
-        await call.WaitForConnectedAsync();
-        Console.WriteLine("Call connected");
-        while (true)
+        AudioReadResult frame = await call.InboundAudio!.ReadAsync();
+        if (!frame.HasFrame)
         {
-            AudioReadResult frame = await call.InboundAudio!.ReadAsync();
-            if (!frame.HasFrame)
-            {
-                Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-                return;
-            }
-
-            call.OutboundAudio!.TryWrite(frame.Frame);
+            Console.WriteLine($"Call ended: {call.State} {call.Failure}");
+            return;
         }
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
+
+        call.OutboundAudio!.TryWrite(frame.Frame);
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
-app.MapOpenApi();               // /openapi/hpd-realtime-media-v1.json
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
 app.Run();
 
 partial class Program

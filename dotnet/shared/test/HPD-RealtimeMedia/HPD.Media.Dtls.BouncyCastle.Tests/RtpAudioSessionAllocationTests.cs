@@ -2,7 +2,7 @@
 
 using System.Buffers.Binary;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Audio.Rtp;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -19,7 +19,7 @@ public sealed class AllocationCollection
 /// alone. Meaningful in Release builds only: Debug compiles async state machines as classes.
 /// </summary>
 [Collection(AllocationCollection.Name)]
-public sealed class WebRtcAudioMediaSessionAllocationTests(ITestOutputHelper output)
+public sealed class RtpAudioSessionAllocationTests(ITestOutputHelper output)
 {
     private const int WarmupFrames = 50;
     private const int MeasuredFrames = 500;
@@ -27,16 +27,16 @@ public sealed class WebRtcAudioMediaSessionAllocationTests(ITestOutputHelper out
     [ReleaseOnlyFact]
     public async Task SteadyStateMedia_WithADirectInboundSink_AllocatesNothingPerFrame()
     {
-        var codec = WebRtcAudioMediaSessionTests.Pcmu();
+        var codec = RtpAudioSessionTests.Pcmu();
         var atOfferer = new CountingSink();
         var atAnswerer = new CountingSink();
-        await using WebRtcAudioMediaSessionTests.Peers peers = await WebRtcAudioMediaSessionTests.Peers.ConnectAsync(
+        await using RtpAudioSessionTests.Peers peers = await RtpAudioSessionTests.Peers.ConnectAsync(
             codec,
             rtcpInterval: TimeSpan.FromMilliseconds(200),
             offererInboundSink: atOfferer,
             answererInboundSink: atAnswerer,
             serverLinger: TimeSpan.Zero);
-        (WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer) = await WebRtcAudioMediaSessionTests.StartBothAsync(peers);
+        (RtpAudioSession offerer, RtpAudioSession answerer) = await RtpAudioSessionTests.StartBothAsync(peers);
         await using (offerer)
         await using (answerer)
         {
@@ -66,10 +66,10 @@ public sealed class WebRtcAudioMediaSessionAllocationTests(ITestOutputHelper out
         }
     }
 
-    private static Task StreamBothAsync(WebRtcAudioMediaSession offerer, WebRtcAudioMediaSession answerer, WebRtcAudioMediaSessionTests.Codec codec, int frames) =>
+    private static Task StreamBothAsync(RtpAudioSession offerer, RtpAudioSession answerer, RtpAudioSessionTests.Codec codec, int frames) =>
         Task.WhenAll(StreamAsync(offerer.OutboundAudio!, codec, frames), StreamAsync(answerer.OutboundAudio!, codec, frames));
 
-    private static async Task StreamAsync(IAudioSink sink, WebRtcAudioMediaSessionTests.Codec codec, int frames)
+    private static async Task StreamAsync(IAudioSink sink, RtpAudioSessionTests.Codec codec, int frames)
     {
         // One reused buffer, so the producer itself allocates nothing per frame.
         int samples = codec.SampleRate / 50;

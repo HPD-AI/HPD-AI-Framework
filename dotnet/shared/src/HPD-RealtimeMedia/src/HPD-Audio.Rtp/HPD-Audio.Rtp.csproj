@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Rtp</RootNamespace>
+    <AssemblyName>HPD.Audio.Rtp</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Rtp</PackageId>
+    <Description>RTP audio sessions for HPD realtime media: one session over any datagram path, with pluggable keying, RTCP reports, and the audio pumps.</Description>
+    <PackageTags>hpd;audio;rtp;rtcp;srtp;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Codecs.G711\HPD-Audio.Codecs.G711.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+</Project>

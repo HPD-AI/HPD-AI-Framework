@@ -863,27 +863,22 @@ public static class WebRtcSdpNegotiation
 }
 
 /// <summary>
-/// Configures one local WebRTC audio media description for SDP offer/answer generation.
+/// Configures one local WebRTC audio description: the profile-neutral audio in <see cref="Audio"/>,
+/// plus what the WebRTC profile adds (ICE, the DTLS fingerprint and setup, candidates, RTCP mux).
 /// </summary>
-public sealed class WebRtcAudioSessionDescriptionOptions
+public sealed class WebRtcDescriptionOptions
 {
+    /// <summary>Gets the local audio: codecs, direction, and header extensions.</summary>
+    public required SdpAudioOfferOptions Audio { get; init; }
+
     /// <summary>Gets the SDP origin value.</summary>
     public string Origin { get; init; } = "- 0 0 IN IP4 127.0.0.1";
 
     /// <summary>Gets the SDP session name.</summary>
     public string SessionName { get; init; } = "-";
 
-    /// <summary>Gets the audio media identifier.</summary>
-    public string Mid { get; init; } = "0";
-
-    /// <summary>Gets the media port used in the m-line.</summary>
-    public int Port { get; init; } = 9;
-
     /// <summary>Gets the RTP transport profile.</summary>
     public string Protocol { get; init; } = "UDP/TLS/RTP/SAVPF";
-
-    /// <summary>Gets the preferred media direction.</summary>
-    public SdpMediaDirection Direction { get; init; } = SdpMediaDirection.SendRecv;
 
     /// <summary>Gets the local ICE credentials.</summary>
     public required IceCredentials LocalIceCredentials { get; init; }
@@ -897,21 +892,6 @@ public sealed class WebRtcAudioSessionDescriptionOptions
     /// <summary>Gets the local DTLS setup attribute.</summary>
     public WebRtcDtlsSetup Setup { get; init; } = WebRtcDtlsSetup.ActPass;
 
-    /// <summary>Gets the payload types offered by the audio media section.</summary>
-    public required ReadOnlyMemory<byte> PayloadTypes { get; init; }
-
-    /// <summary>Gets RTP map declarations for local payload types.</summary>
-    public required ReadOnlyMemory<SdpRtpMap> RtpMaps { get; init; }
-
-    /// <summary>Gets fmtp declarations for local payload types.</summary>
-    public ReadOnlyMemory<SdpFmtp> Fmtps { get; init; }
-
-    /// <summary>Gets RTCP feedback declarations for local payload types.</summary>
-    public ReadOnlyMemory<SdpRtcpFeedback> RtcpFeedback { get; init; }
-
-    /// <summary>Gets RTP header extension mappings.</summary>
-    public ReadOnlyMemory<SdpExtMap> ExtMaps { get; init; }
-
     /// <summary>Gets local ICE candidates.</summary>
     public ReadOnlyMemory<IceCandidate> LocalCandidates { get; init; }
 
@@ -924,43 +904,29 @@ public sealed class WebRtcAudioSessionDescriptionOptions
     /// <summary>Gets a value indicating whether reduced-size RTCP is requested.</summary>
     public bool RtcpReducedSize { get; init; } = true;
 
-    /// <summary>Gets local SSRC attributes.</summary>
-    public ReadOnlyMemory<SdpSsrcAttribute> SsrcAttributes { get; init; }
-
     /// <summary>Gets local MSID declarations.</summary>
     public ReadOnlyMemory<SdpMsid> Msids { get; init; }
-
-    /// <summary>Gets additional media-level attributes.</summary>
-    public ReadOnlyMemory<SdpAttribute> Attributes { get; init; }
 }
 
 /// <summary>
-/// Writes local WebRTC SDP offers and answers from typed, AOT-safe control-plane values.
+/// Writes local WebRTC SDP offers and answers: the WebRTC profile over <see cref="SdpAudioNegotiation"/>.
 /// </summary>
 public static class WebRtcSessionDescriptionBuilder
 {
     /// <summary>Attempts to create a local WebRTC offer.</summary>
     public static bool TryCreateOffer(
-        WebRtcAudioSessionDescriptionOptions options,
+        WebRtcDescriptionOptions options,
         ISdpWriter writer,
         out WebRtcSessionDescription description,
         out SdpStatus status)
     {
         description = default;
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Audio);
         ArgumentNullException.ThrowIfNull(writer);
 
-        if (!TryCreateAudioSection(
-                options,
-                options.Mid,
-                options.Direction,
-                options.Setup,
-                options.PayloadTypes,
-                options.RtpMaps,
-                options.Fmtps,
-                options.RtcpFeedback,
-                options.ExtMaps,
-                out SdpMediaSection audio))
+        SdpMediaSection offered = SdpAudioNegotiation.CreateOffer(options.Audio, options.Protocol);
+        if (!TryAddProfile(options, offered, options.Setup, out SdpMediaSection audio))
         {
             status = SdpStatus.InvalidSyntax;
             return false;
@@ -970,7 +936,7 @@ public static class WebRtcSessionDescriptionBuilder
             WebRtcSessionDescriptionType.Offer,
             options,
             writer,
-            new[] { options.Mid },
+            new[] { options.Audio.Mid },
             new[] { audio },
             out description,
             out status);
@@ -987,13 +953,14 @@ public static class WebRtcSessionDescriptionBuilder
     /// </remarks>
     public static bool TryCreateAnswer(
         in WebRtcParsedSessionDescription remoteOffer,
-        WebRtcAudioSessionDescriptionOptions options,
+        WebRtcDescriptionOptions options,
         ISdpWriter writer,
         out WebRtcSessionDescription description,
         out SdpStatus status)
     {
         description = default;
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Audio);
         ArgumentNullException.ThrowIfNull(writer);
 
         if (remoteOffer.Description.Type != WebRtcSessionDescriptionType.Offer ||
@@ -1006,7 +973,7 @@ public static class WebRtcSessionDescriptionBuilder
         ReadOnlySpan<WebRtcMediaDescription> remoteMedia = remoteOffer.MediaDescriptions.Span;
         int audioIndex = -1;
         WebRtcDtlsSetup answerSetup = WebRtcDtlsSetup.Unknown;
-        NegotiatedAudioPayloads payloads = default;
+        SdpMediaSection answered = default;
         for (int i = 0; i < remoteMedia.Length; i++)
         {
             ref readonly WebRtcMediaDescription candidate = ref remoteMedia[i];
@@ -1021,14 +988,14 @@ public static class WebRtcSessionDescriptionBuilder
                 candidate.SdpMedia.Kind != SdpMediaKind.Audio ||
                 candidate.IsRejected ||
                 !TryResolveAnswerSetup(candidate.Setup, options.Setup, out WebRtcDtlsSetup setup) ||
-                !TryNegotiatePayloads(candidate.SdpMedia, options, out NegotiatedAudioPayloads negotiated))
+                !SdpAudioNegotiation.TryAnswer(candidate.SdpMedia, options.Audio, options.Protocol, out SdpMediaSection section))
             {
                 continue;
             }
 
             audioIndex = i;
             answerSetup = setup;
-            payloads = negotiated;
+            answered = section;
         }
 
         if (audioIndex < 0)
@@ -1037,19 +1004,7 @@ public static class WebRtcSessionDescriptionBuilder
             return false;
         }
 
-        ref readonly WebRtcMediaDescription remoteAudio = ref remoteMedia[audioIndex];
-        string mid = remoteAudio.Mid ?? options.Mid;
-        if (!TryCreateAudioSection(
-                options,
-                mid,
-                ResolveAnswerDirection(remoteAudio.SdpMedia.Direction, options.Direction),
-                answerSetup,
-                payloads.PayloadTypes,
-                payloads.RtpMaps,
-                payloads.Fmtps,
-                payloads.RtcpFeedback,
-                RemapExtMaps(options.ExtMaps.Span, remoteAudio.SdpMedia.ExtMaps.Span),
-                out SdpMediaSection audio))
+        if (!TryAddProfile(options, answered, answerSetup, out SdpMediaSection audio))
         {
             status = SdpStatus.InvalidSyntax;
             return false;
@@ -1060,9 +1015,10 @@ public static class WebRtcSessionDescriptionBuilder
         {
             sections[i] = i == audioIndex
                 ? audio
-                : CreateRejectedSection(remoteMedia[i].SdpMedia);
+                : SdpAudioNegotiation.CreateRejected(remoteMedia[i].SdpMedia);
         }
 
+        string mid = audio.Mid!;
         string[] bundleMids = ContainsMid(remoteOffer.Sdp.BundleMids.Span, mid)
             ? new[] { mid }
             : [];
@@ -1077,16 +1033,11 @@ public static class WebRtcSessionDescriptionBuilder
             out status);
     }
 
-    private static bool TryCreateAudioSection(
-        WebRtcAudioSessionDescriptionOptions options,
-        string mid,
-        SdpMediaDirection direction,
+    /// <summary>Adds the WebRTC profile's media attributes to a negotiated audio section.</summary>
+    private static bool TryAddProfile(
+        WebRtcDescriptionOptions options,
+        in SdpMediaSection audio,
         WebRtcDtlsSetup setup,
-        ReadOnlyMemory<byte> payloadTypes,
-        ReadOnlyMemory<SdpRtpMap> rtpMaps,
-        ReadOnlyMemory<SdpFmtp> fmtps,
-        ReadOnlyMemory<SdpRtcpFeedback> rtcpFeedback,
-        ReadOnlyMemory<SdpExtMap> extMaps,
         out SdpMediaSection section)
     {
         section = default;
@@ -1096,42 +1047,16 @@ public static class WebRtcSessionDescriptionBuilder
             return false;
         }
 
-        section = new SdpMediaSection
+        section = audio with
         {
-            Kind = SdpMediaKind.Audio,
-            Mid = mid,
-            Protocol = options.Protocol,
-            Port = options.Port,
-            Direction = direction,
-            PayloadTypes = payloadTypes,
-            RtpMaps = rtpMaps,
-            Fmtps = fmtps,
-            RtcpFeedback = rtcpFeedback,
-            ExtMaps = extMaps,
             Setup = setupText,
             RtcpMux = options.RtcpMux,
             RtcpReducedSize = options.RtcpReducedSize,
             IceCandidates = candidates,
             EndOfCandidates = options.EndOfCandidates,
-            SsrcAttributes = options.SsrcAttributes,
-            Msids = options.Msids,
-            Attributes = options.Attributes
+            Msids = options.Msids
         };
         return true;
-    }
-
-    private static SdpMediaSection CreateRejectedSection(in SdpMediaSection remote)
-    {
-        return new SdpMediaSection
-        {
-            Kind = remote.Kind,
-            Mid = remote.Mid,
-            Protocol = remote.Protocol,
-            Port = 0,
-            Direction = SdpMediaDirection.Inactive,
-            PayloadTypes = remote.PayloadTypes,
-            Formats = remote.Formats
-        };
     }
 
     private static bool ContainsMid(ReadOnlySpan<string> mids, string mid)
@@ -1149,7 +1074,7 @@ public static class WebRtcSessionDescriptionBuilder
 
     private static bool TryWriteDescription(
         WebRtcSessionDescriptionType type,
-        WebRtcAudioSessionDescriptionOptions options,
+        WebRtcDescriptionOptions options,
         ISdpWriter writer,
         ReadOnlyMemory<string> bundleMids,
         ReadOnlyMemory<SdpMediaSection> sections,
@@ -1258,221 +1183,6 @@ public static class WebRtcSessionDescriptionBuilder
             _ => WebRtcDtlsSetup.Unknown
         };
         return answerSetup != WebRtcDtlsSetup.Unknown;
-    }
-
-    private static SdpMediaDirection ResolveAnswerDirection(
-        SdpMediaDirection remoteDirection,
-        SdpMediaDirection preferredLocalDirection)
-    {
-        return remoteDirection switch
-        {
-            SdpMediaDirection.SendRecv => preferredLocalDirection,
-            SdpMediaDirection.SendOnly => CanReceive(preferredLocalDirection) ? SdpMediaDirection.RecvOnly : SdpMediaDirection.Inactive,
-            SdpMediaDirection.RecvOnly => CanSend(preferredLocalDirection) ? SdpMediaDirection.SendOnly : SdpMediaDirection.Inactive,
-            _ => SdpMediaDirection.Inactive
-        };
-    }
-
-    private static bool CanSend(SdpMediaDirection direction)
-    {
-        return direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
-    }
-
-    private static bool CanReceive(SdpMediaDirection direction)
-    {
-        return direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly;
-    }
-
-    private readonly struct NegotiatedAudioPayloads
-    {
-        public required byte[] PayloadTypes { get; init; }
-
-        public required SdpRtpMap[] RtpMaps { get; init; }
-
-        public required SdpFmtp[] Fmtps { get; init; }
-
-        public required SdpRtcpFeedback[] RtcpFeedback { get; init; }
-    }
-
-    /// <summary>
-    /// Intersects local codecs with a remote offer in local preference order. Codecs match by
-    /// encoding name, clock rate, and channel count; the answer uses the remote payload type for
-    /// each match, and keeps only RTCP feedback the remote offered for that codec (RFC 4585 4.2).
-    /// </summary>
-    private static bool TryNegotiatePayloads(
-        in SdpMediaSection remoteMedia,
-        WebRtcAudioSessionDescriptionOptions options,
-        out NegotiatedAudioPayloads negotiated)
-    {
-        var payloadTypes = new List<byte>();
-        var rtpMaps = new List<SdpRtpMap>();
-        var fmtps = new List<SdpFmtp>();
-        var feedback = new List<SdpRtcpFeedback>();
-        ReadOnlySpan<SdpRtpMap> localMaps = options.RtpMaps.Span;
-        ReadOnlySpan<SdpRtpMap> remoteMaps = remoteMedia.RtpMaps.Span;
-
-        foreach (byte localPayloadType in options.PayloadTypes.Span)
-        {
-            if (!TryResolveRtpMap(localMaps, localPayloadType, out SdpRtpMap localMap))
-            {
-                continue;
-            }
-
-            foreach (byte remotePayloadType in remoteMedia.PayloadTypes.Span)
-            {
-                if (payloadTypes.Contains(remotePayloadType) ||
-                    !TryResolveRtpMap(remoteMaps, remotePayloadType, out SdpRtpMap remoteMap) ||
-                    !CodecsMatch(localMap, remoteMap))
-                {
-                    continue;
-                }
-
-                payloadTypes.Add(remotePayloadType);
-                rtpMaps.Add(new SdpRtpMap
-                {
-                    PayloadType = remotePayloadType,
-                    EncodingName = remoteMap.EncodingName,
-                    ClockRate = remoteMap.ClockRate,
-                    ChannelCount = remoteMap.ChannelCount
-                });
-
-                foreach (SdpFmtp fmtp in options.Fmtps.Span)
-                {
-                    if (fmtp.PayloadType == localPayloadType)
-                    {
-                        fmtps.Add(new SdpFmtp { PayloadType = remotePayloadType, Parameters = fmtp.Parameters });
-                    }
-                }
-
-                foreach (SdpRtcpFeedback item in options.RtcpFeedback.Span)
-                {
-                    if (item.PayloadType == localPayloadType &&
-                        RemoteOffersFeedback(remoteMedia.RtcpFeedback.Span, remotePayloadType, item))
-                    {
-                        feedback.Add(new SdpRtcpFeedback
-                        {
-                            PayloadType = remotePayloadType,
-                            Type = item.Type,
-                            Parameters = item.Parameters
-                        });
-                    }
-                }
-
-                break;
-            }
-        }
-
-        foreach (SdpRtcpFeedback item in options.RtcpFeedback.Span)
-        {
-            if (item.PayloadType is null && RemoteOffersFeedback(remoteMedia.RtcpFeedback.Span, null, item))
-            {
-                feedback.Add(item);
-            }
-        }
-
-        negotiated = new NegotiatedAudioPayloads
-        {
-            PayloadTypes = payloadTypes.ToArray(),
-            RtpMaps = rtpMaps.ToArray(),
-            Fmtps = fmtps.ToArray(),
-            RtcpFeedback = feedback.ToArray()
-        };
-        return payloadTypes.Count != 0;
-    }
-
-    private static bool CodecsMatch(in SdpRtpMap local, in SdpRtpMap remote)
-    {
-        return local.EncodingName.Equals(remote.EncodingName, StringComparison.OrdinalIgnoreCase) &&
-            local.ClockRate == remote.ClockRate &&
-            (local.ChannelCount ?? 1) == (remote.ChannelCount ?? 1);
-    }
-
-    private static bool RemoteOffersFeedback(
-        ReadOnlySpan<SdpRtcpFeedback> remoteFeedback,
-        byte? remotePayloadType,
-        in SdpRtcpFeedback local)
-    {
-        foreach (SdpRtcpFeedback remote in remoteFeedback)
-        {
-            bool payloadMatches = remote.PayloadType is null ||
-                remotePayloadType is null ||
-                remote.PayloadType == remotePayloadType;
-            if (payloadMatches &&
-                remote.Type.Equals(local.Type, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(remote.Parameters, local.Parameters, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Finds the rtpmap for a payload type, falling back to the RFC 3551 static assignments that
-    /// offers may list without an explicit rtpmap line.
-    /// </summary>
-    private static bool TryResolveRtpMap(ReadOnlySpan<SdpRtpMap> maps, byte payloadType, out SdpRtpMap map)
-    {
-        foreach (SdpRtpMap candidate in maps)
-        {
-            if (candidate.PayloadType == payloadType)
-            {
-                map = candidate;
-                return true;
-            }
-        }
-
-        (string? name, int clockRate) = payloadType switch
-        {
-            0 => ("PCMU", 8000),
-            8 => ("PCMA", 8000),
-            9 => ("G722", 8000),
-            13 => ("CN", 8000),
-            18 => ("G729", 8000),
-            _ => ((string?)null, 0)
-        };
-
-        if (name is null)
-        {
-            map = default;
-            return false;
-        }
-
-        map = new SdpRtpMap { PayloadType = payloadType, EncodingName = name, ClockRate = clockRate };
-        return true;
-    }
-
-    /// <summary>
-    /// Keeps the local RTP header extensions the remote offered, using the remote extension IDs.
-    /// </summary>
-    private static SdpExtMap[] RemapExtMaps(ReadOnlySpan<SdpExtMap> localExtMaps, ReadOnlySpan<SdpExtMap> remoteExtMaps)
-    {
-        if (localExtMaps.IsEmpty || remoteExtMaps.IsEmpty)
-        {
-            return [];
-        }
-
-        var remapped = new List<SdpExtMap>();
-        foreach (SdpExtMap local in localExtMaps)
-        {
-            foreach (SdpExtMap remote in remoteExtMaps)
-            {
-                if (local.Uri.Equals(remote.Uri, StringComparison.Ordinal))
-                {
-                    remapped.Add(new SdpExtMap
-                    {
-                        Id = remote.Id,
-                        Direction = local.Direction,
-                        Uri = local.Uri,
-                        Attributes = local.Attributes
-                    });
-                    break;
-                }
-            }
-        }
-
-        return remapped.ToArray();
     }
 
     private static bool TryFormatLocalCandidates(ReadOnlySpan<IceCandidate> candidates, out string[] formattedCandidates)

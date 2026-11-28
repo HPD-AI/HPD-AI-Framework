@@ -16,6 +16,7 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /guides/place-a-call, /getting-started/work-with-audio, /guides/multiple-endpoints
 
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -27,20 +28,20 @@ builder.Services.AddWebRtcAudioCalls();
 var app = builder.Build();
 
 var lobby = new Lobby();
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, BridgeAsync);
+await using var calls = new AudioCallHost(BridgeAsync);
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
 app.Run();
 
-async Task BridgeAsync(WebRtcAudioCall call)
+async Task BridgeAsync(AudioCall call, CancellationToken ct)
 {
-    // The endpoint discards handler exceptions, so this handler catches and logs its own.
     try
     {
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
     }
-    catch (WebRtcAudioCallException exception)
+    catch (AudioCallException exception)
     {
         Console.WriteLine($"Call not connected: {exception.Reason}");
         return;
@@ -48,10 +49,11 @@ async Task BridgeAsync(WebRtcAudioCall call)
 
     Leg me = lobby.Join(call);
     bool warned = false;
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, me.Ended.Token);
     try
     {
         // Read until this caller hangs up, or until the partner's leg cancels ours.
-        while (await call.InboundAudio!.ReadAsync(me.Ended.Token) is { HasFrame: true } read)
+        while (await call.InboundAudio!.ReadAsync(stop.Token) is { HasFrame: true } read)
         {
             if (me.Partner?.Call.OutboundAudio is not { } other)
             {
@@ -78,9 +80,13 @@ async Task BridgeAsync(WebRtcAudioCall call)
 
         Console.WriteLine(call.Failure is { } reason ? $"Caller left: {reason}" : "Caller left");
     }
-    catch (OperationCanceledException)
+    catch (OperationCanceledException) when (me.Ended.IsCancellationRequested)
     {
         Console.WriteLine("Partner left, ending this call");
+    }
+    catch (OperationCanceledException)
+    {
+        Console.WriteLine(call.Failure is { } reason ? $"Caller left: {reason}" : "Caller left");
     }
     catch (Exception exception)
     {
@@ -88,14 +94,14 @@ async Task BridgeAsync(WebRtcAudioCall call)
     }
     finally
     {
-        lobby.Leave(me); // Ends the partner's call too: its handler returns.
+        lobby.Leave(me); // Ends the partner's call too: its handler returns, and the host hangs up.
     }
 }
 
 // One caller in the bridge. Ended cancels the caller's read loop when the partner leaves.
-sealed class Leg(WebRtcAudioCall call)
+sealed class Leg(AudioCall call)
 {
-    public WebRtcAudioCall Call { get; } = call;
+    public AudioCall Call { get; } = call;
     public CancellationTokenSource Ended { get; } = new();
     public Leg? Partner { get; set; }
 }
@@ -107,7 +113,7 @@ sealed class Lobby
     private readonly Lock gate = new();
     private Leg? waiting;
 
-    public Leg Join(WebRtcAudioCall call)
+    public Leg Join(AudioCall call)
     {
         var leg = new Leg(call);
         lock (gate)

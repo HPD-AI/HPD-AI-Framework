@@ -10,8 +10,10 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
+using HPD.Audio.Calls;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
@@ -39,17 +41,20 @@ if (libOpusPath is not null && !LibOpusCodecProviderFactory.TryCreate(new LibOpu
 }
 
 // The defaults bring Opus from the bundled libopus; --libopus swaps in another build.
-WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
+var probe = new Probe();
+WebRtcAudioCallOptions defaults = RealtimeMediaDefaults.WebRtc;
+WebRtcAudioCallOptions options = defaults with
 {
     AdvertisedAddress = address,
     RtcpInterval = TimeSpan.FromSeconds(2),
-    Codecs = opus is null ? WebRtcAudioCallDefaults.Codecs : [WebRtcAudioCodec.Opus(new OpusCodecFactory(opus)), WebRtcAudioCodec.Pcmu()]
+    Codecs = opus is null ? RealtimeMediaDefaults.Codecs : [RtpAudioCodec.Opus(new OpusCodecFactory(opus)), RtpAudioCodec.Pcmu()]
 };
-string codec = opus?.Version ?? WebRtcAudioCallDefaults.OpusVersion ?? "PCMU";
-var probe = new Probe();
-Func<WebRtcAudioCall, Task> browserCall = call => { probe.Mode = "browser offers"; return probe.RunAsync(call); };
-await using var calls = new WebRtcAudioCallEndpoint(options, browserCall);
-await using var gcmCalls = new WebRtcAudioCallEndpoint(options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] }, browserCall);
+string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
+
+// One host runs every browser call, whichever endpoint admitted it.
+await using var calls = new AudioCallHost((call, ct) => { probe.Mode = "browser offers"; return probe.RunAsync((WebRtcAudioCall)call, ct); });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
+await using var gcmWebrtc = new WebRtcAudioCallEndpoint(calls, options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] });
 WebRtcAudioCall? offered = null;
 
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
@@ -63,8 +68,8 @@ app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvid
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
 
 // The whole server side of a browser call.
-app.MapWebRtcAudioCalls(calls);
-app.MapWebRtcAudioCalls(gcmCalls, "/gcm/offer");
+app.MapWebRtcAudioCalls(webrtc);
+app.MapWebRtcAudioCalls(gcmWebrtc, "/gcm/offer");
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
@@ -78,7 +83,7 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
 {
     WebRtcAudioCall call = offered ?? throw new InvalidOperationException("No HPD offer is pending.");
     await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
-    _ = Task.Run(async () => { await probe.RunAsync(call); await call.DisposeAsync(); });
+    _ = Task.Run(async () => { await probe.RunAsync(call, CancellationToken.None); await call.DisposeAsync(); });
     return Results.Text("ok");
 });
 app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
@@ -135,7 +140,7 @@ internal sealed class Probe
 
     public string? Error { get; set; }
 
-    public async Task RunAsync(WebRtcAudioCall call)
+    public async Task RunAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
     {
         lock (gate)
         {
@@ -144,11 +149,11 @@ internal sealed class Probe
             Error = null;
         }
 
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(cancellationToken);
         _ = Task.Run(() => SendToneAsync(call.OutboundAudio!));
         while (true)
         {
-            AudioReadResult frame = await call.InboundAudio!.ReadAsync();
+            AudioReadResult frame = await call.InboundAudio!.ReadAsync(cancellationToken);
             if (!frame.HasFrame)
             {
                 return;
@@ -181,15 +186,20 @@ internal sealed class Probe
             {
                 status["state"] = call.State.ToString();
                 status["failure"] = call.Failure?.ToString();
-                status["receivedRtpPackets"] = call.ReceivedRtpPackets;
-                status["droppedRtpPackets"] = call.DroppedRtpPackets;
-                status["roundTripMs"] = call.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
-                status["browserReportLost"] = call.RemoteReceptionReport?.CumulativePacketsLost;
-                status["browserReportJitter"] = call.RemoteReceptionReport?.InterarrivalJitter;
+                AudioCallStatistics statistics = call.Statistics;
+                status["receivedRtpPackets"] = statistics.ReceivedPackets;
+                status["droppedRtpPackets"] = statistics.DroppedPackets;
+                status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
+                status["browserReportLost"] = call.Session?.RemoteReceptionReport?.CumulativePacketsLost;
+                status["browserReportJitter"] = call.Session?.RemoteReceptionReport?.InterarrivalJitter;
+                if ((call.Session?.Keying as DtlsSrtpKeying)?.Result is { } dtls)
+                {
+                    status["srtpProfile"] = dtls.NegotiatedSrtpProfile.ToString();
+                    status["dtlsRole"] = dtls.LocalRole.ToString();
+                }
+
                 if (call.Session is { } session)
                 {
-                    status["srtpProfile"] = session.Security.Handshake.NegotiatedSrtpProfile.ToString();
-                    status["dtlsRole"] = session.Security.Handshake.LocalRole.ToString();
                     status["iceRemote"] = session.Path.RemoteEndPoint.ToString();
                     status["mediaMapVersion"] = session.MediaMap.Version;
                 }

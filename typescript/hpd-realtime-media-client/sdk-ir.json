@@ -1,15 +1,15 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:03aae9f59c3597578566768896173ada4a4ec0859c3f654deabaabaa918284d7",
+  "sourceOpenApiSha256": "sha256:488bcbc37ddf3bd7d31d1548ee72e8e0aa8ab0964424bd6b9be02be698a94ac5",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "1.0.0",
+    "apiVersion": "2.0.0",
     "openApiVersion": "3.1.2"
   },
   "types": [
     {
-      "componentId": "WebRtcAudioCallFailure",
+      "componentId": "AudioCallFailure",
       "schema": {
         "kind": "enum",
         "primitive": "string",
@@ -30,7 +30,7 @@
       }
     },
     {
-      "componentId": "WebRtcAudioCallProblem",
+      "componentId": "AudioCallProblem",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -82,12 +82,12 @@
             "type": {
               "kind": "reference",
               "nullable": false,
-              "reference": "WebRtcAudioCallFailure",
+              "reference": "AudioCallFailure",
               "description": "Gets why the request was refused."
             }
           }
         ],
-        "description": "The `application/problem+json` body (RFC 9457) for a refused signaling request. Clients\nbranch on `reason`; the other members are for people."
+        "description": "The `application/problem+json` body (RFC 9457) for a refused signaling request, shared by\nevery HTTP signaling front end. Clients\nbranch on `reason`; the other members are for people."
       }
     },
     {
@@ -301,8 +301,8 @@
   ],
   "problem": {
     "mediaType": "application/problem+json",
-    "componentId": "WebRtcAudioCallProblem",
-    "reasonComponentId": "WebRtcAudioCallFailure",
+    "componentId": "AudioCallProblem",
+    "reasonComponentId": "AudioCallFailure",
     "reasons": [
       "offer_rejected",
       "answer_rejected",

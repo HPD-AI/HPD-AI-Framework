@@ -16,6 +16,7 @@
 // Docs: /getting-started/work-with-audio, /concepts/audio-frames
 
 using System.Buffers.Binary;
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -41,13 +42,12 @@ builder.WebHost.UseUrls("http://localhost:5204");
 builder.Services.AddWebRtcAudioCalls();
 var app = builder.Build();
 
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
-    // The endpoint discards handler exceptions, so log them here.
     try
     {
         // Frames written before the call connects are dropped.
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
         Console.WriteLine("Call connected");
         IAudioSink sink = call.OutboundAudio!;
         AudioFormat format = sink.PreferredFormat!.Value;
@@ -76,9 +76,10 @@ await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Opti
         Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls);
+app.MapWebRtcAudioCalls(webrtc);
 app.Run();
 return 0;
 

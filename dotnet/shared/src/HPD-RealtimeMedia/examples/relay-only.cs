@@ -20,6 +20,7 @@
 
 using System.Text;
 using System.Text.Json;
+using HPD.Audio.Calls;
 using HPD.Audio.WebRTC;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
@@ -45,19 +46,19 @@ builder.WebHost.UseUrls("http://localhost:5209");
 builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
-WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
+WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
     IceServers = new[] { new IceServerOptions { Uri = turnUri, Username = username, Credential = password } },
     IcePolicy = IceGatheringPolicy.RelayOnly
 };
 
-await using var calls = new WebRtcAudioCallEndpoint(options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
     try
     {
         // The handler starts after the answer is written, so LocalDescription is the answer.
         Console.WriteLine("Answer candidates:");
-        foreach (string line in call.LocalDescription.Split("\r\n"))
+        foreach (string line in ((WebRtcAudioCall)call).LocalDescription.Split("\r\n"))
         {
             if (line.StartsWith("a=candidate:", StringComparison.Ordinal))
             {
@@ -65,7 +66,7 @@ await using var calls = new WebRtcAudioCallEndpoint(options, async call =>
             }
         }
 
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
         Console.WriteLine("Call connected through the relay");
         while (await call.InboundAudio!.ReadAsync() is { HasFrame: true } read)
         {
@@ -79,13 +80,14 @@ await using var calls = new WebRtcAudioCallEndpoint(options, async call =>
         Console.WriteLine($"Call failed: {exception.GetType().Name}: {exception.Message}");
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 
 // The browser needs a TURN server of its own: the relay forwards only from addresses the browser
 // signals, and Chrome's host candidates are mDNS names. The credentials go into the page at request
 // time, never into the source.
 string iceServers = IceServersJson(url, username, password);
 app.MapGet("/", () => Results.Content(Page.Replace("ICE_SERVERS_JSON", iceServers), "text/html"));
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
 app.Run();
 return 0;
 

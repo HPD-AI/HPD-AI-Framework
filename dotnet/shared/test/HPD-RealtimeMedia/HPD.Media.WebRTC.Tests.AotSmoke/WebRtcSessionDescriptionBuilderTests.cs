@@ -14,7 +14,7 @@ public sealed class WebRtcSessionDescriptionBuilderTests
     [Fact]
     public void TryCreateOffer_WritesBrowserFacingAudioSdp()
     {
-        WebRtcAudioSessionDescriptionOptions options = CreateOptions();
+        WebRtcDescriptionOptions options = CreateOptions();
         var writer = new SdpWriter();
 
         bool created = WebRtcSessionDescriptionBuilder.TryCreateOffer(
@@ -88,7 +88,7 @@ a=end-of-candidates
             out SdpStatus parseStatus));
         Assert.Equal(SdpStatus.Success, parseStatus);
 
-        WebRtcAudioSessionDescriptionOptions options = CreateOptions(mid: "local", setup: WebRtcDtlsSetup.Active);
+        WebRtcDescriptionOptions options = CreateOptions(mid: "local", setup: WebRtcDtlsSetup.Active);
         bool created = WebRtcSessionDescriptionBuilder.TryCreateAnswer(
             remoteOffer,
             options,
@@ -111,13 +111,12 @@ a=end-of-candidates
         Assert.DoesNotContain(audio.RtpMaps.ToArray(), static map => map.PayloadType == 0);
     }
 
-    private static WebRtcAudioSessionDescriptionOptions CreateOptions(
+    private static WebRtcDescriptionOptions CreateOptions(
         string mid = "0",
         WebRtcDtlsSetup setup = WebRtcDtlsSetup.ActPass)
     {
-        return new WebRtcAudioSessionDescriptionOptions
+        return new WebRtcDescriptionOptions
         {
-            Mid = mid,
             LocalIceCredentials = new IceCredentials
             {
                 UsernameFragment = "localUfrag",
@@ -125,47 +124,6 @@ a=end-of-candidates
             },
             LocalCertificate = CreateCertificate(),
             Setup = setup,
-            PayloadTypes = new byte[] { 111, 0 },
-            RtpMaps = new[]
-            {
-                new SdpRtpMap
-                {
-                    PayloadType = 111,
-                    EncodingName = "opus",
-                    ClockRate = 48000,
-                    ChannelCount = 2
-                },
-                new SdpRtpMap
-                {
-                    PayloadType = 0,
-                    EncodingName = "PCMU",
-                    ClockRate = 8000
-                }
-            },
-            Fmtps = new[]
-            {
-                new SdpFmtp
-                {
-                    PayloadType = 111,
-                    Parameters = "minptime=10;useinbandfec=1"
-                }
-            },
-            RtcpFeedback = new[]
-            {
-                new SdpRtcpFeedback
-                {
-                    PayloadType = 111,
-                    Type = "transport-cc"
-                }
-            },
-            ExtMaps = new[]
-            {
-                new SdpExtMap
-                {
-                    Id = 1,
-                    Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
-                }
-            },
             LocalCandidates = new[]
             {
                 new IceCandidate
@@ -186,7 +144,52 @@ a=end-of-candidates
                     }
                 }
             },
-            EndOfCandidates = true
+            EndOfCandidates = true,
+            Audio = new SdpAudioOfferOptions
+            {
+                Mid = mid,
+                PayloadTypes = new byte[] { 111, 0 },
+                RtpMaps = new[]
+                {
+                    new SdpRtpMap
+                    {
+                        PayloadType = 111,
+                        EncodingName = "opus",
+                        ClockRate = 48000,
+                        ChannelCount = 2
+                    },
+                    new SdpRtpMap
+                    {
+                        PayloadType = 0,
+                        EncodingName = "PCMU",
+                        ClockRate = 8000
+                    }
+                },
+                Fmtps = new[]
+                {
+                    new SdpFmtp
+                    {
+                        PayloadType = 111,
+                        Parameters = "minptime=10;useinbandfec=1"
+                    }
+                },
+                RtcpFeedback = new[]
+                {
+                    new SdpRtcpFeedback
+                    {
+                        PayloadType = 111,
+                        Type = "transport-cc"
+                    }
+                },
+                ExtMaps = new[]
+                {
+                    new SdpExtMap
+                    {
+                        Id = 1,
+                        Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
+                    }
+                }
+            }
         };
     }
 

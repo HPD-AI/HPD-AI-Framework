@@ -21,21 +21,22 @@ using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
 
 // Both sockets stay on 127.0.0.1. A short RTCP interval makes round-trip times arrive quickly.
-WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
+WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
     BindAddress = IPAddress.Loopback,
     RtcpInterval = TimeSpan.FromMilliseconds(200)
 };
 
 // The offering side writes an offer; the answering side answers it. Here the "signaling" is
-// just passing the two SDP strings across.
-await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(options);
-await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options);
+// just passing the two SDP strings across. Each call gets an id of your choosing, or a random
+// pc_ id when you pass null.
+await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(options, "offerer");
+await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, "answerer");
 await offerer.AcceptAnswerAsync(answerer.LocalDescription);
 
 await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync())
     .WaitAsync(TimeSpan.FromSeconds(30));
-Console.WriteLine($"Offerer {offerer.State}, answerer {answerer.State}");
+Console.WriteLine($"{offerer.Id} {offerer.State}, {answerer.Id} {answerer.State}");
 
 // Two seconds of 440 Hz from the offerer. The answerer sends silence at the same time: a call
 // reports a round-trip time only after it has sent RTP of its own.
@@ -69,14 +70,14 @@ Console.WriteLine($"Answerer heard 440 Hz ({10 * Math.Log10(atTone / atOther):F0
 
 // Each side's round-trip time comes from the peer's RTCP reports about what it sent.
 var clock = Stopwatch.StartNew();
-while ((offerer.RoundTripTime is null || answerer.RoundTripTime is null) && clock.Elapsed < TimeSpan.FromSeconds(10))
+while ((offerer.Statistics.RoundTripTime is null || answerer.Statistics.RoundTripTime is null) && clock.Elapsed < TimeSpan.FromSeconds(10))
 {
     await Task.Delay(20);
 }
 
-if (offerer.RoundTripTime is not { } offererRtt || answerer.RoundTripTime is not { } answererRtt)
+if (offerer.Statistics.RoundTripTime is not { } offererRtt || answerer.Statistics.RoundTripTime is not { } answererRtt)
 {
-    Console.WriteLine($"No round-trip time within 10 s: offerer {offerer.RoundTripTime}, answerer {answerer.RoundTripTime}");
+    Console.WriteLine($"No round-trip time within 10 s: offerer {offerer.Statistics.RoundTripTime}, answerer {answerer.Statistics.RoundTripTime}");
     return 1;
 }
 

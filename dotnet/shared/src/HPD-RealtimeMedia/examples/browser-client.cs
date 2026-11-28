@@ -21,7 +21,9 @@
 // Docs: /getting-started/call-from-the-browser, /clients/typescript/, /guides/restart-and-recovery,
 // /guides/call-quality
 
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
@@ -41,21 +43,21 @@ builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
 // A Sender Report every 2 seconds or so, instead of 5, so round-trip time shows up sooner.
-WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
+WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
     RtcpInterval = TimeSpan.FromSeconds(2)
 };
 
 int callCount = 0;
-await using var calls = new WebRtcAudioCallEndpoint(options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
     int number = Interlocked.Increment(ref callCount);
     try
     {
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
         Console.WriteLine($"call {number}: connected");
         using var stop = new CancellationTokenSource();
-        Task quality = LogQualityAsync(number, call, TimeSpan.FromSeconds(5), stop.Token);
+        Task quality = LogQualityAsync(number, (RtpAudioCall)call, TimeSpan.FromSeconds(5), stop.Token);
         try
         {
             // An ICE restart happens while this loop runs; frames keep arriving.
@@ -77,14 +79,15 @@ await using var calls = new WebRtcAudioCallEndpoint(options, async call =>
         Console.WriteLine($"call {number}: {exception.GetType().Name}: {exception.Message}");
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
 app.Run();
 return 0;
 
-static async Task LogQualityAsync(int number, WebRtcAudioCall call, TimeSpan every, CancellationToken cancellationToken)
+static async Task LogQualityAsync(int number, RtpAudioCall call, TimeSpan every, CancellationToken cancellationToken)
 {
     // The server's jitter is in RTP clock units; for Opus, PCMU, and PCMA the clock is the sample rate.
     int clockRate = call.OutboundAudio!.PreferredFormat!.Value.SampleRate;
@@ -93,16 +96,17 @@ static async Task LogQualityAsync(int number, WebRtcAudioCall call, TimeSpan eve
     {
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            string rtt = call.RoundTripTime is { } time ? $"{time.TotalMilliseconds:F1} ms" : "none yet";
+            AudioCallStatistics statistics = call.Statistics;
+            string rtt = statistics.RoundTripTime is { } time ? $"{time.TotalMilliseconds:F1} ms" : "none yet";
             string toBrowser = "no report yet";
-            if (call.RemoteReceptionReport is { } report)
+            if (call.Session?.RemoteReceptionReport is { } report)
             {
                 double lost = report.FractionLost / 256.0;
                 double jitterMs = report.InterarrivalJitter * 1000.0 / clockRate;
                 toBrowser = $"lost {lost:P1} ({report.CumulativePacketsLost} total), jitter {jitterMs:F1} ms, highest seq {report.ExtendedHighestSequenceNumberReceived}";
             }
 
-            Console.WriteLine($"call {number}: rtt {rtt}; to browser: {toBrowser}; from browser: {call.ReceivedRtpPackets} received, {call.DroppedRtpPackets} dropped");
+            Console.WriteLine($"call {number}: rtt {rtt}; to browser: {toBrowser}; from browser: {statistics.ReceivedPackets} received, {statistics.DroppedPackets} dropped");
         }
     }
     catch (OperationCanceledException)

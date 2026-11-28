@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Audio.Calls;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
@@ -19,12 +20,12 @@ public sealed class WebRtcAudioCallHttpTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    private static WebRtcAudioCallOptions Options => WebRtcAudioCallDefaults.Options with { BindAddress = IPAddress.Loopback };
+    private static WebRtcAudioCallOptions Options => RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
 
     [Fact]
     public async Task PostOffer_AnswersACallThatConnects()
     {
-        await using Host host = await Host.StartAsync(_ => Task.Delay(Timeout));
+        await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
 
         using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
@@ -41,7 +42,7 @@ public sealed class WebRtcAudioCallHttpTests
     [Fact]
     public async Task PostOffer_WithoutAType_IsAnsweredAsAnOffer()
     {
-        await using Host host = await Host.StartAsync(_ => Task.Delay(Timeout));
+        await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
 
         using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription });
@@ -53,7 +54,7 @@ public sealed class WebRtcAudioCallHttpTests
     [Fact]
     public async Task PatchForAnUnknownCall_IsA404ProblemWithTheReason()
     {
-        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
         using var request = new HttpRequestMessage(HttpMethod.Patch, "/offer")
         {
             Content = JsonContent.Create(new { pc_id = "pc_missing", candidates = Array.Empty<object>() })
@@ -75,8 +76,9 @@ public sealed class WebRtcAudioCallHttpTests
         builder.WebHost.UseTestServer();
         builder.Services.AddWebRtcAudioCallOpenApi();
         await using WebApplication app = builder.Build();
-        await using var first = new WebRtcAudioCallEndpoint(Options, _ => Task.CompletedTask);
-        await using var second = new WebRtcAudioCallEndpoint(Options, _ => Task.CompletedTask);
+        await using var calls = new AudioCallHost((_, _) => Task.CompletedTask);
+        await using var first = new WebRtcAudioCallEndpoint(calls, Options);
+        await using var second = new WebRtcAudioCallEndpoint(calls, Options);
         app.MapWebRtcAudioCalls(first);
         app.MapWebRtcAudioCalls(second, "/gcm/offer");
         await app.StartAsync();
@@ -96,7 +98,7 @@ public sealed class WebRtcAudioCallHttpTests
     [InlineData("")]
     public async Task MalformedOffers_AreA400InvalidRequest(string body)
     {
-        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
         using HttpResponseMessage response = await host.Client.PostAsync("/offer", new StringContent(body, Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -107,7 +109,7 @@ public sealed class WebRtcAudioCallHttpTests
     [Fact]
     public async Task AnOfferThatIsNotSdp_IsA400OfferRejected()
     {
-        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
         using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = "not sdp", type = "offer" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -118,9 +120,9 @@ public sealed class WebRtcAudioCallHttpTests
     [Fact]
     public void EveryReason_HasASnakeCaseWireNameAndAStatus()
     {
-        foreach (WebRtcAudioCallFailure reason in Enum.GetValues<WebRtcAudioCallFailure>())
+        foreach (AudioCallFailure reason in Enum.GetValues<AudioCallFailure>())
         {
-            WebRtcAudioCallProblem problem = WebRtcAudioCallProblem.From(new WebRtcAudioCallException(reason, "x"));
+            AudioCallProblem problem = AudioCallProblem.From(new AudioCallException(reason, "x"));
             Assert.Matches("^[a-z]+(_[a-z]+)*$", problem.Type["urn:hpd:realtime-media:".Length..]);
             Assert.InRange(problem.Status, 400, 599);
         }
@@ -133,7 +135,7 @@ public sealed class WebRtcAudioCallHttpTests
     [Fact]
     public async Task OpenApiDocument_MatchesTheCommittedContract()
     {
-        await using Host host = await Host.StartAsync(_ => Task.CompletedTask);
+        await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
         string served = await host.Client.GetStringAsync($"/openapi/{WebRtcAudioCallServiceCollectionExtensions.OpenApiDocumentName}.json");
         string canonical = JsonNode.Parse(served)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
 
@@ -142,8 +144,8 @@ public sealed class WebRtcAudioCallHttpTests
         Assert.Equal(["/offer"], document["paths"]!.AsObject().Select(path => path.Key));
         Assert.Equal("SendOffer", (string?)document["paths"]!["/offer"]!["post"]!["operationId"]);
         Assert.Equal("SendCandidates", (string?)document["paths"]!["/offer"]!["patch"]!["operationId"]);
-        string[] reasons = [.. Enum.GetValues<WebRtcAudioCallFailure>().Select(reason => WebRtcAudioCallProblem.From(new WebRtcAudioCallException(reason, "x")).Type["urn:hpd:realtime-media:".Length..])];
-        Assert.Equal(reasons.Order(), document["components"]!["schemas"]!["WebRtcAudioCallFailure"]!["enum"]!.AsArray().Select(value => (string)value!).Order());
+        string[] reasons = [.. Enum.GetValues<AudioCallFailure>().Select(reason => AudioCallProblem.From(new AudioCallException(reason, "x")).Type["urn:hpd:realtime-media:".Length..])];
+        Assert.Equal(reasons.Order(), document["components"]!["schemas"]!["AudioCallFailure"]!["enum"]!.AsArray().Select(value => (string)value!).Order());
 
         string path = ContractPath();
         if (Environment.GetEnvironmentVariable("HPD_REALTIME_MEDIA_UPDATE_CONTRACT") == "1")
@@ -181,33 +183,38 @@ public sealed class WebRtcAudioCallHttpTests
     {
         private readonly WebApplication app;
 
-        private Host(WebApplication app, WebRtcAudioCallEndpoint calls)
+        private readonly WebRtcAudioCallEndpoint endpoint;
+
+        private Host(WebApplication app, AudioCallHost calls, WebRtcAudioCallEndpoint endpoint)
         {
             this.app = app;
+            this.endpoint = endpoint;
             Calls = calls;
             Client = app.GetTestClient();
         }
 
-        public WebRtcAudioCallEndpoint Calls { get; }
+        public AudioCallHost Calls { get; }
 
         public HttpClient Client { get; }
 
-        public static async Task<Host> StartAsync(Func<WebRtcAudioCall, Task> onCall)
+        public static async Task<Host> StartAsync(AudioCallHandler handler)
         {
             WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
             builder.Services.AddWebRtcAudioCallOpenApi();
             WebApplication app = builder.Build();
-            var calls = new WebRtcAudioCallEndpoint(Options, onCall);
-            app.MapWebRtcAudioCalls(calls);
+            var calls = new AudioCallHost(handler);
+            var endpoint = new WebRtcAudioCallEndpoint(calls, Options);
+            app.MapWebRtcAudioCalls(endpoint);
             app.MapOpenApi();
             await app.StartAsync();
-            return new Host(app, calls);
+            return new Host(app, calls, endpoint);
         }
 
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
+            await endpoint.DisposeAsync();
             await Calls.DisposeAsync();
             await app.DisposeAsync();
         }

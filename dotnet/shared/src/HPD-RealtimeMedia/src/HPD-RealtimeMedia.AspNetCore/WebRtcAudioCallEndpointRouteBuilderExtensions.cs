@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Text.Json;
+using HPD.Audio.Calls;
 using HPD.Audio.WebRTC;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,7 +18,7 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
 
     /// <summary>
     /// Maps <c>POST {pattern}</c> (an offer; answers a new call or renegotiates a known one) and
-    /// <c>PATCH {pattern}</c> (trickled candidates). Refusals are <see cref="WebRtcAudioCallProblem"/>
+    /// <c>PATCH {pattern}</c> (trickled candidates). Refusals are <see cref="AudioCallProblem"/>
     /// bodies. The handlers use source-generated JSON, so this is safe under Native AOT.
     /// </summary>
     public static RouteGroupBuilder MapWebRtcAudioCalls(
@@ -59,7 +60,7 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
     {
         foreach (int status in statuses)
         {
-            builder.Produces<WebRtcAudioCallProblem>(status, "application/problem+json");
+            builder.Produces<AudioCallProblem>(status, "application/problem+json");
         }
 
         return builder;
@@ -79,9 +80,9 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
             context.Response.StatusCode = StatusCodes.Status200OK;
             await context.Response.WriteAsJsonAsync(response, WebRtcAudioCallJsonContext.Default.WebRtcOfferResponse, cancellationToken: context.RequestAborted).ConfigureAwait(false);
         }
-        catch (WebRtcAudioCallException exception)
+        catch (AudioCallException exception)
         {
-            await WriteProblemAsync(context, WebRtcAudioCallProblem.From(exception)).ConfigureAwait(false);
+            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
         }
     }
 
@@ -98,9 +99,9 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
             await calls.HandleCandidatesAsync(request, context.RequestAborted).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
-        catch (WebRtcAudioCallException exception)
+        catch (AudioCallException exception)
         {
-            await WriteProblemAsync(context, WebRtcAudioCallProblem.From(exception)).ConfigureAwait(false);
+            await WriteProblemAsync(context, AudioCallProblem.From(exception)).ConfigureAwait(false);
         }
     }
 
@@ -125,15 +126,15 @@ public static class WebRtcAudioCallEndpointRouteBuilderExtensions
         return null;
     }
 
-    private static WebRtcAudioCallProblem Malformed(string detail) =>
-        WebRtcAudioCallProblem.From(new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidRequest, "The request body is not valid signaling JSON: " + detail));
+    private static AudioCallProblem Malformed(string detail) =>
+        AudioCallProblem.From(new AudioCallException(AudioCallFailure.InvalidRequest, "The request body is not valid signaling JSON: " + detail));
 
-    private static Task WriteProblemAsync(HttpContext context, WebRtcAudioCallProblem problem)
+    private static Task WriteProblemAsync(HttpContext context, AudioCallProblem problem)
     {
         context.Response.StatusCode = problem.Status;
         return context.Response.WriteAsJsonAsync(
             problem,
-            WebRtcAudioCallProblemJsonContext.Default.WebRtcAudioCallProblem,
+            AudioCallProblemJsonContext.Default.AudioCallProblem,
             "application/problem+json",
             context.RequestAborted);
     }

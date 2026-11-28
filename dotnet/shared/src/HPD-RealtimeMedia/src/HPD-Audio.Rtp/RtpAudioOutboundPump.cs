@@ -6,12 +6,12 @@ using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
 
-namespace HPD.Audio.WebRTC;
+namespace HPD.Audio.Rtp;
 
 /// <summary>
-/// Classifies WebRTC RTP audio outbound processing results without exceptions for packet flow.
+/// Classifies RTP audio outbound processing results without exceptions for packet flow.
 /// </summary>
-public enum WebRtcAudioOutboundStatus
+public enum RtpAudioOutboundStatus
 {
     /// <summary>The frame was accepted and any produced packets were written.</summary>
     Success = 0,
@@ -41,7 +41,7 @@ public enum WebRtcAudioOutboundStatus
 /// <summary>
 /// Receives protected RTP-family packets without requiring per-packet allocation.
 /// </summary>
-public interface IWebRtcProtectedPacketSink
+public interface IProtectedRtpPacketSink
 {
     /// <summary>Attempts to accept one protected packet.</summary>
     bool TryWrite(ReadOnlySpan<byte> packet);
@@ -71,12 +71,12 @@ public readonly struct RtpSenderStatistics
     public required int ClockRate { get; init; }
 }
 
-public sealed class WebRtcAudioOutboundPump
+public sealed class RtpAudioOutboundPump
 {
     private readonly IRealtimeAudioEncoder encoder;
     private IRtpAudioFormatMap formatMap;
     private readonly IPacketProtector rtpProtector;
-    private readonly IWebRtcProtectedPacketSink sink;
+    private readonly IProtectedRtpPacketSink sink;
     private readonly uint ssrc;
     private readonly byte payloadType;
     private readonly EncodedSink encodedSink;
@@ -89,13 +89,13 @@ public sealed class WebRtcAudioOutboundPump
     private int lastClockRate;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="WebRtcAudioOutboundPump"/> class.
+    /// Initializes a new instance of the <see cref="RtpAudioOutboundPump"/> class.
     /// </summary>
-    public WebRtcAudioOutboundPump(
+    public RtpAudioOutboundPump(
         IRealtimeAudioEncoder encoder,
         IRtpAudioFormatMap formatMap,
         IPacketProtector rtpProtector,
-        IWebRtcProtectedPacketSink sink,
+        IProtectedRtpPacketSink sink,
         uint ssrc,
         byte payloadType,
         ushort initialSequenceNumber = 0,
@@ -143,66 +143,66 @@ public sealed class WebRtcAudioOutboundPump
     /// <summary>
     /// Encodes and protects one outbound PCM frame using caller-provided packet scratch storage.
     /// </summary>
-    public WebRtcAudioOutboundStatus ProcessFrame(in AudioFrameView frame, Memory<byte> packetScratch)
+    public RtpAudioOutboundStatus ProcessFrame(in AudioFrameView frame, Memory<byte> packetScratch)
     {
         if (formatMap.Version != formatMapVersion)
         {
-            return WebRtcAudioOutboundStatus.FormatMapChanged;
+            return RtpAudioOutboundStatus.FormatMapChanged;
         }
 
         if (payloadType > 127 ||
             !formatMap.TryGetFormat(payloadType, out RtpAudioFormatBinding binding) ||
             !FormatsMatch(encoder.OutputFormat, binding.EncodedFormat))
         {
-            return WebRtcAudioOutboundStatus.UnsupportedFormat;
+            return RtpAudioOutboundStatus.UnsupportedFormat;
         }
 
         if (!FormatsMatch(frame.Format, encoder.InputFormat) || frame.Data.IsEmpty || frame.SamplesPerChannel <= 0)
         {
-            return WebRtcAudioOutboundStatus.InvalidFrame;
+            return RtpAudioOutboundStatus.InvalidFrame;
         }
 
         encodedSink.Reset(packetScratch, binding);
         AudioCodecStatus encodeStatus = encoder.Encode(frame, encodedSink);
-        if (encodedSink.Status != WebRtcAudioOutboundStatus.Success)
+        if (encodedSink.Status != RtpAudioOutboundStatus.Success)
         {
             return encodedSink.Status;
         }
 
         if (encodeStatus == AudioCodecStatus.SinkBackpressure)
         {
-            return WebRtcAudioOutboundStatus.SinkBackpressure;
+            return RtpAudioOutboundStatus.SinkBackpressure;
         }
 
         if (encodeStatus is AudioCodecStatus.InvalidInput or AudioCodecStatus.UnsupportedFormat)
         {
-            return WebRtcAudioOutboundStatus.InvalidFrame;
+            return RtpAudioOutboundStatus.InvalidFrame;
         }
 
         if (encodeStatus != AudioCodecStatus.Success)
         {
-            return WebRtcAudioOutboundStatus.EncodeFailed;
+            return RtpAudioOutboundStatus.EncodeFailed;
         }
 
         return encodedSink.Status;
     }
 
-    private WebRtcAudioOutboundStatus WriteEncodedFrame(in EncodedAudioFrameView frame, Memory<byte> packetScratch, in RtpAudioFormatBinding binding)
+    private RtpAudioOutboundStatus WriteEncodedFrame(in EncodedAudioFrameView frame, Memory<byte> packetScratch, in RtpAudioFormatBinding binding)
     {
         if (!FormatsMatch(frame.Format, binding.EncodedFormat))
         {
-            return WebRtcAudioOutboundStatus.UnsupportedFormat;
+            return RtpAudioOutboundStatus.UnsupportedFormat;
         }
 
         TimeSpan duration = frame.Duration;
         if (duration <= TimeSpan.Zero)
         {
-            return WebRtcAudioOutboundStatus.InvalidFrame;
+            return RtpAudioOutboundStatus.InvalidFrame;
         }
 
         if (!TryConvertDurationToTimestampUnits(duration, binding.EncodedFormat, out uint timestampUnits))
         {
-            return WebRtcAudioOutboundStatus.InvalidFrame;
+            return RtpAudioOutboundStatus.InvalidFrame;
         }
 
         ushort sequenceNumber = frame.RtpSequenceNumber ?? nextSequenceNumber;
@@ -224,28 +224,28 @@ public sealed class WebRtcAudioOutboundPump
             out int rtpLength);
         if (writeStatus == RtpPacketStatus.DestinationTooSmall)
         {
-            return WebRtcAudioOutboundStatus.DestinationTooSmall;
+            return RtpAudioOutboundStatus.DestinationTooSmall;
         }
 
         if (writeStatus != RtpPacketStatus.Success)
         {
-            return WebRtcAudioOutboundStatus.InvalidFrame;
+            return RtpAudioOutboundStatus.InvalidFrame;
         }
 
         PacketProtectionStatus protectStatus = rtpProtector.Protect(packetScratch.Span, rtpLength, out int protectedLength);
         if (protectStatus == PacketProtectionStatus.DestinationTooSmall)
         {
-            return WebRtcAudioOutboundStatus.DestinationTooSmall;
+            return RtpAudioOutboundStatus.DestinationTooSmall;
         }
 
         if (protectStatus != PacketProtectionStatus.Success)
         {
-            return WebRtcAudioOutboundStatus.PacketProtectionFailed;
+            return RtpAudioOutboundStatus.PacketProtectionFailed;
         }
 
         if (!sink.TryWrite(packetScratch.Span[..protectedLength]))
         {
-            return WebRtcAudioOutboundStatus.SinkBackpressure;
+            return RtpAudioOutboundStatus.SinkBackpressure;
         }
 
         nextSequenceNumber = (ushort)(sequenceNumber + 1);
@@ -258,7 +258,7 @@ public sealed class WebRtcAudioOutboundPump
 
         lastTimestamp = timestamp;
         lastClockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
-        return WebRtcAudioOutboundStatus.Success;
+        return RtpAudioOutboundStatus.Success;
     }
 
     private static bool FormatsMatch(in EncodedAudioFormat actual, in EncodedAudioFormat expected)
@@ -298,29 +298,29 @@ public sealed class WebRtcAudioOutboundPump
         return timestampUnits != 0;
     }
 
-    private sealed class EncodedSink(WebRtcAudioOutboundPump pump) : IEncodedAudioFrameViewSink
+    private sealed class EncodedSink(RtpAudioOutboundPump pump) : IEncodedAudioFrameViewSink
     {
         private Memory<byte> packetScratch;
         private RtpAudioFormatBinding binding;
 
-        public WebRtcAudioOutboundStatus Status { get; private set; }
+        public RtpAudioOutboundStatus Status { get; private set; }
 
         public void Reset(Memory<byte> packetScratch, in RtpAudioFormatBinding binding)
         {
             this.packetScratch = packetScratch;
             this.binding = binding;
-            Status = WebRtcAudioOutboundStatus.Success;
+            Status = RtpAudioOutboundStatus.Success;
         }
 
         public bool TryWrite(in EncodedAudioFrameView frame)
         {
-            if (Status != WebRtcAudioOutboundStatus.Success)
+            if (Status != RtpAudioOutboundStatus.Success)
             {
                 return false;
             }
 
             Status = pump.WriteEncodedFrame(frame, packetScratch, binding);
-            return Status == WebRtcAudioOutboundStatus.Success;
+            return Status == RtpAudioOutboundStatus.Success;
         }
     }
 }

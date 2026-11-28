@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <RootNamespace>HPD.Audio.Connections</RootNamespace>
-    <AssemblyName>HPD.Audio.Connections</AssemblyName>
+    <RootNamespace>HPD.Audio.Calls</RootNamespace>
+    <AssemblyName>HPD.Audio.Calls</AssemblyName>
     <IsPackable>true</IsPackable>
-    <PackageId>HPD-Audio.Connections</PackageId>
-    <Description>Sessionful audio connection lifecycle contracts over HPD audio primitives.</Description>
-    <PackageTags>hpd;audio;connections;realtime-media</PackageTags>
+    <PackageId>HPD-Audio.Calls</PackageId>
+    <Description>The call model shared by every HPD realtime media call kind: AudioCall, its states and failures, and AudioCallHost, which runs one handler per call.</Description>
+    <PackageTags>hpd;audio;calls;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>

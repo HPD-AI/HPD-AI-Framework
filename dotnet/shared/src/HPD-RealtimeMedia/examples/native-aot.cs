@@ -20,24 +20,25 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /guides/native-aot, /guides/containers
 
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
 
 // Null means libopus did not load (for example, the binary was copied without it) and calls use PCMU.
-Console.WriteLine($"libopus: {WebRtcAudioCallDefaults.OpusVersion ?? "not loaded; offering PCMU"}");
+Console.WriteLine($"libopus: {RealtimeMediaDefaults.OpusVersion ?? "not loaded; offering PCMU"}");
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5210");
 builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
     try
     {
-        await call.WaitForConnectedAsync();
+        await call.WaitForConnectedAsync(ct);
         Console.WriteLine("Call connected");
         while (await call.InboundAudio!.ReadAsync() is { HasFrame: true } read)
         {
@@ -51,10 +52,11 @@ await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Opti
         Console.WriteLine($"Call failed: {exception.GetType().Name}: {exception.Message}");
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
-app.MapOpenApi();               // /openapi/hpd-realtime-media-v1.json
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
 app.Run();
 
 partial class Program

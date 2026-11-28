@@ -246,7 +246,7 @@ a=rtpmap:98 t140/1000
         Assert.Equal(SdpStatus.UnsupportedMediaProfile, status);
     }
 
-    private static SdpSessionDescription CreateAnswer(string offerSdp, WebRtcAudioSessionDescriptionOptions options)
+    private static SdpSessionDescription CreateAnswer(string offerSdp, WebRtcDescriptionOptions options)
     {
         Assert.True(TryCreateAnswer(offerSdp, options, out WebRtcSessionDescription answer, out SdpStatus status));
         Assert.Equal(SdpStatus.Success, status);
@@ -259,7 +259,7 @@ a=rtpmap:98 t140/1000
 
     private static bool TryCreateAnswer(
         string offerSdp,
-        WebRtcAudioSessionDescriptionOptions options,
+        WebRtcDescriptionOptions options,
         out WebRtcSessionDescription answer,
         out SdpStatus status)
     {
@@ -274,9 +274,9 @@ a=rtpmap:98 t140/1000
         return WebRtcSessionDescriptionBuilder.TryCreateAnswer(parsedOffer, options, new SdpWriter(), out answer, out status);
     }
 
-    private static WebRtcAudioSessionDescriptionOptions CreateOptions()
+    private static WebRtcDescriptionOptions CreateOptions()
     {
-        return new WebRtcAudioSessionDescriptionOptions
+        return new WebRtcDescriptionOptions
         {
             LocalIceCredentials = new IceCredentials
             {
@@ -285,25 +285,28 @@ a=rtpmap:98 t140/1000
             },
             LocalCertificate = CreateCertificate(),
             Setup = WebRtcDtlsSetup.Active,
-            PayloadTypes = new byte[] { 96, 0 },
-            RtpMaps = new[]
+            Audio = new SdpAudioOfferOptions
             {
-                new SdpRtpMap { PayloadType = 96, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-            },
-            Fmtps = new[]
-            {
-                new SdpFmtp { PayloadType = 96, Parameters = "minptime=10;useinbandfec=1" }
-            },
-            RtcpFeedback = new[]
-            {
-                new SdpRtcpFeedback { PayloadType = 96, Type = "transport-cc" },
-                new SdpRtcpFeedback { PayloadType = 96, Type = "nack" }
-            },
-            ExtMaps = new[]
-            {
-                new SdpExtMap { Id = 5, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" },
-                new SdpExtMap { Id = 2, Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" }
+                PayloadTypes = new byte[] { 96, 0 },
+                RtpMaps = new[]
+                {
+                    new SdpRtpMap { PayloadType = 96, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
+                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                },
+                Fmtps = new[]
+                {
+                    new SdpFmtp { PayloadType = 96, Parameters = "minptime=10;useinbandfec=1" }
+                },
+                RtcpFeedback = new[]
+                {
+                    new SdpRtcpFeedback { PayloadType = 96, Type = "transport-cc" },
+                    new SdpRtcpFeedback { PayloadType = 96, Type = "nack" }
+                },
+                ExtMaps = new[]
+                {
+                    new SdpExtMap { Id = 5, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" },
+                    new SdpExtMap { Id = 2, Uri = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" }
+                }
             }
         };
     }

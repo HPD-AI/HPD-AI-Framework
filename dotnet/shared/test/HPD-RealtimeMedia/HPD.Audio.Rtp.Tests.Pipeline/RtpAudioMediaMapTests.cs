@@ -2,13 +2,14 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using HPD.Audio.Rtp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 
-namespace HPD.Audio.WebRTC.Tests.Pipeline;
+namespace HPD.Audio.Rtp.Tests.Pipeline;
 
-public sealed class WebRtcAudioMediaMapTests
+public sealed class RtpAudioMediaMapTests
 {
     private static readonly LocalCertificate Certificate = CreateCertificate();
 
@@ -17,7 +18,7 @@ public sealed class WebRtcAudioMediaMapTests
     {
         var state = CreateState();
 
-        WebRtcAudioMediaMap map = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+        RtpAudioMediaMap map = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
 
         Assert.Equal("0", map.Mid);
         Assert.Equal(1UL, map.Version);
@@ -32,10 +33,10 @@ public sealed class WebRtcAudioMediaMapTests
     public void TryCreate_IceRestartWithSameMediaKeepsVersionAndFormatMapInstance()
     {
         var state = CreateState();
-        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+        RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
 
         WebRtcMediaGeneration restart = AnswerRemoteOffer(state, RemoteOffer(usernameFragment: "restartedUfrag"));
-        WebRtcAudioMediaMap second = CreateMap(restart, first);
+        RtpAudioMediaMap second = CreateMap(restart, first);
 
         Assert.True(restart.IceRestart);
         Assert.Equal(2UL, second.MediaGeneration);
@@ -47,9 +48,9 @@ public sealed class WebRtcAudioMediaMapTests
     public void TryCreate_CodecChangeIncrementsVersion()
     {
         var state = CreateState();
-        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+        RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
 
-        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(payloads: "111")), first);
+        RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(payloads: "111")), first);
 
         Assert.Equal(2UL, second.Version);
         Assert.Equal(2UL, second.FormatMap.Version);
@@ -61,9 +62,9 @@ public sealed class WebRtcAudioMediaMapTests
     public void TryCreate_DirectionChangeIncrementsVersion()
     {
         var state = CreateState();
-        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
+        RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer()), previous: null);
 
-        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(direction: "sendonly")), first);
+        RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(direction: "sendonly")), first);
 
         Assert.Equal(2UL, second.Version);
         Assert.Equal(SdpMediaDirection.RecvOnly, second.LocalDirection);
@@ -75,9 +76,9 @@ public sealed class WebRtcAudioMediaMapTests
     public void TryCreate_ExtMapChangeIncrementsVersion()
     {
         var state = CreateState();
-        WebRtcAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 1)), previous: null);
+        RtpAudioMediaMap first = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 1)), previous: null);
 
-        WebRtcAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 4)), first);
+        RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(extMapId: 4)), first);
 
         Assert.Equal(2UL, second.Version);
         Assert.Equal(4, Assert.Single(second.ExtMaps.ToArray()).Id);
@@ -100,13 +101,13 @@ public sealed class WebRtcAudioMediaMapTests
         };
         Assert.Equal(WebRtcSessionStatus.Success, state.ApplyRemoteAnswer(answer, negotiationId, out WebRtcMediaGeneration? generation));
 
-        WebRtcAudioMediaMap map = CreateMap(generation!, previous: null);
+        RtpAudioMediaMap map = CreateMap(generation!, previous: null);
 
         Assert.Equal(SdpMediaDirection.SendOnly, map.LocalDirection);
     }
 
     [Fact]
-    public void TryCreate_ReturnsAudioMediaNotFoundWhenAnswerRejectsAudio()
+    public void TryCreate_ReturnsAudioMediaNotFoundWhenSectionIsNotAudio()
     {
         var state = CreateState();
         Assert.True(WebRtcSessionDescriptionBuilder.TryCreateOffer(CreateOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out _));
@@ -131,20 +132,48 @@ a=inactive
                 negotiationId,
                 out _));
 
+        // A section that is not audio has no audio map.
         WebRtcMediaGeneration generation = AnswerRemoteOffer(CreateState(), RemoteOffer());
+        WebRtcMediaDescription audio = SelectAudio(generation);
+        SdpMediaSection video = audio.SdpMedia with { Kind = SdpMediaKind.Video };
         Assert.Equal(
-            WebRtcAudioMediaMapStatus.AudioMediaNotFound,
-            WebRtcAudioMediaMap.TryCreate(generation, previous: null, mediaId: "missing", out WebRtcAudioMediaMap? map));
+            RtpAudioMediaMapStatus.AudioMediaNotFound,
+            RtpAudioMediaMap.TryCreate(video, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
         Assert.Null(map);
     }
 
-    private static WebRtcAudioMediaMap CreateMap(WebRtcMediaGeneration generation, WebRtcAudioMediaMap? previous)
+    private static RtpAudioMediaMap CreateMap(WebRtcMediaGeneration generation, RtpAudioMediaMap? previous)
     {
+        WebRtcMediaDescription audio = SelectAudio(generation);
+        SdpMediaDirection localDirection = generation.LocalRole == WebRtcNegotiationRole.Answerer
+            ? audio.SdpMedia.Direction
+            : Reverse(audio.SdpMedia.Direction);
         Assert.Equal(
-            WebRtcAudioMediaMapStatus.Success,
-            WebRtcAudioMediaMap.TryCreate(generation, previous, mediaId: null, out WebRtcAudioMediaMap? map));
+            RtpAudioMediaMapStatus.Success,
+            RtpAudioMediaMap.TryCreate(audio.SdpMedia, localDirection, audio.Mid, generation.Generation, previous, out RtpAudioMediaMap? map));
         return map!;
     }
+
+    private static WebRtcMediaDescription SelectAudio(WebRtcMediaGeneration generation)
+    {
+        foreach (WebRtcMediaDescription media in generation.Answer.MediaDescriptions.Span)
+        {
+            if (media.SdpMedia.Kind == SdpMediaKind.Audio && !media.IsRejected)
+            {
+                return media;
+            }
+        }
+
+        Assert.Fail("The answer has no accepted audio section.");
+        return default;
+    }
+
+    private static SdpMediaDirection Reverse(SdpMediaDirection direction) => direction switch
+    {
+        SdpMediaDirection.SendOnly => SdpMediaDirection.RecvOnly,
+        SdpMediaDirection.RecvOnly => SdpMediaDirection.SendOnly,
+        _ => direction
+    };
 
     private static WebRtcMediaGeneration AnswerRemoteOffer(WebRtcSessionState state, WebRtcSessionDescription remoteOffer)
     {
@@ -204,9 +233,9 @@ a=rtpmap:111 opus/48000/2
         return sdp.ReplaceLineEndings("\r\n");
     }
 
-    private static WebRtcAudioSessionDescriptionOptions CreateOptions()
+    private static WebRtcDescriptionOptions CreateOptions()
     {
-        return new WebRtcAudioSessionDescriptionOptions
+        return new WebRtcDescriptionOptions
         {
             LocalIceCredentials = new IceCredentials
             {
@@ -214,15 +243,18 @@ a=rtpmap:111 opus/48000/2
                 Password = "localPassword"
             },
             LocalCertificate = Certificate,
-            PayloadTypes = new byte[] { 111, 0 },
-            RtpMaps = new[]
+            Audio = new SdpAudioOfferOptions
             {
-                new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-                new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
-            },
-            ExtMaps = new[]
-            {
-                new SdpExtMap { Id = 9, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" }
+                PayloadTypes = new byte[] { 111, 0 },
+                RtpMaps = new[]
+                {
+                    new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
+                    new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 }
+                },
+                ExtMaps = new[]
+                {
+                    new SdpExtMap { Id = 9, Uri = "urn:ietf:params:rtp-hdrext:ssrc-audio-level" }
+                }
             }
         };
     }

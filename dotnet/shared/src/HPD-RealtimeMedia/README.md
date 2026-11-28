@@ -18,6 +18,7 @@ dotnet add package HPD-RealtimeMedia.AspNetCore
 Answer browser calls. This server echoes what the caller says:
 
 ```csharp
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -27,12 +28,12 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.Services.AddWebRtcAudioCallOpenApi();
 var app = builder.Build();
 
-await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Options, async call =>
+await using var calls = new AudioCallHost(async (call, ct) =>
 {
-    await call.WaitForConnectedAsync();
+    await call.WaitForConnectedAsync(ct);
     while (true)
     {
-        AudioReadResult frame = await call.InboundAudio!.ReadAsync();
+        AudioReadResult frame = await call.InboundAudio!.ReadAsync(ct);
         if (!frame.HasFrame)
         {
             return; // The call ended.
@@ -41,9 +42,10 @@ await using var calls = new WebRtcAudioCallEndpoint(WebRtcAudioCallDefaults.Opti
         call.OutboundAudio!.TryWrite(frame.Frame);
     }
 });
+await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
 
-app.MapWebRtcAudioCalls(calls); // POST and PATCH /offer
-app.MapOpenApi();               // /openapi/hpd-realtime-media-v1.json
+app.MapWebRtcAudioCalls(webrtc); // POST and PATCH /offer
+app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
 app.Run();
 ```
 
@@ -65,9 +67,23 @@ The client keeps the call id, trickles late candidates, restarts ICE with the sa
 the connection drops, plays the remote audio, and reads stats. Refusals are
 `RealtimeMediaError`s whose `reason` is the server's.
 
-The handler runs once per call. Return from it to hang up. A call that fails or closes
-ends on its own, and `InboundAudio` then reports no more frames. Frames written to
-`OutboundAudio` before the call connects are dropped, not queued.
+`AudioCallHost` runs the handler once per call; the endpoint admits calls into it. Return
+from the handler to hang up. A call that fails or closes ends on its own: the handler's token
+is cancelled and `InboundAudio` reports no more frames. A handler that throws before its call
+ends is reported through `AudioCallHostOptions.HandlerFailed` (by default `Trace.TraceError`)
+and the call ends. Frames written to `OutboundAudio` before the call connects are dropped, not
+queued. Handlers receive an `AudioCall`; cast to `WebRtcAudioCall` only for WebRTC members.
+
+`AudioCallHostOptions.MaxCalls` caps concurrent calls; past it, offers are refused with
+`busy`. For one call at a time:
+
+```csharp
+await using var calls = new AudioCallHost(handler, new AudioCallHostOptions { MaxCalls = 1 });
+```
+
+Several endpoints, for example `/offer` and `/gcm/offer` with different options, share one
+host and map side by side with `app.MapWebRtcAudioCalls(gcm, "/gcm/offer")`. Disposing an
+endpoint ends the calls it admitted; disposing the host ends every call.
 
 ### Signaling
 
@@ -87,15 +103,15 @@ Without ASP.NET Core, call `WebRtcAudioCallEndpoint.HandleOfferAsync` and
 
 ### Settings
 
-`WebRtcAudioCallDefaults.Options` gives BouncyCastle DTLS and the codecs Opus, then PCMU. Opus
+`RealtimeMediaDefaults.WebRtc` gives BouncyCastle DTLS and the codecs Opus, then PCMU. Opus
 comes from the libopus that `HPD-Audio.Codecs.Opus.Native` bundles, so nothing needs
 installing. Change the options with `with` (`IceServerOptions` and `IceGatheringPolicy` are in
 `HPD.Media.WebRTC`):
 
 ```csharp
-WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
+WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
 {
-    Codecs = [WebRtcAudioCodec.Pcmu(), WebRtcAudioCodec.Pcma()], // G.711 only
+    Codecs = [RtpAudioCodec.Pcmu(), RtpAudioCodec.Pcma()], // G.711 only (RtpAudioCodec is in HPD.Audio.Rtp)
     IceServers = new[] { new IceServerOptions { Uri = new Uri("turn:turn.example.com:3478"), Username = "u", Credential = "p" } },
     IcePolicy = IceGatheringPolicy.RelayOnly,     // TURN only
     AdvertisedAddress = IPAddress.Parse("203.0.113.7")
@@ -103,9 +119,9 @@ WebRtcAudioCallOptions options = WebRtcAudioCallDefaults.Options with
 ```
 
 Codecs are listed in preference order. On a platform without a bundled libopus, the defaults
-fall back to PCMU; `WebRtcAudioCallDefaults.OpusVersion` says which libopus loaded, if any. To
+fall back to PCMU; `RealtimeMediaDefaults.OpusVersion` says which libopus loaded, if any. To
 use another libopus build, create the factory with `LibOpusOptions.LibraryPath` and pass
-`WebRtcAudioCodec.Opus(new OpusCodecFactory(factory))`.
+`RtpAudioCodec.Opus(new OpusCodecFactory(factory))`.
 
 ### Placing a call
 
@@ -123,7 +139,7 @@ run your own signaling instead of `WebRtcAudioCallEndpoint`.
 
 ### Failures
 
-Every failure is a `WebRtcAudioCallException` whose `Reason` says what went wrong:
+Every failure is an `AudioCallException` (in `HPD.Audio.Calls`) whose `Reason`, an `AudioCallFailure`, says what went wrong:
 `OfferRejected`, `AnswerRejected`, `NoCommonCodec`, `IceFailed`, `DtlsFailed`,
 `RenegotiationRejected`, `InvalidState`, `UnknownCall`, `Busy` or `InvalidRequest`. A call that fails after
 it started reports the same reason on `call.Failure` and moves `call.State` to `Failed`.
@@ -133,7 +149,7 @@ it started reports the same reason on `call.Failure` and moves `call.State` to `
 Clients are generated from one contract, so every language gets the same API:
 
 ```text
-MapWebRtcAudioCalls  ->  contracts/hpd-realtime-media-v1.json  (OpenAPI 3.1, committed)
+MapWebRtcAudioCalls  ->  contracts/hpd-realtime-media-v2.json  (OpenAPI 3.1, committed)
                      ->  tools/HPD-RealtimeMedia.SDK.Contract  (reader, validator, IR: sdk-ir.json)
                      ->  hpd-realtime-media-sdk --target <language>
                      ->  generated models and operations + that language's hand-written runtime
@@ -153,7 +169,7 @@ HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1 dotnet test dotnet/shared/test/HPD-Realtime
 ```
 
 ```bash
-dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v1.json --output typescript/hpd-realtime-media-client
+dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json --output typescript/hpd-realtime-media-client
 ```
 
 ## Packages
@@ -166,8 +182,10 @@ Reference `HPD-Audio.WebRTC` alone to supply your own DTLS implementation throug
 ```text
 dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia            the convenience package: defaults with BouncyCastle DTLS
-  HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, ProblemDetails, and the OpenAPI contract
-  HPD.Audio.WebRTC             WebRtcAudioCall, WebRtcAudioCallEndpoint, the media session
+  HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, AudioCallProblem, and the OpenAPI contract
+  HPD.Audio.WebRTC             WebRtcAudioCall, WebRtcAudioCallEndpoint, DTLS-SRTP keying
+  HPD.Audio.Rtp                RtpAudioCall, RtpAudioSession, RtpAudioCodec, the RTP audio pumps
+  HPD.Audio.Calls              AudioCall, AudioCallHost, AudioCallState, AudioCallException
   HPD.Media.Dtls.BouncyCastle  DTLS-SRTP handshake
   HPD.Media.WebRTC             SDP negotiation, ICE, STUN, TURN
   HPD.Media.Sdp
@@ -185,7 +203,6 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Audio.Codecs.G711
   HPD.Audio.Codecs.Opus
   HPD.Audio.Codecs.Opus.Native libopus 1.5.2 built from pinned upstream source, per RID
-  HPD.Audio.Connections
   HPD.Audio.Primitives
   HPD.Buffers
 ```
@@ -198,7 +215,8 @@ dotnet/shared/test/HPD-RealtimeMedia/
   HPD.Audio.Codecs.Tests.Allocation
   HPD.Audio.Codecs.Opus.Tests
   HPD.Audio.Pump.Tests.Allocation
-  HPD.Audio.WebRTC.Tests.Pipeline
+  HPD.Audio.Calls.Tests
+  HPD.Audio.Rtp.Tests.Pipeline
   HPD.Media.Architecture.Tests
   HPD.Media.Diagnostics.Tests.Telemetry
   HPD.Media.Dtls.BouncyCastle.Tests      includes the WebRtcAudioCall end-to-end tests
@@ -262,8 +280,10 @@ the AOT-sensitive surfaces without xUnit or reflection-based test infrastructure
 It covers WebRTC signaling JSON, SDP parse/write and typed negotiation,
 SDP-to-RTP-audio payload mapping, STUN and TURN messages, RTP/RTCP parse/write,
 SRTP protect/unprotect, the DTLS-SRTP handshake and key schedule, WebRTC audio
-SDP/ICE setup, the RTP-audio pumps, and a full `WebRtcAudioCall` over loopback with
-the endpoint JSON.
+SDP/ICE setup, the RTP-audio pumps, `RtpAudioSession` pairs keyed with
+`DtlsSrtpKeying` (including a refused fingerprint) and with `RtpKeying.None`, and a
+full `WebRtcAudioCall` over loopback through `AudioCallHost` and
+`WebRtcAudioCallEndpoint` with the endpoint JSON.
 
 Warning-filtered local macOS ARM64 validation:
 

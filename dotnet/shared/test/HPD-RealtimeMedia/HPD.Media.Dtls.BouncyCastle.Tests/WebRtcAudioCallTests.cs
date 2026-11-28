@@ -3,7 +3,9 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Text.Json;
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
 using HPD.Media.Tests.Shared;
 using HPD.Media.WebRTC;
@@ -17,7 +19,7 @@ public sealed class WebRtcAudioCallTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    private static WebRtcAudioCallOptions Options => WebRtcAudioCallDefaults.Options with
+    private static WebRtcAudioCallOptions Options => RealtimeMediaDefaults.WebRtc with
     {
         BindAddress = IPAddress.Loopback,
         RtcpInterval = TimeSpan.FromMilliseconds(200)
@@ -30,13 +32,13 @@ public sealed class WebRtcAudioCallTests
         await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, Options);
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        Assert.Equal(WebRtcAudioCallState.Connected, offerer.State);
-        Assert.Equal(WebRtcAudioCallState.Connected, answerer.State);
+        Assert.Equal(AudioCallState.Connected, offerer.State);
+        Assert.Equal(AudioCallState.Connected, answerer.State);
 
         await AssertToneBothWaysAsync(offerer, answerer);
-        await WaitUntilAsync(() => offerer.RoundTripTime is not null && answerer.RoundTripTime is not null);
-        Assert.Equal(0, offerer.DroppedRtpPackets);
-        Assert.Equal(0, answerer.DroppedRtpPackets);
+        await WaitUntilAsync(() => offerer.Statistics.RoundTripTime is not null && answerer.Statistics.RoundTripTime is not null);
+        Assert.Equal(0, offerer.Statistics.DroppedPackets);
+        Assert.Equal(0, answerer.Statistics.DroppedPackets);
     }
 
     [Fact]
@@ -62,30 +64,30 @@ public sealed class WebRtcAudioCallTests
     [Fact]
     public async Task AnswerAsync_RefusesAnOfferWithNoCommonCodec()
     {
-        await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(Options with { Codecs = [WebRtcAudioCodec.Pcma()] });
-        var failure = await Assert.ThrowsAsync<WebRtcAudioCallException>(
-            () => WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, Options with { Codecs = [WebRtcAudioCodec.Pcmu()] }));
-        Assert.Equal(WebRtcAudioCallFailure.NoCommonCodec, failure.Reason);
+        await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(Options with { Codecs = [RtpAudioCodec.Pcma()] });
+        var failure = await Assert.ThrowsAsync<AudioCallException>(
+            () => WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, Options with { Codecs = [RtpAudioCodec.Pcmu()] }));
+        Assert.Equal(AudioCallFailure.NoCommonCodec, failure.Reason);
     }
 
     [Fact]
     public async Task AnswerAsync_RefusesAnOfferThatIsNotSdp()
     {
-        var failure = await Assert.ThrowsAsync<WebRtcAudioCallException>(() => WebRtcAudioCall.AnswerAsync("not sdp", Options));
-        Assert.Equal(WebRtcAudioCallFailure.OfferRejected, failure.Reason);
+        var failure = await Assert.ThrowsAsync<AudioCallException>(() => WebRtcAudioCall.AnswerAsync("not sdp", Options));
+        Assert.Equal(AudioCallFailure.OfferRejected, failure.Reason);
     }
 
     [Fact]
     public async Task AcceptAnswerAsync_RefusesAnAnswerThatIsNotSdp_AndASecondAnswer()
     {
         await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(Options);
-        var rejected = await Assert.ThrowsAsync<WebRtcAudioCallException>(() => offerer.AcceptAnswerAsync("not sdp"));
-        Assert.Equal(WebRtcAudioCallFailure.AnswerRejected, rejected.Reason);
+        var rejected = await Assert.ThrowsAsync<AudioCallException>(() => offerer.AcceptAnswerAsync("not sdp"));
+        Assert.Equal(AudioCallFailure.AnswerRejected, rejected.Reason);
 
         await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, Options);
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
-        var twice = await Assert.ThrowsAsync<WebRtcAudioCallException>(() => offerer.AcceptAnswerAsync(answerer.LocalDescription));
-        Assert.Equal(WebRtcAudioCallFailure.InvalidState, twice.Reason);
+        var twice = await Assert.ThrowsAsync<AudioCallException>(() => offerer.AcceptAnswerAsync(answerer.LocalDescription));
+        Assert.Equal(AudioCallFailure.InvalidState, twice.Reason);
     }
 
     [Fact]
@@ -99,18 +101,18 @@ public sealed class WebRtcAudioCallTests
         string forged = ReplaceFingerprint(answerer.LocalDescription, stranger.LocalDescription);
         await offerer.AcceptAnswerAsync(forged);
 
-        var failure = await Assert.ThrowsAsync<WebRtcAudioCallException>(() => offerer.WaitForConnectedAsync().WaitAsync(Timeout));
-        Assert.Equal(WebRtcAudioCallFailure.DtlsFailed, failure.Reason);
-        Assert.Equal(WebRtcAudioCallState.Failed, offerer.State);
-        Assert.Equal(WebRtcAudioCallFailure.DtlsFailed, offerer.Failure);
+        var failure = await Assert.ThrowsAsync<AudioCallException>(() => offerer.WaitForConnectedAsync().WaitAsync(Timeout));
+        Assert.Equal(AudioCallFailure.DtlsFailed, failure.Reason);
+        Assert.Equal(AudioCallState.Failed, offerer.State);
+        Assert.Equal(AudioCallFailure.DtlsFailed, offerer.Failure);
     }
 
     [Fact]
     public async Task RenegotiateAsync_RefusesBeforeTheCallIsConnected()
     {
         await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(Options);
-        var failure = await Assert.ThrowsAsync<WebRtcAudioCallException>(() => offerer.RenegotiateAsync(offerer.LocalDescription));
-        Assert.Equal(WebRtcAudioCallFailure.InvalidState, failure.Reason);
+        var failure = await Assert.ThrowsAsync<AudioCallException>(() => offerer.RenegotiateAsync(offerer.LocalDescription));
+        Assert.Equal(AudioCallFailure.InvalidState, failure.Reason);
     }
 
     [Fact]
@@ -118,14 +120,15 @@ public sealed class WebRtcAudioCallTests
     {
         var handlerDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stopEcho = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var endpoint = new WebRtcAudioCallEndpoint(Options, async call =>
+        await using var host = new AudioCallHost(async (call, ct) =>
         {
             // Echo what the client sends until told to stop.
-            await call.WaitForConnectedAsync();
+            await call.WaitForConnectedAsync(ct);
             Task echo = EchoAsync(call, stopEcho.Task);
             await echo;
             handlerDone.TrySetResult();
         });
+        await using var endpoint = new WebRtcAudioCallEndpoint(host, Options);
 
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
         WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
@@ -133,7 +136,9 @@ public sealed class WebRtcAudioCallTests
         Assert.Equal("answer", response.Type);
         await client.AcceptAnswerAsync(response.Sdp);
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
-        Assert.Equal(1, endpoint.ActiveCalls);
+        Assert.Equal(1, host.ActiveCalls);
+        Assert.True(host.TryGetCall(response.PcId, out AudioCall? hosted));
+        Assert.IsType<WebRtcAudioCall>(hosted);
 
         Task<short[]> echoed = ReceiveAsync(client.InboundAudio!, frames: 40);
         await StreamToneAsync(client.OutboundAudio!, 440, frames: 60);
@@ -141,26 +146,77 @@ public sealed class WebRtcAudioCallTests
 
         stopEcho.SetResult();
         await handlerDone.Task.WaitAsync(Timeout);
-        await WaitUntilAsync(() => endpoint.ActiveCalls == 0);
+        await WaitUntilAsync(() => host.ActiveCalls == 0);
+        await hosted!.WaitForEndAsync().WaitAsync(Timeout);
+        Assert.Equal(AudioCallEnd.HungUp, hosted.End);
     }
 
     [Fact]
     public async Task Endpoint_RejectsUnknownCallsAndASecondCallInSingleCallMode()
     {
         var hold = new TaskCompletionSource();
-        await using var endpoint = new WebRtcAudioCallEndpoint(Options, _ => hold.Task, new WebRtcAudioCallEndpointOptions { SingleCall = true });
+        await using var host = new AudioCallHost((_, _) => hold.Task, new AudioCallHostOptions { MaxCalls = 1 });
+        await using var endpoint = new WebRtcAudioCallEndpoint(host, Options);
         await using WebRtcAudioCall first = await WebRtcAudioCall.OfferAsync(Options);
         await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription });
 
         await using WebRtcAudioCall second = await WebRtcAudioCall.OfferAsync(Options);
-        var busy = await Assert.ThrowsAsync<WebRtcAudioCallException>(
+        var busy = await Assert.ThrowsAsync<AudioCallException>(
             () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription }));
-        Assert.Equal(WebRtcAudioCallFailure.Busy, busy.Reason);
+        Assert.Equal(AudioCallFailure.Busy, busy.Reason);
 
-        var unknown = await Assert.ThrowsAsync<WebRtcAudioCallException>(
+        var unknown = await Assert.ThrowsAsync<AudioCallException>(
             () => endpoint.HandleCandidatesAsync(new WebRtcCandidateRequest { PcId = "pc_missing", Candidates = [] }));
-        Assert.Equal(WebRtcAudioCallFailure.UnknownCall, unknown.Reason);
+        Assert.Equal(AudioCallFailure.UnknownCall, unknown.Reason);
         hold.SetResult();
+    }
+
+    [Fact]
+    public async Task Endpoint_DisposeEndsItsCallsWithHostStoppedAndTheHostKeepsRunning()
+    {
+        await using var host = new AudioCallHost((call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
+        var endpoint = new WebRtcAudioCallEndpoint(host, Options);
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        await client.AcceptAnswerAsync(response.Sdp);
+        await client.WaitForConnectedAsync().WaitAsync(Timeout);
+        Assert.True(host.TryGetCall(response.PcId, out AudioCall? hosted));
+
+        await endpoint.DisposeAsync();
+
+        Assert.Equal(0, host.ActiveCalls);
+        await hosted!.WaitForEndAsync().WaitAsync(Timeout);
+        Assert.Equal(AudioCallEnd.HostStopped, hosted.End);
+
+        // The host still admits calls through another endpoint.
+        await using var next = new WebRtcAudioCallEndpoint(host, Options);
+        await using WebRtcAudioCall second = await WebRtcAudioCall.OfferAsync(Options);
+        await next.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription });
+        Assert.Equal(1, host.ActiveCalls);
+    }
+
+    [Fact]
+    public async Task Host_AHandlerThatThrowsEndsTheCallWithHandlerFaultedAndIsReported()
+    {
+        var reported = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = new AudioCallHost(
+            async (call, ct) =>
+            {
+                await call.WaitForConnectedAsync(ct);
+                throw new InvalidOperationException("handler failed");
+            },
+            new AudioCallHostOptions { HandlerFailed = (_, exception) => reported.TrySetResult(exception) });
+        await using var endpoint = new WebRtcAudioCallEndpoint(host, Options);
+        await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        Assert.True(host.TryGetCall(response.PcId, out AudioCall? hosted));
+        await client.AcceptAnswerAsync(response.Sdp);
+
+        Exception failure = await reported.Task.WaitAsync(Timeout);
+        Assert.Equal("handler failed", failure.Message);
+        await hosted!.WaitForEndAsync().WaitAsync(Timeout);
+        Assert.Equal(AudioCallEnd.HandlerFaulted, hosted.End);
+        await WaitUntilAsync(() => host.ActiveCalls == 0);
     }
 
     [Fact]
@@ -190,7 +246,7 @@ public sealed class WebRtcAudioCallTests
         AssertTone(await atOfferer.WaitAsync(Timeout), offerer.InboundAudio!.Format.SampleRate, 600, 1500);
     }
 
-    private static async Task EchoAsync(WebRtcAudioCall call, Task stop)
+    private static async Task EchoAsync(AudioCall call, Task stop)
     {
         while (!stop.IsCompleted)
         {

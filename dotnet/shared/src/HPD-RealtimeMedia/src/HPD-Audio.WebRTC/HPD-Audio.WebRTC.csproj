@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Audio.WebRTC</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Audio.WebRTC</PackageId>
-    <Description>Audio/WebRTC integration pumps for HPD realtime media infrastructure.</Description>
+    <Description>WebRTC audio calls for HPD realtime media: WebRtcAudioCall, DTLS-SRTP keying, and the HTTP signaling front end.</Description>
     <PackageTags>hpd;audio;webrtc;rtp;srtp;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -13,12 +13,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\HPD-Audio.Codecs\HPD-Audio.Codecs.csproj" />
-    <ProjectReference Include="..\HPD-Audio.Codecs.G711\HPD-Audio.Codecs.G711.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
-    <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
-    <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />

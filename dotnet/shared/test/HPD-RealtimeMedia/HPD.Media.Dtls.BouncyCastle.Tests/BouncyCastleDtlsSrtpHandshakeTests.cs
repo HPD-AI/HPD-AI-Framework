@@ -172,10 +172,10 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
     }
 
     [Fact]
-    public async Task SecurityContext_RunsDtlsOverRealIcePathsAndProducesMatchingSrtpMaterial()
+    public async Task DtlsSrtpKeying_RunsDtlsOverRealIcePathsAndProducesMatchingSrtpMaterial()
     {
         // The full HPD stack: authenticated ICE selects a path, DTLS runs over it, the SDP fingerprint
-        // is verified, and SRTP material is derived through WebRtcAudioSecurityContext.
+        // is verified, and SRTP material is derived through DtlsSrtpKeying.
         await using var controlling = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
         await using var controlled = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlled));
         Assert.True(controlled.TryReadCandidateEvent(out IceCandidateEvent controlledCandidate));
@@ -193,34 +193,32 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         using X509Certificate2 clientCertificate = CreateEcdsaCertificate("CN=client");
         using X509Certificate2 serverCertificate = CreateEcdsaCertificate("CN=server");
         var handshake = new BouncyCastleDtlsSrtpHandshake();
-        Task<WebRtcAudioSecurityContext?> client = WebRtcAudioSecurityContext.CreateAsync(
-            SecurityOptions(clientPath, handshake, clientCertificate, DtlsRole.Client, Fingerprint(serverCertificate))).AsTask();
-        Task<WebRtcAudioSecurityContext?> server = WebRtcAudioSecurityContext.CreateAsync(
-            SecurityOptions(serverPath, handshake, serverCertificate, DtlsRole.Server, Fingerprint(clientCertificate))).AsTask();
-        WebRtcAudioSecurityContext?[] contexts = await Task.WhenAll(client, server).WaitAsync(TestTimeout);
+        DtlsSrtpKeying clientKeying = Keying(handshake, clientCertificate, DtlsRole.Client, Fingerprint(serverCertificate));
+        DtlsSrtpKeying serverKeying = Keying(handshake, serverCertificate, DtlsRole.Server, Fingerprint(clientCertificate));
+        Task<IPacketProtectorFactory> client = clientKeying.EstablishAsync(clientPath, CancellationToken.None).AsTask();
+        Task<IPacketProtectorFactory> server = serverKeying.EstablishAsync(serverPath, CancellationToken.None).AsTask();
+        await Task.WhenAll(client, server).WaitAsync(TestTimeout);
 
-        Assert.NotNull(contexts[0]);
-        Assert.NotNull(contexts[1]);
-        Assert.Equal(contexts[0]!.ProtectionMaterial.OutboundMasterKey.ToArray(), contexts[1]!.ProtectionMaterial.InboundMasterKey.ToArray());
-        AssertSrtpRoundTrip(contexts[0]!.ProtectionMaterial, contexts[1]!.ProtectionMaterial);
+        Assert.NotNull(clientKeying.Result);
+        Assert.NotNull(serverKeying.Result);
+        SrtpProtectionMaterial clientMaterial = ((RtpAudioSessionTests.CapturingKeySchedule)clientKeying.KeySchedule).Material!.Value;
+        SrtpProtectionMaterial serverMaterial = ((RtpAudioSessionTests.CapturingKeySchedule)serverKeying.KeySchedule).Material!.Value;
+        Assert.Equal(clientMaterial.OutboundMasterKey.ToArray(), serverMaterial.InboundMasterKey.ToArray());
+        AssertSrtpRoundTrip(clientMaterial, serverMaterial);
     }
 
-    private static WebRtcAudioSecurityOptions SecurityOptions(
-        IDatagramPath path,
+    private static DtlsSrtpKeying Keying(
         ISecureHandshake handshake,
         X509Certificate2 certificate,
         DtlsRole role,
         ExpectedPeerIdentity expectedPeer)
     {
-        return new WebRtcAudioSecurityOptions
+        return new DtlsSrtpKeying
         {
-            Path = path,
-            SecureHandshake = handshake,
-            LocalCertificate = new LocalCertificate { Certificate = certificate },
-            HandshakeOptions = Options(role, SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80),
-            KeySchedule = new WebRtcSrtpKeySchedule(),
-            PacketProtectorFactoryProvider = new SrtpFactoryProvider(),
-            PeerIdentityVerifier = new CertificateFingerprintPeerIdentityVerifier(),
+            Handshake = handshake,
+            Certificate = new LocalCertificate { Certificate = certificate },
+            Options = Options(role, SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80),
+            KeySchedule = new RtpAudioSessionTests.CapturingKeySchedule(),
             ExpectedPeerIdentity = expectedPeer
         };
     }
@@ -351,14 +349,6 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         }
         catch (OperationCanceledException)
         {
-        }
-    }
-
-    private sealed class SrtpFactoryProvider : IWebRtcAudioPacketProtectorFactoryProvider
-    {
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material)
-        {
-            return new AesCmSha1SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
         }
     }
 

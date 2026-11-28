@@ -1,6 +1,6 @@
 // Hand-written runtime: the HTTP half of signaling. The generator copies this file unchanged.
-import type { WebRtcAudioCallFailure } from './generated/models.js';
-import { WebRtcAudioCallFailureValues } from './generated/models.js';
+import type { AudioCallFailure } from './generated/models.js';
+import { AudioCallFailureValues } from './generated/models.js';
 
 /** A `fetch`-compatible function. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -23,11 +23,11 @@ export type RealtimeMediaClientReason = 'network' | 'unexpected_response' | 'med
  * `application/problem+json` body, or a client-side reason when there was none.
  */
 export class RealtimeMediaError extends Error {
-  readonly reason: WebRtcAudioCallFailure | RealtimeMediaClientReason;
+  readonly reason: AudioCallFailure | RealtimeMediaClientReason;
   readonly status: number | undefined;
   readonly problem: unknown;
 
-  constructor(reason: WebRtcAudioCallFailure | RealtimeMediaClientReason, message: string, status?: number, problem?: unknown) {
+  constructor(reason: AudioCallFailure | RealtimeMediaClientReason, message: string, status?: number, problem?: unknown) {
     super(message);
     this.name = 'RealtimeMediaError';
     this.reason = reason;
@@ -48,8 +48,8 @@ export function errorFromResponse(status: number, contentType: string | null, bo
   }
 
   const record = typeof problem === 'object' && problem !== null ? (problem as Record<string, unknown>) : undefined;
-  const reason = typeof record?.['reason'] === 'string' && (WebRtcAudioCallFailureValues as readonly string[]).includes(record['reason'])
-    ? (record['reason'] as WebRtcAudioCallFailure)
+  const reason = typeof record?.['reason'] === 'string' && (AudioCallFailureValues as readonly string[]).includes(record['reason'])
+    ? (record['reason'] as AudioCallFailure)
     : 'unexpected_response';
   const detail = typeof record?.['detail'] === 'string' ? record['detail'] : typeof record?.['title'] === 'string' ? record['title'] : undefined;
   return new RealtimeMediaError(reason, detail ?? `The signaling request failed with HTTP ${status}.`, status, problem);

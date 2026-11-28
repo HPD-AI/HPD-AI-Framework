@@ -5,7 +5,7 @@
     <AssemblyName>HPD.RealtimeMedia</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia</PackageId>
-    <Description>One install for WebRTC audio calls with HPD realtime media: the call API with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</Description>
+    <Description>One install for HPD realtime media audio calls: the call model and host, WebRTC calls with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</Description>
     <PackageTags>hpd;media;webrtc;audio;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>

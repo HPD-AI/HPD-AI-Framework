@@ -15,16 +15,16 @@ try {
   await call.close();
 } catch (error) {
   if (error instanceof RealtimeMediaError && error.reason === 'busy') {
-    // The server takes one call at a time.
+    // The server is at its call limit.
   }
 }
 ```
 
 The signaling operations (`sendOffer`, `sendCandidates`) and models are generated from the
-`1.0.0` contract; `RealtimeAudioCall` is the hand-written runtime.
+`2.0.0` contract; `RealtimeAudioCall` is the hand-written runtime.
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:03aae9f59c3597578566768896173ada4a4ec0859c3f654deabaabaa918284d7`
-- IR SHA-256: `sha256:74cd82b06f4d97888872e7c818a44018bb0edf6474b915046c954b0012464994`
+- OpenAPI SHA-256: `sha256:488bcbc37ddf3bd7d31d1548ee72e8e0aa8ab0964424bd6b9be02be698a94ac5`
+- IR SHA-256: `sha256:9e8b1ba704a20f32170080ea476e96ef98ae1458a9a168e48b818322dafafb7d`
 - Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`

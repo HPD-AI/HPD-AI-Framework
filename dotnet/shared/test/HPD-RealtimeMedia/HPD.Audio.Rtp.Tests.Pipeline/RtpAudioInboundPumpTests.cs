@@ -2,14 +2,26 @@
 
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
+using HPD.Audio.Rtp;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
 
-namespace HPD.Audio.WebRTC.Tests.Pipeline;
+namespace HPD.Audio.Rtp.Tests.Pipeline;
 
-public sealed class WebRtcAudioInboundPumpTests
+/// <summary>The plain-RTP protector <see cref="RtpKeying.None"/> hands out.</summary>
+internal static class PassthroughProtector
+{
+    public static IPacketProtector Create(PacketDirection direction)
+    {
+        // RtpKeying.None completes synchronously and ignores the keying path.
+        ValueTask<IPacketProtectorFactory> established = RtpKeying.None.EstablishAsync(null!, CancellationToken.None);
+        Assert.True(established.IsCompletedSuccessfully);
+        return established.Result.Create(PacketProtectionPurpose.Rtp, direction, 0x01020304);
+    }
+}
+
+public sealed class RtpAudioInboundPumpTests
 {
     private static readonly EncodedAudioFormat PcmuFormat = new()
     {
@@ -41,14 +53,14 @@ public sealed class WebRtcAudioInboundPumpTests
             ]);
         var decoder = new CapturingRealtimeDecoder(PcmFormat);
         var sink = new CapturingFrameViewSink();
-        var pump = new WebRtcAudioInboundPump(new NoOpPacketProtector(), formatMap, decoder, sink);
+        var pump = new RtpAudioInboundPump(PassthroughProtector.Create(PacketDirection.Inbound), formatMap, decoder, sink);
 
         Span<byte> packet = stackalloc byte[64];
         int length = WriteRtpPacket(packet, sequenceNumber: 123, timestamp: 160, payload: [0x7F, 0x80, 0x81]);
 
-        WebRtcAudioInboundStatus status = pump.ProcessPacket(packet, length);
+        RtpAudioInboundStatus status = pump.ProcessPacket(packet, length);
 
-        Assert.Equal(WebRtcAudioInboundStatus.Success, status);
+        Assert.Equal(RtpAudioInboundStatus.Success, status);
         Assert.Equal(1, decoder.DecodeCount);
         Assert.Equal(TimeSpan.FromMilliseconds(20), decoder.LastDuration);
         Assert.Equal((ushort)123, decoder.LastSequenceNumber);
@@ -73,15 +85,15 @@ public sealed class WebRtcAudioInboundPumpTests
             ]);
         var decoder = new CapturingRealtimeDecoder(PcmFormat);
         var sink = new CapturingFrameViewSink();
-        var pump = new WebRtcAudioInboundPump(new NoOpPacketProtector(), formatMap, decoder, sink);
+        var pump = new RtpAudioInboundPump(PassthroughProtector.Create(PacketDirection.Inbound), formatMap, decoder, sink);
 
         Span<byte> first = stackalloc byte[64];
         Span<byte> second = stackalloc byte[64];
         int firstLength = WriteRtpPacket(first, sequenceNumber: 1, timestamp: 1000, payload: [0x01]);
         int secondLength = WriteRtpPacket(second, sequenceNumber: 2, timestamp: 1160, payload: [0x02]);
 
-        Assert.Equal(WebRtcAudioInboundStatus.Success, pump.ProcessPacket(first, firstLength));
-        Assert.Equal(WebRtcAudioInboundStatus.Success, pump.ProcessPacket(second, secondLength));
+        Assert.Equal(RtpAudioInboundStatus.Success, pump.ProcessPacket(first, firstLength));
+        Assert.Equal(RtpAudioInboundStatus.Success, pump.ProcessPacket(second, secondLength));
 
         Assert.Equal(TimeSpan.FromMilliseconds(20), decoder.LastDuration);
         Assert.Equal(TimeSpan.FromMilliseconds(20), sink.LastDuration);
@@ -91,8 +103,8 @@ public sealed class WebRtcAudioInboundPumpTests
     public void ProcessPacket_ReturnsUnknownPayloadTypeForUnmappedPacket()
     {
         var formatMap = new RtpAudioFormatMap(1, []);
-        var pump = new WebRtcAudioInboundPump(
-            new NoOpPacketProtector(),
+        var pump = new RtpAudioInboundPump(
+            PassthroughProtector.Create(PacketDirection.Inbound),
             formatMap,
             new CapturingRealtimeDecoder(PcmFormat),
             new CapturingFrameViewSink());
@@ -100,7 +112,7 @@ public sealed class WebRtcAudioInboundPumpTests
         Span<byte> packet = stackalloc byte[64];
         int length = WriteRtpPacket(packet, sequenceNumber: 1, timestamp: 1, payloadType: 111, payload: [0x01]);
 
-        Assert.Equal(WebRtcAudioInboundStatus.UnknownPayloadType, pump.ProcessPacket(packet, length));
+        Assert.Equal(RtpAudioInboundStatus.UnknownPayloadType, pump.ProcessPacket(packet, length));
     }
 
     [Fact]
@@ -116,7 +128,7 @@ public sealed class WebRtcAudioInboundPumpTests
                     DefaultPacketTime = TimeSpan.FromMilliseconds(20)
                 }
             ]);
-        var pump = new WebRtcAudioInboundPump(
+        var pump = new RtpAudioInboundPump(
             new RejectingPacketProtector(),
             formatMap,
             new CapturingRealtimeDecoder(PcmFormat),
@@ -125,7 +137,7 @@ public sealed class WebRtcAudioInboundPumpTests
         Span<byte> packet = stackalloc byte[64];
         int length = WriteRtpPacket(packet, sequenceNumber: 1, timestamp: 1, payload: [0x01]);
 
-        Assert.Equal(WebRtcAudioInboundStatus.PacketProtectionFailed, pump.ProcessPacket(packet, length));
+        Assert.Equal(RtpAudioInboundStatus.PacketProtectionFailed, pump.ProcessPacket(packet, length));
     }
 
     private static int WriteRtpPacket(
@@ -152,26 +164,6 @@ public sealed class WebRtcAudioInboundPumpTests
         RtpPacketStatus status = RtpPacketWriter.TryWrite(packet, destination, out int bytesWritten);
         Assert.Equal(RtpPacketStatus.Success, status);
         return bytesWritten;
-    }
-
-    private sealed class NoOpPacketProtector : IPacketProtector
-    {
-        public int MaximumExpansionBytes => 0;
-
-        public int ProtectCount { get; private set; }
-
-        public PacketProtectionStatus Protect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            ProtectCount++;
-            outputLength = inputLength;
-            return PacketProtectionStatus.Success;
-        }
-
-        public PacketProtectionStatus Unprotect(Span<byte> packet, int inputLength, out int outputLength)
-        {
-            outputLength = inputLength;
-            return PacketProtectionStatus.Success;
-        }
     }
 
     private sealed class RejectingPacketProtector : IPacketProtector
@@ -234,7 +226,7 @@ public sealed class WebRtcAudioInboundPumpTests
     }
 }
 
-public sealed class WebRtcAudioOutboundPumpTests
+public sealed class RtpAudioOutboundPumpTests
 {
     private static readonly EncodedAudioFormat OpusFormat = new()
     {
@@ -265,9 +257,9 @@ public sealed class WebRtcAudioOutboundPumpTests
                 }
             ]);
         var encoder = new CapturingRealtimeEncoder(PcmFormat, OpusFormat);
-        var protector = new NoOpPacketProtector();
+        var protector = new CountingPacketProtector();
         var sink = new CapturingProtectedPacketSink();
-        var pump = new WebRtcAudioOutboundPump(
+        var pump = new RtpAudioOutboundPump(
             encoder,
             formatMap,
             protector,
@@ -279,9 +271,9 @@ public sealed class WebRtcAudioOutboundPumpTests
         byte[] pcm = new byte[1920];
         byte[] scratch = new byte[128];
 
-        WebRtcAudioOutboundStatus status = pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch);
+        RtpAudioOutboundStatus status = pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch);
 
-        Assert.Equal(WebRtcAudioOutboundStatus.Success, status);
+        Assert.Equal(RtpAudioOutboundStatus.Success, status);
         Assert.Equal(1, encoder.EncodeCount);
         Assert.Equal(1, protector.ProtectCount);
         Assert.Equal(1, sink.PacketCount);
@@ -307,10 +299,10 @@ public sealed class WebRtcAudioOutboundPumpTests
                 }
             ]);
         var sink = new CapturingProtectedPacketSink();
-        var pump = new WebRtcAudioOutboundPump(
+        var pump = new RtpAudioOutboundPump(
             new CapturingRealtimeEncoder(PcmFormat, OpusFormat),
             formatMap,
-            new NoOpPacketProtector(),
+            PassthroughProtector.Create(PacketDirection.Outbound),
             sink,
             ssrc: 0x01020304,
             payloadType: 111,
@@ -319,8 +311,8 @@ public sealed class WebRtcAudioOutboundPumpTests
         byte[] pcm = new byte[1920];
         byte[] scratch = new byte[128];
 
-        Assert.Equal(WebRtcAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
-        Assert.Equal(WebRtcAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
+        Assert.Equal(RtpAudioOutboundStatus.Success, pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
 
         Assert.Equal(RtpPacketStatus.Success, RtpPacketReader.TryParse(sink.LastPacket, out RtpPacketView view));
         Assert.Equal(11, view.Header.SequenceNumber);
@@ -340,7 +332,7 @@ public sealed class WebRtcAudioOutboundPumpTests
                     DefaultPacketTime = TimeSpan.FromMilliseconds(20)
                 }
             ]);
-        var pump = new WebRtcAudioOutboundPump(
+        var pump = new RtpAudioOutboundPump(
             new CapturingRealtimeEncoder(PcmFormat, OpusFormat),
             formatMap,
             new ExpandingPacketProtector(expansionBytes: 4),
@@ -351,7 +343,7 @@ public sealed class WebRtcAudioOutboundPumpTests
         byte[] scratch = new byte[15];
 
         Assert.Equal(
-            WebRtcAudioOutboundStatus.DestinationTooSmall,
+            RtpAudioOutboundStatus.DestinationTooSmall,
             pump.ProcessFrame(new AudioFrameView(pcm, PcmFormat, 960), scratch));
     }
 
@@ -373,7 +365,7 @@ public sealed class WebRtcAudioOutboundPumpTests
         }
     }
 
-    private sealed class CapturingProtectedPacketSink : IWebRtcProtectedPacketSink
+    private sealed class CapturingProtectedPacketSink : IProtectedRtpPacketSink
     {
         private readonly byte[] lastPacket = new byte[128];
 
@@ -392,7 +384,7 @@ public sealed class WebRtcAudioOutboundPumpTests
         }
     }
 
-    private sealed class NoOpPacketProtector : IPacketProtector
+    private sealed class CountingPacketProtector : IPacketProtector
     {
         public int MaximumExpansionBytes => 0;
 

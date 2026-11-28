@@ -18,6 +18,7 @@
     <!-- The consuming application owns the XML-comment source generator. -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" ExcludeAssets="analyzers" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
     <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
   </ItemGroup>
 

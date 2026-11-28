@@ -3,19 +3,18 @@
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
-using HPD.Media.WebRTC;
 
-namespace HPD.Audio.WebRTC;
+namespace HPD.Audio.Rtp;
 
 /// <summary>
-/// Classifies <see cref="WebRtcAudioMediaMap"/> creation results without relying on exception text.
+/// Classifies <see cref="RtpAudioMediaMap"/> creation results without relying on exception text.
 /// </summary>
-public enum WebRtcAudioMediaMapStatus
+public enum RtpAudioMediaMapStatus
 {
     /// <summary>The map was created.</summary>
     Success = 0,
 
-    /// <summary>The negotiated answer has no accepted audio m-line matching the request.</summary>
+    /// <summary>The negotiated media section is not audio.</summary>
     AudioMediaNotFound = 1,
 
     /// <summary>The accepted audio m-line could not produce an RTP audio payload map.</summary>
@@ -23,7 +22,7 @@ public enum WebRtcAudioMediaMapStatus
 }
 
 /// <summary>
-/// Represents the negotiated audio media of one WebRTC media generation: which m-line carries
+/// Represents the negotiated audio media of one offer/answer exchange: which m-line carries
 /// audio, the RTP payload map for it, the local direction, and the RTP header extensions.
 /// </summary>
 /// <remarks>
@@ -32,9 +31,9 @@ public enum WebRtcAudioMediaMapStatus
 /// keeps all of these, such as an ICE restart, reuses the previous <see cref="FormatMap"/>
 /// instance, so packetizers and depacketizers need no map swap and drop no in-flight RTP.
 /// </remarks>
-public sealed class WebRtcAudioMediaMap
+public sealed class RtpAudioMediaMap
 {
-    private WebRtcAudioMediaMap(
+    private RtpAudioMediaMap(
         string? mid,
         ulong version,
         ulong mediaGeneration,
@@ -78,84 +77,45 @@ public sealed class WebRtcAudioMediaMap
     public SdpMediaSection NegotiatedMedia { get; }
 
     /// <summary>
-    /// Attempts to create the audio media map for a media generation.
+    /// Attempts to create the audio media map for one negotiated audio m-line.
     /// </summary>
-    /// <param name="generation">The completed media generation.</param>
-    /// <param name="previous">The map of the previous generation, or null for the first one.</param>
-    /// <param name="mediaId">The audio media identifier to select, or null for the first accepted audio m-line.</param>
+    /// <param name="negotiated">The answer's audio media section.</param>
+    /// <param name="localDirection">The direction from the local peer's point of view: the answer's direction for the answerer, reversed for the offerer.</param>
+    /// <param name="mid">The media identifier of the m-line, or null.</param>
+    /// <param name="mediaGeneration">The offer/answer exchange the section comes from; it increases with each exchange.</param>
+    /// <param name="previous">The map of the previous exchange, or null for the first one.</param>
     /// <param name="map">The created map on success.</param>
-    public static WebRtcAudioMediaMapStatus TryCreate(
-        WebRtcMediaGeneration generation,
-        WebRtcAudioMediaMap? previous,
-        string? mediaId,
-        out WebRtcAudioMediaMap? map)
+    public static RtpAudioMediaMapStatus TryCreate(
+        SdpMediaSection negotiated,
+        SdpMediaDirection localDirection,
+        string? mid,
+        ulong mediaGeneration,
+        RtpAudioMediaMap? previous,
+        out RtpAudioMediaMap? map)
     {
-        ArgumentNullException.ThrowIfNull(generation);
         map = null;
-
-        if (!TrySelectAudio(generation.Answer.MediaDescriptions.Span, mediaId, out WebRtcMediaDescription audio))
+        if (negotiated.Kind != SdpMediaKind.Audio)
         {
-            return WebRtcAudioMediaMapStatus.AudioMediaNotFound;
+            return RtpAudioMediaMapStatus.AudioMediaNotFound;
         }
 
-        SdpMediaSection media = audio.SdpMedia;
-        SdpMediaDirection localDirection = generation.LocalRole == WebRtcNegotiationRole.Answerer
-            ? media.Direction
-            : Reverse(media.Direction);
-
         if (previous is not null &&
-            string.Equals(previous.Mid, audio.Mid, StringComparison.Ordinal) &&
+            string.Equals(previous.Mid, mid, StringComparison.Ordinal) &&
             previous.LocalDirection == localDirection &&
-            SameNegotiatedAudio(previous.NegotiatedMedia, media))
+            SameNegotiatedAudio(previous.NegotiatedMedia, negotiated))
         {
-            map = new WebRtcAudioMediaMap(
-                audio.Mid,
-                previous.Version,
-                generation.Generation,
-                previous.FormatMap,
-                localDirection,
-                media);
-            return WebRtcAudioMediaMapStatus.Success;
+            map = new RtpAudioMediaMap(mid, previous.Version, mediaGeneration, previous.FormatMap, localDirection, negotiated);
+            return RtpAudioMediaMapStatus.Success;
         }
 
         ulong version = previous is null ? 1 : previous.Version + 1;
-        if (!SdpRtpAudioFormatMapBuilder.TryBuild(media, version, out RtpAudioFormatMap formatMap))
+        if (!SdpRtpAudioFormatMapBuilder.TryBuild(negotiated, version, out RtpAudioFormatMap formatMap))
         {
-            return WebRtcAudioMediaMapStatus.InvalidRtpAudioFormatMap;
+            return RtpAudioMediaMapStatus.InvalidRtpAudioFormatMap;
         }
 
-        map = new WebRtcAudioMediaMap(audio.Mid, version, generation.Generation, formatMap, localDirection, media);
-        return WebRtcAudioMediaMapStatus.Success;
-    }
-
-    private static bool TrySelectAudio(
-        ReadOnlySpan<WebRtcMediaDescription> media,
-        string? mediaId,
-        out WebRtcMediaDescription audio)
-    {
-        foreach (WebRtcMediaDescription candidate in media)
-        {
-            if (candidate.SdpMedia.Kind == SdpMediaKind.Audio &&
-                !candidate.IsRejected &&
-                (mediaId is null || string.Equals(candidate.Mid, mediaId, StringComparison.Ordinal)))
-            {
-                audio = candidate;
-                return true;
-            }
-        }
-
-        audio = default;
-        return false;
-    }
-
-    private static SdpMediaDirection Reverse(SdpMediaDirection direction)
-    {
-        return direction switch
-        {
-            SdpMediaDirection.SendOnly => SdpMediaDirection.RecvOnly,
-            SdpMediaDirection.RecvOnly => SdpMediaDirection.SendOnly,
-            _ => direction
-        };
+        map = new RtpAudioMediaMap(mid, version, mediaGeneration, formatMap, localDirection, negotiated);
+        return RtpAudioMediaMapStatus.Success;
     }
 
     private static bool SameNegotiatedAudio(in SdpMediaSection left, in SdpMediaSection right)

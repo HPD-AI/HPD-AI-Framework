@@ -3,12 +3,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json.Serialization;
-using System.Threading.Channels;
-using HPD.Audio.Codecs;
-using HPD.Audio.Codecs.G711;
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
-using HPD.Media.Rtcp;
+using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
@@ -17,46 +14,12 @@ using HPD.Media.WebRTC;
 
 namespace HPD.Audio.WebRTC;
 
-/// <summary>An audio codec a call may negotiate: its SDP description and the factory that runs it.</summary>
-public sealed class WebRtcAudioCodec
-{
-    /// <summary>Gets the SDP rtpmap, which carries the payload type, encoding, clock rate, and channels.</summary>
-    public required SdpRtpMap RtpMap { get; init; }
-
-    /// <summary>Gets the SDP fmtp parameters, or null.</summary>
-    public string? FmtpParameters { get; init; }
-
-    /// <summary>Gets the factory that creates the encoder and decoder.</summary>
-    public required IAudioCodecFactory Factory { get; init; }
-
-    /// <summary>Opus at 48 kHz on payload type 111 with in-band FEC, as browsers offer it.</summary>
-    public static WebRtcAudioCodec Opus(IAudioCodecFactory opus) => new()
-    {
-        RtpMap = new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 },
-        FmtpParameters = "minptime=10;useinbandfec=1",
-        Factory = opus
-    };
-
-    /// <summary>G.711 µ-law on its static payload type 0.</summary>
-    public static WebRtcAudioCodec Pcmu() => new()
-    {
-        RtpMap = new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 },
-        Factory = new G711CodecFactory()
-    };
-
-    /// <summary>G.711 A-law on its static payload type 8.</summary>
-    public static WebRtcAudioCodec Pcma() => new()
-    {
-        RtpMap = new SdpRtpMap { PayloadType = 8, EncodingName = "PCMA", ClockRate = 8000 },
-        Factory = new G711CodecFactory()
-    };
-}
-
 /// <summary>
-/// Configures <see cref="WebRtcAudioCall"/>. A record, so ready-made defaults can be adjusted with
+/// Configures <see cref="WebRtcAudioCall"/>: the WebRTC half of the options, on top of the RTP and
+/// call options every kind shares. A record, so ready-made defaults can be adjusted with
 /// <c>with { ... }</c>.
 /// </summary>
-public sealed record WebRtcAudioCallOptions
+public sealed record WebRtcAudioCallOptions : RtpAudioCallOptions
 {
     /// <summary>
     /// Gets the DTLS-SRTP handshake for a call in the given role. The role follows the SDP, so the
@@ -64,20 +27,11 @@ public sealed record WebRtcAudioCallOptions
     /// </summary>
     public required Func<DtlsRole, ISecureHandshake> Dtls { get; init; }
 
-    /// <summary>Gets the codecs to offer or accept, in preference order. PCMU by default.</summary>
-    public IReadOnlyList<WebRtcAudioCodec> Codecs { get; init; } = [WebRtcAudioCodec.Pcmu()];
-
     /// <summary>Gets STUN and TURN servers.</summary>
     public ReadOnlyMemory<IceServerOptions> IceServers { get; init; }
 
     /// <summary>Gets which local candidates are gathered; <see cref="IceGatheringPolicy.RelayOnly"/> hides the host.</summary>
     public IceGatheringPolicy IcePolicy { get; init; } = IceGatheringPolicy.All;
-
-    /// <summary>Gets the local address to bind; any by default.</summary>
-    public IPAddress BindAddress { get; init; } = IPAddress.Any;
-
-    /// <summary>Gets the address to advertise in the host candidate when the bind address is a wildcard.</summary>
-    public IPAddress? AdvertisedAddress { get; init; }
 
     /// <summary>Gets the DTLS certificate, or null for a fresh self-signed ECDSA P-256 certificate per call.</summary>
     public X509Certificate2? Certificate { get; init; }
@@ -86,83 +40,8 @@ public sealed record WebRtcAudioCallOptions
     public IReadOnlyList<SrtpProtectionProfile> SrtpProfiles { get; init; } =
         [SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80];
 
-    /// <summary>Gets the mean RTCP report interval.</summary>
-    public TimeSpan RtcpInterval { get; init; } = TimeSpan.FromSeconds(5);
-
-    /// <summary>
-    /// Gets a sink that receives decoded inbound frames directly, with no copy and no queue, on the
-    /// receive loop; frames are valid only during the call. When set, <see cref="WebRtcAudioCall.InboundAudio"/> is null.
-    /// </summary>
-    public IAudioFrameViewSink? InboundAudioSink { get; init; }
-
-    /// <summary>Gets how many decoded frames <see cref="WebRtcAudioCall.InboundAudio"/> buffers before dropping.</summary>
-    public int InboundFrameCapacity { get; init; } = 50;
-
     /// <summary>Gets how long gathering local candidates may take before the description is written without the rest.</summary>
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
-}
-
-/// <summary>The state of a call, named as <c>RTCPeerConnectionState</c> names it.</summary>
-public enum WebRtcAudioCallState
-{
-    New,
-    Connecting,
-    Connected,
-    Disconnected,
-    Failed,
-    Closed
-}
-
-/// <summary>Why a call operation failed. On the wire each reason is a snake_case string, such as <c>unknown_call</c>.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<WebRtcAudioCallFailure>))]
-public enum WebRtcAudioCallFailure
-{
-    /// <summary>The remote offer could not be parsed or applied.</summary>
-    [JsonStringEnumMemberName("offer_rejected")]
-    OfferRejected,
-
-    /// <summary>The remote answer could not be parsed or applied.</summary>
-    [JsonStringEnumMemberName("answer_rejected")]
-    AnswerRejected,
-
-    /// <summary>The peer offered no audio codec this call accepts.</summary>
-    [JsonStringEnumMemberName("no_common_codec")]
-    NoCommonCodec,
-
-    /// <summary>ICE found no working candidate pair.</summary>
-    [JsonStringEnumMemberName("ice_failed")]
-    IceFailed,
-
-    /// <summary>The DTLS-SRTP handshake or the certificate fingerprint check failed.</summary>
-    [JsonStringEnumMemberName("dtls_failed")]
-    DtlsFailed,
-
-    /// <summary>A renegotiation asked for something a running call cannot change, such as the sending codec.</summary>
-    [JsonStringEnumMemberName("renegotiation_rejected")]
-    RenegotiationRejected,
-
-    /// <summary>The operation does not fit the call's current state.</summary>
-    [JsonStringEnumMemberName("invalid_state")]
-    InvalidState,
-
-    /// <summary>An endpoint request named a call it does not have.</summary>
-    [JsonStringEnumMemberName("unknown_call")]
-    UnknownCall,
-
-    /// <summary>An endpoint in single-call mode already has a call.</summary>
-    [JsonStringEnumMemberName("busy")]
-    Busy,
-
-    /// <summary>A signaling request was not valid JSON or lacked a required member.</summary>
-    [JsonStringEnumMemberName("invalid_request")]
-    InvalidRequest
-}
-
-/// <summary>A failed call operation, with the reason.</summary>
-public sealed class WebRtcAudioCallException(WebRtcAudioCallFailure reason, string message) : Exception(message)
-{
-    /// <summary>Gets why the operation failed.</summary>
-    public WebRtcAudioCallFailure Reason { get; } = reason;
 }
 
 /// <summary>
@@ -176,16 +55,16 @@ public sealed class WebRtcAudioCallException(WebRtcAudioCallFailure reason, stri
 /// The call connects in the background as soon as both descriptions are known. <see cref="InboundAudio"/>
 /// and <see cref="OutboundAudio"/> exist from the start: inbound audio arrives once connected, and
 /// outbound frames written before that are dropped. Await <see cref="WaitForConnectedAsync"/> to know
-/// the outcome; failures carry a <see cref="WebRtcAudioCallFailure"/>.
+/// the outcome; failures carry an <see cref="AudioCallFailure"/>.
 /// </para>
 /// <para>
 /// Local candidates are gathered before the description is written, so the description carries them
 /// all and ends with end-of-candidates. Remote candidates may come in the description or later through
 /// <see cref="AddRemoteCandidateAsync"/>. The primitives stay available for anything this does not cover,
-/// and <see cref="Session"/> exposes the running media session.
+/// and <see cref="RtpAudioCall.Session"/> exposes the running media session.
 /// </para>
 /// </remarks>
-public sealed class WebRtcAudioCall : IAsyncDisposable
+public sealed class WebRtcAudioCall : RtpAudioCall
 {
     private readonly WebRtcAudioCallOptions options;
     private readonly FullIceDatagramPathFactory ice;
@@ -193,28 +72,21 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     private readonly X509Certificate2 certificate;
     private readonly bool ownsCertificate;
     private readonly IReadOnlyList<IceCandidate> localCandidates;
-    private readonly Channel<WebRtcAudioCallState> stateChanges = Channel.CreateUnbounded<WebRtcAudioCallState>();
-    private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource lifetime = new();
     private readonly SemaphoreSlim negotiation = new(1, 1);
-    private readonly object gate = new();
-    private BoundedAudioFramePipe? inbound;
-    private OutboundProxy? outbound;
-    private WebRtcAudioMediaMap? map;
-    private WebRtcAudioMediaSession? session;
+    private RtpAudioMediaMap? map;
     private string? pendingNegotiationId;
     private string remoteUfrag = string.Empty;
-    private WebRtcAudioCallState current = WebRtcAudioCallState.New;
-    private WebRtcAudioCallFailure? failure;
     private Task connectTask = Task.CompletedTask;
-    private bool disposed;
 
     private WebRtcAudioCall(
+        string id,
         WebRtcAudioCallOptions options,
         FullIceDatagramPathFactory ice,
         X509Certificate2 certificate,
         bool ownsCertificate,
         IReadOnlyList<IceCandidate> localCandidates)
+        : base(id, options)
     {
         this.options = options;
         this.ice = ice;
@@ -226,67 +98,23 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     /// <summary>Gets the local description to send to the peer: the answer, or the offer.</summary>
     public string LocalDescription { get; private set; } = string.Empty;
 
-    /// <summary>Gets the call state.</summary>
-    public WebRtcAudioCallState State
-    {
-        get
-        {
-            lock (gate)
-            {
-                return current;
-            }
-        }
-    }
-
-    /// <summary>Gets why the call failed, or null.</summary>
-    public WebRtcAudioCallFailure? Failure
-    {
-        get
-        {
-            lock (gate)
-            {
-                return failure;
-            }
-        }
-    }
-
-    /// <summary>Gets decoded audio from the peer, or null with <see cref="WebRtcAudioCallOptions.InboundAudioSink"/>.</summary>
-    public IAudioSource? InboundAudio => inbound;
-
-    /// <summary>Gets the sink for audio to send, or null when the negotiated direction does not send.</summary>
-    public IAudioSink? OutboundAudio => outbound;
-
-    /// <summary>Gets the running media session once connected, for anything the call does not expose.</summary>
-    public WebRtcAudioMediaSession? Session => Volatile.Read(ref session);
-
-    /// <summary>Gets the round-trip time from the peer's RTCP reports, or null before one.</summary>
-    public TimeSpan? RoundTripTime => Session?.RoundTripTime;
-
-    /// <summary>Gets the peer's latest RTCP report about the audio this call sends, or null before one.</summary>
-    public RtcpReceptionReportBlock? RemoteReceptionReport => Session?.RemoteReceptionReport;
-
-    /// <summary>Gets the number of RTP packets received and decoded.</summary>
-    public long ReceivedRtpPackets => Session?.ReceivedRtpPackets ?? 0;
-
-    /// <summary>Gets the number of RTP packets dropped.</summary>
-    public long DroppedRtpPackets => Session?.DroppedRtpPackets ?? 0;
-
-    /// <summary>Reads state changes until the call closes.</summary>
-    public IAsyncEnumerable<WebRtcAudioCallState> ReadStateChangesAsync(CancellationToken cancellationToken = default) =>
-        stateChanges.Reader.ReadAllAsync(cancellationToken);
-
     /// <summary>
     /// Answers a remote offer. The call starts connecting at once; send <see cref="LocalDescription"/>
     /// back to the peer.
     /// </summary>
-    /// <exception cref="WebRtcAudioCallException">The offer was rejected or shares no codec.</exception>
+    /// <param name="offerSdp">The peer's offer.</param>
+    /// <param name="options">The call options.</param>
+    /// <param name="id">The call id, or null for a new random one.</param>
+    /// <param name="cancellationToken">A token that cancels answering.</param>
+    /// <exception cref="AudioCallException">The offer was rejected or shares no codec.</exception>
     public static async Task<WebRtcAudioCall> AnswerAsync(
         string offerSdp,
         WebRtcAudioCallOptions options,
+        string? id = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
-        WebRtcAudioCall call = await CreateAsync(options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
         try
         {
             WebRtcMediaGeneration generation = call.ApplyRemoteOfferAndAnswer(offerSdp, previousMap: null);
@@ -302,21 +130,25 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     }
 
     /// <summary>Creates an offer; send <see cref="LocalDescription"/>, then pass the answer to <see cref="AcceptAnswerAsync"/>.</summary>
+    /// <param name="options">The call options.</param>
+    /// <param name="id">The call id, or null for a new random one.</param>
+    /// <param name="cancellationToken">A token that cancels creating the offer.</param>
     public static async Task<WebRtcAudioCall> OfferAsync(
         WebRtcAudioCallOptions options,
+        string? id = null,
         CancellationToken cancellationToken = default)
     {
-        WebRtcAudioCall call = await CreateAsync(options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
         try
         {
             if (!WebRtcSessionDescriptionBuilder.TryCreateOffer(call.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus status))
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, $"The offer could not be written ({status}).");
+                throw new AudioCallException(AudioCallFailure.InvalidState, $"The offer could not be written ({status}).");
             }
 
             if (call.state.ApplyLocalOffer(offer, out string negotiationId) != WebRtcSessionStatus.Success)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "The local offer was not accepted.");
+                throw new AudioCallException(AudioCallFailure.InvalidState, "The local offer was not accepted.");
             }
 
             call.pendingNegotiationId = negotiationId;
@@ -334,13 +166,13 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     public async Task AcceptAnswerAsync(string answerSdp, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(answerSdp);
-        ThrowIfDisposed();
+        ThrowIfClosing();
         await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (pendingNegotiationId is not { } negotiationId || Session is not null)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "No offer is waiting for an answer.");
+                throw new AudioCallException(AudioCallFailure.InvalidState, "No offer is waiting for an answer.");
             }
 
             WebRtcSessionStatus status = state.ApplyRemoteAnswer(
@@ -349,7 +181,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
                 out WebRtcMediaGeneration? generation);
             if (status != WebRtcSessionStatus.Success || generation is null)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.AnswerRejected, $"The answer was rejected ({status}).");
+                throw new AudioCallException(AudioCallFailure.AnswerRejected, $"The answer was rejected ({status}).");
             }
 
             pendingNegotiationId = null;
@@ -371,22 +203,22 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     public async Task<string> RenegotiateAsync(string offerSdp, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
-        ThrowIfDisposed();
+        ThrowIfClosing();
         await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (Session is not { } running)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "Renegotiation needs a connected call.");
+                throw new AudioCallException(AudioCallFailure.InvalidState, "Renegotiation needs a connected call.");
             }
 
             if (state.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) != WebRtcSessionStatus.Success)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.OfferRejected, "The offer was rejected.");
+                throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer was rejected.");
             }
 
             IceCredentials remote = offer.MediaDescriptions.Span[0].IceCredentials
-                ?? throw new WebRtcAudioCallException(WebRtcAudioCallFailure.OfferRejected, "The offer has no ICE credentials.");
+                ?? throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer has no ICE credentials.");
             if (remote.UsernameFragment != remoteUfrag)
             {
                 // The answer needs the rotated local credentials, which exist once the restart has begun.
@@ -405,21 +237,21 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
             if (!WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus answerStatus))
             {
-                throw new WebRtcAudioCallException(
-                    answerStatus == SdpStatus.UnsupportedMediaProfile ? WebRtcAudioCallFailure.NoCommonCodec : WebRtcAudioCallFailure.OfferRejected,
+                throw new AudioCallException(
+                    answerStatus == SdpStatus.UnsupportedMediaProfile ? AudioCallFailure.NoCommonCodec : AudioCallFailure.OfferRejected,
                     $"The renegotiated offer could not be answered ({answerStatus}).");
             }
 
             if (state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) != WebRtcSessionStatus.Success || generation is null)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "The local answer was not accepted.");
+                throw new AudioCallException(AudioCallFailure.InvalidState, "The local answer was not accepted.");
             }
 
-            WebRtcAudioMediaMap previous = map!;
-            WebRtcAudioMediaMap next = SetMap(generation, previous);
+            RtpAudioMediaMap previous = map!;
+            RtpAudioMediaMap next = SetMap(generation, previous);
             if (!running.UpdateMediaMap(next))
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
+                throw new AudioCallException(AudioCallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
             }
 
             foreach (IceCandidate candidate in generation.RemoteDescription.MediaDescriptions.Span[0].IceCandidates.ToArray())
@@ -440,7 +272,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     public async Task AddRemoteCandidateAsync(string candidate, string? sdpMid = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        ThrowIfDisposed();
+        ThrowIfClosing();
         string value = candidate.StartsWith("candidate:", StringComparison.Ordinal) ? candidate : candidate.Replace("a=", string.Empty, StringComparison.Ordinal);
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -456,25 +288,9 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         await ice.AddRemoteCandidateAsync(parsed, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Waits until the call has connected, or throws why it could not.</summary>
-    public async Task WaitForConnectedAsync(CancellationToken cancellationToken = default)
+    /// <summary>Stops media, releases the TURN allocation, and closes the socket.</summary>
+    protected override async ValueTask OnClosingAsync()
     {
-        await connected.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Ends the call: stops media, releases the TURN allocation, and closes the socket.</summary>
-    public async ValueTask DisposeAsync()
-    {
-        lock (gate)
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-        }
-
         await lifetime.CancelAsync().ConfigureAwait(false);
         try
         {
@@ -484,17 +300,10 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         {
         }
 
-        if (Volatile.Read(ref session) is { } running)
+        if (Session is { } running)
         {
             await running.DisposeAsync().ConfigureAwait(false);
             await running.Path.DisposeAsync().ConfigureAwait(false);
-        }
-
-        if (inbound is not null)
-        {
-            // Completion lets a reader take what already arrived and then see the end; disposal
-            // does not wait for that reader, which may never come back for the rest.
-            _ = inbound.CompleteAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
         }
 
         await ice.DisposeAsync().ConfigureAwait(false);
@@ -503,14 +312,13 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
             certificate.Dispose();
         }
 
-        connected.TrySetException(new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "The call was closed before it connected."));
-        _ = connected.Task.Exception;
-        Transition(WebRtcAudioCallState.Closed);
-        stateChanges.Writer.TryComplete();
         lifetime.Dispose();
     }
 
-    private static async Task<WebRtcAudioCall> CreateAsync(WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
+    /// <summary>Creates a random call id, such as <c>pc_3f9a0c51d2e87b46</c>.</summary>
+    public static string NewId() => "pc_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    private static async Task<WebRtcAudioCall> CreateAsync(string? id, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
@@ -551,7 +359,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
             if (candidates.Count == 0)
             {
-                throw new WebRtcAudioCallException(WebRtcAudioCallFailure.IceFailed, "No local ICE candidate was gathered; with relay-only, check the TURN server.");
+                throw new AudioCallException(AudioCallFailure.IceFailed, "No local ICE candidate was gathered; with relay-only, check the TURN server.");
             }
         }
         catch
@@ -561,7 +369,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         }
 
         X509Certificate2 certificate = options.Certificate ?? CreateCertificate();
-        return new WebRtcAudioCall(options, ice, certificate, ownsCertificate: options.Certificate is null, candidates);
+        return new WebRtcAudioCall(id ?? NewId(), options, ice, certificate, ownsCertificate: options.Certificate is null, candidates);
     }
 
     private static X509Certificate2 CreateCertificate()
@@ -573,17 +381,17 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
     private static WebRtcSessionDescription Offer(string sdp) => new() { Type = WebRtcSessionDescriptionType.Offer, Sdp = sdp };
 
-    private WebRtcMediaGeneration ApplyRemoteOfferAndAnswer(string offerSdp, WebRtcAudioMediaMap? previousMap)
+    private WebRtcMediaGeneration ApplyRemoteOfferAndAnswer(string offerSdp, RtpAudioMediaMap? previousMap)
     {
         if (state.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) != WebRtcSessionStatus.Success)
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.OfferRejected, "The offer was rejected.");
+            throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer was rejected.");
         }
 
         if (!WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus status))
         {
-            throw new WebRtcAudioCallException(
-                status == SdpStatus.UnsupportedMediaProfile ? WebRtcAudioCallFailure.NoCommonCodec : WebRtcAudioCallFailure.OfferRejected,
+            throw new AudioCallException(
+                status == SdpStatus.UnsupportedMediaProfile ? AudioCallFailure.NoCommonCodec : AudioCallFailure.OfferRejected,
                 status == SdpStatus.UnsupportedMediaProfile
                     ? "The offer has no audio section with a codec this call accepts."
                     : $"The offer could not be answered ({status}).");
@@ -591,7 +399,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
         if (state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) != WebRtcSessionStatus.Success || generation is null)
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.InvalidState, "The local answer was not accepted.");
+            throw new AudioCallException(AudioCallFailure.InvalidState, "The local answer was not accepted.");
         }
 
         SetMap(generation, previousMap);
@@ -599,11 +407,19 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         return generation;
     }
 
-    private WebRtcAudioMediaMap SetMap(WebRtcMediaGeneration generation, WebRtcAudioMediaMap? previousMap)
+    private RtpAudioMediaMap SetMap(WebRtcMediaGeneration generation, RtpAudioMediaMap? previousMap)
     {
-        if (WebRtcAudioMediaMap.TryCreate(generation, previousMap, null, out WebRtcAudioMediaMap? created) != WebRtcAudioMediaMapStatus.Success || created is null)
+        if (!TrySelectAudio(generation.Answer.MediaDescriptions.Span, out WebRtcMediaDescription audio) ||
+            RtpAudioMediaMap.TryCreate(
+                audio.SdpMedia,
+                generation.LocalRole == WebRtcNegotiationRole.Answerer ? audio.SdpMedia.Direction : Reverse(audio.SdpMedia.Direction),
+                audio.Mid,
+                generation.Generation,
+                previousMap,
+                out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
+            created is null)
         {
-            throw new WebRtcAudioCallException(WebRtcAudioCallFailure.NoCommonCodec, "The negotiated audio has no usable codec.");
+            throw new AudioCallException(AudioCallFailure.NoCommonCodec, "The negotiated audio has no usable codec.");
         }
 
         map = created;
@@ -616,7 +432,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
     }
 
     /// <summary>Creates the inbound pipe and outbound proxy up front, so callers can wire audio before connecting.</summary>
-    private void CreateAudioEndpoints(WebRtcAudioMediaMap negotiated)
+    private void CreateAudioEndpoints(RtpAudioMediaMap negotiated)
     {
         ReadOnlySpan<byte> payloadTypes = negotiated.NegotiatedMedia.PayloadTypes.Span;
         if (payloadTypes.IsEmpty || !negotiated.FormatMap.TryGetFormat(payloadTypes[0], out RtpAudioFormatBinding binding))
@@ -630,16 +446,30 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
             SampleRate = binding.EncodedFormat.SampleRate,
             ChannelCount = binding.EncodedFormat.ChannelCount
         };
-        if (negotiated.CanReceive && options.InboundAudioSink is null)
+        CreateAudioEndpoints(pcm, negotiated.CanReceive, negotiated.CanSend);
+    }
+
+    private static bool TrySelectAudio(ReadOnlySpan<WebRtcMediaDescription> media, out WebRtcMediaDescription audio)
+    {
+        foreach (WebRtcMediaDescription candidate in media)
         {
-            inbound = new BoundedAudioFramePipe(pcm, options.InboundFrameCapacity);
+            if (candidate.SdpMedia.Kind == SdpMediaKind.Audio && !candidate.IsRejected)
+            {
+                audio = candidate;
+                return true;
+            }
         }
 
-        if (negotiated.CanSend)
-        {
-            outbound = new OutboundProxy(pcm);
-        }
+        audio = default;
+        return false;
     }
+
+    private static SdpMediaDirection Reverse(SdpMediaDirection direction) => direction switch
+    {
+        SdpMediaDirection.SendOnly => SdpMediaDirection.RecvOnly,
+        SdpMediaDirection.RecvOnly => SdpMediaDirection.SendOnly,
+        _ => direction
+    };
 
     private async Task ApplyRemoteIceAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
     {
@@ -655,7 +485,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
     private void StartConnecting(WebRtcMediaGeneration generation)
     {
-        Transition(WebRtcAudioCallState.Connecting);
+        Transition(AudioCallState.Connecting);
         connectTask = ConnectAsync(generation, lifetime.Token);
     }
 
@@ -672,33 +502,33 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Fail(WebRtcAudioCallFailure.IceFailed, "ICE found no working candidate pair: " + ex.Message);
+            Fail(AudioCallFailure.IceFailed, "ICE found no working candidate pair: " + ex.Message);
             return;
         }
 
         // The session starts reading the path at once, so the peer's checks are answered.
         DtlsRole role = ResolveDtlsRole(generation);
-        WebRtcAudioMediaSession? started;
+        RtpAudioSession started;
         try
         {
-            started = await WebRtcAudioMediaSession.StartAsync(new WebRtcAudioMediaSessionOptions
+            started = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
             {
                 Path = path,
-                SecureHandshake = options.Dtls(role),
-                LocalCertificate = new LocalCertificate { Certificate = certificate },
-                HandshakeOptions = new SecureHandshakeOptions
+                Keying = new DtlsSrtpKeying
                 {
-                    PreferredLocalRole = role,
-                    SrtpProfiles = options.SrtpProfiles.ToArray()
+                    Handshake = options.Dtls(role),
+                    Certificate = new LocalCertificate { Certificate = certificate },
+                    Options = new SecureHandshakeOptions
+                    {
+                        PreferredLocalRole = role,
+                        SrtpProfiles = options.SrtpProfiles.ToArray()
+                    },
+                    ExpectedPeerIdentity = generation.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value
                 },
-                KeySchedule = new WebRtcSrtpKeySchedule(),
-                PacketProtectorFactoryProvider = DefaultSrtpProvider.Instance,
-                PeerIdentityVerifier = new CertificateFingerprintPeerIdentityVerifier(),
-                ExpectedPeerIdentity = generation.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value,
                 MediaMap = map!,
-                CodecFactory = new CodecSet(options.Codecs),
+                Codecs = RtpAudioCodec.Combine(options.Codecs),
                 RtcpInterval = options.RtcpInterval,
-                InboundAudioSink = options.InboundAudioSink ?? (inbound is null ? null : new CopyingSink(inbound))
+                InboundAudioSink = InboundFrameSink
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -706,29 +536,26 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
             await path.DisposeAsync().ConfigureAwait(false);
             return;
         }
+        catch (AudioCallException ex)
+        {
+            await path.DisposeAsync().ConfigureAwait(false);
+            Fail(ex.Reason, ex.Message);
+            return;
+        }
         catch (Exception ex)
         {
             await path.DisposeAsync().ConfigureAwait(false);
-            Fail(WebRtcAudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
+            Fail(AudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
             return;
         }
 
-        if (started is null)
-        {
-            await path.DisposeAsync().ConfigureAwait(false);
-            Fail(WebRtcAudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake or the certificate fingerprint check failed.");
-            return;
-        }
-
-        Volatile.Write(ref session, started);
-        outbound?.Attach(started.OutboundAudio);
-        Transition(WebRtcAudioCallState.Connected);
-        connected.TrySetResult();
+        SetSession(started);
+        SetConnected();
         await WatchPathAsync(started, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Maps ICE consent on the current path to Connected, Disconnected, and Failed.</summary>
-    private async Task WatchPathAsync(WebRtcAudioMediaSession running, CancellationToken cancellationToken)
+    private async Task WatchPathAsync(RtpAudioSession running, CancellationToken cancellationToken)
     {
         try
         {
@@ -745,13 +572,13 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
                 switch (change?.State)
                 {
                     case PathState.Ready:
-                        Transition(WebRtcAudioCallState.Connected);
+                        Transition(AudioCallState.Connected);
                         break;
                     case PathState.Degraded:
-                        Transition(WebRtcAudioCallState.Disconnected);
+                        Transition(AudioCallState.Disconnected);
                         break;
                     case PathState.Failed:
-                        Fail(WebRtcAudioCallFailure.IceFailed, "ICE consent expired.");
+                        Fail(AudioCallFailure.IceFailed, "ICE consent expired.");
                         return;
                     case null:
                         return;
@@ -765,7 +592,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
 
     private async Task ReportRestartAsync(Task<bool> moved)
     {
-        Transition(WebRtcAudioCallState.Connecting);
+        Transition(AudioCallState.Connecting);
         bool ok;
         try
         {
@@ -777,7 +604,7 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         }
 
         // A failed restart leaves the call on its old path, which is still valid while consent holds.
-        Transition(WebRtcAudioCallState.Connected);
+        Transition(AudioCallState.Connected);
         _ = ok;
     }
 
@@ -794,155 +621,20 @@ public sealed class WebRtcAudioCall : IAsyncDisposable
         };
     }
 
-    private WebRtcAudioSessionDescriptionOptions DescriptionOptions() => new()
+    private WebRtcDescriptionOptions DescriptionOptions() => new()
     {
+        Audio = new SdpAudioOfferOptions
+        {
+            PayloadTypes = options.Codecs.Select(codec => codec.RtpMap.PayloadType).ToArray(),
+            RtpMaps = options.Codecs.Select(codec => codec.RtpMap).ToArray(),
+            Fmtps = options.Codecs
+                .Where(codec => codec.FmtpParameters is not null)
+                .Select(codec => new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters! })
+                .ToArray()
+        },
         LocalIceCredentials = ice.LocalCredentials,
         LocalCertificate = new LocalCertificate { Certificate = certificate },
-        PayloadTypes = options.Codecs.Select(codec => codec.RtpMap.PayloadType).ToArray(),
-        RtpMaps = options.Codecs.Select(codec => codec.RtpMap).ToArray(),
-        Fmtps = options.Codecs
-            .Where(codec => codec.FmtpParameters is not null)
-            .Select(codec => new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters! })
-            .ToArray(),
         LocalCandidates = localCandidates.ToArray(),
         EndOfCandidates = true
     };
-
-    private void Fail(WebRtcAudioCallFailure reason, string message)
-    {
-        lock (gate)
-        {
-            failure ??= reason;
-        }
-
-        Transition(WebRtcAudioCallState.Failed);
-        connected.TrySetException(new WebRtcAudioCallException(reason, message));
-    }
-
-    private void Transition(WebRtcAudioCallState next)
-    {
-        lock (gate)
-        {
-            if (current == next || current is WebRtcAudioCallState.Closed ||
-                (current is WebRtcAudioCallState.Failed && next is not WebRtcAudioCallState.Closed))
-            {
-                return;
-            }
-
-            current = next;
-        }
-
-        stateChanges.Writer.TryWrite(next);
-    }
-
-    private void ThrowIfDisposed()
-    {
-        lock (gate)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-        }
-    }
-
-    /// <summary>The configured codecs as one factory: the first that can make the format wins.</summary>
-    private sealed class CodecSet(IReadOnlyList<WebRtcAudioCodec> codecs) : IAudioCodecFactory
-    {
-        public bool TryCreateDecoder(in EncodedAudioFormat format, out IAudioDecoder decoder)
-        {
-            foreach (WebRtcAudioCodec codec in codecs)
-            {
-                if (codec.Factory.TryCreateDecoder(format, out decoder))
-                {
-                    return true;
-                }
-            }
-
-            decoder = null!;
-            return false;
-        }
-
-        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
-        {
-            foreach (WebRtcAudioCodec codec in codecs)
-            {
-                if (codec.Factory.TryCreateEncoder(inputFormat, outputFormat, out encoder))
-                {
-                    return true;
-                }
-            }
-
-            encoder = null!;
-            return false;
-        }
-    }
-
-    private sealed class DefaultSrtpProvider : IWebRtcAudioPacketProtectorFactoryProvider
-    {
-        public static readonly DefaultSrtpProvider Instance = new();
-
-        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
-            new AesCmSha1SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
-    }
-
-    /// <summary>Copies decoded views into the call's inbound pipe.</summary>
-    private sealed class CopyingSink(BoundedAudioFramePipe pipe) : IAudioFrameViewSink
-    {
-        public bool TryWrite(in AudioFrameView frame) => pipe.TryWrite(new AudioFrame
-        {
-            Data = frame.Data.ToArray(),
-            Format = frame.Format,
-            SamplesPerChannel = frame.SamplesPerChannel,
-            RecoveryKind = frame.RecoveryKind,
-            ObservedAt = DateTimeOffset.UtcNow
-        });
-    }
-
-    /// <summary>The call's outbound sink: frames go to the session once connected and are dropped before.</summary>
-    private sealed class OutboundProxy(AudioFormat format) : IAudioSink
-    {
-        private IAudioSink? target;
-        private bool completed;
-        private bool disposed;
-
-        public AudioFormat? PreferredFormat => format;
-
-        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
-
-        public void Attach(IAudioSink? sink) => Volatile.Write(ref target, sink);
-
-        public bool TryWrite(in AudioFrame frame)
-        {
-            if (completed || disposed)
-            {
-                return false;
-            }
-
-            // Before the call connects there is nowhere to send; real-time audio is dropped, not queued.
-            return Volatile.Read(ref target) is not { } sink || sink.TryWrite(frame);
-        }
-
-        public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!TryWrite(frame))
-            {
-                throw new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size.");
-            }
-
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-
-        public ValueTask CompleteAsync(CancellationToken cancellationToken = default)
-        {
-            completed = true;
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            disposed = true;
-            return ValueTask.CompletedTask;
-        }
-    }
 }

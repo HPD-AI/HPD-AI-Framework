@@ -1,15 +1,16 @@
 #nullable enable
 
 using System.Text.Json.Serialization;
-using HPD.Audio.WebRTC;
+using HPD.Audio.Calls;
 
 namespace HPD.RealtimeMedia.AspNetCore;
 
 /// <summary>
-/// The <c>application/problem+json</c> body (RFC 9457) for a refused signaling request. Clients
+/// The <c>application/problem+json</c> body (RFC 9457) for a refused signaling request, shared by
+/// every HTTP signaling front end. Clients
 /// branch on <c>reason</c>; the other members are for people.
 /// </summary>
-public sealed class WebRtcAudioCallProblem
+public sealed class AudioCallProblem
 {
     /// <summary>Gets the problem type: <c>urn:hpd:realtime-media:</c> followed by the reason.</summary>
     [JsonPropertyName("type")]
@@ -30,23 +31,23 @@ public sealed class WebRtcAudioCallProblem
 
     /// <summary>Gets why the request was refused.</summary>
     [JsonPropertyName("reason")]
-    public required WebRtcAudioCallFailure Reason { get; init; }
+    public required AudioCallFailure Reason { get; init; }
 
     /// <summary>Gets the HTTP status a reason maps to.</summary>
-    public static int StatusCodeFor(WebRtcAudioCallFailure reason) => reason switch
+    public static int StatusCodeFor(AudioCallFailure reason) => reason switch
     {
-        WebRtcAudioCallFailure.UnknownCall => 404,
-        WebRtcAudioCallFailure.Busy or WebRtcAudioCallFailure.InvalidState => 409,
-        WebRtcAudioCallFailure.IceFailed or WebRtcAudioCallFailure.DtlsFailed => 500,
+        AudioCallFailure.UnknownCall => 404,
+        AudioCallFailure.Busy or AudioCallFailure.InvalidState => 409,
+        AudioCallFailure.IceFailed or AudioCallFailure.DtlsFailed => 500,
         _ => 400
     };
 
     /// <summary>Creates the problem for a refused request.</summary>
-    public static WebRtcAudioCallProblem From(WebRtcAudioCallException exception)
+    public static AudioCallProblem From(AudioCallException exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        string reason = WebRtcAudioCallJsonNames.Of(exception.Reason);
-        return new WebRtcAudioCallProblem
+        string reason = AudioCallJsonNames.Of(exception.Reason);
+        return new AudioCallProblem
         {
             Type = "urn:hpd:realtime-media:" + reason,
             Title = reason.Replace('_', ' '),
@@ -57,13 +58,13 @@ public sealed class WebRtcAudioCallProblem
     }
 }
 
-/// <summary>Source-generated JSON for the ASP.NET Core signaling surface.</summary>
-[JsonSerializable(typeof(WebRtcAudioCallProblem))]
-[JsonSerializable(typeof(WebRtcAudioCallFailure))]
-public sealed partial class WebRtcAudioCallProblemJsonContext : JsonSerializerContext;
+/// <summary>Source-generated JSON for refused signaling requests.</summary>
+[JsonSerializable(typeof(AudioCallProblem))]
+[JsonSerializable(typeof(AudioCallFailure))]
+public sealed partial class AudioCallProblemJsonContext : JsonSerializerContext;
 
-internal static class WebRtcAudioCallJsonNames
+internal static class AudioCallJsonNames
 {
-    public static string Of(WebRtcAudioCallFailure reason) =>
-        System.Text.Json.JsonSerializer.Serialize(reason, WebRtcAudioCallProblemJsonContext.Default.WebRtcAudioCallFailure).Trim('"');
+    public static string Of(AudioCallFailure reason) =>
+        System.Text.Json.JsonSerializer.Serialize(reason, AudioCallProblemJsonContext.Default.AudioCallFailure).Trim('"');
 }

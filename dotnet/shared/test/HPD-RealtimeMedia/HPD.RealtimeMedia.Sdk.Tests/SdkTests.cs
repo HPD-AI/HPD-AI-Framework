@@ -3,6 +3,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Audio.Calls;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia.AspNetCore;
 using HPD.RealtimeMedia.Sdk.Contract;
@@ -14,14 +15,14 @@ namespace HPD.RealtimeMedia.Sdk.Tests;
 public sealed class SdkTests
 {
     private static readonly string Repository = FindRepository();
-    private static readonly string Contract = Path.Combine(Repository, "dotnet", "shared", "src", "HPD-RealtimeMedia", "contracts", "hpd-realtime-media-v1.json");
+    private static readonly string Contract = Path.Combine(Repository, "dotnet", "shared", "src", "HPD-RealtimeMedia", "contracts", "hpd-realtime-media-v2.json");
     private static readonly string Fixtures = Path.Combine(Repository, "dotnet", "shared", "src", "HPD-RealtimeMedia", "contracts", "conformance", "signaling.json");
     private static readonly string Client = Path.Combine(Repository, "typescript", "hpd-realtime-media-client");
 
     /// <summary>
     /// The committed TypeScript client is exactly what the generator makes from the committed
     /// contract. Regenerate with
-    /// <c>dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v1.json --output typescript/hpd-realtime-media-client</c>.
+    /// <c>dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json --output typescript/hpd-realtime-media-client</c>.
     /// </summary>
     [Fact]
     public async Task TypeScriptClient_IsUpToDateWithTheContract()
@@ -47,7 +48,7 @@ public sealed class SdkTests
         RealtimeMediaSdkIr ir = await OpenApiContractReader.ReadAsync(Contract, "test");
         Assert.Equal(["SendOffer", "SendCandidates"], ir.Operations.Select(operation => operation.OperationId));
         Assert.Equal("application/problem+json", ir.Problem.MediaType);
-        Assert.Equal(Enum.GetValues<WebRtcAudioCallFailure>().Length, ir.Problem.Reasons.Count);
+        Assert.Equal(Enum.GetValues<AudioCallFailure>().Length, ir.Problem.Reasons.Count);
         Assert.Equal(RealtimeMediaSdkIrWriter.Write(ir), RealtimeMediaSdkIrWriter.Write(await OpenApiContractReader.ReadAsync(Contract, "test")));
     }
 
@@ -72,7 +73,7 @@ public sealed class SdkTests
                 break;
             case "drop-pc-id": schemas["WebRtcOfferResponse"]!["properties"]!.AsObject().Remove("pc_id"); break;
             case "reason-optional":
-                JsonArray required = schemas["WebRtcAudioCallProblem"]!["required"]!.AsArray();
+                JsonArray required = schemas["AudioCallProblem"]!["required"]!.AsArray();
                 required.Remove(required.Single(value => (string?)value == "reason"));
                 break;
             case "openapi-3.0": document["openapi"] = "3.0.3"; break;
@@ -98,15 +99,15 @@ public sealed class SdkTests
 
             JsonNode body = JsonNode.Parse((string)fixture["body"]!)!;
 
-            WebRtcAudioCallFailure reason = JsonSerializer.Deserialize(JsonSerializer.Serialize(expected), WebRtcAudioCallProblemJsonContext.Default.WebRtcAudioCallFailure);
-            WebRtcAudioCallProblem problem = WebRtcAudioCallProblem.From(new WebRtcAudioCallException(reason, "Refused."));
-            JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(problem, WebRtcAudioCallProblemJsonContext.Default.WebRtcAudioCallProblem))!;
+            AudioCallFailure reason = JsonSerializer.Deserialize(JsonSerializer.Serialize(expected), AudioCallProblemJsonContext.Default.AudioCallFailure);
+            AudioCallProblem problem = AudioCallProblem.From(new AudioCallException(reason, "Refused."));
+            JsonNode served = JsonNode.Parse(JsonSerializer.Serialize(problem, AudioCallProblemJsonContext.Default.AudioCallProblem))!;
             Assert.True(JsonNode.DeepEquals(body, served), $"{fixture["name"]}: the server sends {served.ToJsonString()}");
             Assert.Equal((int)fixture["status"]!, problem.Status);
             checkedCount++;
         }
 
-        Assert.Equal(Enum.GetValues<WebRtcAudioCallFailure>().Length, checkedCount);
+        Assert.Equal(Enum.GetValues<AudioCallFailure>().Length, checkedCount);
     }
 
     /// <summary>The request bodies the clients send are what the server reads, and its answers are what clients expect.</summary>

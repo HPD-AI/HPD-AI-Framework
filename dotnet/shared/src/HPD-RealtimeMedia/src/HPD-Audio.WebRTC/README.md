@@ -1,6 +1,7 @@
 # HPD-Audio.WebRTC
 
-Audio/WebRTC integration pumps for HPD realtime media infrastructure.
+WebRTC audio calls for HPD realtime media: `WebRtcAudioCall`, `DtlsSrtpKeying`, and
+`WebRtcAudioCallEndpoint`, the HTTP signaling front end that admits calls into an `AudioCallHost`.
 
 ## Install
 
@@ -10,4 +11,4 @@ dotnet add package HPD-Audio.WebRTC
 
 ## Use When
 
-Use this package when you need realtime media or audio building blocks for HPD applications.
+Use this package to answer or place WebRTC audio calls with your own signaling.

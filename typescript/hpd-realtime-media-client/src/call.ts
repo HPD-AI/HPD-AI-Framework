@@ -5,7 +5,7 @@ import type { WebRtcCandidate } from './generated/models.js';
 import { RealtimeMediaError } from './http.js';
 import type { SignalingOptions } from './http.js';
 
-/** The call's state; the same names as the server's `WebRtcAudioCallState`. */
+/** The call's state; the same names as the server's `AudioCallState`. */
 export type RealtimeAudioCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
 
 /** When and how often to restart ICE after the connection drops. */
