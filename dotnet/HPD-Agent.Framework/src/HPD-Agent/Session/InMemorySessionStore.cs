@@ -83,14 +83,12 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
         _ => throw new ArgumentException("Event is not a supported delta or message boundary.", nameof(evt))
     };
 
-    public async Task<Session?> LoadSessionAsync(
+    public Task<Session?> LoadSessionAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var session = _sessions.GetValueOrDefault(sessionId);
-        return session is not null && await ThreadForkVisibility.IsSessionVisibleAsync(this, session, cancellationToken)
-            .ConfigureAwait(false) ? session : null;
+        return Task.FromResult(_sessions.GetValueOrDefault(sessionId));
     }
 
     public Task SaveSessionAsync(
@@ -113,29 +111,10 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
         return ValueTask.FromResult(_sessions.TryAdd(session.Id, session));
     }
 
-    /// <inheritdoc />
-    public ValueTask<SessionPreparationResult> TryPrepareSessionAsync(
-        Session session,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (_sessions.TryAdd(session.Id, session))
-            return ValueTask.FromResult(SessionPreparationResult.Created);
-        var current = _sessions[session.Id];
-        return ValueTask.FromResult(current.Preparation == session.Preparation
-            ? SessionPreparationResult.ExistingOwned
-            : SessionPreparationResult.Conflict);
-    }
-
-    public async Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default)
+    public Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var visible = new List<string>();
-        foreach (var session in _sessions.Values)
-            if (await ThreadForkVisibility.IsSessionVisibleAsync(this, session, cancellationToken).ConfigureAwait(false))
-                visible.Add(session.Id);
-        return visible;
+        return Task.FromResult(_sessions.Keys.ToList());
     }
 
     public async Task DeleteSessionAsync(

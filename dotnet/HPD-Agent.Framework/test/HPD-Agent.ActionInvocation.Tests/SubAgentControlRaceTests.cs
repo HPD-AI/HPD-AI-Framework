@@ -192,9 +192,6 @@ public sealed class SubAgentControlRaceTests
         public ValueTask<bool> TryCreateSessionAsync(
             Session session, CancellationToken cancellationToken = default) =>
             inner.TryCreateSessionAsync(session, cancellationToken);
-        public ValueTask<SessionPreparationResult> TryPrepareSessionAsync(
-            Session session, CancellationToken cancellationToken = default) =>
-            inner.TryPrepareSessionAsync(session, cancellationToken);
         public Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default) =>
             inner.ListSessionIdsAsync(cancellationToken);
         public Task DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default) =>

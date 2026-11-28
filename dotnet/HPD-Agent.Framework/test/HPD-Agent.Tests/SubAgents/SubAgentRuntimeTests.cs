@@ -375,40 +375,6 @@ public class SubAgentRuntimeTests
         childThread.Metadata.Should().NotContainKey("kind");
     }
 
-    [Fact]
-    public async Task IsolatedChildReservation_CanBeOpenedByFileSessionStore()
-    {
-        var directory = Directory.CreateTempSubdirectory("hpd-isolated-subagent-");
-        try
-        {
-            var store = new FileSessionStore(directory.FullName, TestEventApplication.Codec);
-            var parent = await store.CreateSessionAsync("parent-session");
-            var parentThread = await store.CreateThreadAsync(parent.Id, "main");
-            var key = new SubAgentCreationKey(
-                new ThreadKey(parent.Id, parentThread.Id), "call", CapabilityId.Create("test:explore"));
-            var request = new SubAgentCreationRequest
-            {
-                RoleName = "explore",
-                ChildAgentId = "coding/explorer",
-                Context = SubAgentCreationContext.Isolated,
-                InputFingerprint = "test-input"
-            };
-            var reservation = await new JournalSubAgentCreationStore(store)
-                .TryReserveSubAgentCreationAsync(key, request);
-            var route = reservation.Record.ChildThread;
-            route.SessionId.Should().NotBe(parent.Id);
-            await store.CreateSessionAsync(route.SessionId);
-            await store.CreateThreadAsync(route.SessionId, route.ThreadId);
-
-            var reopened = new FileSessionStore(directory.FullName, TestEventApplication.Codec);
-            (await reopened.GetThreadAsync(route)).Should().NotBeNull();
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
-    }
-
     private static async Task<Agent> BuildAgentAsync(
         InMemorySessionStore store,
         params IAgentMiddleware[] middlewares)

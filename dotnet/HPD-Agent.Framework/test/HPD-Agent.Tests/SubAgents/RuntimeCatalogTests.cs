@@ -325,5 +325,5 @@ public sealed class CatalogTestHarness
         "support_escalation",
         "Escalates support questions to a specialist.",
         new AgentConfig { Name = "Support Escalation", SystemInstructions = "You are a support escalation specialist." },
-        SubAgentContextPolicy.Isolated);
+        SubAgentContextPolicy.Fresh);
 }

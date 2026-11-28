@@ -460,7 +460,7 @@ public class AgentBuilderWithToolTests
         var invocation = Assert.Single(parentEvents.OfType<SubAgentInvocationStartedEvent>());
         Assert.Equal("test/support-escalation", invocation.ChildAgentId);
         Assert.Equal("support_escalation", invocation.RoleName);
-        Assert.Equal(SubAgentContextPolicy.Isolated, invocation.ContextPolicy);
+        Assert.Equal(SubAgentContextPolicy.Fresh, invocation.ContextPolicy);
         Assert.Equal(AgentInvocationMode.Synchronous, invocation.Mode);
         var childEvents = await store.CollectThreadEventsAsync(invocation.ChildSessionId, invocation.ChildThreadId);
         Assert.Single(childEvents!.OfType<ThreadExecutionStartedEvent>());
@@ -657,7 +657,7 @@ public class ReflectionAdvancedToolHarness
                 Provider = new ProviderReference { Key = "test" }, ModelName = "test-model"
             }}
         },
-        SubAgentContextPolicy.Isolated);
+        SubAgentContextPolicy.Fresh);
 
     [MultiAgent("Runs a support workflow.", Name = "support_workflow", StreamEvents = false)]
     public static AgentWorkflowInstance SupportWorkflow()

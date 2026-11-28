@@ -208,7 +208,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 yield return Call("invoke-explore", "SubAgents", new
                 {
                     invocation = new { mode = invocationMode },
-                    arguments = new { request = new { action = "explore", input = "Reply with 17 + 6.", context = "isolated" } }
+                    arguments = new { request = new { action = "explore", input = "Reply with 17 + 6.", context = "fresh" } }
                 });
                 yield break;
             }

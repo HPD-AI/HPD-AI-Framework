@@ -35,20 +35,6 @@ public sealed class HpdBaseSessionStoreTests
                 .Which.GetString().Should().Be("alpha");
             loaded.MiddlewareState["mode"].Should().Be("test");
 
-            var prepared = new Session("prepared")
-            {
-                Preparation = new SessionPreparationDescriptor(
-                    "operation",
-                    new ThreadKey("source-session", "source-thread"),
-                    "request-fingerprint"),
-            };
-            (await store.TryPrepareSessionAsync(prepared))
-                .Should().Be(SessionPreparationResult.Created);
-            (await store.TryPrepareSessionAsync(prepared))
-                .Should().Be(SessionPreparationResult.ExistingOwned);
-            (await store.TryPrepareSessionAsync(new Session("prepared")))
-                .Should().Be(SessionPreparationResult.Conflict);
-
             await store.DeleteSessionAsync("session-a");
             (await store.LoadSessionAsync("session-a")).Should().BeNull();
         }

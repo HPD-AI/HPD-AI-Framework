@@ -9,7 +9,7 @@ namespace HPD.Agent.ActionInvocation.Tests;
 public sealed class SubAgentCreationCrashRecoveryTests
 {
     [Fact]
-    public async Task IsolatedCreationMaterializesAndReplaysTheReservedExactRoute()
+    public async Task FreshCreationMaterializesAndReplaysTheReservedExactRoute()
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var parent = new ThreadKey("session", "parent");
@@ -17,7 +17,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var resolver = new FixedResolver(store);
         var context = await CreateContextAsync(store, parent, resolver);
         var capability = CapabilityId.Create("test:worker");
-        var definition = CreateDefinition(SubAgentContextPolicy.Isolated);
+        var definition = CreateDefinition(SubAgentContextPolicy.Fresh);
         var request = new SubAgentRuntime.SubAgentInvocationRequest
         {
             Definition = definition,
@@ -35,13 +35,13 @@ public sealed class SubAgentCreationCrashRecoveryTests
         var creation = Assert.IsType<SubAgentCreationRecord>(
             await new JournalSubAgentCreationStore(store).GetSubAgentCreationAsync(key));
         Assert.Equal(SubAgentCreationPhase.Registered, creation.Phase);
-        Assert.NotNull(await store.LoadSessionAsync(creation.ChildThread.SessionId));
+        Assert.Equal(parent.SessionId, creation.ChildThread.SessionId);
         var child = Assert.IsType<ThreadDescriptor>(await store.GetThreadAsync(creation.ChildThread));
         Assert.Equal(creation.ChildThread, child.Key);
         Assert.Equal(parent.SessionId, child.RuntimeChild!.ParentSessionId);
         Assert.Equal(parent.ThreadId, child.RuntimeChild.ParentThreadId);
         Assert.Equal(creation.InvocationId, child.RuntimeChild.InvocationId);
-        Assert.Equal("Isolated", child.RuntimeChild.ContextPolicy);
+        Assert.Equal("Fresh", child.RuntimeChild.ContextPolicy);
         Assert.Single((await new SubAgentChildRegistry(store).ProjectAsync(parent)).Children);
     }
 

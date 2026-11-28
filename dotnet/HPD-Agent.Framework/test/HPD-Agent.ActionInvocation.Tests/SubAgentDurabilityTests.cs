@@ -31,25 +31,6 @@ public sealed class SubAgentDurabilityTests
     }
 
     [Fact]
-    public async Task PreparedSessionCreationIsConditionalAndIdempotent()
-    {
-        var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
-        var source = new ThreadKey("source-session", "source-thread");
-        var preparation = new SessionPreparationDescriptor("operation", source, "fingerprint");
-        var session = new Session("isolated") { Preparation = preparation };
-
-        Assert.Equal(SessionPreparationResult.Created, await store.TryPrepareSessionAsync(session));
-        Assert.Equal(SessionPreparationResult.ExistingOwned,
-            await store.TryPrepareSessionAsync(new Session("isolated") { Preparation = preparation }));
-        Assert.Equal(SessionPreparationResult.Conflict,
-            await store.TryPrepareSessionAsync(new Session("isolated")
-            {
-                Preparation = preparation with { OperationId = "other" }
-            }));
-        Assert.Null(await store.LoadSessionAsync("isolated"));
-    }
-
-    [Fact]
     public async Task ForkOperationRoundTripsItsAuthoritativeFingerprint()
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);

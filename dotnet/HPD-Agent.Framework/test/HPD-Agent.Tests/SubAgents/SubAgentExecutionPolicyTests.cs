@@ -55,7 +55,6 @@ public class SubAgentContextPolicyTests
     [Theory]
     [InlineData(SubAgentContextPolicy.Handoff)]
     [InlineData(SubAgentContextPolicy.Fresh)]
-    [InlineData(SubAgentContextPolicy.Isolated)]
     [InlineData(SubAgentContextPolicy.ModelChoice)]
     public void FromConfig_AcceptsEveryContextPolicy(SubAgentContextPolicy policy)
     {
@@ -92,6 +91,6 @@ public class SubAgentContextPolicyTests
 
         fixedSchema.GetProperty("properties").TryGetProperty("context", out _).Should().BeFalse();
         choiceSchema.GetProperty("properties").GetProperty("context")
-            .GetProperty("enum").GetArrayLength().Should().Be(3);
+            .GetProperty("enum").GetArrayLength().Should().Be(2);
     }
 }

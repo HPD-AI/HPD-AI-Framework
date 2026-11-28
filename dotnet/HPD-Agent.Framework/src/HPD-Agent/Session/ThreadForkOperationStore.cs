@@ -15,28 +15,6 @@ public sealed record ThreadPreparationDescriptor(
     string? TargetSeedFingerprint = null,
     ThreadJournalCursor? SourceBoundary = null);
 
-/// <summary>Typed immutable preparation authority embedded in a staged isolated session.</summary>
-/// <param name="OperationId">The owning fork operation identifier.</param>
-/// <param name="Source">The root source journal containing the operation authority.</param>
-/// <param name="RequestFingerprint">The immutable canonical request fingerprint.</param>
-/// <param name="TargetSeedFingerprint">The canonical staged-target fingerprint, when planned.</param>
-public sealed record SessionPreparationDescriptor(
-    string OperationId,
-    ThreadKey Source,
-    string RequestFingerprint,
-    string? TargetSeedFingerprint = null);
-
-/// <summary>Result of conditionally creating a staged isolated session.</summary>
-public enum SessionPreparationResult
-{
-    /// <summary>The prepared session was created.</summary>
-    Created,
-    /// <summary>The exact same operation already prepared the session.</summary>
-    ExistingOwned,
-    /// <summary>The route is owned by another session or preparation request.</summary>
-    Conflict
-}
-
 /// <summary>Durable multi-journal topology operation used to stage a thread fork.</summary>
 public sealed record ThreadForkOperationRecord
 {
@@ -193,38 +171,6 @@ public sealed record ThreadForkOperationChangedEvent(ThreadForkOperationRecord O
 
 internal static class ThreadForkVisibility
 {
-    internal static async ValueTask<bool> IsSessionVisibleAsync(
-        ISessionStore store,
-        Session session,
-        CancellationToken cancellationToken)
-    {
-        if (session.Preparation is { } preparation)
-        {
-            ThreadForkOperationRecord? preparedOperation;
-            try
-            {
-                preparedOperation = await new JournalThreadForkOperationStore(store, preparation.Source)
-                    .GetThreadForkOperationAsync(preparation.OperationId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (InvalidOperationException exception) when (exception.Message == "thread_fork_source_missing")
-            {
-                return false;
-            }
-            return (preparedOperation?.Status is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.ReconciliationRequired) &&
-                   string.Equals(preparedOperation.RequestFingerprint, preparation.RequestFingerprint, StringComparison.Ordinal);
-        }
-        if (!session.Metadata.TryGetValue("forkOperationId", out var rawOperationId) ||
-            Convert.ToString(rawOperationId) is not { Length: > 0 } operationId)
-            return true;
-        if (!session.Metadata.TryGetValue("forkSourceSessionId", out var rawSession) ||
-            !session.Metadata.TryGetValue("forkSourceThreadId", out var rawThread))
-            return false;
-        var source = new ThreadKey(Convert.ToString(rawSession)!, Convert.ToString(rawThread)!);
-        var operation = await new JournalThreadForkOperationStore(store, source)
-            .GetThreadForkOperationAsync(operationId, cancellationToken).ConfigureAwait(false);
-        return operation?.Status is ThreadForkOperationStatus.Committed or ThreadForkOperationStatus.ReconciliationRequired;
-    }
-
     internal static async ValueTask<bool> IsVisibleAsync(
         ISessionStore store,
         ThreadDescriptor descriptor,

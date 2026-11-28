@@ -638,7 +638,6 @@ internal static class SubAgentRuntime
     {
         SubAgentContextPolicy.Handoff => SubAgentCreationContext.Handoff,
         SubAgentContextPolicy.Fresh => SubAgentCreationContext.Fresh,
-        SubAgentContextPolicy.Isolated => SubAgentCreationContext.Isolated,
         _ => throw new InvalidOperationException("subagent_creation_context_invalid")
     };
 
@@ -1038,7 +1037,6 @@ internal static class SubAgentRuntime
             {
                 SubAgentCreationContext.Handoff => SubAgentContextPolicy.Handoff,
                 SubAgentCreationContext.Fresh => SubAgentContextPolicy.Fresh,
-                SubAgentCreationContext.Isolated => SubAgentContextPolicy.Isolated,
                 _ => throw new InvalidOperationException("subagent_context_invalid")
             }, mode);
 
@@ -1389,9 +1387,6 @@ internal static class SubAgentRuntime
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(subAgent);
-        await EnsureSessionAsync(
-            agent, subAgent, functionContext, storageName, route.SessionId, invocationId,
-            contextPolicy, cancellationToken).ConfigureAwait(false);
         await EnsureThreadAsync(
             agent, subAgent, functionContext, storageName, route, invocationId,
             contextPolicy, cancellationToken, sourceCursor, handoffCompaction).ConfigureAwait(false);
@@ -1411,10 +1406,8 @@ internal static class SubAgentRuntime
         SubAgentContextPolicy contextPolicy)
     {
         var runId = Guid.NewGuid().ToString("N");
-        var sessionId = contextPolicy == SubAgentContextPolicy.Isolated
-            ? $"subagent-{runId}"
-            : functionContext?.SessionId
-                ?? throw new InvalidOperationException("Parent-session subagents require a parent SessionId.");
+        var sessionId = functionContext?.SessionId
+            ?? throw new InvalidOperationException("Subagents require a parent SessionId.");
         var threadId = BuildThreadId(subAgent, storageName, runId);
         return new SubAgentInvocationRoute(sessionId, threadId, runId);
     }
@@ -1571,36 +1564,6 @@ internal static class SubAgentRuntime
         };
     }
 
-    private static async Task EnsureSessionAsync(
-        Agent agent,
-        SubAgent subAgent,
-        FunctionExecutionContext? functionContext,
-        string storageName,
-        string sessionId,
-        string invocationId,
-        SubAgentContextPolicy contextPolicy,
-        CancellationToken cancellationToken)
-    {
-        if (contextPolicy != SubAgentContextPolicy.Isolated)
-        {
-            var parentSessionId = functionContext?.SessionId
-                ?? throw new InvalidOperationException("Parent-session subagents require a parent SessionId.");
-            if (!string.Equals(sessionId, parentSessionId, StringComparison.Ordinal))
-                throw new InvalidOperationException("subagent_reserved_route_invalid");
-            return;
-        }
-
-        var store = agent.Runtime.SessionStore
-            ?? throw new InvalidOperationException("No session store configured.");
-        if (await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
-        {
-            await agent.CreateSessionAsync(
-                sessionId,
-                BuildMetadata(subAgent, functionContext, storageName, invocationId, contextPolicy),
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
-
     private static async Task EnsureThreadAsync(
         Agent agent,
         SubAgent subAgent,
@@ -1626,7 +1589,6 @@ internal static class SubAgentRuntime
         switch (contextPolicy)
         {
             case SubAgentContextPolicy.Fresh:
-            case SubAgentContextPolicy.Isolated:
             {
                 await CreateEmptyThreadAsync(
                     agent, route.SessionId, route.ThreadId, metadata, cancellationToken).ConfigureAwait(false);

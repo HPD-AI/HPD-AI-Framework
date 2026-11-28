@@ -200,11 +200,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         if (record is null)
             return null;
 
-        Session session = DeserializeSession(record.Value.Payload, sessionId);
-        return await ThreadForkVisibility.IsSessionVisibleAsync(
-                this, session, cancellationToken).ConfigureAwait(false)
-            ? session
-            : null;
+        return DeserializeSession(record.Value.Payload, sessionId);
     }
 
     /// <inheritdoc />
@@ -251,22 +247,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     }
 
     /// <inheritdoc />
-    public async ValueTask<SessionPreparationResult> TryPrepareSessionAsync(
-        Session session,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        if (await TryCreateSessionAsync(session, cancellationToken).ConfigureAwait(false))
-            return SessionPreparationResult.Created;
-
-        Session? current = await LoadStoredSessionAsync(
-            session.Id, cancellationToken).ConfigureAwait(false);
-        return current?.Preparation == session.Preparation
-            ? SessionPreparationResult.ExistingOwned
-            : SessionPreparationResult.Conflict;
-    }
-
-    /// <inheritdoc />
     public async Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default)
     {
         var ids = new List<string>();
@@ -277,12 +257,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                                .Take(PageSize),
                            cancellationToken).ConfigureAwait(false))
         {
-            Session session = DeserializeSession(record.Payload, record.SessionId);
-            if (await ThreadForkVisibility.IsSessionVisibleAsync(
-                    this, session, cancellationToken).ConfigureAwait(false))
-            {
-                ids.Add(record.SessionId);
-            }
+            ids.Add(record.SessionId);
         }
         return ids;
     }

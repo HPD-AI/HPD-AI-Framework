@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:80fbbcd2c8c96208af452929e62f5f0599aa9b9998391f31c35dc21dc1feec39",
-  "eventDigest": "c88929fc289196988b52e018a4836079a12479f0601ec20cbe44a52ecb5e8192",
+  "sourceOpenApiSha256": "sha256:93b8d926ff6363584277a251b0610bb7c2b35f4ac07cc457eb50faf69fad27c5",
+  "eventDigest": "214700d32a79a92d62b9e47b6924ee9656c37b4d0c0bbb164a22c51c90226ecc",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -35991,7 +35991,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5494c7009199a1fe0384e794f91997742de1e2f413266f0ea175f38b3b52277f",
+          "x-hpd-event-contract-digest": "f08cd238cfe262a2dd2e66063f1b69e869f231dda463781b457883c27281d6e3",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",

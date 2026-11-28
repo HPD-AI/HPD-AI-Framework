@@ -107,10 +107,6 @@ public sealed class SubAgent
     public SubAgentAvailability Availability { get; init; } = SubAgentAvailability.RootOnly;
 
     /// <summary>
-    /// Optional compaction applied when parent context is handed off.
-    /// </summary>
-
-    /// <summary>
     /// Defines whether this subagent runs synchronously, in the background, or lets the model choose per call.
     /// </summary>
     public AgentInvocationModePolicy InvocationModePolicy { get; init; } =
@@ -363,12 +359,7 @@ public enum SubAgentContextPolicy
     Fresh,
 
     /// <summary>
-    /// Creates an empty child thread in a new isolated session.
-    /// </summary>
-    Isolated,
-
-    /// <summary>
-    /// Lets the model choose <see cref="Handoff"/> or <see cref="Fresh"/> for each call.
+    /// Lets the model choose <see cref="Handoff"/> or <see cref="Fresh"/> for each call; it starts fresh when the model does not choose.
     /// </summary>
     ModelChoice
 }
@@ -382,10 +373,7 @@ public enum SubAgentContext
     Handoff,
 
     /// <summary>Starts with only the delegated input.</summary>
-    Fresh,
-
-    /// <summary>Starts in a new isolated session.</summary>
-    Isolated
+    Fresh
 }
 
 /// <summary>
@@ -407,8 +395,7 @@ internal static class SubAgentContexts
         {
             "handoff" => SubAgentContext.Handoff,
             "fresh" => SubAgentContext.Fresh,
-            "isolated" => SubAgentContext.Isolated,
-            _ => throw new InvalidOperationException("context must be 'handoff', 'fresh', or 'isolated'.")
+            _ => throw new InvalidOperationException("context must be either 'handoff' or 'fresh'.")
         };
     }
 
@@ -430,7 +417,7 @@ internal static class SubAgentContexts
         properties["context"] = new JsonObject
         {
             ["type"] = "string",
-            ["enum"] = new JsonArray("handoff", "fresh", "isolated"),
+            ["enum"] = new JsonArray("handoff", "fresh"),
             ["description"] = "Whether the child should receive the current conversation as text or start fresh. Use fresh unless prior conversation is required."
         };
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
@@ -456,13 +443,9 @@ internal static class SubAgentContexts
             SubAgentContextPolicy.Fresh when requestedContext is not null and not SubAgentContext.Fresh =>
                 throw new InvalidOperationException("This subagent always starts with fresh context."),
             SubAgentContextPolicy.Fresh => SubAgentContextPolicy.Fresh,
-            SubAgentContextPolicy.Isolated when requestedContext is not null =>
-                throw new InvalidOperationException("This subagent always uses isolated context."),
-            SubAgentContextPolicy.Isolated => SubAgentContextPolicy.Isolated,
             SubAgentContextPolicy.ModelChoice => requestedContext switch
             {
                 SubAgentContext.Handoff => SubAgentContextPolicy.Handoff,
-                SubAgentContext.Isolated => SubAgentContextPolicy.Isolated,
                 _ => SubAgentContextPolicy.Fresh
             },
             _ => throw new ArgumentOutOfRangeException(nameof(policy))

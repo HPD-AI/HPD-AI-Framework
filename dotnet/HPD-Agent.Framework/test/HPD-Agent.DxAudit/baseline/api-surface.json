@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1609,
-  "MethodCount": 6234,
-  "ConstructorCount": 1050,
-  "PropertyCount": 5553,
-  "FieldCount": 1173,
+  "TypeCount": 1607,
+  "MethodCount": 6225,
+  "ConstructorCount": 1049,
+  "PropertyCount": 5548,
+  "FieldCount": 1166,
   "EventCount": 1,
-  "Fingerprint": "ebf726b47811d69aaba25cb7cddcda4615f3ef092a58f579a84f26db87df8c98",
+  "Fingerprint": "653c0f2777515da703d4accefd46f90b039403c1c9a744cc66ba6fd00c9d3245",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -14871,7 +14871,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RecoverThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask StageThreadDeltaAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent delta,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.SessionPreparationResult\u003E TryPrepareSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E FinalizeThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent messageEnd,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -17637,7 +17636,6 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CHPD.Agent.Session\u003E LoadSessionAsync(System.String[]System.String sessionId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Collections.Generic.List\u003CSystem.String\u003E\u003E ListSessionIdsAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.SessionPreparationResult\u003E TryPrepareSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventHead\u003E GetThreadEventHeadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -17952,7 +17950,6 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Int32\u003E DeleteInactiveSessionsAsync(System.String[]System.TimeSpan inactivityThreshold,System.String[]System.Boolean dryRun = false,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RecoverThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask StageThreadDeltaAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent delta,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.SessionPreparationResult\u003E TryPrepareSessionAsync(System.String[]HPD.Agent.Session session,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadDescriptor\u003E GetThreadAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E AppendThreadEventsAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentEvent\u003E events,System.String[]HPD.Agent.ThreadAppendCondition condition = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.ThreadEventAppendResult\u003E FinalizeThreadDeltasAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]HPD.Agent.AgentEvent messageEnd,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -32640,7 +32637,6 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.ISessionStore? Store { get; set; }",
-        "System.String[]HPD.Agent.SessionPreparationDescriptor? Preparation { get; init; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E Metadata { get; init; }",
         "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.String\u003E MiddlewareState { get; init; }",
         "System.String[]System.DateTime CreatedAt { get; init; }",
@@ -32667,54 +32663,6 @@
         "System.String[]System.String? ThreadId { get; }"
       ],
       "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SessionPreparationDescriptor",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.SessionPreparationDescriptor\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String OperationId,System.String[]HPD.Agent.ThreadKey Source,System.String[]System.String RequestFingerprint,System.String[]System.String? TargetSeedFingerprint = null)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.SessionPreparationDescriptor \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.SessionPreparationDescriptor? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String OperationId,System.String[]out HPD.Agent.ThreadKey Source,System.String[]out System.String RequestFingerprint,System.String[]out System.String? TargetSeedFingerprint)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.ThreadKey Source { get; init; }",
-        "System.String[]System.String OperationId { get; init; }",
-        "System.String[]System.String RequestFingerprint { get; init; }",
-        "System.String[]System.String? TargetSeedFingerprint { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.SessionPreparationResult",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.SessionPreparationResult Conflict = 2",
-        "System.String[]const HPD.Agent.SessionPreparationResult Created = 0",
-        "System.String[]const HPD.Agent.SessionPreparationResult ExistingOwned = 1"
-      ],
       "Events": []
     },
     {
@@ -34210,8 +34158,7 @@
       "Fields": [
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.SubAgentContext Fresh = 1",
-        "System.String[]const HPD.Agent.SubAgentContext Handoff = 0",
-        "System.String[]const HPD.Agent.SubAgentContext Isolated = 2"
+        "System.String[]const HPD.Agent.SubAgentContext Handoff = 0"
       ],
       "Events": []
     },
@@ -34232,8 +34179,7 @@
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.SubAgentContextPolicy Fresh = 1",
         "System.String[]const HPD.Agent.SubAgentContextPolicy Handoff = 0",
-        "System.String[]const HPD.Agent.SubAgentContextPolicy Isolated = 2",
-        "System.String[]const HPD.Agent.SubAgentContextPolicy ModelChoice = 3"
+        "System.String[]const HPD.Agent.SubAgentContextPolicy ModelChoice = 2"
       ],
       "Events": []
     },
@@ -34319,8 +34265,7 @@
       "Fields": [
         "System.String[]System.Int32 value__",
         "System.String[]const HPD.Agent.SubAgentCreationContext Fresh = 1",
-        "System.String[]const HPD.Agent.SubAgentCreationContext Handoff = 0",
-        "System.String[]const HPD.Agent.SubAgentCreationContext Isolated = 2"
+        "System.String[]const HPD.Agent.SubAgentCreationContext Handoff = 0"
       ],
       "Events": []
     },

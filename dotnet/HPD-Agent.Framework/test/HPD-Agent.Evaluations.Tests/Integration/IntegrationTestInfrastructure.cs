@@ -169,8 +169,6 @@ internal sealed class FakeSessionStore : ISessionStore
     public Task SaveSessionAsync(Session session, CancellationToken ct = default) => _inner.SaveSessionAsync(session, ct);
     public ValueTask<bool> TryCreateSessionAsync(Session session, CancellationToken ct = default) =>
         _inner.TryCreateSessionAsync(session, ct);
-    public ValueTask<SessionPreparationResult> TryPrepareSessionAsync(Session session, CancellationToken ct = default) =>
-        _inner.TryPrepareSessionAsync(session, ct);
     public Task<List<string>> ListSessionIdsAsync(CancellationToken ct = default) => _inner.ListSessionIdsAsync(ct);
     public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default) => _inner.DeleteSessionAsync(sessionId, ct);
     public ValueTask<ThreadEventAppendResult> AppendThreadEventsAsync(ThreadKey thread, IReadOnlyList<AgentEvent> events, ThreadAppendCondition condition = default, CancellationToken ct = default) =>

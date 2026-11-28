@@ -146,10 +146,6 @@ public sealed class AgentEventPublisherLifecycleTests
             inner.SaveSessionAsync(session, cancellationToken);
         public ValueTask<bool> TryCreateSessionAsync(HPD.Agent.Session session, CancellationToken cancellationToken = default) =>
             inner.TryCreateSessionAsync(session, cancellationToken);
-        public ValueTask<SessionPreparationResult> TryPrepareSessionAsync(
-            HPD.Agent.Session session,
-            CancellationToken cancellationToken = default) =>
-            inner.TryPrepareSessionAsync(session, cancellationToken);
         public Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default) =>
             inner.ListSessionIdsAsync(cancellationToken);
         public Task DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default) =>

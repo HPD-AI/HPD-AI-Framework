@@ -26,9 +26,7 @@ public enum SubAgentCreationContext
     /// <summary>The child starts from a durable textual handoff of parent context.</summary>
     Handoff,
     /// <summary>The child is empty and shares its parent's session.</summary>
-    Fresh,
-    /// <summary>The child is empty in a dedicated session.</summary>
-    Isolated
+    Fresh
 }
 
 /// <summary>One canonical entry in a parent thread's durable child registry.</summary>

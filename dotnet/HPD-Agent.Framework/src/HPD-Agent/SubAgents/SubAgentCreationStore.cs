@@ -151,9 +151,7 @@ internal sealed class JournalSubAgentCreationStore(ISessionStore store) : ISubAg
                 .Max() + 1;
             var localId = new SubAgentLocalId($"{rolePrefix}{ordinal}");
             var invocationId = Guid.NewGuid().ToString("N");
-            var sessionId = request.Context == SubAgentCreationContext.Isolated
-                ? $"subagent-{invocationId}"
-                : key.Parent.SessionId;
+            var sessionId = key.Parent.SessionId;
             var record = new SubAgentCreationRecord
             {
                 Key = key,
