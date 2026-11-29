@@ -35,6 +35,6 @@ internal static class TestHosting
         => (await host.Runtime.CreateSessionAsync(sessionId).ConfigureAwait(false), "main");
 
     /// <summary>Saves a stored definition under a new id.</summary>
-    public static Task<AgentDefinitionInfo> CreateDefinitionAsync(this HPDAgentHost host, AgentConfig config)
+    public static Task<AgentDefinition> CreateDefinitionAsync(this HPDAgentHost host, AgentConfig config)
         => host.Runtime.Agents.CreateAsync(Guid.NewGuid().ToString("N"), config);
 }

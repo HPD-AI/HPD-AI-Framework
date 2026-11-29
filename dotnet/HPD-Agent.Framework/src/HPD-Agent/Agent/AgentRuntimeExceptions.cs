@@ -50,3 +50,36 @@ public sealed class ThreadExecutionActiveException(ThreadKey thread, string thre
     /// <summary>The execution running on it.</summary>
     public string ThreadExecutionId { get; } = threadExecutionId;
 }
+
+/// <summary>
+/// Raised when a definition with process-local members is created or updated as a stored definition. A stored
+/// definition is data only; its live instances and delegates cannot leave the process.
+/// </summary>
+/// <remarks>
+/// Each entry of <see cref="Validation.ValidationException.Errors"/> starts with <see cref="ErrorCode"/> and names one
+/// part's path. <see cref="AgentDefinitions.Validate"/> reports the same errors.
+/// </remarks>
+public sealed class AgentDefinitionProcessLocalException : Validation.ValidationException
+{
+    /// <summary>The error code of the refusal: <c>agent_definition_process_local</c>.</summary>
+    public const string ErrorCode = "agent_definition_process_local";
+
+    /// <summary>Creates the refusal for the process-local parts a definition carries.</summary>
+    public AgentDefinitionProcessLocalException(IReadOnlyList<ProcessLocalPart> parts)
+        : base((parts ?? throw new ArgumentNullException(nameof(parts))).Select(Error).ToList())
+    {
+        if (parts.Count == 0)
+            throw new ArgumentException("At least one process-local part is required.", nameof(parts));
+        Parts = parts;
+        Paths = parts.Select(static part => part.Path).ToList();
+    }
+
+    /// <summary>The process-local parts the definition carries.</summary>
+    public IReadOnlyList<ProcessLocalPart> Parts { get; }
+
+    /// <summary>The paths of the process-local parts, in definition order.</summary>
+    public IReadOnlyList<string> Paths { get; }
+
+    internal static string Error(ProcessLocalPart part) =>
+        $"{ErrorCode}: '{part.Path}' is process-local and cannot be stored ({part.Description}).";
+}

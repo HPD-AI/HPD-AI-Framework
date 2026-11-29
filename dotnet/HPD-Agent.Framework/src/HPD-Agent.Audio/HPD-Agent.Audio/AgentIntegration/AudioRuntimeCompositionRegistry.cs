@@ -17,11 +17,44 @@ internal interface IAudioRuntimeComposition
 /// The process-local Audio parts of one definition (<see cref="AgentConfig.AudioRuntimeParts"/>): the attachment options
 /// supplied in code and the live transport composition. The runtime copies them by reference with the definition.
 /// </summary>
-internal sealed class AudioRuntimeParts
+internal sealed class AudioRuntimeParts : IDescribesProcessLocalPart
 {
     public AudioRuntimeAttachmentOptions? Options { get; set; }
 
     public IAudioRuntimeComposition? Composition { get; set; }
+
+    // A definition read describes the parts by the types of their live members, never by their state or credentials.
+    string IDescribesProcessLocalPart.Describe(IDictionary<string, string> details)
+    {
+        details.Remove("type");
+        if (Options is { } options)
+        {
+            details["attachmentOptions"] = "set";
+            Add(details, "sessionControlAuthority", options.SessionControlAuthority);
+            Add(details, "providerRoute", options.ProviderRoute);
+            Add(details, "interactionSessionFactory", options.InteractionSessionFactory);
+            Add(details, "threadProjectionSink", options.ThreadProjectionSink);
+            if (options.ProviderRouteResolver is { } routeResolver)
+                details["providerRouteResolver"] = Method(routeResolver);
+            if (options.InteractionSessionFactoryResolver is { } factoryResolver)
+                details["interactionSessionFactoryResolver"] = Method(factoryResolver);
+        }
+        if (Composition is { } composition)
+            details["transport"] = ProcessLocalDescriptions.TypeName(composition.GetType());
+        return Composition is null ? "Audio runtime attachment options" : "Audio runtime attachment options and live transport";
+
+        static void Add(IDictionary<string, string> details, string name, object? value)
+        {
+            if (value is not null)
+                details[name] = ProcessLocalDescriptions.TypeName(value.GetType());
+        }
+
+        static string Method(Delegate value)
+        {
+            var (declaringType, method) = ProcessLocalDescriptions.DelegateTarget(value);
+            return $"{declaringType}.{method}";
+        }
+    }
 
     /// <summary>The definition's Audio runtime parts, created when the definition has none.</summary>
     internal static AudioRuntimeParts For(AgentConfig config)

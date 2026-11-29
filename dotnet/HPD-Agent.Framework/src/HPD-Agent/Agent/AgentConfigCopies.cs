@@ -3,21 +3,18 @@ using HPD.Agent.Providers;
 
 namespace HPD.Agent;
 
-/// <summary>One process-local member that is set on a definition.</summary>
-/// <param name="Path">The member's configuration path, for example <c>clients.Chat.override</c>.</param>
-/// <param name="Kind">What the member holds, for diagnostics.</param>
-internal readonly record struct ProcessLocalMember(string Path, string Kind);
-
 /// <summary>
-/// Copies agent definitions and finds their process-local members.
+/// Copies agent definitions and finds and describes their process-local members.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Definition data is copied through the source-generated JSON contract, so a data member added to the
 /// definition is copied without changes here. Members marked <see cref="ProcessLocalAttribute"/> are not part
 /// of that contract; this walker visits each one explicitly (Native AOT rules out discovering them by
-/// reflection). A test enumerates every <see cref="ProcessLocalAttribute"/> member reachable from
-/// <see cref="AgentConfig"/> and fails when one is missing here.
+/// reflection). The one walk (<see cref="ProcessLocalParts(AgentConfig)"/>) drives serialization refusal and the
+/// definition read's descriptions, and <see cref="PortablePart"/> clears the same members. A test enumerates every
+/// <see cref="ProcessLocalAttribute"/> member reachable from <see cref="AgentConfig"/>, sets it, and fails when the
+/// walk does not describe it or the portable part keeps it.
 /// </para>
 /// <para>
 /// Provider client family configurations are copied with <see cref="ProviderClientConfigSnapshot"/>, which keeps
@@ -152,74 +149,83 @@ internal static class AgentConfigCopies
     /// <summary>Throws when any process-local member of <paramref name="config"/> is set.</summary>
     internal static void ThrowIfProcessLocal(AgentConfig config)
     {
-        foreach (var member in ProcessLocalMembers(config))
-            throw RuntimeOnly(member);
+        foreach (var part in ProcessLocalParts(config))
+            throw RuntimeOnly(part.Path, part.Description);
     }
 
     /// <summary>Throws when any process-local member of a client-family set is set.</summary>
     internal static void ThrowIfProcessLocal(string path, AgentClientsConfig clients)
     {
-        foreach (var member in ProcessLocalMembers(path, clients))
-            throw RuntimeOnly(member);
+        foreach (var part in ProcessLocalParts(path, clients))
+            throw RuntimeOnly(part.Path, part.Description);
     }
 
-    internal static AgentRunConfigurationException RuntimeOnly(ProcessLocalMember member) =>
+    internal static AgentRunConfigurationException RuntimeOnly(string path, string description) =>
         new(RuntimeOnlyCode,
-            member.Path,
-            $"The {member.Kind} at '{member.Path}' is process-local and cannot be serialized.");
+            path,
+            $"'{path}' is process-local and cannot be serialized: {description}.");
 
-    /// <summary>Lists every process-local member that is set on <paramref name="config"/>.</summary>
-    internal static IEnumerable<ProcessLocalMember> ProcessLocalMembers(AgentConfig config)
+    /// <summary>
+    /// Describes every process-local member that is set on <paramref name="config"/>, one part per live instance
+    /// or delegate, in definition order. The same walk refuses serialization and clears the portable part, so every
+    /// member it refuses is also described.
+    /// </summary>
+    /// <remarks>
+    /// No user code runs: clients are read through <c>GetService</c> of their family's metadata type, delegates
+    /// through <see cref="Delegate.Method"/>, functions through their name and description, and everything else
+    /// through its type. No secret value is read.
+    /// </remarks>
+    internal static IEnumerable<ProcessLocalPart> ProcessLocalParts(AgentConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        foreach (var member in ProcessLocalMembers("clients", config.Clients))
-            yield return member;
+        foreach (var part in ProcessLocalParts("clients", config.Clients))
+            yield return part;
         var profiles = config.ProviderProfiles ?? [];
         for (var index = 0; index < profiles.Count; index++)
-            foreach (var member in ProcessLocalMembers($"providerProfiles[{index}].clients", profiles[index].Clients))
-                yield return member;
+            foreach (var part in ProcessLocalParts($"providerProfiles[{index}].clients", profiles[index].Clients))
+                yield return part;
         foreach (var (path, summarizer) in Summarizers(config.Compaction))
-            foreach (var member in FamilyMembers(path, summarizer))
-                yield return member;
-        if (config.Functions is { Count: > 0 })
-            yield return new("functions", "function");
-        if (config.CapabilitySources is { Count: > 0 })
-            yield return new("capabilitySources", "capability source");
-        if (config.McpOptions is not null)
-            yield return new("mcpOptions", "MCP runtime policy");
-        if (config.AudioRuntimeParts is not null)
-            yield return new("audioRuntimeParts", "Audio runtime parts");
+            foreach (var part in FamilyParts(path, ProviderClientFamily.Chat, summarizer))
+                yield return part;
+
+        var functions = config.Functions ?? [];
+        for (var index = 0; index < functions.Count; index++)
+            yield return ProcessLocalDescriptions.Function($"functions[{index}]", functions[index]);
+        var sources = config.CapabilitySources ?? [];
+        for (var index = 0; index < sources.Count; index++)
+            yield return ProcessLocalDescriptions.CapabilitySource($"capabilitySources[{index}]", sources[index]);
+        if (config.McpOptions is { } mcpOptions)
+            yield return ProcessLocalDescriptions.PackageValue(
+                "mcpOptions", ProcessLocalPartKinds.McpOptions, "MCP runtime policy", mcpOptions);
+        if (config.AudioRuntimeParts is { } audio)
+            yield return ProcessLocalDescriptions.PackageValue(
+                "audioRuntimeParts", ProcessLocalPartKinds.Audio, "Audio runtime parts", audio);
+
         var harnesses = config.ToolHarnesses ?? [];
         for (var index = 0; index < harnesses.Count; index++)
-        {
-            var reference = harnesses[index];
-            var path = $"toolHarnesses[{index}]";
-            if (reference.Instance is not null)
-                yield return new($"{path}.instance", "harness instance");
-            if (reference.Context is not null)
-                yield return new($"{path}.context", "harness metadata object");
-            if (reference.Dependencies is { Count: > 0 })
-                yield return new($"{path}.dependencies", "harness dependency");
-            if (reference.MiddlewareOverrides is { Count: > 0 })
-                yield return new($"{path}.middlewareOverrides", "harness middleware override");
-            if (reference.SkillSources is { Count: > 0 })
-                yield return new($"{path}.skillSources", "skill source");
-            if (reference.SkillStores is { Count: > 0 })
-                yield return new($"{path}.skillStores", "skill store");
-        }
+            foreach (var part in HarnessParts($"toolHarnesses[{index}]", harnesses[index]))
+                yield return part;
+
         if (config.Resilience is { } resilience)
         {
-            if (resilience.FunctionRetryStrategy is not null)
-                yield return new("resilience.functionRetryStrategy", "retry strategy");
-            if (resilience.ModelRetryStrategy is not null)
-                yield return new("resilience.modelRetryStrategy", "retry strategy");
-            if (resilience.ErrorDetector is not null)
-                yield return new("resilience.errorDetector", "error detector");
+            if (resilience.FunctionRetryStrategy is { } functionRetry)
+                yield return ProcessLocalDescriptions.DelegatePart(
+                    "resilience.functionRetryStrategy", ProcessLocalPartKinds.RetryStrategy,
+                    "Function retry strategy", functionRetry, ("appliesTo", "function"));
+            if (resilience.ModelRetryStrategy is { } modelRetry)
+                yield return ProcessLocalDescriptions.DelegatePart(
+                    "resilience.modelRetryStrategy", ProcessLocalPartKinds.RetryStrategy,
+                    "Model retry strategy", modelRetry, ("appliesTo", "model"));
+            if (resilience.ErrorDetector is { } errorDetector)
+                yield return ProcessLocalDescriptions.DelegatePart(
+                    "resilience.errorDetector", ProcessLocalPartKinds.ErrorDetector, "Error detector", errorDetector);
         }
-        if (config.Privacy?.ExternalPIIDetector is not null)
-            yield return new("privacy.externalPIIDetector", "PII detector");
-        if (config.ImageHandling?.Strategy is not null)
-            yield return new("imageHandling.strategy", "image strategy");
+        if (config.Privacy?.ExternalPIIDetector is { } piiDetector)
+            yield return ProcessLocalDescriptions.DelegatePart(
+                "privacy.externalPIIDetector", ProcessLocalPartKinds.PiiDetector, "External PII detector", piiDetector);
+        if (config.ImageHandling?.Strategy is { } imageStrategy)
+            yield return ProcessLocalDescriptions.Instance(
+                "imageHandling.strategy", ProcessLocalPartKinds.ImageStrategy, "Image handling strategy", imageStrategy);
     }
 
     /// <summary>Lists every literal credential a definition's client families carry.</summary>
@@ -238,8 +244,8 @@ internal static class AgentConfigCopies
                 yield return literal;
     }
 
-    /// <summary>Lists every process-local member that is set on a client-family set.</summary>
-    internal static IEnumerable<ProcessLocalMember> ProcessLocalMembers(string path, AgentClientsConfig? clients)
+    /// <summary>Describes every process-local member that is set on a client-family set.</summary>
+    internal static IEnumerable<ProcessLocalPart> ProcessLocalParts(string path, AgentClientsConfig? clients)
     {
         if (clients is null)
             yield break;
@@ -247,45 +253,78 @@ internal static class AgentConfigCopies
         {
             if (clients.GetFamilyConfig(family) is not { } config)
                 continue;
-            foreach (var member in FamilyMembers($"{path}.{family}", config))
-                yield return member;
+            foreach (var part in FamilyParts($"{path}.{family}", family, config))
+                yield return part;
         }
     }
 
-    private static IEnumerable<ProcessLocalMember> FamilyMembers(string path, ProviderClientConfig config)
+    private static IEnumerable<ProcessLocalPart> FamilyParts(
+        string path,
+        ProviderClientFamily family,
+        ProviderClientConfig config)
     {
-        if (config.Provider?.Authentication is ExplicitApiKeyProviderAuthentication)
-            yield return new($"{path}.provider.authentication", "explicit literal credential registration");
-        if (HasOverride(config))
-            yield return new($"{path}.override", "client override");
-        if (MiddlewareCount(config) > 0)
-            yield return new($"{path}.middleware", "client middleware");
-        if (config is ChatClientConfig { ConfigureOptions: not null })
-            yield return new($"{path}.configureOptions", "chat options delegate");
+        if (config.Provider is { Authentication: ExplicitApiKeyProviderAuthentication credential } provider)
+            yield return ProcessLocalDescriptions.Credential($"{path}.provider.authentication", family, provider, credential);
+        if (ProcessLocalDescriptions.Client($"{path}.override", family, config) is { } client)
+            yield return client;
+        var middleware = Middleware(config);
+        for (var index = 0; index < middleware.Count; index++)
+            yield return ProcessLocalDescriptions.DelegatePart(
+                $"{path}.middleware[{index}]", ProcessLocalPartKinds.ClientMiddleware,
+                $"{family} client middleware", middleware[index], ("family", family.ToString()));
+        if (config is ChatClientConfig { ConfigureOptions: { } configureOptions })
+            yield return ProcessLocalDescriptions.DelegatePart(
+                $"{path}.configureOptions", ProcessLocalPartKinds.ChatOptions, "Chat options delegate", configureOptions);
     }
 
-    private static bool HasOverride(ProviderClientConfig config) => config switch
+    private static IEnumerable<ProcessLocalPart> HarnessParts(string path, ToolHarnessReference reference)
     {
-        ChatClientConfig value => value.Override is not null,
-        RealtimeClientConfig value => value.Override is not null,
-        ImageGenerationClientConfig value => value.Override is not null,
-        EmbeddingsClientConfig value => value.Override is not null,
-        TextToSpeechClientConfig value => value.Override is not null,
-        SpeechToTextClientConfig value => value.Override is not null,
-        HostedFilesClientConfig value => value.Override is not null,
-        _ => false
-    };
+        var harness = ("harness", reference.Name);
+        if (reference.Instance is { } instance)
+            yield return ProcessLocalDescriptions.Instance(
+                $"{path}.instance", ProcessLocalPartKinds.HarnessInstance, $"Instance of harness '{reference.Name}'",
+                instance, harness);
+        if (reference.Context is { } context)
+            yield return ProcessLocalDescriptions.Instance(
+                $"{path}.context", ProcessLocalPartKinds.HarnessContext, $"Metadata object of harness '{reference.Name}'",
+                context, harness);
+        var dependencies = (reference.Dependencies ?? new Dictionary<Type, object>())
+            .OrderBy(static entry => ProcessLocalDescriptions.TypeName(entry.Key), StringComparer.Ordinal)
+            .ToList();
+        for (var index = 0; index < dependencies.Count; index++)
+            yield return ProcessLocalDescriptions.Instance(
+                $"{path}.dependencies[{index}]", ProcessLocalPartKinds.HarnessDependency,
+                $"Dependency of harness '{reference.Name}'", dependencies[index].Value, harness,
+                ("serviceType", ProcessLocalDescriptions.TypeName(dependencies[index].Key)));
+        var overrides = (reference.MiddlewareOverrides ?? new Dictionary<Type, ToolHarnessMiddlewareFactory>())
+            .OrderBy(static entry => ProcessLocalDescriptions.TypeName(entry.Key), StringComparer.Ordinal)
+            .ToList();
+        for (var index = 0; index < overrides.Count; index++)
+            yield return ProcessLocalDescriptions.DelegatePart(
+                $"{path}.middlewareOverrides[{index}]", ProcessLocalPartKinds.HarnessMiddlewareOverride,
+                $"Middleware activation override of harness '{reference.Name}'", overrides[index].Value, harness,
+                ("middlewareType", ProcessLocalDescriptions.TypeName(overrides[index].Key)));
+        var skillSources = reference.SkillSources ?? [];
+        for (var index = 0; index < skillSources.Count; index++)
+            yield return ProcessLocalDescriptions.Instance(
+                $"{path}.skillSources[{index}]", ProcessLocalPartKinds.SkillSource,
+                $"Skill source of harness '{reference.Name}'", skillSources[index], harness);
+        var skillStores = reference.SkillStores ?? [];
+        for (var index = 0; index < skillStores.Count; index++)
+            yield return ProcessLocalDescriptions.SkillStore(
+                $"{path}.skillStores[{index}]", reference.Name, skillStores[index]);
+    }
 
-    private static int MiddlewareCount(ProviderClientConfig config) => config switch
+    private static IReadOnlyList<Delegate> Middleware(ProviderClientConfig config) => config switch
     {
-        ChatClientConfig value => value.Middleware?.Count ?? 0,
-        RealtimeClientConfig value => value.Middleware?.Count ?? 0,
-        ImageGenerationClientConfig value => value.Middleware?.Count ?? 0,
-        EmbeddingsClientConfig value => value.Middleware?.Count ?? 0,
-        TextToSpeechClientConfig value => value.Middleware?.Count ?? 0,
-        SpeechToTextClientConfig value => value.Middleware?.Count ?? 0,
-        HostedFilesClientConfig value => value.Middleware?.Count ?? 0,
-        _ => 0
+        ChatClientConfig value => value.Middleware ?? [],
+        RealtimeClientConfig value => value.Middleware ?? [],
+        ImageGenerationClientConfig value => value.Middleware ?? [],
+        EmbeddingsClientConfig value => value.Middleware ?? [],
+        TextToSpeechClientConfig value => value.Middleware ?? [],
+        SpeechToTextClientConfig value => value.Middleware ?? [],
+        HostedFilesClientConfig value => value.Middleware ?? [],
+        _ => []
     };
 
     private static void ClearClients(AgentClientsConfig clients)

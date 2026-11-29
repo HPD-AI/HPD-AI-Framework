@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1604,
-  "MethodCount": 6206,
-  "ConstructorCount": 1047,
-  "PropertyCount": 5520,
-  "FieldCount": 1159,
+  "TypeCount": 1607,
+  "MethodCount": 6212,
+  "ConstructorCount": 1049,
+  "PropertyCount": 5527,
+  "FieldCount": 1178,
   "EventCount": 1,
-  "Fingerprint": "180d0a9012c61ef585c519efa2cee5adbb5c4f4c119d4a73db53311d3275ff3d",
+  "Fingerprint": "eee88ca262aec44c78455e9096bab052e682c25552d6455b1a96006e54e39527",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1489,6 +1489,39 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.AgentDefinition",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentDefinition\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Id,System.String[]HPD.Agent.AgentDefinitionSource Source,System.String[]HPD.Agent.AgentConfig Config,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProcessLocalPart\u003E ProcessLocal)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.AgentDefinition \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentDefinition? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Id,System.String[]out HPD.Agent.AgentDefinitionSource Source,System.String[]out HPD.Agent.AgentConfig Config,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProcessLocalPart\u003E ProcessLocal)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentConfig Config { get; init; }",
+        "System.String[]HPD.Agent.AgentDefinitionSource Source { get; init; }",
+        "System.String[]System.Boolean IsDefault { get; init; }",
+        "System.String[]System.Boolean IsEditable { get; }",
+        "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProcessLocalPart\u003E ProcessLocal { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? CreatedAt { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? UpdatedAt { get; init; }",
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String? Owner { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.AgentDefinitionExistsException",
       "Attributes": [],
       "BaseType": "System.InvalidOperationException",
@@ -1506,35 +1539,23 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.AgentDefinitionInfo",
+      "FullName": "HPD.Agent.AgentDefinitionProcessLocalException",
       "Attributes": [],
-      "BaseType": "System.Object",
+      "BaseType": "HPD.Agent.Validation.ValidationException",
       "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.AgentDefinitionInfo\u003E"
+        "System.Runtime.Serialization.ISerializable"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String Id,System.String[]HPD.Agent.AgentDefinitionSource Source,System.String[]HPD.Agent.AgentConfig Config,System.String[]System.String? Owner = null)"
+        "System.String[].ctor(System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProcessLocalPart\u003E parts)"
       ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.AgentDefinitionInfo \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentDefinitionInfo? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Id,System.String[]out HPD.Agent.AgentDefinitionSource Source,System.String[]out HPD.Agent.AgentConfig Config,System.String[]out System.String? Owner)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
+      "Methods": [],
       "Properties": [
-        "System.String[]HPD.Agent.AgentConfig Config { get; init; }",
-        "System.String[]HPD.Agent.AgentDefinitionSource Source { get; init; }",
-        "System.String[]System.Boolean IsDefault { get; init; }",
-        "System.String[]System.Boolean IsEditable { get; }",
-        "System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? CreatedAt { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTime\u003E? UpdatedAt { get; init; }",
-        "System.String[]System.String Id { get; init; }",
-        "System.String[]System.String? Owner { get; init; }"
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.ProcessLocalPart\u003E Parts { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E Paths { get; }"
       ],
-      "Fields": [],
+      "Fields": [
+        "System.String[]const System.String ErrorCode = \u0022agent_definition_process_local\u0022"
+      ],
       "Events": []
     },
     {
@@ -1598,11 +1619,11 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E Validate(System.String[]HPD.Agent.AgentConfig config)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E GetAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinitionInfo\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Boolean replaceMetadata = false,System.String[]HPD.Agent.AgentDefinitionInfo? expected = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinition\u003E CreateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinition\u003E GetAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentDefinition\u003E UpdateAsync(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Collections.Generic.Dictionary\u003CSystem.String,System.Object\u003E? metadata = null,System.String[]System.Boolean replaceMetadata = false,System.String[]HPD.Agent.AgentDefinition? expected = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.String id,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentDefinitionInfo\u003E\u003E ListAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.AgentDefinition\u003E\u003E ListAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -23905,6 +23926,63 @@
       "Methods": [],
       "Properties": [],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ProcessLocalPart",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.ProcessLocalPart\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Path,System.String[]System.String Kind,System.String[]System.String Description,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E Details)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.ProcessLocalPart \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.ProcessLocalPart? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Path,System.String[]out System.String Kind,System.String[]out System.String Description,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E Details)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E Details { get; init; }",
+        "System.String[]System.String Description { get; init; }",
+        "System.String[]System.String Kind { get; init; }",
+        "System.String[]System.String Path { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ProcessLocalPartKinds",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String Audio = \u0022audio\u0022",
+        "System.String[]const System.String CapabilitySource = \u0022capabilitySource\u0022",
+        "System.String[]const System.String ChatOptions = \u0022chatOptions\u0022",
+        "System.String[]const System.String Client = \u0022client\u0022",
+        "System.String[]const System.String ClientMiddleware = \u0022clientMiddleware\u0022",
+        "System.String[]const System.String Credential = \u0022credential\u0022",
+        "System.String[]const System.String ErrorDetector = \u0022errorDetector\u0022",
+        "System.String[]const System.String Function = \u0022function\u0022",
+        "System.String[]const System.String HarnessContext = \u0022harnessContext\u0022",
+        "System.String[]const System.String HarnessDependency = \u0022harnessDependency\u0022",
+        "System.String[]const System.String HarnessInstance = \u0022harnessInstance\u0022",
+        "System.String[]const System.String HarnessMiddlewareOverride = \u0022harnessMiddlewareOverride\u0022",
+        "System.String[]const System.String ImageStrategy = \u0022imageStrategy\u0022",
+        "System.String[]const System.String McpOptions = \u0022mcpOptions\u0022",
+        "System.String[]const System.String PiiDetector = \u0022piiDetector\u0022",
+        "System.String[]const System.String RetryStrategy = \u0022retryStrategy\u0022",
+        "System.String[]const System.String SkillSource = \u0022skillSource\u0022",
+        "System.String[]const System.String SkillStore = \u0022skillStore\u0022"
+      ],
       "Events": []
     },
     {

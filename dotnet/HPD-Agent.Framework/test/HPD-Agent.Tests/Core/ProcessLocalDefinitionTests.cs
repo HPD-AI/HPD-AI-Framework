@@ -1,5 +1,4 @@
 #pragma warning disable MEAI001
-using System.Reflection;
 using HPD.Agent.Middleware.Function;
 using HPD.Agent.Permissions;
 using HPD.Agent.Providers;
@@ -52,9 +51,9 @@ public sealed class ProcessLocalDefinitionTests
     public static TheoryData<string, Action<AgentConfig>> ProcessLocalMembers() => new()
     {
         { "clients.Chat.override", config => config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) },
-        { "clients.Chat.middleware", config => config.EnsureChatClientConfig().Middleware.Add(static (client, _) => client) },
+        { "clients.Chat.middleware[0]", config => config.EnsureChatClientConfig().Middleware.Add(static (client, _) => client) },
         { "clients.Chat.configureOptions", config => config.EnsureChatClientConfig().ConfigureOptions = static _ => { } },
-        { "clients.TextToSpeech.middleware", config => ((TextToSpeechClientConfig)config.EnsureClientConfig(ProviderClientFamily.TextToSpeech)).Middleware.Add(static (client, _) => client) },
+        { "clients.TextToSpeech.middleware[0]", config => ((TextToSpeechClientConfig)config.EnsureClientConfig(ProviderClientFamily.TextToSpeech)).Middleware.Add(static (client, _) => client) },
         { "clients.Chat.provider.authentication", config => config.EnsureChatClientConfig().Provider = new ProviderReference
             {
                 Key = "test",
@@ -69,15 +68,15 @@ public sealed class ProcessLocalDefinitionTests
                     Chat = new ChatClientConfig { Override = ClientOverride<IChatClient>.Borrow(new FakeChatClient()) }
                 }
             }) },
-        { "functions", config => config.Functions.Add(NativeFunction(() => "native")) },
+        { "functions[0]", config => config.Functions.Add(NativeFunction(() => "native")) },
         { "toolHarnesses[0].instance", config => config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Instance = new CounterHarness() }) },
         { "toolHarnesses[0].context", config => config.ToolHarnesses.Add(new ToolHarnessReference { Name = nameof(CounterHarness), Context = new OpaqueMetadata() }) },
-        { "toolHarnesses[0].dependencies", config => config.ToolHarnesses.Add(new ToolHarnessReference
+        { "toolHarnesses[0].dependencies[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CounterHarness),
                 Dependencies = new Dictionary<Type, object> { [typeof(string)] = "dependency" }
             }) },
-        { "toolHarnesses[0].middlewareOverrides", config => config.ToolHarnesses.Add(new ToolHarnessReference
+        { "toolHarnesses[0].middlewareOverrides[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CounterHarness),
                 MiddlewareOverrides = new Dictionary<Type, ToolHarnessMiddlewareFactory>
@@ -136,59 +135,6 @@ public sealed class ProcessLocalDefinitionTests
         Assert.NotNull(portable.Resilience!.Retry);
     }
 
-    /// <summary>
-    /// Every member marked [ProcessLocal] that is reachable from AgentConfig is visited by the copy and
-    /// refusal walker: setting it makes the definition non-portable.
-    /// </summary>
-    [Fact]
-    public void EveryProcessLocalMember_IsCoveredByTheRefusal()
-    {
-        var marked = new SortedSet<string>(StringComparer.Ordinal);
-        var visited = new HashSet<Type>();
-        void Visit(Type type)
-        {
-            if (!visited.Add(type) || type.Assembly != typeof(AgentConfig).Assembly)
-                return;
-            foreach (var derived in typeof(AgentConfig).Assembly.GetTypes().Where(candidate =>
-                         candidate != type && type.IsAssignableFrom(candidate) && !candidate.IsInterface))
-                Visit(derived);
-            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                if (property.GetCustomAttribute<ProcessLocalAttribute>() is not null)
-                {
-                    marked.Add($"{property.DeclaringType!.Name}.{property.Name}");
-                    continue;
-                }
-                var propertyType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-                Visit(propertyType);
-                if (propertyType.IsGenericType)
-                    foreach (var argument in propertyType.GetGenericArguments())
-                        Visit(argument);
-            }
-        }
-        Visit(typeof(AgentConfig));
-
-        var covered = new SortedSet<string>(StringComparer.Ordinal)
-        {
-            "AgentConfig.Functions", "AgentConfig.CapabilitySources",
-            "ChatClientConfig.Override", "ChatClientConfig.Middleware", "ChatClientConfig.ConfigureOptions",
-            "RealtimeClientConfig.Override", "RealtimeClientConfig.Middleware",
-            "ImageGenerationClientConfig.Override", "ImageGenerationClientConfig.Middleware",
-            "EmbeddingsClientConfig.Override", "EmbeddingsClientConfig.Middleware",
-            "TextToSpeechClientConfig.Override", "TextToSpeechClientConfig.Middleware",
-            "SpeechToTextClientConfig.Override", "SpeechToTextClientConfig.Middleware",
-            "HostedFilesClientConfig.Override", "HostedFilesClientConfig.Middleware",
-            "ExplicitApiKeyProviderAuthentication.RuntimeRegistrationName",
-            "ToolHarnessReference.Instance", "ToolHarnessReference.Context",
-            "ToolHarnessReference.Dependencies", "ToolHarnessReference.MiddlewareOverrides",
-            "ToolHarnessReference.SkillSources", "ToolHarnessReference.SkillStores",
-            "ResilienceConfig.FunctionRetryStrategy", "ResilienceConfig.ModelRetryStrategy", "ResilienceConfig.ErrorDetector",
-            "PrivacyConfig.ExternalPIIDetector", "ImageHandlingConfig.Strategy"
-        };
-
-        Assert.Equal(covered, marked);
-    }
-
     [Fact]
     public async Task ACodeDefinitionsProcessLocalParts_WorkForTheDefaultAgent()
     {
@@ -235,11 +181,10 @@ public sealed class ProcessLocalDefinitionTests
         var definition = new AgentConfig { Name = "worker" }
             .UseChatClientMiddleware(static (client, _) => client);
 
-        var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
+        var error = await Assert.ThrowsAsync<AgentDefinitionProcessLocalException>(() =>
             agent.Agents.CreateAsync("worker", definition));
 
-        Assert.Equal("RuntimeOnlyProviderConfiguration", error.Code);
-        Assert.Equal("clients.Chat.middleware", error.Path);
+        Assert.Equal(["clients.Chat.middleware[0]"], error.Paths);
         Assert.Null(await agent.Agents.GetAsync("worker"));
     }
 
@@ -255,7 +200,8 @@ public sealed class ProcessLocalDefinitionTests
 
         var definition = (await agent.Agents.GetAsync((await agent.GetAgentAsync()).AgentId))!;
 
-        Assert.Empty(AgentConfigCopies.ProcessLocalMembers(definition.Config));
+        Assert.Empty(AgentConfigCopies.ProcessLocalParts(definition.Config));
+        Assert.NotEmpty(definition.ProcessLocal);
         Assert.NotNull(HpdAgentConfigSerializer.Serialize(definition.Config));
         Assert.NotNull((await agent.GetAgentAsync()).Config!.Clients.Chat!.Override);
     }

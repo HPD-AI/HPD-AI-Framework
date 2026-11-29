@@ -504,8 +504,8 @@ public static class HpdAgentConfigSerializer
     private static void ValidateNoRuntimeResponseFormat(string path, AgentClientsConfig clients)
     {
         if (clients.Chat is { RuntimeResponseFormat: not null })
-            throw AgentConfigCopies.RuntimeOnly(new ProcessLocalMember(
-                $"{path}.{ProviderClientFamily.Chat}.responseFormat", "runtime response format"));
+            throw AgentConfigCopies.RuntimeOnly(
+                $"{path}.{ProviderClientFamily.Chat}.responseFormat", "a runtime response format");
     }
 
     private static string WriteObject(JsonObject root, HpdConfigFormat format) => format switch

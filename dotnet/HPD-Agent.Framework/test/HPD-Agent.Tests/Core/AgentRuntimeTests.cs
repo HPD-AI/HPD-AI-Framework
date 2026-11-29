@@ -203,8 +203,9 @@ public sealed class AgentRuntimeTests
 
             await using (var secret = runtime.SecretRegistry.Acquire(authentication.RuntimeRegistrationName))
                 Assert.Equal("sk-literal-key", new string(secret.Value.Span));
-            await Assert.ThrowsAsync<AgentRunConfigurationException>(
+            var refused = await Assert.ThrowsAsync<AgentDefinitionProcessLocalException>(
                 () => runtime.Agents.CreateAsync("stored-keyed", definition));
+            Assert.Contains("clients.Chat.provider.authentication", refused.Paths);
         }
         finally
         {

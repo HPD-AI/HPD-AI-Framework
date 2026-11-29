@@ -86,7 +86,7 @@ public enum McpSubscriptionFailurePolicy
 }
 
 /// <summary>Contains final application-level MCP runtime dependencies and policy.</summary>
-public sealed class McpOptions
+public sealed class McpOptions : IDescribesProcessLocalPart
 {
     /// <summary>Gets or sets whether failure of one configured server fails the complete source load.</summary>
     public bool FailOnServerError { get; set; } = true;
@@ -107,6 +107,22 @@ public sealed class McpOptions
     public Func<McpServerConfig, HttpClient>? HttpClientFactory { get; set; }
     /// <summary>Gets or sets durable, issuer-bound authorization storage.</summary>
     public IMcpAuthorizationStore? AuthorizationStore { get; set; }
+
+    // A definition read describes the policy by its live providers' types, never by their state or credentials.
+    string IDescribesProcessLocalPart.Describe(IDictionary<string, string> details)
+    {
+        details["failOnServerError"] = FailOnServerError ? "true" : "false";
+        if (ProcessProvider is not null)
+            details["processProvider"] = ProcessLocalDescriptions.TypeName(ProcessProvider.GetType());
+        if (HttpClientFactory is not null)
+        {
+            var (declaringType, method) = ProcessLocalDescriptions.DelegateTarget(HttpClientFactory);
+            details["httpClientFactory"] = $"{declaringType}.{method}";
+        }
+        if (AuthorizationStore is not null)
+            details["authorizationStore"] = ProcessLocalDescriptions.TypeName(AuthorizationStore.GetType());
+        return "MCP runtime policy";
+    }
 
     internal void Validate()
     {

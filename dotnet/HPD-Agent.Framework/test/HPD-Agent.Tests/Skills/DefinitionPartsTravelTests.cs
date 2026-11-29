@@ -117,19 +117,19 @@ public sealed class DefinitionPartsTravelTests
 
     public static TheoryData<string, Action<AgentConfig>> LiveParts() => new()
     {
-        { "toolHarnesses[0].skillSources", config => config.ToolHarnesses.Add(new ToolHarnessReference
+        { "toolHarnesses[0].skillSources[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CombinedCapabilitiesTools),
                 SkillSources = [new InMemorySkillSource()]
             }) },
-        { "toolHarnesses[0].skillStores", config => config.ToolHarnesses.Add(new ToolHarnessReference
+        { "toolHarnesses[0].skillStores[0]", config => config.ToolHarnesses.Add(new ToolHarnessReference
             {
                 Name = nameof(CombinedCapabilitiesTools),
                 SkillStores = [new ToolHarnessSkillStoreSource(
                     new ContentStoreSkillStore(new InMemoryContentStore(), ContentStoreScopes.Skills),
                     new SkillQuery())]
             }) },
-        { "capabilitySources", config => config.CapabilitySources.Add(new AgentCapabilitySourceRegistration(
+        { "capabilitySources[0]", config => config.CapabilitySources.Add(new AgentCapabilitySourceRegistration(
                 new MarkerSourceFactory(),
                 CapabilitySourceInitialLoadPolicy.Required,
                 CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood)) }
@@ -146,7 +146,7 @@ public sealed class DefinitionPartsTravelTests
 
         Assert.Equal("RuntimeOnlyProviderConfiguration", error.Code);
         Assert.Equal(path, error.Path);
-        Assert.Empty(AgentConfigCopies.ProcessLocalMembers(AgentConfigCopies.PortablePart(config)));
+        Assert.Empty(AgentConfigCopies.ProcessLocalParts(AgentConfigCopies.PortablePart(config)));
     }
 
     private static Task<AgentRuntime> BuildRootAsync() =>

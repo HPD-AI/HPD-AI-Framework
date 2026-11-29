@@ -167,6 +167,27 @@ an agent the runtime builds from a code definition uses them; a definition that
 carries them cannot be stored or serialized (`AgentConfig.ToPortable()` throws
 `RuntimeOnlyProviderConfiguration` naming the member's path).
 
+`runtime.Agents` reads code and stored agents through one API. Each
+`AgentDefinition` carries its `Source` (`Code` or `Stored`), its portable part as
+`Config` (always serializable), and `ProcessLocal`: one `ProcessLocalPart` per
+live instance or delegate the portable part leaves out, with its path, kind,
+description, and details. The descriptions are read without running user code
+(client metadata through `GetService`, delegates through their method, functions
+through their name and description, everything else through its type) and never
+contain a secret: a literal API key is described as `literalKey: set`.
+
+```csharp
+var definition = await runtime.Agents.GetAsync("support");
+foreach (var part in definition!.ProcessLocal)
+    Console.WriteLine($"{part.Path} ({part.Kind}): {part.Description}");
+```
+
+A stored agent has no process-local parts. `Agents.CreateAsync` and
+`Agents.UpdateAsync` refuse a definition that carries any with
+`AgentDefinitionProcessLocalException` (error code
+`agent_definition_process_local`, naming each path), and `Agents.Validate`
+reports the same errors; store a code agent's `Config` to copy its portable part.
+
 Stored definitions use `PATCH /agents/{agentId}` with `config` and `metadata`
 as independently optional sections. Omitted fields remain unchanged. Supplied
 arrays replace the previous array, and an empty array clears it. Nullable

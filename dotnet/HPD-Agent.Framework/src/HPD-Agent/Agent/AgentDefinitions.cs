@@ -16,22 +16,31 @@ public enum AgentDefinitionSource
 /// <summary>One agent definition the runtime can run.</summary>
 /// <param name="Id">The agent id passed to <c>RunAsync(agentId:)</c>.</param>
 /// <param name="Source">Where the definition comes from.</param>
-/// <param name="Config">A snapshot of the definition.</param>
-/// <param name="Owner">
-/// For code definitions, what declares it: <c>runtime</c> for an agent registered on the runtime builder, or the
-/// harness capability that declares a subagent.
+/// <param name="Config">
+/// The definition's portable part: an independent copy without process-local members, so it can always be
+/// serialized, written to an agent store, or sent over HTTP.
 /// </param>
-public sealed record AgentDefinitionInfo(
+/// <param name="ProcessLocal">
+/// What the portable part leaves out: one description per live instance or delegate of a code definition, read
+/// without running user code and without secret values. Empty for a stored definition.
+/// </param>
+public sealed record AgentDefinition(
     string Id,
     AgentDefinitionSource Source,
     AgentConfig Config,
-    string? Owner = null)
+    IReadOnlyList<ProcessLocalPart> ProcessLocal)
 {
     /// <summary>When a stored definition was created; null for code definitions.</summary>
     public DateTime? CreatedAt { get; init; }
 
     /// <summary>When a stored definition was last saved; null for code definitions.</summary>
     public DateTime? UpdatedAt { get; init; }
+
+    /// <summary>
+    /// For a code definition, what declares it: <c>runtime</c> for an agent registered on the runtime builder, or the
+    /// harness capability that declares a subagent. Null for a stored definition.
+    /// </summary>
+    public string? Owner { get; init; }
 
     /// <summary>A stored definition's metadata; null for code definitions.</summary>
     public Dictionary<string, object>? Metadata { get; init; }
@@ -55,11 +64,11 @@ public sealed class AgentDefinitions
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     /// <summary>Lists every definition, code-owned first.</summary>
-    public async Task<IReadOnlyList<AgentDefinitionInfo>> ListAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken cancellationToken = default)
     {
         var code = CodeDefinitions().ToList();
         var reserved = code.Select(definition => definition.Id).ToHashSet(StringComparer.Ordinal);
-        var stored = new List<AgentDefinitionInfo>();
+        var stored = new List<AgentDefinition>();
         foreach (var id in await _catalog.Store.ListIdsAsync(cancellationToken).ConfigureAwait(false))
         {
             if (reserved.Contains(id))
@@ -71,7 +80,7 @@ public sealed class AgentDefinitions
     }
 
     /// <summary>Gets one definition, or null when the runtime does not know the id.</summary>
-    public async Task<AgentDefinitionInfo?> GetAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<AgentDefinition?> GetAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if (CodeDefinitions().FirstOrDefault(definition => definition.Id == id) is { } code)
@@ -82,20 +91,26 @@ public sealed class AgentDefinitions
     }
 
     /// <summary>
-    /// Returns the errors in a definition under the runtime's validation limits. The runtime writes and
-    /// builds only definitions with no errors.
+    /// Returns the errors that keep a definition from being stored: one
+    /// <see cref="AgentDefinitionProcessLocalException.ErrorCode"/> error per process-local part, then the errors under
+    /// the runtime's validation limits. <see cref="CreateAsync"/> and <see cref="UpdateAsync"/> store only definitions
+    /// with no errors.
     /// </summary>
     public IReadOnlyList<string> Validate(AgentConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        return AgentConfigValidator.Validate(config, _catalog.ValidationLimits);
+        var errors = AgentConfigCopies.ProcessLocalParts(config)
+            .Select(AgentDefinitionProcessLocalException.Error)
+            .ToList();
+        errors.AddRange(AgentConfigValidator.Validate(config, _catalog.ValidationLimits));
+        return errors;
     }
 
     /// <summary>Saves a new stored definition.</summary>
-    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
     /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
+    /// <exception cref="AgentDefinitionProcessLocalException">The definition has process-local members.</exception>
     /// <exception cref="AgentDefinitionExistsException">The store already has the id.</exception>
-    public async Task<AgentDefinitionInfo> CreateAsync(
+    public async Task<AgentDefinition> CreateAsync(
         string id,
         AgentConfig config,
         Dictionary<string, object>? metadata = null,
@@ -104,7 +119,7 @@ public sealed class AgentDefinitions
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
-        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
+        ThrowIfInvalid(config);
 
         var now = DateTime.UtcNow;
         var created = new StoredAgent
@@ -131,21 +146,22 @@ public sealed class AgentDefinitions
     /// otherwise <see cref="AgentStoreConcurrencyException"/> is thrown.
     /// </param>
     /// <param name="cancellationToken">Cancels the update.</param>
-    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
     /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
+    /// <exception cref="AgentDefinitionProcessLocalException">The definition has process-local members.</exception>
+    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
     /// <exception cref="KeyNotFoundException">The store has no definition with this id.</exception>
-    public async Task<AgentDefinitionInfo> UpdateAsync(
+    public async Task<AgentDefinition> UpdateAsync(
         string id,
         AgentConfig config,
         Dictionary<string, object>? metadata = null,
         bool replaceMetadata = false,
-        AgentDefinitionInfo? expected = null,
+        AgentDefinition? expected = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
-        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
+        ThrowIfInvalid(config);
         var existing = await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Agent definition '{id}' was not found.");
 
@@ -193,25 +209,42 @@ public sealed class AgentDefinitions
         return true;
     }
 
-    private static AgentDefinitionInfo Stored(StoredAgent agent) =>
-        new(agent.Id, AgentDefinitionSource.Stored, agent.Config.ToPortable())
+    private static AgentDefinition Stored(StoredAgent agent) =>
+        new(agent.Id, AgentDefinitionSource.Stored, agent.Config.ToPortable(), [])
         {
             CreatedAt = agent.CreatedAt,
             UpdatedAt = agent.UpdatedAt,
             Metadata = agent.Metadata is null ? null : new Dictionary<string, object>(agent.Metadata)
         };
 
-    private IEnumerable<AgentDefinitionInfo> CodeDefinitions()
+    private IEnumerable<AgentDefinition> CodeDefinitions()
     {
         // The default agent first, then every other code definition in id order.
         var definitions = _catalog.CodeDefinitions;
-        foreach (var (id, config, owner) in definitions.Where(definition => definition.Id == _catalog.DefaultAgentId))
-            yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner)
-            {
-                IsDefault = true
-            };
-        foreach (var (id, config, owner) in definitions.Where(definition => definition.Id != _catalog.DefaultAgentId))
-            yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner);
+        foreach (var definition in definitions.Where(definition => definition.Id == _catalog.DefaultAgentId))
+            yield return Code(definition.Id, definition.Config, definition.Owner, isDefault: true);
+        foreach (var definition in definitions.Where(definition => definition.Id != _catalog.DefaultAgentId))
+            yield return Code(definition.Id, definition.Config, definition.Owner, isDefault: false);
+    }
+
+    // Reading a code definition never throws for its process-local members: Config is the portable part and
+    // ProcessLocal describes what it leaves out.
+    private static AgentDefinition Code(string id, AgentConfig config, string owner, bool isDefault) =>
+        new(id,
+            AgentDefinitionSource.Code,
+            AgentConfigCopies.PortablePart(config),
+            AgentConfigCopies.ProcessLocalParts(config).ToList())
+        {
+            Owner = owner,
+            IsDefault = isDefault
+        };
+
+    private void ThrowIfInvalid(AgentConfig config)
+    {
+        var parts = AgentConfigCopies.ProcessLocalParts(config).ToList();
+        if (parts.Count > 0)
+            throw new AgentDefinitionProcessLocalException(parts);
+        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
     }
 
     private void ThrowIfReserved(string id)

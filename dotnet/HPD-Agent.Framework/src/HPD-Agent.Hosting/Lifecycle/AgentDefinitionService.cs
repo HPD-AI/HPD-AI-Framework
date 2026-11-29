@@ -28,6 +28,11 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                 .ConfigureAwait(false);
             return AgentServiceResult<StoredAgentDto>.Success(ToDto(created));
         }
+        catch (AgentDefinitionProcessLocalException exception)
+        {
+            return AgentServiceResult<StoredAgentDto>.Validation(
+                AgentDefinitionProcessLocalException.ErrorCode, exception.Errors);
+        }
         catch (ValidationException exception)
         {
             return AgentServiceResult<StoredAgentDto>.Validation("config", exception.Errors);
@@ -109,6 +114,11 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
                 .ConfigureAwait(false);
             return AgentServiceResult<StoredAgentDto>.Success(ToDto(updated));
         }
+        catch (AgentDefinitionProcessLocalException exception)
+        {
+            return AgentServiceResult<StoredAgentDto>.Validation(
+                AgentDefinitionProcessLocalException.ErrorCode, exception.Errors);
+        }
         catch (ValidationException exception)
         {
             return AgentServiceResult<StoredAgentDto>.Validation("config", exception.Errors);
@@ -154,7 +164,7 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
             "AgentDefinitionReadOnly",
             $"Agent definition '{agentId}' is declared in code and cannot be {verb}.");
 
-    private static StoredAgentDto ToDto(AgentDefinitionInfo definition) => new(
+    private static StoredAgentDto ToDto(AgentDefinition definition) => new(
         definition.Id,
         definition.Config.Name,
         definition.Config,
@@ -166,7 +176,7 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         IsDefault = definition.IsDefault
     };
 
-    private static AgentSummaryDto ToSummaryDto(AgentDefinitionInfo definition) => new(
+    private static AgentSummaryDto ToSummaryDto(AgentDefinition definition) => new(
         definition.Id,
         definition.Config.Name,
         definition.CreatedAt,
