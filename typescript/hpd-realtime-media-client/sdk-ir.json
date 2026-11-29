@@ -1,10 +1,10 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:70c1211c8df6d05bbb6287185724e3ac2966846ca36f172c12c4dafdd5f50297",
+  "sourceOpenApiSha256": "sha256:6de9edbefc3b6d6c0727b2f3cfaa6c39d04fc3906b8d1f4f62c86e190d8744e0",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "2.2.0",
+    "apiVersion": "2.3.0",
     "openApiVersion": "3.1.2"
   },
   "types": [
@@ -25,7 +25,14 @@
           "unknown_call",
           "busy",
           "invalid_request",
-          "media_timeout"
+          "media_timeout",
+          "remote_busy",
+          "no_answer",
+          "declined",
+          "not_found",
+          "unreachable",
+          "authentication_failed",
+          "not_acceptable"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as `unknown_call`."
       }
@@ -352,7 +359,14 @@
       "unknown_call",
       "busy",
       "invalid_request",
-      "media_timeout"
+      "media_timeout",
+      "remote_busy",
+      "no_answer",
+      "declined",
+      "not_found",
+      "unreachable",
+      "authentication_failed",
+      "not_acceptable"
     ]
   }
 }

@@ -15,7 +15,7 @@ public static class WebRtcAudioCallServiceCollectionExtensions
     public const string OpenApiDocumentName = "hpd-realtime-media-v2";
 
     /// <summary>The signaling contract version, written to the document's <c>info.version</c>.</summary>
-    public const string ContractVersion = "2.2.0";
+    public const string ContractVersion = "2.3.0";
 
     /// <summary>Adds the source-generated signaling JSON to the HTTP JSON options.</summary>
     public static IServiceCollection AddWebRtcAudioCalls(this IServiceCollection services)

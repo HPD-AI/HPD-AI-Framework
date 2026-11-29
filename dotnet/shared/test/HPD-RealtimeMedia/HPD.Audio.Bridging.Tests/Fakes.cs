@@ -18,7 +18,7 @@ internal sealed class FakeCall : AudioCall
     private readonly bool canSendDtmf;
 
     public FakeCall(string id, AudioFormat pcm, bool canSendDtmf = false, bool canReceive = true, bool canSend = true, IAudioFrameViewSink? inboundSink = null)
-        : base(id, new FakeCallOptions { InboundFrameCapacity = 1000, InboundAudioSink = inboundSink })
+        : base(id, AudioCallDirection.Inbound, new FakeCallOptions { InboundFrameCapacity = 1000, InboundAudioSink = inboundSink })
     {
         this.canSendDtmf = canSendDtmf;
         Pcm = pcm;
@@ -43,6 +43,7 @@ internal sealed class FakeCall : AudioCall
     public void Connect()
     {
         AttachOutbound(Sent);
+        OpenOutbound();
         SetConnected();
     }
 

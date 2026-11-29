@@ -4,7 +4,10 @@ The call model shared by every HPD realtime media call kind: `AudioCall`, `Audio
 `AudioCallFailure`, `AudioCallEnd`, and `AudioCallHost`, which runs one handler per call whatever
 signaling admitted it. Every call also carries DTMF (`ReadDtmfAsync`, `SendDtmfAsync` when
 `CanSendDtmf`, with `DtmfDigit`, `DtmfEvent`, and `DtmfDigits`) and can drop outbound audio written
-but not yet sent (`ClearOutboundAudioAsync`).
+but not yet sent (`ClearOutboundAudioAsync`). `Direction` (`AudioCallDirection`) says which side placed
+the call. `InboundAudio` and `OutboundAudio` exist before the call connects and stay the same for the
+whole call; outbound frames are dropped until the call kind opens its outbound path (on connect, or
+for early media it starts on purpose).
 
 In-band DTMF works on decoded audio: `DtmfToneGenerator` renders digits as ITU-T Q.23 dual tones
 (phase-continuous, raised-cosine ramps, levels from the G.711 overload point), and `DtmfToneDetector`

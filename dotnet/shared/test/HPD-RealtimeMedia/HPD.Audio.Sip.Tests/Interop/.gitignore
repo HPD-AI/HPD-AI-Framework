@@ -1,0 +1,2 @@
+# Real SIP trunk account for SipRealTrunkTests (HPD_SIP_TRUNK=twilio|telnyx); never commit it
+sip-trunk.env

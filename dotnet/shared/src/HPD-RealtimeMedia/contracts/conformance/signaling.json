@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v2. Every client language runs these, and the server's tests check them against WebRtcAudioCallEndpoint and AudioCallProblem.",
-  "contractVersion": "2.2.0",
+  "contractVersion": "2.3.0",
   "fixtures": [
     {
       "kind": "request",
@@ -234,6 +234,62 @@
       "contentType": "application/problem+json",
       "body": "{\"type\": \"urn:hpd:realtime-media:media_timeout\", \"title\": \"media timeout\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"media_timeout\"}",
       "expectedReason": "media_timeout"
+    },
+    {
+      "kind": "refusal",
+      "name": "remote_busy is HTTP 409 with the reason",
+      "status": 409,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:remote_busy\", \"title\": \"remote busy\", \"status\": 409, \"detail\": \"Refused.\", \"reason\": \"remote_busy\"}",
+      "expectedReason": "remote_busy"
+    },
+    {
+      "kind": "refusal",
+      "name": "no_answer is HTTP 408 with the reason",
+      "status": 408,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:no_answer\", \"title\": \"no answer\", \"status\": 408, \"detail\": \"Refused.\", \"reason\": \"no_answer\"}",
+      "expectedReason": "no_answer"
+    },
+    {
+      "kind": "refusal",
+      "name": "declined is HTTP 403 with the reason",
+      "status": 403,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:declined\", \"title\": \"declined\", \"status\": 403, \"detail\": \"Refused.\", \"reason\": \"declined\"}",
+      "expectedReason": "declined"
+    },
+    {
+      "kind": "refusal",
+      "name": "not_found is HTTP 404 with the reason",
+      "status": 404,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:not_found\", \"title\": \"not found\", \"status\": 404, \"detail\": \"Refused.\", \"reason\": \"not_found\"}",
+      "expectedReason": "not_found"
+    },
+    {
+      "kind": "refusal",
+      "name": "unreachable is HTTP 502 with the reason",
+      "status": 502,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:unreachable\", \"title\": \"unreachable\", \"status\": 502, \"detail\": \"Refused.\", \"reason\": \"unreachable\"}",
+      "expectedReason": "unreachable"
+    },
+    {
+      "kind": "refusal",
+      "name": "authentication_failed is HTTP 401 with the reason",
+      "status": 401,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:authentication_failed\", \"title\": \"authentication failed\", \"status\": 401, \"detail\": \"Refused.\", \"reason\": \"authentication_failed\"}",
+      "expectedReason": "authentication_failed"
+    },
+    {
+      "kind": "refusal",
+      "name": "not_acceptable is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:not_acceptable\", \"title\": \"not acceptable\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"not_acceptable\"}",
+      "expectedReason": "not_acceptable"
     },
     {
       "kind": "refusal",

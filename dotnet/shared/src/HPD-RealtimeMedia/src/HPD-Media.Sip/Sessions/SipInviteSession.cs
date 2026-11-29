@@ -268,6 +268,25 @@ public sealed class SipIncomingInvite
         return SipInviteSession.CreateUas(host, transaction, descriptions, options ?? new SipUasOptions());
     }
 
+    /// <summary>
+    /// Drops the INVITE without a final response: its server transaction ends at once and is removed, so a retransmission
+    /// arrives as a new request and meets the same checks again. Use it to stop answering a flood (an over-limit source);
+    /// every other refusal is <see cref="RejectAsync"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The INVITE was already accepted or rejected.</exception>
+    public void Drop()
+    {
+        if (Interlocked.Exchange(ref handled, 1) != 0)
+        {
+            throw new InvalidOperationException("The INVITE was already accepted or rejected.");
+        }
+
+        if (transaction is SipServerTransaction concrete)
+        {
+            concrete.Terminate();
+        }
+    }
+
     /// <summary>Rejects the INVITE without a session (RFC 3261 section 13.3.1.3).</summary>
     /// <param name="statusCode">The status, 300-699 (480, 486, 603 and the like).</param>
     /// <param name="reasonPhrase">The reason phrase, or null for the standard one.</param>
@@ -357,6 +376,12 @@ public sealed class SipSessionRequest
 /// it, but awaiting it there would wait for itself).
 /// </para>
 /// <para>
+/// <b>Application callbacks.</b> While a description handler method, <see cref="InfoHandler"/>, or <see cref="ReferHandler"/>
+/// runs, it and the tasks it awaits count as executor work. A task it starts and leaves running counts as application
+/// work once the callback returns, with no need to suppress the execution context: its session operations queue onto the
+/// executor and wait for their result, so <see cref="EndAsync"/> from such a task returns once the session has ended.
+/// </para>
+/// <para>
 /// <b>Cancellation.</b> Tokens cancel waiting, not protocol obligations: the token of
 /// <see cref="InviteAsync"/> sends CANCEL, the token of <see cref="ModifyAsync"/> cancels the re-INVITE, the others abandon
 /// the wait while the protocol finishes.
@@ -434,7 +459,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     private SipInviteSession(SipSessionHost host, ISipSessionDescriptionHandler handler, SipInviteOptions options)
     {
         this.host = host;
-        this.handler = handler;
+        this.handler = new ScopedDescriptionHandler(this, handler);
         uacOptions = options;
         Role = SipRole.Uac;
         createdTimestamp = host.Time.GetTimestamp();
@@ -463,7 +488,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     private SipInviteSession(SipSessionHost host, ISipServerTransaction transaction, ISipSessionDescriptionHandler handler, SipUasOptions options)
     {
         this.host = host;
-        this.handler = handler;
+        this.handler = new ScopedDescriptionHandler(this, handler);
         uasOptions = options;
         inviteServerTransaction = transaction;
         Role = SipRole.Uas;
@@ -540,7 +565,8 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     /// <summary>
     /// Gets or sets the handler of INFO requests in the dialog (RFC 6086). It runs on the session's
     /// executor; when it returns without answering, the session answers 200. Without a handler, INFO gets 405 and
-    /// <c>Allow</c> does not list it.
+    /// <c>Allow</c> does not list it. A task the handler starts and leaves running is ordinary application work once the
+    /// handler returns (see the class remarks).
     /// </summary>
     public Func<SipSessionRequest, CancellationToken, ValueTask>? InfoHandler
     {
@@ -1947,8 +1973,9 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     }
 
     /// <summary>
-    /// Builds a BYE in <paramref name="target"/> on the executor, terminates the dialog, and sends the BYE off the executor
-    /// (digest retries through the dialog). The returned task completes with the BYE's final response, never faults.
+    /// Builds a BYE in <paramref name="target"/> on the executor, ends the INVITE usage, and starts its transaction there; the
+    /// response is awaited off the executor (digest retries through the dialog). The returned task completes with the BYE's
+    /// final response, never faults.
     /// </summary>
     private Task StartBye(SipDialog target, SipReason? reason)
     {
@@ -1974,17 +2001,30 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
 
         ForEachExtension(extension => extension.OnSendingRequest(bye, SipSessionRequestKind.Bye, target));
         EndInviteUsage(target);
-        return Detach(async () =>
+
+        // The transaction starts here, on the executor, before the first await of SendRequestAsync: a request the dialog
+        // builds after the BYE (a NOTIFY of a remaining subscription) then cannot reach the transport ahead of it with a
+        // higher CSeq and get the BYE refused as out of order (RFC 3261 section 12.2.2). Without the execution context,
+        // the wait for the response is not mistaken for executor work.
+        Task<SipResponse> sending;
+        using (ExecutionContext.SuppressFlow())
         {
-            try
-            {
-                await target.SendRequestAsync(bye, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                Trace.TraceWarning($"SIP INVITE session {CallId}: BYE failed: {exception.Message}");
-            }
-        });
+            sending = target.SendRequestAsync(bye, CancellationToken.None).AsTask();
+        }
+
+        return ObserveByeAsync(sending);
+    }
+
+    private async Task ObserveByeAsync(Task<SipResponse> sending)
+    {
+        try
+        {
+            await sending.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceWarning($"SIP INVITE session {CallId}: BYE failed: {exception.Message}");
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -2577,7 +2617,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         else if (method == SipMethod.Info && InfoHandler is { } info)
         {
             var incoming = new SipSessionRequest(this, target, transaction);
-            await info(incoming, token).ConfigureAwait(false);
+            await set.Executor.RunCallbackAsync(static (state, work) => state.info(state.incoming, work), (info, incoming), token).ConfigureAwait(false);
             if (!incoming.Answered)
             {
                 await RespondAsync(target, transaction, 200, SipSessionRequestKind.Other, null, token).ConfigureAwait(false);

@@ -77,5 +77,68 @@
         <action application="echo"/>
       </condition>
     </extension>
+    <!-- ==== SipEndpoint scenarios (T-S7, SipEndpointPbx*Tests) ==== -->
+
+    <!-- E.164 aliases: calls through a trunk dial numbers (sip:+E164@host), as a carrier trunk requires. -->
+    <extension name="number-echo">
+      <condition field="destination_number" expression="^\+15550001000$">
+        <action application="transfer" data="echo XML hpd"/>
+      </condition>
+    </extension>
+    <extension name="number-dtmf">
+      <condition field="destination_number" expression="^\+15550002000$">
+        <action application="transfer" data="dtmf XML hpd"/>
+      </condition>
+    </extension>
+
+    <!-- Busy Here (486), declined (603), and temporarily unavailable (480 after ringing 1 s), all before answering. -->
+    <extension name="busy">
+      <condition field="destination_number" expression="^busy$">
+        <action application="respond" data="486 Busy Here"/>
+      </condition>
+    </extension>
+    <extension name="declined">
+      <condition field="destination_number" expression="^declined$">
+        <action application="respond" data="603 Decline"/>
+      </condition>
+    </extension>
+    <extension name="unavailable">
+      <condition field="destination_number" expression="^unavailable$">
+        <action application="ring_ready"/>
+        <action application="sleep" data="1000"/>
+        <action application="respond" data="480 Temporarily Unavailable"/>
+      </condition>
+    </extension>
+
+    <!-- Rings and never answers: the caller's ringing timeout CANCELs it. (Unknown extensions, such as 'nobody', get 404.) -->
+    <extension name="noanswer">
+      <condition field="destination_number" expression="^noanswer$">
+        <action application="ring_ready"/>
+        <action application="sleep" data="120000"/>
+        <action application="hangup"/>
+      </condition>
+    </extension>
+
+    <!-- Calls the SIP URI in the caller's X-HPD-Target header and bridges the two calls; early media (183) from the called
+         side reaches the caller before the answer. -->
+    <extension name="relay">
+      <condition field="destination_number" expression="^relay$">
+        <action application="bridge" data="sofia/hpd/${sip_h_X-HPD-Target}"/>
+      </condition>
+    </extension>
+
+    <!-- DTMF as SIP INFO (dtmf_type=info, the per-call form of the profile's dtmf-type): answers, then sends 1234# in INFO
+         requests (application/dtmf-relay). With dtmf_type=info set before the answer, FreeSWITCH also leaves telephone-event
+         out of its SDP answer, so the caller has no RFC 4733 to send. -->
+    <extension name="dtmf-info">
+      <condition field="destination_number" expression="^dtmf-info$">
+        <action application="set" data="dtmf_type=info"/>
+        <action application="answer"/>
+        <action application="sleep" data="1500"/>
+        <action application="send_dtmf" data="1234#"/>
+        <action application="sleep" data="2000"/>
+        <action application="hangup"/>
+      </condition>
+    </extension>
   </context>
 </include>

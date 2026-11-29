@@ -2,7 +2,12 @@
 
 RTP audio sessions for HPD realtime media: `RtpAudioSession` runs audio over any datagram path,
 with pluggable keying (`IRtpKeying`), RTCP reports, and the inbound and outbound audio pumps.
-Call kinds build on it; `RtpAudioCall` is their shared base.
+Call kinds build on it; `RtpAudioCall` is their shared base. A call's audio endpoints outlive its
+sessions: a replacement session re-attaches to the same endpoints, and one that decodes or encodes at
+another rate or channel count (a codec switch from 16 kHz to 8 kHz, or stereo Opus on a mono call) is
+converted at the call's edge: resampled, and mixed between mono and stereo (stereo is averaged to mono,
+mono is copied to both channels, with `HPD-Audio.Primitives`' `ChannelMixingAudioSink`), so the endpoint
+format never changes during a call.
 
 `RtpAudioSessionOptions.JitterBuffer` buffers inbound packets and plays them out on a 10 ms loop,
 recovering lost packets from forward error correction or concealing them; it is off by default.

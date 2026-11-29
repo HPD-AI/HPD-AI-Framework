@@ -121,7 +121,7 @@ public sealed class CarrierAudioCall : AudioCall
     private long concealedSamples;
 
     private CarrierAudioCall(WebSocket socket, ICarrierProtocol protocol, CarrierCallInfo info, CarrierAudioCallOptions options, ICarrierCallControl? control)
-        : base(info.CallId, options)
+        : base(info.CallId, info.Direction, options)
     {
         this.socket = socket;
         this.protocol = protocol;
@@ -421,6 +421,7 @@ public sealed class CarrierAudioCall : AudioCall
         AttachOutbound(appRate == carrierRate
             ? outbound
             : new ResamplingAudioSink(outbound, carrierFormat with { SampleRate = appRate }, options.ResamplerQuality, options.FrameDuration, reuseOutputBuffer: true));
+        OpenOutbound();
         if (dtmfDeduplicator is not null)
         {
             releaseTimer = time.CreateTimer(static state => ((CarrierAudioCall)state!).OnReleaseDue(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);

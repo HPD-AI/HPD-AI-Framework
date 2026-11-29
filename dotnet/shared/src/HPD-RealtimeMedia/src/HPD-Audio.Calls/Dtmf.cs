@@ -64,7 +64,10 @@ public enum DtmfSource
     Carrier,
 
     /// <summary>Q.23 dual tones in the call's decoded audio, found by <see cref="DtmfToneDetector"/>.</summary>
-    InBand
+    InBand,
+
+    /// <summary>A SIP INFO request carrying the digit, as <c>application/dtmf-relay</c> or <c>application/dtmf</c>.</summary>
+    SipInfo
 }
 
 /// <summary>A DTMF digit received on a call.</summary>

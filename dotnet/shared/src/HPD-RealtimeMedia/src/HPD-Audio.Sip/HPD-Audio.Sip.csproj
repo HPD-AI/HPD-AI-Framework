@@ -21,6 +21,7 @@
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
     <ProjectReference Include="..\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sip\HPD-Media.Sip.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdes\HPD-Media.Sdes.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />

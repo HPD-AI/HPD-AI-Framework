@@ -2,9 +2,9 @@
   "generatorVersion": "0.1.0",
   "irVersion": "1.0",
   "packageName": "@hpd/realtime-media-client",
-  "contractVersion": "2.2.0",
-  "sourceOpenApiSha256": "sha256:70c1211c8df6d05bbb6287185724e3ac2966846ca36f172c12c4dafdd5f50297",
-  "irSha256": "sha256:a1cc161f84cffe7565623f4e47965523434fb23f8c85f65f58ede919bdb175c3",
+  "contractVersion": "2.3.0",
+  "sourceOpenApiSha256": "sha256:6de9edbefc3b6d6c0727b2f3cfaa6c39d04fc3906b8d1f4f62c86e190d8744e0",
+  "irSha256": "sha256:1bc9bcf89cf81488f419f189b515e24ad2977bb8ea65294a6d74fcff039c18d9",
   "operations": 3,
   "models": 7,
   "reasons": [
@@ -18,6 +18,13 @@
     "unknown_call",
     "busy",
     "invalid_request",
-    "media_timeout"
+    "media_timeout",
+    "remote_busy",
+    "no_answer",
+    "declined",
+    "not_found",
+    "unreachable",
+    "authentication_failed",
+    "not_acceptable"
   ]
 }

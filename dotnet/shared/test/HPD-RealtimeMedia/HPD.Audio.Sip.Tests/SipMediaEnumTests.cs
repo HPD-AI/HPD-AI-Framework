@@ -17,7 +17,7 @@ public sealed class SipMediaEnumTests
     public void SipHoldStyle_DefaultIsTheRfc3264SendOnlyForm()
     {
         Assert.Equal(SipHoldStyle.SendOnly, default(SipHoldStyle));
-        Assert.Equal([SipHoldStyle.SendOnly, SipHoldStyle.LegacyZeroAddress], Enum.GetValues<SipHoldStyle>());
+        Assert.Equal([SipHoldStyle.SendOnly, SipHoldStyle.LegacyZeroAddress, SipHoldStyle.Inactive], Enum.GetValues<SipHoldStyle>());
     }
 
     [Fact]

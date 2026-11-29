@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using HPD.Audio.Calls;
 
 namespace HPD.Audio.Carriers.Twilio;
 
@@ -185,8 +186,8 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             To = Field(form, "To"),
             AccountId = Field(form, "AccountSid"),
             Direction = direction is not null && direction.StartsWith("outbound", StringComparison.Ordinal)
-                ? CarrierCallDirection.Outbound
-                : CarrierCallDirection.Inbound,
+                ? AudioCallDirection.Outbound
+                : AudioCallDirection.Inbound,
             Form = form,
             Query = request.Query ?? []
         };
@@ -209,7 +210,7 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             all.Add(new(TwilioProtocol.ToParameter, to));
         }
 
-        all.Add(new(TwilioProtocol.DirectionParameter, call.Direction == CarrierCallDirection.Outbound ? "outbound" : "inbound"));
+        all.Add(new(TwilioProtocol.DirectionParameter, call.Direction == AudioCallDirection.Outbound ? "outbound" : "inbound"));
         foreach (KeyValuePair<string, string> parameter in parameters.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
         {
             if (!parameter.Key.StartsWith(TwilioProtocol.ReservedParameterPrefix, StringComparison.Ordinal))

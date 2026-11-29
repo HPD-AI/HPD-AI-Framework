@@ -32,6 +32,8 @@ services:
     volumes:
       - ./asterisk:/etc/hpd-asterisk:ro
       - ./certs:/etc/hpd-certs:ro
+      # What the Chrome bridge scenario's extension records (git-ignored).
+      - ./recordings:/var/spool/hpd-recordings
     entrypoint: ["/bin/bash", "/etc/hpd-asterisk/start.sh"]
     networks:
       hpd:

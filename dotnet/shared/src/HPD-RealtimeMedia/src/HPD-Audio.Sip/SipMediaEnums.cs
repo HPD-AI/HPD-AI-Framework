@@ -28,7 +28,10 @@ public enum SipHoldStyle
     SendOnly = 0,
 
     /// <summary>A <c>sendonly</c> re-offer with <c>c=IN IP4 0.0.0.0</c>, for peers that only understand the RFC 2543 form.</summary>
-    LegacyZeroAddress = 1
+    LegacyZeroAddress = 1,
+
+    /// <summary>An <c>inactive</c> re-offer with the real connection address: neither side sends while held (RFC 3264 section 8.4).</summary>
+    Inactive = 2
 }
 
 /// <summary>Classifies why a SIP SDP offer or answer could not be used.</summary>

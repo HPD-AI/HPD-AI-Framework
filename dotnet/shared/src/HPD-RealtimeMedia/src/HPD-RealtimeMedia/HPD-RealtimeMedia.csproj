@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
     <ProjectReference Include="..\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
     <ProjectReference Include="..\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="..\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />

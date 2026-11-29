@@ -22,4 +22,13 @@ else
     echo "hpd: no TLS material in /etc/hpd-certs; run pbx/make-certs.sh (transport-tls will not start)" >&2
 fi
 
+# Music on hold (musiconhold.conf): one second of a 700 Hz tone, 8 kHz 16-bit signed linear, which loops seamlessly.
+mkdir -p /var/lib/asterisk/moh
+perl -e 'binmode STDOUT; print pack("s<*", map { int(8000 * sin(2 * 3.14159265358979 * 700 * $_ / 8000)) } 0 .. 7999)' \
+    > /var/lib/asterisk/moh/hpd-moh.sln
+
+# Recordings of the Chrome bridge scenario (extension bridge-test), published to the host as pbx/recordings.
+mkdir -p /var/spool/hpd-recordings
+chown asterisk:asterisk /var/spool/hpd-recordings 2>/dev/null || true
+
 exec /usr/local/bin/entrypoint.sh /usr/sbin/asterisk -f -vvv -n -U asterisk -p

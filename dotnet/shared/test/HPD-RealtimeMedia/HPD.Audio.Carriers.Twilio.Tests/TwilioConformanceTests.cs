@@ -162,7 +162,7 @@ public sealed class TwilioConformanceTests
                 CallId = TwilioTestValues.CallSid,
                 From = fixture.GetProperty("from").GetString(),
                 To = fixture.GetProperty("to").GetString(),
-                Direction = Enum.Parse<CarrierCallDirection>(fixture.GetProperty("direction").GetString()!)
+                Direction = Enum.Parse<AudioCallDirection>(fixture.GetProperty("direction").GetString()!)
             };
             Dictionary<string, string> parameters = fixture.GetProperty("parameters").EnumerateObject()
                 .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);
@@ -217,7 +217,7 @@ public sealed class TwilioConformanceTests
                 Assert.Equal(expected.GetProperty("accountId").GetString(), start.AccountId);
                 Assert.Equal(expected.GetProperty("from").GetString(), start.From);
                 Assert.Equal(expected.GetProperty("to").GetString(), start.To);
-                Assert.Equal(Enum.Parse<CarrierCallDirection>(expected.GetProperty("direction").GetString()!), start.Direction);
+                Assert.Equal(Enum.Parse<AudioCallDirection>(expected.GetProperty("direction").GetString()!), start.Direction);
                 Assert.Equal(
                     expected.GetProperty("customParameters").EnumerateObject().Select(p => (p.Name, p.Value.GetString()!)).OrderBy(p => p.Name, StringComparer.Ordinal),
                     start.CustomParameters.Select(p => (p.Key, p.Value)).OrderBy(p => p.Key, StringComparer.Ordinal));

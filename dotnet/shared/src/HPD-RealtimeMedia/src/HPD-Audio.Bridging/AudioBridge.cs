@@ -239,7 +239,7 @@ public sealed class AudioBridge : IAsyncDisposable
     private static bool Supports(in AudioFormat input, in AudioFormat output) =>
         input.SampleFormat == AudioSampleFormat.Pcm16 &&
         output.SampleFormat == AudioSampleFormat.Pcm16 &&
-        ChannelMixingSink.IsSupportedPair(input.ChannelCount, output.ChannelCount) &&
+        AudioChannelMixer.IsSupported(input.ChannelCount, output.ChannelCount) &&
         AudioResampler.IsSupported(input.SampleRate, output.SampleRate, 1);
 
     private static string Describe(in AudioFormat format) =>
@@ -466,12 +466,12 @@ public sealed class AudioBridge : IAsyncDisposable
             if (input.ChannelCount > output.ChannelCount)
             {
                 var resampling = new ResamplingAudioSink(target, input with { ChannelCount = output.ChannelCount }, quality, FrameDuration, reuseOutputBuffer: true);
-                return new ChannelMixingSink(resampling, input);
+                return new ChannelMixingAudioSink(resampling, input);
             }
 
             if (input.ChannelCount < output.ChannelCount)
             {
-                var mixing = new ChannelMixingSink(target, output with { ChannelCount = input.ChannelCount });
+                var mixing = new ChannelMixingAudioSink(target, output with { ChannelCount = input.ChannelCount });
                 return new ResamplingAudioSink(mixing, input, quality, FrameDuration, reuseOutputBuffer: true);
             }
 

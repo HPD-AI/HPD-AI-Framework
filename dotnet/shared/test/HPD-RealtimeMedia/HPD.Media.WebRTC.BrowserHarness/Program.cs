@@ -6,6 +6,12 @@
 // DTMF scenario: start a call ("Start (browser offers)"), then "Run DTMF scenario": the page sends "1234#" with
 // RTCDTMFSender.insertDTMF(tones, 100, 70) through call.sendDtmf, HPD reads it with ReadDtmfAsync (/status "dtmf"),
 // then POST /dtmf/send?digits=9 makes HPD send "9" (RFC 4733) and the page detects 852 + 1477 Hz in the played audio.
+// SIP bridge scenario (design 12.4 of T-S7): --sip 127.0.0.1:5060 [--sip-extension bridge-test] [--recording <wav>]
+// starts a SipEndpoint on the same AudioCallHost. Each browser call then dials sip:<extension>@<peer> through it (From
+// "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with AudioBridge. The page's "Run SIP
+// bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
+// /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
+// page's "1234#" (RFC 4733 from Chrome, forwarded by the bridge as RFC 4733), then sends it back followed by '#'.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -16,8 +22,11 @@ using System.Text.Json;
 using HPD.Audio.Calls;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
+using HPD.Audio.Bridging;
 using HPD.Audio.Rtp;
+using HPD.Audio.Sip;
 using HPD.Audio.WebRTC;
+using HPD.Media.Sip;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
@@ -26,6 +35,9 @@ using Microsoft.Extensions.FileProviders;
 int port = 5199;
 string? libOpusPath = null;
 IPAddress? address = null;
+string? sipPeer = null;
+string sipExtension = "bridge-test";
+string? recording = null;
 for (int i = 0; i < args.Length - 1; i++)
 {
     switch (args[i])
@@ -33,6 +45,9 @@ for (int i = 0; i < args.Length - 1; i++)
         case "--port": port = int.Parse(args[++i]); break;
         case "--libopus": libOpusPath = args[++i]; break;
         case "--address": address = IPAddress.Parse(args[++i]); break;
+        case "--sip": sipPeer = args[++i]; break;
+        case "--sip-extension": sipExtension = args[++i]; break;
+        case "--recording": recording = args[++i]; break;
     }
 }
 
@@ -54,8 +69,26 @@ WebRtcAudioCallOptions options = defaults with
 };
 string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 
-// One host runs every browser call, whichever endpoint admitted it.
-await using var calls = new AudioCallHost((call, ct) => { probe.Mode = "browser offers"; return probe.RunAsync((WebRtcAudioCall)call, ct); });
+// One host runs every call, whichever endpoint admitted it: browser calls, and in the SIP bridge scenario the SIP calls
+// the bridge places (which the bridge drives, so their handler only waits).
+SipBridge? sipBridge = null;
+await using var calls = new AudioCallHost((call, ct) => call switch
+{
+    WebRtcAudioCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
+    WebRtcAudioCall browser => RunProbe(browser, ct),
+    _ => Task.Delay(Timeout.Infinite, ct)
+});
+Task RunProbe(WebRtcAudioCall browser, CancellationToken ct)
+{
+    probe.Mode = "browser offers";
+    return probe.RunAsync(browser, ct);
+}
+
+if (sipPeer is not null)
+{
+    sipBridge = new SipBridge(address, sipPeer, sipExtension, recording);
+    await sipBridge.StartAsync(calls);
+}
 await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 await using var gcmWebrtc = new WebRtcAudioCallEndpoint(calls, options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] });
 WebRtcAudioCall? offered = null;
@@ -90,6 +123,7 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
     return Results.Text("ok");
 });
 app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
+app.MapGet("/sip/status", () => Results.Text(sipBridge?.Status() ?? "{\"enabled\":false}", "application/json"));
 
 // The DTMF scenario's server half: HPD sends digits to the browser (RFC 4733 when negotiated) and reports when the
 // last end packet is out.
@@ -99,8 +133,13 @@ app.MapPost("/dtmf/send", async (HttpRequest request) =>
     return Results.Text(await probe.SendDtmfAsync(digits), "application/json");
 });
 
-Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})");
+Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})" +
+                  (sipPeer is null ? string.Empty : $"; SIP bridge to sip:{sipExtension}@{sipPeer}"));
 await app.RunAsync();
+if (sipBridge is not null)
+{
+    await sipBridge.DisposeAsync();
+}
 
 static string FindRepository()
 {
@@ -338,6 +377,304 @@ internal sealed class Probe
     }
 }
 
+/// <summary>
+/// The SIP bridge scenario: a <see cref="SipEndpoint"/> on the harness's host; each browser call dials the PBX extension and
+/// is bridged to it with <see cref="AudioBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
+/// received, and the SNR of the browser's tone in the PBX's recording.
+/// </summary>
+internal sealed class SipBridge(IPAddress address, string peer, string extension, string? recording) : IAsyncDisposable
+{
+    private const double BrowserTone = 440;
+    private readonly object gate = new();
+    private readonly List<string> browserDigits = [];
+    private readonly List<string> pbxDigits = [];
+    private readonly List<string> bridgeEvents = [];
+    private SipEndpoint? endpoint;
+    private WebRtcAudioCall? browser;
+    private SipAudioCall? sip;
+    private AudioBridge? bridge;
+    private DateTimeOffset started;
+    private TimeSpan? sipSetup;
+    private string? error;
+
+    public async Task StartAsync(AudioCallHost host)
+    {
+        endpoint = new SipEndpoint(host, new SipEndpointOptions
+        {
+            Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(address, 0) }],
+            // G.711 toward the PBX; RTP on every interface with the LAN address advertised, so a container reaches it.
+            Calls = RealtimeMediaDefaults.Sip with { BindAddress = IPAddress.Any, AdvertisedAddress = address },
+            Trunks = [new SipTrunk { Name = "pbx", Outbound = new SipOutboundTrunk { Address = peer } }],
+            Stack = new SipStackOptions { Listeners = [], UserAgent = "HPD-BrowserHarness-SipBridge" }
+        });
+        await endpoint.StartAsync();
+    }
+
+    public async Task RunAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            browser = call;
+            sip = null;
+            bridge = null;
+            browserDigits.Clear();
+            pbxDigits.Clear();
+            bridgeEvents.Clear();
+            started = DateTimeOffset.UtcNow;
+            sipSetup = null;
+            error = null;
+        }
+
+        try
+        {
+            await call.WaitForConnectedAsync(cancellationToken);
+            var dialing = System.Diagnostics.Stopwatch.StartNew();
+            SipAudioCall placed = await endpoint!.PlaceCallAsync(new SipDialRequest { To = $"sip:{extension}@{peer}", From = "hpd" }, cancellationToken);
+            lock (gate)
+            {
+                sip = placed;
+            }
+
+            _ = Task.Run(() => ReadDigitsAsync(call, browserDigits, cancellationToken));
+            _ = Task.Run(() => ReadDigitsAsync(placed, pbxDigits, cancellationToken));
+            // The bridge waits for both legs to connect, converts 48 kHz Opus to 8 kHz G.711 and back, and forwards DTMF
+            // (RFC 4733 in, RFC 4733 out) to the leg that can send it.
+            AudioBridge started = AudioBridge.Start(call, placed);
+            lock (gate)
+            {
+                bridge = started;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await placed.WaitForConnectedAsync(cancellationToken);
+                    lock (gate)
+                    {
+                        sipSetup = dialing.Elapsed;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            });
+            await started.Completion.WaitAsync(cancellationToken);
+            lock (gate)
+            {
+                bridgeEvents.Add($"bridge ended by {(ReferenceEquals(started.EndedBy, placed) ? "SIP leg" : ReferenceEquals(started.EndedBy, call) ? "browser leg" : "neither")}");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            lock (gate)
+            {
+                error = exception.GetType().Name + ": " + exception.Message;
+            }
+        }
+    }
+
+    public string Status()
+    {
+        var status = new Dictionary<string, object?> { ["enabled"] = true, ["target"] = $"sip:{extension}@{peer}", ["error"] = error };
+        lock (gate)
+        {
+            status["browserState"] = browser?.State.ToString();
+            status["sipState"] = sip?.State.ToString();
+            status["sipProgress"] = sip?.Progress.ToString();
+            status["sipFailure"] = sip?.Failure?.ToString();
+            status["sipEnd"] = sip?.End?.ToString();
+            status["sipSetupMs"] = sipSetup is { } setup ? Math.Round(setup.TotalMilliseconds) : null;
+            status["sipEndedBy"] = sip?.Termination?.EndedBy.ToString();
+            status["sipSendPayloadType"] = sip?.Session?.MediaMap.PrimarySendPayloadType;
+            if (bridge is { } running)
+            {
+                AudioBridgeStatistics statistics = running.Statistics;
+                status["browserToSipFrames"] = statistics.FirstToSecondFrames;
+                status["sipToBrowserFrames"] = statistics.SecondToFirstFrames;
+                status["droppedForLatency"] = statistics.DroppedForLatency;
+                status["dtmfForwarded"] = statistics.DtmfForwarded;
+                status["dtmfNotForwarded"] = statistics.DtmfNotForwarded;
+            }
+
+            status["dtmfFromBrowser"] = string.Concat(browserDigits.Select(d => d[0]));
+            status["dtmfFromPbx"] = string.Concat(pbxDigits.Select(d => d[0]));
+            status["dtmfEvents"] = browserDigits.Select(d => "browser " + d).Concat(pbxDigits.Select(d => "pbx " + d)).ToList();
+            status["events"] = bridgeEvents.ToList();
+        }
+
+        if (recording is not null && File.Exists(recording) && File.GetLastWriteTimeUtc(recording) >= started.UtcDateTime)
+        {
+            (double? snr, int windows, double seconds) = RecordingSnr(recording);
+            status["recordingSeconds"] = Math.Round(seconds, 2);
+            status["recordingToneWindows"] = windows;
+            status["recordingSnrDb"] = snr is { } value ? Math.Round(value, 1) : null;
+        }
+
+        return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (endpoint is not null)
+        {
+            await endpoint.DisposeAsync();
+        }
+    }
+
+    private async Task ReadDigitsAsync(AudioCall call, List<string> into, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+            {
+                lock (gate)
+                {
+                    into.Add($"{DtmfDigits.ToChar(dtmf.Digit)} {dtmf.Source} {dtmf.Duration?.TotalMilliseconds:F0} ms");
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The median SNR of the browser's 440 Hz tone over the 200 ms windows (100 ms hop) of a 16-bit PCM WAV in which the
+    /// tone is present at more than half its largest fitted amplitude (the interop suites' measurement).
+    /// </summary>
+    private static (double? Snr, int Windows, double Seconds) RecordingSnr(string path)
+    {
+        byte[] wav;
+        try
+        {
+            wav = File.ReadAllBytes(path);
+        }
+        catch (IOException)
+        {
+            return (null, 0, 0);
+        }
+
+        int rate = 8000;
+        int dataOffset = -1;
+        int dataLength = 0;
+        for (int offset = 12; offset + 8 <= wav.Length;)
+        {
+            string id = System.Text.Encoding.ASCII.GetString(wav, offset, 4);
+            int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(offset + 4));
+            if (id == "fmt ")
+            {
+                rate = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(offset + 12));
+            }
+            else if (id == "data")
+            {
+                dataOffset = offset + 8;
+                dataLength = Math.Min(size, wav.Length - dataOffset);
+                break;
+            }
+
+            offset += 8 + size + (size & 1);
+        }
+
+        if (dataOffset < 0)
+        {
+            return (null, 0, 0);
+        }
+
+        short[] samples = new short[dataLength / 2];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(dataOffset + (2 * i)));
+        }
+
+        int window = rate / 5;
+        int hop = rate / 10;
+        var fits = new List<(double Snr, double Amplitude)>();
+        for (int start = 0; start + window <= samples.Length; start += hop)
+        {
+            fits.Add(SineSnr(samples.AsSpan(start, window), rate, BrowserTone));
+        }
+
+        if (fits.Count == 0)
+        {
+            return (null, 0, samples.Length / (double)rate);
+        }
+
+        double loudest = fits.Max(f => f.Amplitude);
+        List<double> present = [.. fits.Where(f => f.Amplitude > loudest / 2).Select(f => f.Snr).Order()];
+        return (present.Count == 0 ? null : present[present.Count / 2], present.Count, samples.Length / (double)rate);
+    }
+
+    /// <summary>The SNR (dB) of a window against its least-squares sinusoid at <paramref name="frequency"/> plus DC, and the fitted amplitude.</summary>
+    private static (double Snr, double Amplitude) SineSnr(ReadOnlySpan<short> samples, int rate, double frequency)
+    {
+        double ss = 0, cc = 0, sc = 0, s1 = 0, c1 = 0, ys = 0, yc = 0, y1 = 0, n = samples.Length;
+        double w = 2 * Math.PI * frequency / rate;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double s = Math.Sin(w * i), c = Math.Cos(w * i), y = samples[i];
+            ss += s * s; cc += c * c; sc += s * c; s1 += s; c1 += c; ys += y * s; yc += y * c; y1 += y;
+        }
+
+        double[,] m = { { ss, sc, s1 }, { sc, cc, c1 }, { s1, c1, n } };
+        double[] r = [ys, yc, y1];
+        for (int col = 0; col < 3; col++)
+        {
+            int pivot = col;
+            for (int row = col + 1; row < 3; row++)
+            {
+                if (Math.Abs(m[row, col]) > Math.Abs(m[pivot, col]))
+                {
+                    pivot = row;
+                }
+            }
+
+            for (int k = 0; k < 3; k++)
+            {
+                (m[col, k], m[pivot, k]) = (m[pivot, k], m[col, k]);
+            }
+
+            (r[col], r[pivot]) = (r[pivot], r[col]);
+            for (int row = col + 1; row < 3; row++)
+            {
+                double factor = m[row, col] / m[col, col];
+                for (int k = col; k < 3; k++)
+                {
+                    m[row, k] -= factor * m[col, k];
+                }
+
+                r[row] -= factor * r[col];
+            }
+        }
+
+        double[] x = new double[3];
+        for (int row = 2; row >= 0; row--)
+        {
+            double sum = r[row];
+            for (int k = row + 1; k < 3; k++)
+            {
+                sum -= m[row, k] * x[k];
+            }
+
+            x[row] = sum / m[row, row];
+        }
+
+        double signal = 0, noise = 0;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double fit = (x[0] * Math.Sin(w * i)) + (x[1] * Math.Cos(w * i));
+            double residual = samples[i] - fit - x[2];
+            signal += fit * fit;
+            noise += residual * residual;
+        }
+
+        return (10 * Math.Log10(signal / Math.Max(noise, 1e-9)), Math.Sqrt((x[0] * x[0]) + (x[1] * x[1])));
+    }
+}
+
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, object?>))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(long))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
@@ -346,5 +683,6 @@ internal sealed class Probe
 [System.Text.Json.Serialization.JsonSerializable(typeof(uint))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(ulong))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(byte))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(List<string>))]
 internal sealed partial class HarnessJson : System.Text.Json.Serialization.JsonSerializerContext;

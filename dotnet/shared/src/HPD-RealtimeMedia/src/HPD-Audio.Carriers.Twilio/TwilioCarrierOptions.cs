@@ -75,7 +75,7 @@ public sealed class TwilioDialRequest
     /// <summary>
     /// Gets the public URL of this carrier's webhook, such as <c>https://example.ngrok.app/phone/twilio</c>.
     /// Twilio posts it once the call is answered, and the call reaches the host like an incoming one
-    /// with <see cref="CarrierCallInfo.Direction"/> <see cref="CarrierCallDirection.Outbound"/>.
+    /// with <see cref="CarrierCallInfo.Direction"/> <see cref="Calls.AudioCallDirection.Outbound"/>.
     /// </summary>
     public required string WebhookUrl { get; init; }
 

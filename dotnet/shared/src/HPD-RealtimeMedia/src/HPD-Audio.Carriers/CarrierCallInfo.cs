@@ -1,18 +1,9 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 
 namespace HPD.Audio.Carriers;
-
-/// <summary>Who placed a carrier call.</summary>
-public enum CarrierCallDirection
-{
-    /// <summary>A caller dialed one of the carrier's numbers.</summary>
-    Inbound,
-
-    /// <summary>This side dialed out through the carrier.</summary>
-    Outbound
-}
 
 /// <summary>
 /// What a carrier says about a call when its media stream starts: the ids, the parties, and the
@@ -38,8 +29,12 @@ public sealed class CarrierCallInfo
     /// <summary>Gets the called number, or null when unknown.</summary>
     public string? To { get; init; }
 
-    /// <summary>Gets who placed the call.</summary>
-    public CarrierCallDirection Direction { get; init; }
+    /// <summary>
+    /// Gets who placed the call: <see cref="AudioCallDirection.Inbound"/> when a caller dialed one of the carrier's
+    /// numbers, <see cref="AudioCallDirection.Outbound"/> when this side dialed out through the carrier. It is also the
+    /// call's <see cref="AudioCall.Direction"/>.
+    /// </summary>
+    public AudioCallDirection Direction { get; init; }
 
     /// <summary>Gets the parameters the answer attached to the stream, without the ones this package adds for itself.</summary>
     public IReadOnlyDictionary<string, string> CustomParameters { get; init; } = EmptyParameters;

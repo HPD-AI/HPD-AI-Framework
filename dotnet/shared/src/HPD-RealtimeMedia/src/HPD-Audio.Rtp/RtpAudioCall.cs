@@ -5,6 +5,7 @@ using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
+using HPD.Audio.Resampling;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
@@ -174,6 +175,12 @@ public abstract record RtpAudioCallOptions : AudioCallOptions
 
     /// <summary>Gets how the call sends and receives DTMF: RFC 4733 events, in-band tones, volume, gaps, and suppression.</summary>
     public RtpDtmfOptions Dtmf { get; init; } = new();
+
+    /// <summary>
+    /// Gets the resampler quality used when a media session decodes or encodes at another rate than the call's audio
+    /// endpoints, such as a codec switch from 16 kHz to 8 kHz after a renegotiation.
+    /// </summary>
+    public AudioResamplerQuality ResamplerQuality { get; init; } = AudioResamplerQuality.Standard;
 }
 
 /// <summary>A call whose audio runs on an <see cref="RtpAudioSession"/>.</summary>
@@ -182,7 +189,17 @@ public abstract record RtpAudioCallOptions : AudioCallOptions
 /// A call kind passes <see cref="TelephoneEventHandler"/>, <see cref="SessionAlertHandler"/>,
 /// <see cref="SessionInboundAudioSink"/>, and <see cref="RtpAudioCallOptions.Dtmf"/> to the session it starts:
 /// received RFC 4733 digits are then published to <see cref="AudioCall.ReadDtmfAsync"/> once each, at the end of the
-/// key press with its duration, and a media timeout fails the call with <see cref="AudioCallFailure.MediaTimeout"/>.
+/// key press with its duration, and a media timeout fails the call with <see cref="AudioCallFailure.MediaTimeout"/>
+/// (<see cref="OnSessionAlert"/>, which a call kind that owns signaling overrides to answer a key expiry).
+/// </para>
+/// <para>
+/// The call's audio endpoints (<see cref="AudioCall.InboundAudio"/>, <see cref="AudioCall.OutboundAudio"/>) outlive the
+/// media sessions beneath them: <see cref="SetSession"/> may be called again with a replacement session (new keys,
+/// a new codec, a new path), and <see cref="DetachSession"/> leaves the endpoints with no session. A session that
+/// decodes or encodes at another rate or channel count than the endpoints is converted at the call's edge, so the
+/// endpoint format never changes during a call: rates are resampled (<see cref="RtpAudioCallOptions.ResamplerQuality"/>),
+/// stereo becomes mono by averaging the two channels, and mono becomes stereo by copying the one channel to both. The
+/// resampler runs on the side with fewer channels.
 /// </para>
 /// <para>
 /// <see cref="AudioCall.SendDtmfAsync"/> goes to <see cref="RtpAudioSession.SendDtmfAsync"/>: RFC 4733 events when
@@ -200,13 +217,18 @@ public abstract class RtpAudioCall : AudioCall
     private readonly DtmfDeduplicator? deduplicator;
     private readonly Action<DtmfEvent>? deliver;
     private readonly ITimer? releaseTimer;
-    private IAudioFrameViewSink? detectingSink;
+    private readonly AudioResamplerQuality resamplerQuality;
+    private IAudioFrameViewSink? sessionInboundSink;
     private RtpAudioSession? session;
 
     /// <summary>Initializes the call.</summary>
-    protected RtpAudioCall(string id, RtpAudioCallOptions options)
-        : base(id, options)
+    /// <param name="id">The call id.</param>
+    /// <param name="direction">Which side placed the call.</param>
+    /// <param name="options">The call options.</param>
+    protected RtpAudioCall(string id, AudioCallDirection direction, RtpAudioCallOptions options)
+        : base(id, direction, options)
     {
+        resamplerQuality = options.ResamplerQuality;
         TelephoneEventHandler = OnTelephoneEvent;
         SessionAlertHandler = OnSessionAlert;
         if (options.DetectInBandDtmf)
@@ -223,10 +245,7 @@ public abstract class RtpAudioCall : AudioCall
     /// </summary>
     protected Action<RtpTelephoneEventObservation> TelephoneEventHandler { get; }
 
-    /// <summary>
-    /// Gets the handler for <see cref="RtpAudioSessionOptions.Alert"/>: a <see cref="RtpSessionAlert.MediaTimeout"/>
-    /// fails the call with <see cref="AudioCallFailure.MediaTimeout"/>.
-    /// </summary>
+    /// <summary>Gets the handler for <see cref="RtpAudioSessionOptions.Alert"/>; it calls <see cref="OnSessionAlert"/>.</summary>
     protected Action<RtpSessionAlert> SessionAlertHandler { get; }
 
     /// <summary>Gets the running media session once connected, for anything the call does not expose.</summary>
@@ -245,21 +264,28 @@ public abstract class RtpAudioCall : AudioCall
     /// sink, through the in-band DTMF detector when <see cref="AudioCallOptions.DetectInBandDtmf"/> is on. Null when the
     /// call does not receive. Read it after the audio endpoints exist.
     /// </summary>
+    /// <remarks>
+    /// The same sink serves every session of the call, one session at a time, including a replacement session that
+    /// decodes at another rate or channel count: frames at a rate other than the endpoint's are resampled to it, mono
+    /// and stereo frames are converted to the endpoint's channel count, and a change of the incoming format restarts
+    /// the resampler. Frames with more than two channels, or at a rate the resampler does not support, are dropped.
+    /// </remarks>
     protected IAudioFrameViewSink? SessionInboundAudioSink
     {
         get
         {
-            if (InboundFrameSink is not { } inner)
+            if (sessionInboundSink is not null)
+            {
+                return sessionInboundSink;
+            }
+
+            if (InboundFrameSink is not { } inner || AudioEndpointFormat is not { } format)
             {
                 return null;
             }
 
-            if (deduplicator is null)
-            {
-                return inner;
-            }
-
-            return detectingSink ??= new InBandDtmfSink(this, inner);
+            IAudioFrameViewSink endpoint = deduplicator is null ? inner : new InBandDtmfSink(this, inner);
+            return sessionInboundSink = new EndpointFormatSink(endpoint, format, resamplerQuality);
         }
     }
 
@@ -327,21 +353,209 @@ public abstract class RtpAudioCall : AudioCall
         }
     }
 
-    private void OnSessionAlert(RtpSessionAlert alert)
+    /// <summary>
+    /// Handles a session alert. A <see cref="RtpSessionAlert.MediaTimeout"/> fails the call with
+    /// <see cref="AudioCallFailure.MediaTimeout"/>; a <see cref="RtpSessionAlert.KeyExpired"/> is left to the call kind
+    /// that negotiates keys, which overrides this to renew them. It runs on the session's media loop and must not block.
+    /// </summary>
+    /// <param name="alert">The alert.</param>
+    protected virtual void OnSessionAlert(RtpSessionAlert alert)
     {
-        // A key expiry is answered by signaling (new keys), which the call kind that negotiates them owns.
         if (alert == RtpSessionAlert.MediaTimeout && !IsClosing)
         {
             Fail(AudioCallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.");
         }
     }
 
-    /// <summary>Sets the running session and sends <see cref="AudioCall.OutboundAudio"/> to it.</summary>
+    /// <summary>
+    /// Sets the running session and sends <see cref="AudioCall.OutboundAudio"/> to it once the outbound path is open
+    /// (<see cref="AudioCall.OpenOutbound"/>). Call it again with a replacement session to re-attach the same audio
+    /// endpoints to it; they are never recreated. When the session encodes at another rate or channel count than the
+    /// endpoints, the outbound audio is converted to it.
+    /// </summary>
+    /// <param name="running">The session; it sends mono or stereo at a rate the resampler supports.</param>
+    /// <exception cref="ArgumentException">The session sends a channel count or a rate the call's endpoints cannot be converted to.</exception>
     protected void SetSession(RtpAudioSession running)
     {
         ArgumentNullException.ThrowIfNull(running);
+        IAudioSink? target = AdaptOutbound(running.OutboundAudio);
         Volatile.Write(ref session, running);
-        AttachOutbound(running.OutboundAudio);
+        AttachOutbound(target);
+    }
+
+    /// <summary>
+    /// Leaves the audio endpoints with no session, such as when the media is released before a replacement exists:
+    /// outbound frames are dropped and <see cref="Session"/> is null until the next <see cref="SetSession"/>. The
+    /// session is not disposed; its owner disposes it.
+    /// </summary>
+    /// <returns>The session that was attached, or null.</returns>
+    protected RtpAudioSession? DetachSession()
+    {
+        AttachOutbound(null);
+        return Interlocked.Exchange(ref session, null);
+    }
+
+    /// <summary>
+    /// Puts the conversions between the outbound endpoint and a session sink in another format: channel mixing on the
+    /// side with fewer channels, so the resampler runs on the smaller channel count (stereo is mixed to mono before
+    /// resampling; mono is resampled before it is copied to stereo).
+    /// </summary>
+    private IAudioSink? AdaptOutbound(IClearableAudioSink? sink)
+    {
+        if (sink is null || AudioEndpointFormat is not { } endpoint || sink.PreferredFormat is not { } wanted ||
+            (wanted.SampleRate == endpoint.SampleRate && wanted.ChannelCount == endpoint.ChannelCount))
+        {
+            return sink;
+        }
+
+        if (!AudioChannelMixer.IsSupported(endpoint.ChannelCount, wanted.ChannelCount))
+        {
+            throw new ArgumentException($"The session sends {wanted.ChannelCount} channel(s) but the call's audio has {endpoint.ChannelCount}; only mono and stereo convert.", nameof(sink));
+        }
+
+        int channels = Math.Min(endpoint.ChannelCount, wanted.ChannelCount);
+        if (wanted.SampleRate != endpoint.SampleRate && !AudioResampler.IsSupported(endpoint.SampleRate, wanted.SampleRate, channels))
+        {
+            throw new ArgumentException($"The call's audio at {endpoint.SampleRate} Hz cannot be resampled to the session's {wanted.SampleRate} Hz.", nameof(sink));
+        }
+
+        // RTP encodes each frame before the write returns, so the converters' reused output buffers are safe.
+        if (wanted.SampleRate == endpoint.SampleRate)
+        {
+            return new ChannelMixingAudioSink(sink, endpoint);
+        }
+
+        if (endpoint.ChannelCount > wanted.ChannelCount)
+        {
+            var resampling = new ResamplingAudioSink(sink, endpoint with { ChannelCount = wanted.ChannelCount }, resamplerQuality, outputFrameDuration: null, reuseOutputBuffer: true);
+            return new ChannelMixingAudioSink(resampling, endpoint);
+        }
+
+        if (endpoint.ChannelCount < wanted.ChannelCount)
+        {
+            var mixing = new ChannelMixingAudioSink(sink, wanted with { ChannelCount = endpoint.ChannelCount });
+            return new ResamplingAudioSink(mixing, endpoint, resamplerQuality, outputFrameDuration: null, reuseOutputBuffer: true);
+        }
+
+        return new ResamplingAudioSink(sink, endpoint, resamplerQuality, outputFrameDuration: null, reuseOutputBuffer: true);
+    }
+
+    /// <summary>
+    /// Delivers decoded frames to the endpoint in its format: frames in the endpoint's format pass through; stereo
+    /// frames for a mono endpoint are mixed down before resampling, mono frames for a stereo endpoint are resampled
+    /// before they are copied to both channels; a change of the incoming format restarts the resampler. One session
+    /// writes at a time; after the first frames of a format it allocates nothing.
+    /// </summary>
+    private sealed class EndpointFormatSink : IAudioFrameViewSink
+    {
+        private readonly IAudioFrameViewSink endpoint;
+        private readonly AudioFormat format;
+        private readonly ChannelMixingViewSink channels;
+        private readonly ResamplingFrameViewSink resampler;
+        private AudioFormat? resampling;
+        private byte[] mixed = [];
+
+        public EndpointFormatSink(IAudioFrameViewSink endpoint, AudioFormat format, AudioResamplerQuality quality)
+        {
+            this.endpoint = endpoint;
+            this.format = format;
+            channels = new ChannelMixingViewSink(endpoint, format.ChannelCount);
+            resampler = new ResamplingFrameViewSink(channels, format.SampleRate, quality);
+        }
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            AudioFormat actual = frame.Format;
+            if (actual.SampleFormat != format.SampleFormat || !AudioChannelMixer.IsSupported(actual.ChannelCount, format.ChannelCount) ||
+                frame.SamplesPerChannel < 0 || frame.Data.Length < frame.SamplesPerChannel * actual.ChannelCount * 2)
+            {
+                return false;
+            }
+
+            if (actual.SampleRate == format.SampleRate && actual.ChannelCount == format.ChannelCount)
+            {
+                resampling = null;
+                return endpoint.TryWrite(frame);
+            }
+
+            if (actual.ChannelCount > format.ChannelCount)
+            {
+                // Stereo to a mono endpoint: mix down first, so the resampler runs on one channel.
+                int bytes = frame.SamplesPerChannel * 2;
+                if (mixed.Length < bytes)
+                {
+                    mixed = new byte[bytes];
+                }
+
+                AudioChannelMixer.Mix(frame.Data, actual.ChannelCount, mixed.AsSpan(0, bytes), format.ChannelCount, frame.SamplesPerChannel);
+                var mono = new AudioFrameView(
+                    mixed.AsSpan(0, bytes),
+                    actual with { ChannelCount = format.ChannelCount },
+                    frame.SamplesPerChannel,
+                    frame.SequenceNumber,
+                    frame.CaptureTime,
+                    frame.ObservedAt,
+                    frame.RecoveryKind,
+                    frame.Flags);
+                return WriteAtRate(mono);
+            }
+
+            // Mono to a stereo endpoint, or the endpoint's channel count at another rate: resample, then copy channels.
+            return WriteAtRate(frame);
+        }
+
+        /// <summary>Writes a frame with the resampler's channel count, resampling it when its rate is not the endpoint's.</summary>
+        private bool WriteAtRate(in AudioFrameView frame)
+        {
+            AudioFormat actual = frame.Format;
+            if (actual.SampleRate == format.SampleRate)
+            {
+                resampling = null;
+                return channels.TryWrite(frame);
+            }
+
+            if (resampling is not { } previous || previous.SampleRate != actual.SampleRate || previous.ChannelCount != actual.ChannelCount)
+            {
+                // A new session or codec in another format: start a new stream in the resampler.
+                resampler.Reset();
+                resampling = actual;
+            }
+
+            return resampler.TryWrite(frame);
+        }
+    }
+
+    /// <summary>Converts frame views between mono and stereo into one reused buffer, valid only during the target's write.</summary>
+    private sealed class ChannelMixingViewSink(IAudioFrameViewSink target, int outputChannels) : IAudioFrameViewSink
+    {
+        private byte[] buffer = [];
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            int inputChannels = frame.Format.ChannelCount;
+            if (inputChannels == outputChannels)
+            {
+                return target.TryWrite(frame);
+            }
+
+            int samples = frame.SamplesPerChannel;
+            int bytes = samples * outputChannels * 2;
+            if (buffer.Length < bytes)
+            {
+                buffer = new byte[bytes];
+            }
+
+            AudioChannelMixer.Mix(frame.Data, inputChannels, buffer.AsSpan(0, bytes), outputChannels, samples);
+            return target.TryWrite(new AudioFrameView(
+                buffer.AsSpan(0, bytes),
+                frame.Format with { ChannelCount = outputChannels },
+                samples,
+                frame.SequenceNumber,
+                frame.CaptureTime,
+                frame.ObservedAt,
+                frame.RecoveryKind,
+                frame.Flags));
+        }
     }
 
     /// <summary>

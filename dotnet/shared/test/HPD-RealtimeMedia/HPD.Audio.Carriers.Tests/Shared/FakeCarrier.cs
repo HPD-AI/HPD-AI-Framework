@@ -305,7 +305,7 @@ internal sealed class FakeCarrier(string name = FakeJsonProtocol.Name) : Carrier
             From = Field("From"),
             To = Field("To"),
             AccountId = Field("AccountId"),
-            Direction = Field("Direction") == "outbound" ? CarrierCallDirection.Outbound : CarrierCallDirection.Inbound,
+            Direction = Field("Direction") == "outbound" ? AudioCallDirection.Outbound : AudioCallDirection.Inbound,
             Form = form,
             Query = request.Query ?? []
         };

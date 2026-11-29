@@ -82,12 +82,13 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     private WebRtcAudioCall(
         string id,
+        AudioCallDirection direction,
         WebRtcAudioCallOptions options,
         FullIceDatagramPathFactory ice,
         X509Certificate2 certificate,
         bool ownsCertificate,
         IReadOnlyList<IceCandidate> localCandidates)
-        : base(id, options)
+        : base(id, direction, options)
     {
         this.options = options;
         this.ice = ice;
@@ -104,7 +105,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     /// <summary>
     /// Answers a remote offer. The call starts connecting at once; send <see cref="LocalDescription"/>
-    /// back to the peer.
+    /// back to the peer. The call's <see cref="AudioCall.Direction"/> is <see cref="AudioCallDirection.Inbound"/>.
     /// </summary>
     /// <param name="offerSdp">The peer's offer.</param>
     /// <param name="options">The call options.</param>
@@ -118,7 +119,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
-        WebRtcAudioCall call = await CreateAsync(id, options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Inbound, options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
         try
         {
             WebRtcMediaGeneration generation = call.ApplyRemoteOfferAndAnswer(offerSdp, previousMap: null);
@@ -133,7 +134,10 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
     }
 
-    /// <summary>Creates an offer; send <see cref="LocalDescription"/>, then pass the answer to <see cref="AcceptAnswerAsync"/>.</summary>
+    /// <summary>
+    /// Creates an offer; send <see cref="LocalDescription"/>, then pass the answer to <see cref="AcceptAnswerAsync"/>.
+    /// The call's <see cref="AudioCall.Direction"/> is <see cref="AudioCallDirection.Outbound"/>.
+    /// </summary>
     /// <param name="options">The call options.</param>
     /// <param name="id">The call id, or null for a new random one.</param>
     /// <param name="cancellationToken">A token that cancels creating the offer.</param>
@@ -142,7 +146,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         string? id = null,
         CancellationToken cancellationToken = default)
     {
-        WebRtcAudioCall call = await CreateAsync(id, options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Outbound, options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
         try
         {
             if (!WebRtcSessionDescriptionBuilder.TryCreateOffer(call.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus status))
@@ -348,7 +352,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// <summary>Creates a random call id, such as <c>pc_3f9a0c51d2e87b46</c>.</summary>
     public static string NewId() => "pc_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 
-    private static async Task<WebRtcAudioCall> CreateAsync(string? id, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
+    private static async Task<WebRtcAudioCall> CreateAsync(string? id, AudioCallDirection direction, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
@@ -414,7 +418,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         X509Certificate2 certificate = options.Certificate ?? CreateCertificate();
-        return new WebRtcAudioCall(id ?? NewId(), options, ice, certificate, ownsCertificate: options.Certificate is null, candidates);
+        return new WebRtcAudioCall(id ?? NewId(), direction, options, ice, certificate, ownsCertificate: options.Certificate is null, candidates);
     }
 
     private static X509Certificate2 CreateCertificate()
@@ -638,6 +642,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         SetSession(started);
+        OpenOutbound();
         SetConnected();
         await WatchPathAsync(started, cancellationToken).ConfigureAwait(false);
     }

@@ -392,7 +392,7 @@ public sealed class TwilioProtocol : ICarrierProtocol
         string? callSid = null;
         string? from = null;
         string? to = null;
-        CarrierCallDirection direction = CarrierCallDirection.Inbound;
+        AudioCallDirection direction = AudioCallDirection.Inbound;
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
         EncodedAudioFormat format = new() { Encoding = AudioEncoding.Pcmu, SampleRate = 8000, ChannelCount = 1 };
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -432,7 +432,7 @@ public sealed class TwilioProtocol : ICarrierProtocol
                             to = value;
                             break;
                         case DirectionParameter:
-                            direction = value == "outbound" ? CarrierCallDirection.Outbound : CarrierCallDirection.Inbound;
+                            direction = value == "outbound" ? AudioCallDirection.Outbound : AudioCallDirection.Inbound;
                             break;
                         default:
                             if (!key.StartsWith(ReservedParameterPrefix, StringComparison.Ordinal))

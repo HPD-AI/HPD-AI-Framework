@@ -80,6 +80,7 @@ SmokeSdesRtpAudioSessions();
 SmokeLatchingRtpAudioSession();
 SmokeSipOfferAnswerAndHold();
 SipSignalingSmoke.Run();
+SipCallSmoke.Run();
 SmokeDtmfTones();
 SmokeComfortNoise();
 SmokeResampler();
@@ -2419,7 +2420,7 @@ internal sealed class SmokeBridgeLeg : AudioCall
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
-        : base(id, new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
+        : base(id, AudioCallDirection.Inbound, new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
     {
         this.format = format;
         Sent = new SmokeRecordingSink(format);
@@ -2433,6 +2434,7 @@ internal sealed class SmokeBridgeLeg : AudioCall
     public void Connect()
     {
         AttachOutbound(Sent);
+        OpenOutbound();
         SetConnected();
     }
 

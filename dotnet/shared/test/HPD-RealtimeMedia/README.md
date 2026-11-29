@@ -38,8 +38,8 @@ relaying TURN server), `ManualTimeProvider.cs` (a clock whose timers fire only w
 `HPD.Media.Sip`).
 
 The committed signaling contract is `dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json`
-(version 2.2.0: `SendOffer`, `SendCandidates`, and `HangUp` on one path). The conformance
-fixtures in `contracts/conformance/signaling.json` (19) run in the TypeScript client
+(version 2.3.0: `SendOffer`, `SendCandidates`, and `HangUp` on one path). The conformance
+fixtures in `contracts/conformance/signaling.json` (26) run in the TypeScript client
 (`npm test` in `typescript/hpd-realtime-media-client`) and in `HPD.RealtimeMedia.Sdk.Tests`.
 After an intended change to the signaling surface, rewrite it from the served document, then
 regenerate the TypeScript client from it:

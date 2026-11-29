@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Audio.Calls;
+
 namespace HPD.Audio.Carriers;
 
 /// <summary>
@@ -120,7 +122,7 @@ public sealed class CarrierIncomingCall
     public string? AccountId { get; init; }
 
     /// <summary>Gets who placed the call.</summary>
-    public CarrierCallDirection Direction { get; init; }
+    public AudioCallDirection Direction { get; init; }
 
     /// <summary>Gets the webhook's form fields in order.</summary>
     public IReadOnlyList<KeyValuePair<string, string>> Form { get; init; } = [];

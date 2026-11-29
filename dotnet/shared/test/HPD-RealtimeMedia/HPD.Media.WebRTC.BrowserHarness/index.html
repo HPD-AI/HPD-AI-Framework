@@ -27,12 +27,18 @@
     <code>ReadDtmfAsync</code> read <code>1234#</code> as <code>Rfc4733</code>; then HPD sends <code>9</code> and the page looks for
     852 + 1477 Hz in the audio Chrome's NetEq plays, and checks that no packet was lost while the digits played.
     The verdict is <code>dtmf.pass</code> below (also <code>window.harness.dtmf</code>).</p>
+  <p class="muted">"Run SIP bridge scenario" (harness started with <code>--sip</code>) starts a call; HPD dials the PBX extension
+    over SIP and bridges the two calls. The extension records 5 s of the browser's 440 Hz tone (HPD reports its SNR from the
+    recording), plays 1020 Hz for 5 s (the page measures its SNR from the raw played samples), then reads the page's
+    <code>1234#</code> (RFC 4733, forwarded by the bridge as RFC 4733) and sends it back followed by <code>#</code>. The
+    verdict is <code>sip.pass</code> (also <code>window.harness.sip</code>).</p>
   <div class="actions">
     <button id="start">Start (browser offers)</button>
     <button id="start-hpd">Start (HPD offers)</button>
     <button id="restart" disabled>Restart ICE</button>
     <button id="hangup" disabled>Hang up</button>
     <button id="dtmf" disabled>Run DTMF scenario</button>
+    <button id="sip">Run SIP bridge scenario</button>
   </div>
   <audio id="remote" autoplay muted></audio>
   <pre id="status">idle</pre>
@@ -43,7 +49,7 @@ import { RealtimeAudioCall } from '/client/index.js';
 const state = {
   phase: 'idle', mode: null, error: null, pcId: null, connection: null, codec: null,
   packetsReceived: 0, packetsLost: 0, packetsSent: 0, roundTripTime: null, toneDb: null, otherDb: null, toneRatio: null,
-  selectedPair: null, localUfrag: null, restarts: [], hpd: null, dtmf: null
+  selectedPair: null, localUfrag: null, restarts: [], hpd: null, dtmf: null, sip: null
 };
 window.harness = state;
 let call = null;   // browser offers: the client owns the peer connection
@@ -59,6 +65,10 @@ document.getElementById('start').addEventListener('click', () => startBrowserOff
 document.getElementById('start-hpd').addEventListener('click', () => startHpdOffers().catch(fail));
 document.getElementById('restart').addEventListener('click', () => restartIce().catch(fail));
 document.getElementById('hangup').addEventListener('click', () => hangUp().catch(fail));
+document.getElementById('sip').addEventListener('click', () => runSipBridgeScenario().catch(error => {
+  state.sip = { ...(state.sip ?? {}), pass: false, error: String(error?.reason ? `${error.reason}: ${error.message}` : error) };
+  render();
+}));
 document.getElementById('dtmf').addEventListener('click', () => runDtmfScenario().catch(error => {
   state.dtmf = { ...(state.dtmf ?? {}), pass: false, error: String(error?.reason ? `${error.reason}: ${error.message}` : error) };
   render();
@@ -172,6 +182,113 @@ async function runDtmfScenario() {
   result.browserReportLostDuringDigits = (serverAfter.browserReportLost ?? 0) - (serverBefore.browserReportLost ?? 0);
   result.noLoss = result.browserLostDuringDigits === 0 && result.hpdDroppedDuringDigits === 0 && result.browserReportLostDuringDigits === 0;
   result.pass = result.browserToServer && result.serverToBrowser && result.noLoss;
+  result.phase = 'done';
+  render();
+}
+
+// ---- SIP bridge scenario (T-S7 design 12.4) ----
+
+// Records the raw remote audio (ctx.sampleRate, mono) through an AudioWorklet, for the SNR measurement.
+async function startRawCapture(stream) {
+  const code = `class Tap extends AudioWorkletProcessor {
+    process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
+  }
+  registerProcessor('hpd-tap', Tap);`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+  const node = new AudioWorkletNode(ctx, 'hpd-tap');
+  const chunks = [];
+  node.port.onmessage = event => chunks.push(event.data);
+  ctx.createMediaStreamSource(stream).connect(node);
+  return {
+    take() { const total = chunks.reduce((n, c) => n + c.length, 0); const all = new Float32Array(total); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; } chunks.length = 0; return all; },
+    stop() { node.port.onmessage = null; node.disconnect(); }
+  };
+}
+
+// The SNR (dB) of a window against its least-squares sinusoid at hz plus DC, and the fitted amplitude (the interop suites' measurement).
+function sineSnr(x, rate, hz) {
+  const w = 2 * Math.PI * hz / rate;
+  let ss = 0, cc = 0, sc = 0, s1 = 0, c1 = 0, ys = 0, yc = 0, y1 = 0; const n = x.length;
+  for (let i = 0; i < n; i++) { const s = Math.sin(w * i), c = Math.cos(w * i), y = x[i];
+    ss += s * s; cc += c * c; sc += s * c; s1 += s; c1 += c; ys += y * s; yc += y * c; y1 += y; }
+  const m = [[ss, sc, s1], [sc, cc, c1], [s1, c1, n]], r = [ys, yc, y1];
+  for (let col = 0; col < 3; col++) {
+    let p = col; for (let row = col + 1; row < 3; row++) if (Math.abs(m[row][col]) > Math.abs(m[p][col])) p = row;
+    [m[col], m[p]] = [m[p], m[col]]; [r[col], r[p]] = [r[p], r[col]];
+    for (let row = col + 1; row < 3; row++) { const f = m[row][col] / m[col][col]; for (let k = col; k < 3; k++) m[row][k] -= f * m[col][k]; r[row] -= f * r[col]; }
+  }
+  const v = [0, 0, 0];
+  for (let row = 2; row >= 0; row--) { let sum = r[row]; for (let k = row + 1; k < 3; k++) sum -= m[row][k] * v[k]; v[row] = sum / m[row][row]; }
+  let signal = 0, noise = 0;
+  for (let i = 0; i < n; i++) { const fit = v[0] * Math.sin(w * i) + v[1] * Math.cos(w * i); signal += fit * fit; const e = x[i] - fit - v[2]; noise += e * e; }
+  return { snr: 10 * Math.log10(signal / Math.max(noise, 1e-12)), amplitude: Math.hypot(v[0], v[1]) };
+}
+
+// Median SNR over 200 ms windows (100 ms hop) where the tone is above half its largest fitted amplitude.
+function toneSnr(samples, rate, hz) {
+  const win = Math.round(rate / 5), hop = Math.round(rate / 10), fits = [];
+  for (let s = 0; s + win <= samples.length; s += hop) fits.push(sineSnr(samples.subarray(s, s + win), rate, hz));
+  if (!fits.length) return { snr: null, windows: 0 };
+  const loudest = Math.max(...fits.map(f => f.amplitude));
+  const present = fits.filter(f => f.amplitude > loudest / 2).map(f => f.snr).sort((a, b) => a - b);
+  return { snr: present.length ? Math.round(present[Math.floor(present.length / 2)] * 10) / 10 : null, windows: present.length, amplitude: loudest };
+}
+
+async function sipStatus() { return (await fetch('/sip/status')).json(); }
+
+async function runSipBridgeScenario() {
+  const result = { phase: 'starting the browser call' };
+  state.sip = result; render();
+  if (!call) await startBrowserOffers();
+  const remote = call.remoteAudio ?? await new Promise(resolve => call.on('track', resolve));
+  const tap = await startRawCapture(remote);
+
+  // 1. HPD dials the PBX and bridges; wait for the SIP leg.
+  result.phase = 'waiting for the SIP leg'; render();
+  const deadline = performance.now() + 15000;
+  let status = await sipStatus();
+  while (status.sipState !== 'Connected' && performance.now() < deadline) { await sleep(100); status = await sipStatus(); }
+  result.sipState = status.sipState; result.sipSetupMs = status.sipSetupMs;
+  if (status.sipState !== 'Connected') throw new Error('the SIP leg did not connect: ' + JSON.stringify(status));
+  tap.take();
+
+  // 2. The PBX records 5 s of our 440 Hz tone, then plays 1020 Hz for 5 s: capture until the tone has come and gone.
+  result.phase = 'PBX records the browser tone, then plays 1020 Hz'; render();
+  const toneBins = new Float32Array(dtmfAnalyser.frequencyBinCount);
+  const binOf = hz => Math.round(hz / (ctx.sampleRate / dtmfAnalyser.fftSize));
+  let heard = false, gone = false; const until = performance.now() + 16000;
+  while (!gone && performance.now() < until) {
+    dtmfAnalyser.getFloatFrequencyData(toneBins);
+    const level = toneBins[binOf(1020)];
+    if (!heard && level > -60) { heard = true; result.toneStartedMs = Math.round(performance.now()); }
+    if (heard && level < -75) gone = true;
+    await sleep(20);
+  }
+  const played = tap.take();
+  tap.stop();
+  const pbxToBrowser = toneSnr(played, ctx.sampleRate, 1020);
+  result.pbxToBrowserSnrDb = pbxToBrowser.snr; result.pbxToBrowserWindows = pbxToBrowser.windows;
+  result.pbxToBrowserSeconds = Math.round(played.length / ctx.sampleRate * 10) / 10;
+
+  // 3. The PBX reads digits: send 1234# (RFC 4733); the bridge forwards them to the SIP leg as RFC 4733.
+  result.phase = 'browser sends 1234#'; render();
+  await sleep(300);
+  await call.sendDtmf('1234#', 100, 70);
+  const digitsUntil = performance.now() + 8000;
+  status = await sipStatus();
+  while (status.dtmfFromPbx !== '1234#' && performance.now() < digitsUntil) { await sleep(200); status = await sipStatus(); }
+  await sleep(2500);
+  status = await sipStatus();
+  result.dtmfFromBrowser = status.dtmfFromBrowser; result.dtmfFromPbx = status.dtmfFromPbx;
+  result.dtmfForwarded = status.dtmfForwarded; result.dtmfEvents = status.dtmfEvents;
+  result.browserToPbxSnrDb = status.recordingSnrDb; result.recordingToneWindows = status.recordingToneWindows;
+  result.recordingSeconds = status.recordingSeconds;
+  result.frames = { browserToSip: status.browserToSipFrames, sipToBrowser: status.sipToBrowserFrames, droppedForLatency: status.droppedForLatency };
+  result.sipEnd = status.sipEnd; result.sipEndedBy = status.sipEndedBy; result.events = status.events;
+  result.audioBothWays = result.browserToPbxSnrDb >= 25 && result.pbxToBrowserSnrDb >= 25;
+  result.dtmfCrossed = result.dtmfFromBrowser === '1234#' && result.dtmfFromPbx === '1234#' &&
+    (status.dtmfEvents ?? []).every(line => line.includes('Rfc4733'));
+  result.pass = result.audioBothWays && result.dtmfCrossed;
   result.phase = 'done';
   render();
 }

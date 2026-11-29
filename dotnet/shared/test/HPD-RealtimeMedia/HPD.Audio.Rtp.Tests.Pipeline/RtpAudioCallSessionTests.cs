@@ -1,0 +1,591 @@
+#nullable enable
+
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using HPD.Audio.Calls;
+using HPD.Audio.Primitives;
+using HPD.Audio.Rtp;
+using HPD.Media.Sdp;
+using HPD.Media.Transport;
+
+namespace HPD.Audio.Rtp.Tests.Pipeline;
+
+/// <summary>
+/// The audio endpoints of an <see cref="RtpAudioCall"/> outlive its media sessions: they exist from construction,
+/// survive session replacement and detachment, keep one PCM format when a replacement session runs at another rate or
+/// channel count (resampled and mixed at the call's edge), and send nothing until the call opens its outbound path.
+/// </summary>
+public sealed class RtpAudioCallSessionTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    private static readonly AudioFormat Pcm8k = Format(8000, 1);
+    private static readonly AudioFormat Stereo48k = Format(48000, 2);
+
+    [Fact]
+    public async Task Endpoints_ExistAtConstruction_BeforeAnySession()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+
+        Assert.NotNull(call.InboundAudio);
+        Assert.NotNull(call.OutboundAudio);
+        Assert.Equal(Pcm8k, call.OutboundAudio!.PreferredFormat);
+        Assert.Null(call.Session);
+        Assert.Equal(default, call.Statistics);
+        Assert.NotNull(call.SessionSink);
+        Assert.Same(call.SessionSink, call.SessionSink);
+
+        // With no session and a closed gate, outbound frames are dropped without error.
+        Assert.True(call.OutboundAudio.TryWrite(Frame(Pcm8k, Tone(8000, 1000, 160, 0))));
+        await call.OutboundAudio.WriteAsync(Frame(Pcm8k, Tone(8000, 1000, 160, 0)));
+    }
+
+    [Fact]
+    public async Task ReplacementSessionAtAnotherRate_KeepsTheEndpointsAndTheirFormat_BothWays()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        IAudioSource inbound = call.InboundAudio!;
+        IAudioSink outbound = call.OutboundAudio!;
+
+        // First session: PCMU at the endpoint's own rate.
+        await using (SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
+        {
+            call.Attach(first.Call);
+            call.Open();
+            Assert.Same(first.Call, call.Session);
+            await AssertOutboundToneAsync(outbound, first.Peer, peerRate: 8000);
+            await AssertInboundToneAsync(first.Peer.OutboundAudio!, peerRate: 8000, inbound);
+        }
+
+        // Replacement: L16 at 16 kHz. Same endpoints, same 8 kHz format; the call resamples both ways.
+        await using SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.L16(16000), call.SessionSink);
+        call.Attach(second.Call);
+        Assert.Same(second.Call, call.Session);
+        Assert.Same(inbound, call.InboundAudio);
+        Assert.Same(outbound, call.OutboundAudio);
+        Assert.Equal(Pcm8k, call.OutboundAudio!.PreferredFormat);
+
+        await AssertOutboundToneAsync(outbound, second.Peer, peerRate: 16000);
+        await AssertInboundToneAsync(second.Peer.OutboundAudio!, peerRate: 16000, inbound);
+        Assert.Equal(second.Call.ReceivedRtpPackets, call.Statistics.ReceivedPackets);
+    }
+
+    [Fact]
+    public async Task AttachedSession_SendsNothingUntilTheOutboundPathOpens()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        await using SessionPair pair = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink);
+        call.Attach(pair.Call);
+
+        // Attached (as for early media) but not open: the application is not heard.
+        for (int i = 0; i < 10; i++)
+        {
+            await call.OutboundAudio!.WriteAsync(Frame(Pcm8k, Tone(8000, 1000, 160, i * 160)));
+        }
+
+        await Task.Delay(300);
+        Assert.Equal(0, pair.Peer.ReceivedRtpPackets);
+
+        call.Open();
+        await AssertOutboundToneAsync(call.OutboundAudio!, pair.Peer, peerRate: 8000);
+    }
+
+    [Fact]
+    public async Task DetachSession_LeavesTheEndpointsWithNoSession_AndReattachResumes()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        await using SessionPair pair = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink);
+        call.Attach(pair.Call);
+        call.Open();
+        await AssertOutboundToneAsync(call.OutboundAudio!, pair.Peer, peerRate: 8000);
+
+        Assert.Same(pair.Call, call.Detach());
+        Assert.Null(call.Session);
+        Assert.Null(call.Detach());
+        Assert.Equal(default, call.Statistics);
+        long received = pair.Peer.ReceivedRtpPackets;
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.True(call.OutboundAudio!.TryWrite(Frame(Pcm8k, Tone(8000, 1000, 160, i * 160))));
+        }
+
+        await Task.Delay(300);
+        Assert.Equal(received, pair.Peer.ReceivedRtpPackets);
+
+        // Re-attaching keeps the open gate: audio flows again at once.
+        call.Attach(pair.Call);
+        await AssertOutboundToneAsync(call.OutboundAudio!, pair.Peer, peerRate: 8000);
+    }
+
+    [Fact]
+    public async Task ReplacementSessions_StereoToMonoAndBack_KeepTheStereoEndpointsAndTheirFormat_BothWays()
+    {
+        await using var call = new TestRtpCall(Stereo48k);
+        IAudioSource inbound = call.InboundAudio!;
+        IAudioSink outbound = call.OutboundAudio!;
+
+        // First session: L16 stereo at 48 kHz, the endpoint's own format.
+        await using (SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.L16(48000, 2), call.SessionSink))
+        {
+            call.Attach(first.Call);
+            call.Open();
+            await AssertOutboundToneAsync(outbound, Stereo48k, first.Peer, Stereo48k);
+            await AssertInboundToneAsync(first.Peer.OutboundAudio!, Stereo48k, inbound, Stereo48k);
+        }
+
+        // Replacement: PCMU, mono at 8 kHz. Outbound stereo is mixed down then resampled; inbound mono is resampled
+        // then copied to both channels. The endpoints and their stereo 48 kHz format stay.
+        await using (SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
+        {
+            call.Attach(second.Call);
+            Assert.Same(second.Call, call.Session);
+            Assert.Same(inbound, call.InboundAudio);
+            Assert.Same(outbound, call.OutboundAudio);
+            Assert.Equal(Stereo48k, call.OutboundAudio!.PreferredFormat);
+            await AssertOutboundToneAsync(outbound, Stereo48k, second.Peer, Format(8000, 1));
+            await AssertInboundToneAsync(second.Peer.OutboundAudio!, Format(8000, 1), inbound, Stereo48k);
+        }
+
+        // And back to stereo 48 kHz: straight through again.
+        await using SessionPair third = await SessionPair.StartAsync(RtpAudioCodec.L16(48000, 2), call.SessionSink);
+        call.Attach(third.Call);
+        Assert.Same(inbound, call.InboundAudio);
+        Assert.Same(outbound, call.OutboundAudio);
+        Assert.Equal(Stereo48k, call.OutboundAudio!.PreferredFormat);
+        await AssertOutboundToneAsync(outbound, Stereo48k, third.Peer, Stereo48k);
+        await AssertInboundToneAsync(third.Peer.OutboundAudio!, Stereo48k, inbound, Stereo48k);
+    }
+
+    [Fact]
+    public async Task ReplacementSessions_MonoToStereoAndBack_KeepTheMonoEndpointsAndTheirFormat_BothWays()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        IAudioSource inbound = call.InboundAudio!;
+        IAudioSink outbound = call.OutboundAudio!;
+
+        await using (SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
+        {
+            call.Attach(first.Call);
+            call.Open();
+            await AssertOutboundToneAsync(outbound, first.Peer, peerRate: 8000);
+            await AssertInboundToneAsync(first.Peer.OutboundAudio!, peerRate: 8000, inbound);
+        }
+
+        // Replacement: L16 stereo at 48 kHz under the mono 8 kHz endpoints. Outbound mono is resampled then copied to
+        // both channels; inbound stereo is mixed down then resampled.
+        await using (SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.L16(48000, 2), call.SessionSink))
+        {
+            call.Attach(second.Call);
+            Assert.Equal(Pcm8k, call.OutboundAudio!.PreferredFormat);
+            await AssertOutboundToneAsync(outbound, Pcm8k, second.Peer, Stereo48k);
+            await AssertInboundToneAsync(second.Peer.OutboundAudio!, Stereo48k, inbound, Pcm8k);
+        }
+
+        await using SessionPair third = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink);
+        call.Attach(third.Call);
+        Assert.Same(inbound, call.InboundAudio);
+        Assert.Same(outbound, call.OutboundAudio);
+        await AssertOutboundToneAsync(outbound, third.Peer, peerRate: 8000);
+        await AssertInboundToneAsync(third.Peer.OutboundAudio!, peerRate: 8000, inbound);
+    }
+
+    [Fact]
+    public async Task SessionInboundSink_MixesStereoDownByAveraging_AndMonoUpByCopying()
+    {
+        // Stereo frames at a mono endpoint's rate: each output sample is the mean of its two channels.
+        var mono = new CollectingViewSink();
+        await using (var call = new TestRtpCall(Pcm8k, new TestOptions { InboundAudioSink = mono }))
+        {
+            Assert.True(call.SessionSink!.TryWrite(View(Format(8000, 2), [1000, 3000, -2000, -4000, 32767, 32767, -32768, -32768, 1, 2])));
+            Assert.All(mono.Formats, format => Assert.Equal(Pcm8k, format));
+            Assert.Equal(new short[] { 2000, -3000, 32767, -32768, 1 }, mono.Samples.ToArray());
+        }
+
+        // Mono frames at a stereo endpoint's rate: each sample goes to both channels.
+        var stereo = new CollectingViewSink();
+        AudioFormat stereo8k = Format(8000, 2);
+        await using (var call = new TestRtpCall(stereo8k, new TestOptions { InboundAudioSink = stereo }))
+        {
+            Assert.True(call.SessionSink!.TryWrite(View(Format(8000, 1), [5, -7, 32767])));
+            Assert.All(stereo.Formats, format => Assert.Equal(stereo8k, format));
+            Assert.Equal(new short[] { 5, 5, -7, -7, 32767, 32767 }, stereo.Samples.ToArray());
+
+            // Stereo at 48 kHz then mono at 16 kHz: each new format restarts the resampler, output stays stereo 8 kHz.
+            stereo.Clear();
+            for (int i = 0; i < 25; i++)
+            {
+                Assert.True(call.SessionSink.TryWrite(View(Stereo48k, Tone(Stereo48k, 1000, 960, i * 960))));
+            }
+
+            for (int i = 0; i < 25; i++)
+            {
+                Assert.True(call.SessionSink.TryWrite(View(Format(16000, 1), Tone(16000, 1000, 320, i * 320))));
+            }
+
+            Assert.All(stereo.Formats, format => Assert.Equal(stereo8k, format));
+            AssertToneOnEveryChannel([.. stereo.Samples], stereo8k, 1000);
+        }
+    }
+
+    [Fact]
+    public async Task SetSession_ConvertsOutboundChannelsWithoutResampling_AtTheSameRate()
+    {
+        await using var call = new TestRtpCall(Format(16000, 2));
+        await using SessionPair mono = await SessionPair.StartAsync(RtpAudioCodec.L16(16000), call.SessionSink);
+        call.Attach(mono.Call);
+        call.Open();
+        await AssertOutboundToneAsync(call.OutboundAudio!, Format(16000, 2), mono.Peer, Format(16000, 1));
+        await AssertInboundToneAsync(mono.Peer.OutboundAudio!, Format(16000, 1), call.InboundAudio!, Format(16000, 2));
+    }
+
+    [Fact]
+    public async Task SetSession_RefusesARateTheResamplerCannotReach()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        await using SessionPair odd = await SessionPair.StartAsync(RtpAudioCodec.L16(22050), inbound: null);
+
+        ArgumentException refused = Assert.Throws<ArgumentException>(() => call.Attach(odd.Call));
+        Assert.Contains("22050", refused.Message, StringComparison.Ordinal);
+        Assert.Null(call.Session);
+    }
+
+    [Fact]
+    public async Task SessionInboundSink_PassesTheEndpointRate_ResamplesOthers_AndDropsWhatCannotConvert()
+    {
+        var collected = new CollectingViewSink();
+        await using var call = new TestRtpCall(Pcm8k, new TestOptions { InboundAudioSink = collected });
+        IAudioFrameViewSink sink = call.SessionSink!;
+
+        // 8 kHz passes through untouched.
+        short[] native = Tone(8000, 1000, 160, 0);
+        Assert.True(sink.TryWrite(View(Format(8000, 1), native)));
+        Assert.Equal(160, collected.Samples.Count);
+        Assert.Equal(native, collected.Samples.ToArray());
+
+        // 16 kHz then 48 kHz: each new rate restarts the resampler; output stays 8 kHz with the tone.
+        collected.Clear();
+        for (int i = 0; i < 25; i++)
+        {
+            Assert.True(sink.TryWrite(View(Format(16000, 1), Tone(16000, 1000, 320, i * 320))));
+        }
+
+        Assert.All(collected.Formats, format => Assert.Equal(Pcm8k, format));
+        Assert.InRange(collected.Samples.Count, 25 * 160 - 160, 25 * 160);
+        AssertToneDominates([.. collected.Samples], 8000, 1000);
+
+        collected.Clear();
+        for (int i = 0; i < 25; i++)
+        {
+            Assert.True(sink.TryWrite(View(Format(48000, 1), Tone(48000, 1000, 960, i * 960))));
+        }
+
+        Assert.All(collected.Formats, format => Assert.Equal(Pcm8k, format));
+        AssertToneDominates([.. collected.Samples], 8000, 1000);
+
+        // Back to the endpoint rate: straight through again.
+        collected.Clear();
+        Assert.True(sink.TryWrite(View(Format(8000, 1), native)));
+        Assert.Equal(native, collected.Samples.ToArray());
+
+        // More than two channels cannot be mixed, and an unsupported rate cannot be resampled: both are dropped.
+        collected.Clear();
+        Assert.False(sink.TryWrite(View(Format(16000, 3), new short[960])));
+        Assert.False(sink.TryWrite(View(Format(22050, 1), new short[441])));
+        Assert.Empty(collected.Samples);
+    }
+
+    [Fact]
+    public async Task SessionAlerts_MediaTimeoutFailsTheCall_KeyExpiryIsLeftToTheCallKind()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+
+        call.RaiseAlert(RtpSessionAlert.KeyExpired);
+        Assert.Null(call.Failure);
+        Assert.Equal([RtpSessionAlert.KeyExpired], call.Alerts);
+
+        call.RaiseAlert(RtpSessionAlert.MediaTimeout);
+        Assert.Equal(AudioCallFailure.MediaTimeout, call.Failure);
+        Assert.Equal(AudioCallState.Failed, call.State);
+        Assert.Equal([RtpSessionAlert.KeyExpired, RtpSessionAlert.MediaTimeout], call.Alerts);
+    }
+
+    [Fact]
+    public async Task Direction_IsWhatTheCallKindPassed()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        Assert.Equal(AudioCallDirection.Outbound, call.Direction);
+    }
+
+    /// <summary>Writes a 1 kHz tone at the 8 kHz mono endpoint and checks the mono peer hears it at its own rate.</summary>
+    private static Task AssertOutboundToneAsync(IAudioSink outbound, RtpAudioSession peer, int peerRate) =>
+        AssertOutboundToneAsync(outbound, Pcm8k, peer, Format(peerRate, 1));
+
+    /// <summary>Has the mono peer send a 1 kHz tone at its rate and checks the 8 kHz mono endpoint receives it.</summary>
+    private static Task AssertInboundToneAsync(IAudioSink peerOutbound, int peerRate, IAudioSource inbound) =>
+        AssertInboundToneAsync(peerOutbound, Format(peerRate, 1), inbound, Pcm8k);
+
+    /// <summary>
+    /// Writes a 1 kHz tone (the same on every channel) in the endpoint format and checks the peer hears it in its own
+    /// format, on every channel alike.
+    /// </summary>
+    private static async Task AssertOutboundToneAsync(IAudioSink outbound, AudioFormat endpoint, RtpAudioSession peer, AudioFormat peerFormat)
+    {
+        const int Frames = 25;
+        Task<short[]> heard = ReceiveAsync(peer.InboundAudio!, (Frames - 5) * peerFormat.SampleRate / 50 * peerFormat.ChannelCount, peerFormat);
+        int samples = endpoint.SampleRate / 50;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+        for (int i = 0; i < Frames; i++)
+        {
+            await timer.WaitForNextTickAsync();
+            await outbound.WriteAsync(Frame(endpoint, Tone(endpoint, 1000, samples, i * samples)));
+        }
+
+        AssertToneOnEveryChannel(await heard.WaitAsync(Timeout), peerFormat, 1000);
+    }
+
+    /// <summary>
+    /// Has the peer send a 1 kHz tone (the same on every channel) in its format and checks the endpoint receives it in
+    /// the endpoint format, on every channel alike.
+    /// </summary>
+    private static async Task AssertInboundToneAsync(IAudioSink peerOutbound, AudioFormat peerFormat, IAudioSource inbound, AudioFormat endpoint)
+    {
+        const int Frames = 25;
+        Task<short[]> heard = ReceiveAsync(inbound, (Frames - 5) * endpoint.SampleRate / 50 * endpoint.ChannelCount, endpoint);
+        int samples = peerFormat.SampleRate / 50;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+        for (int i = 0; i < Frames; i++)
+        {
+            await timer.WaitForNextTickAsync();
+            await peerOutbound.WriteAsync(Frame(peerFormat, Tone(peerFormat, 1000, samples, i * samples)));
+        }
+
+        AssertToneOnEveryChannel(await heard.WaitAsync(Timeout), endpoint, 1000);
+    }
+
+    private static async Task<short[]> ReceiveAsync(IAudioSource source, int count, AudioFormat expected)
+    {
+        var samples = new List<short>(count);
+        using var timeout = new CancellationTokenSource(Timeout);
+        while (samples.Count < count)
+        {
+            AudioReadResult result = await source.ReadAsync(timeout.Token);
+            Assert.True(result.HasFrame);
+            Assert.Equal(expected, result.Frame.Format);
+            ReadOnlySpan<byte> data = result.Frame.Data.Span;
+            for (int offset = 0; offset + 1 < data.Length; offset += 2)
+            {
+                samples.Add(BinaryPrimitives.ReadInt16LittleEndian(data[offset..]));
+            }
+        }
+
+        return [.. samples];
+    }
+
+    /// <summary>Checks the tone dominates each channel of interleaved samples and that stereo channels match closely.</summary>
+    private static void AssertToneOnEveryChannel(short[] interleaved, AudioFormat format, double frequency)
+    {
+        int channels = format.ChannelCount;
+        int frames = interleaved.Length / channels;
+        var perChannel = new short[channels][];
+        for (int channel = 0; channel < channels; channel++)
+        {
+            perChannel[channel] = new short[frames];
+            for (int i = 0; i < frames; i++)
+            {
+                perChannel[channel][i] = interleaved[(i * channels) + channel];
+            }
+
+            AssertToneDominates(perChannel[channel], format.SampleRate, frequency);
+        }
+
+        for (int channel = 1; channel < channels; channel++)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                Assert.InRange(perChannel[channel][i] - perChannel[0][i], -1, 1);
+            }
+        }
+    }
+
+    private static void AssertToneDominates(short[] samples, int rate, double frequency)
+    {
+        double tone = Goertzel(samples, rate, frequency);
+        double off = Goertzel(samples, rate, frequency * 2.7);
+        Assert.True(tone > 100 * off, $"Tone {tone:E2}, off-tone {off:E2}.");
+    }
+
+    private static double Goertzel(ReadOnlySpan<short> samples, int sampleRate, double frequency)
+    {
+        double coefficient = 2 * Math.Cos(2 * Math.PI * frequency / sampleRate);
+        double previous = 0;
+        double beforePrevious = 0;
+        foreach (short sample in samples)
+        {
+            double current = sample + (coefficient * previous) - beforePrevious;
+            beforePrevious = previous;
+            previous = current;
+        }
+
+        return (previous * previous) + (beforePrevious * beforePrevious) - (coefficient * previous * beforePrevious);
+    }
+
+    private static short[] Tone(int rate, double frequency, int samples, long start)
+    {
+        var tone = new short[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            tone[i] = (short)(Math.Sin(2 * Math.PI * frequency * (start + i) / rate) * 8000);
+        }
+
+        return tone;
+    }
+
+    /// <summary>A tone in interleaved samples, the same on every channel of <paramref name="format"/>.</summary>
+    private static short[] Tone(AudioFormat format, double frequency, int samplesPerChannel, long start)
+    {
+        short[] mono = Tone(format.SampleRate, frequency, samplesPerChannel, start);
+        if (format.ChannelCount == 1)
+        {
+            return mono;
+        }
+
+        var interleaved = new short[samplesPerChannel * format.ChannelCount];
+        for (int i = 0; i < samplesPerChannel; i++)
+        {
+            for (int channel = 0; channel < format.ChannelCount; channel++)
+            {
+                interleaved[(i * format.ChannelCount) + channel] = mono[i];
+            }
+        }
+
+        return interleaved;
+    }
+
+    private static AudioFormat Format(int rate, int channels) =>
+        new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = rate, ChannelCount = channels };
+
+    private static AudioFrame Frame(AudioFormat format, short[] samples) => new()
+    {
+        Data = System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()).ToArray(),
+        Format = format,
+        SamplesPerChannel = samples.Length / format.ChannelCount
+    };
+
+    private static AudioFrameView View(AudioFormat format, short[] samples) =>
+        new(System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()), format, samples.Length / format.ChannelCount);
+
+    private sealed record TestOptions : RtpAudioCallOptions;
+
+    private sealed class TestRtpCall : RtpAudioCall
+    {
+        public TestRtpCall(AudioFormat pcm, TestOptions? options = null)
+            : base("rtp-call", AudioCallDirection.Outbound, options ?? new TestOptions())
+        {
+            // A call kind with signaling creates both endpoints up front, before any media is negotiated.
+            CreateAudioEndpoints(pcm, canReceive: true, canSend: true);
+        }
+
+        public List<RtpSessionAlert> Alerts { get; } = [];
+
+        public IAudioFrameViewSink? SessionSink => SessionInboundAudioSink;
+
+        public void Attach(RtpAudioSession session) => SetSession(session);
+
+        public RtpAudioSession? Detach() => DetachSession();
+
+        public void Open() => OpenOutbound();
+
+        public void RaiseAlert(RtpSessionAlert alert) => SessionAlertHandler(alert);
+
+        protected override void OnSessionAlert(RtpSessionAlert alert)
+        {
+            Alerts.Add(alert);
+            base.OnSessionAlert(alert);
+        }
+
+        protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CollectingViewSink : IAudioFrameViewSink
+    {
+        public List<short> Samples { get; } = [];
+
+        public List<AudioFormat> Formats { get; } = [];
+
+        public void Clear()
+        {
+            Samples.Clear();
+            Formats.Clear();
+        }
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            Formats.Add(frame.Format);
+            ReadOnlySpan<byte> data = frame.Data;
+            for (int offset = 0; offset + 1 < data.Length; offset += 2)
+            {
+                Samples.Add(BinaryPrimitives.ReadInt16LittleEndian(data[offset..]));
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Two plain-RTP sessions over loopback UDP: the call's (feeding the call's sink) and the peer's.</summary>
+    private sealed class SessionPair : IAsyncDisposable
+    {
+        private readonly IDatagramPath callPath;
+        private readonly IDatagramPath peerPath;
+
+        private SessionPair(RtpAudioSession call, RtpAudioSession peer, IDatagramPath callPath, IDatagramPath peerPath)
+        {
+            Call = call;
+            Peer = peer;
+            this.callPath = callPath;
+            this.peerPath = peerPath;
+        }
+
+        public RtpAudioSession Call { get; }
+
+        public RtpAudioSession Peer { get; }
+
+        public static async Task<SessionPair> StartAsync(RtpAudioCodec codec, IAudioFrameViewSink? inbound)
+        {
+            var left = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            var right = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            left.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            right.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+            var leftPath = new UdpDatagramPath(left, (IPEndPoint)right.LocalEndPoint!);
+            var rightPath = new UdpDatagramPath(right, (IPEndPoint)left.LocalEndPoint!);
+
+            var audio = new SdpAudioOfferOptions { PayloadTypes = new[] { codec.RtpMap.PayloadType }, RtpMaps = new[] { codec.RtpMap } };
+            SdpMediaSection offer = SdpAudioNegotiation.CreateOffer(audio, "RTP/AVP");
+            Assert.True(SdpAudioNegotiation.TryAnswer(offer, audio, "RTP/AVP", out SdpMediaSection answer));
+            Assert.Equal(
+                RtpAudioMediaMapStatus.Success,
+                RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+
+            RtpAudioSessionOptions Options(IDatagramPath path, IAudioFrameViewSink? sink) => new()
+            {
+                Path = path,
+                Keying = RtpKeying.None,
+                MediaMap = map!,
+                Codecs = RtpAudioCodec.Combine([codec]),
+                RtcpInterval = TimeSpan.FromMilliseconds(500),
+                InboundAudioSink = sink
+            };
+
+            RtpAudioSession call = await RtpAudioSession.StartAsync(Options(leftPath, inbound)).AsTask().WaitAsync(Timeout);
+            RtpAudioSession peer = await RtpAudioSession.StartAsync(Options(rightPath, null)).AsTask().WaitAsync(Timeout);
+            return new SessionPair(call, peer, leftPath, rightPath);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Call.DisposeAsync();
+            await Peer.DisposeAsync();
+            await callPath.DisposeAsync();
+            await peerPath.DisposeAsync();
+        }
+    }
+}

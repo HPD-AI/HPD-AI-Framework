@@ -12,7 +12,14 @@ export type AudioCallFailure =
   | 'unknown_call'
   | 'busy'
   | 'invalid_request'
-  | 'media_timeout';
+  | 'media_timeout'
+  | 'remote_busy'
+  | 'no_answer'
+  | 'declined'
+  | 'not_found'
+  | 'unreachable'
+  | 'authentication_failed'
+  | 'not_acceptable';
 
 /** Every `AudioCallFailure` value, in contract order. */
 export const AudioCallFailureValues = [
@@ -27,6 +34,13 @@ export const AudioCallFailureValues = [
   'busy',
   'invalid_request',
   'media_timeout',
+  'remote_busy',
+  'no_answer',
+  'declined',
+  'not_found',
+  'unreachable',
+  'authentication_failed',
+  'not_acceptable',
 ] as const;
 
 /**

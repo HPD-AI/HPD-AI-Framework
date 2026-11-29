@@ -1,2 +1,4 @@
 # TLS material written by make-certs.sh (local test CA and keys)
 certs/
+# Recordings of the Chrome bridge scenario (Asterisk extension bridge-test)
+recordings/

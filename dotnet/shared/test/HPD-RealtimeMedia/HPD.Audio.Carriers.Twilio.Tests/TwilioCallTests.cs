@@ -27,7 +27,7 @@ public sealed class TwilioCallTests(ITestOutputHelper output)
         Assert.Equal(TwilioTestValues.AccountSid, info.AccountId);
         Assert.Equal("+14158675309", info.From);
         Assert.Equal("+18005551212", info.To);
-        Assert.Equal(CarrierCallDirection.Inbound, info.Direction);
+        Assert.Equal(AudioCallDirection.Inbound, info.Direction);
         Assert.Empty(info.CustomParameters);
         Assert.Equal(AudioCallState.Connected, harness.Call.State);
     }

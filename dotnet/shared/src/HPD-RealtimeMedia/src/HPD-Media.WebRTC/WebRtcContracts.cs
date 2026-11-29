@@ -2,6 +2,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -4338,8 +4339,8 @@ public static class IceCandidateParser
 
     private static bool TryValidateWriteCandidate(
         in IceCandidate candidate,
-        string? address,
-        int? port,
+        [NotNullWhen(true)] string? address,
+        [NotNullWhen(true)] int? port,
         bool isMdnsCandidate,
         out string candidateType)
     {

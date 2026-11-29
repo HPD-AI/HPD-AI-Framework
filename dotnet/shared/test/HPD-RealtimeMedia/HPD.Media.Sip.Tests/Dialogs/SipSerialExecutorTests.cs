@@ -201,6 +201,179 @@ public sealed class SipSerialExecutorTests
     }
 
     [Fact]
+    public async Task Work_a_work_item_leaves_running_is_not_executor_work_once_the_item_finishes()
+    {
+        await using SipSerialExecutor executor = NewExecutor();
+        var itemDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool> spawned = null!;
+        Task<bool> unawaited = null!;
+        Task<bool> timer = null!;
+        bool inside = false;
+
+        await executor.InvokeAsync(_ =>
+        {
+            inside = executor.IsCurrent;
+            spawned = Task.Run(async () =>
+            {
+                await itemDone.Task;
+                return executor.IsCurrent;
+            });
+            unawaited = ResumeLaterAsync();
+            var timerSaw = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timerObject = new Timer(_ => timerSaw.TrySetResult(executor.IsCurrent), null, Timeout.Infinite, Timeout.Infinite);
+            timer = itemDone.Task.ContinueWith(_ =>
+            {
+                timerObject.Change(1, Timeout.Infinite);
+                return timerSaw.Task;
+            }, TaskScheduler.Default).Unwrap().ContinueWith(t =>
+            {
+                timerObject.Dispose();
+                return t.Result;
+            }, TaskScheduler.Default);
+            return ValueTask.CompletedTask;
+        }).WithTimeout();
+
+        itemDone.SetResult();
+        Assert.True(inside);
+        Assert.False(await spawned.WithTimeout());
+        Assert.False(await unawaited.WithTimeout());
+        Assert.False(await timer.WithTimeout());
+
+        async Task<bool> ResumeLaterAsync()
+        {
+            await itemDone.Task.ConfigureAwait(false);
+            return executor.IsCurrent;
+        }
+    }
+
+    [Fact]
+    public async Task Work_left_running_marshals_onto_the_executor_and_waits_instead_of_running_inline()
+    {
+        await using SipSerialExecutor executor = NewExecutor();
+        var itemDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new ConcurrentQueue<string>();
+        Task<bool> later = null!;
+
+        await executor.InvokeAsync(_ =>
+        {
+            later = Task.Run(async () =>
+            {
+                await itemDone.Task;
+                return await executor.InvokeAsync(_ =>
+                {
+                    order.Enqueue("invoked");
+                    return ValueTask.FromResult(executor.IsCurrent);
+                });
+            });
+            return ValueTask.CompletedTask;
+        }).WithTimeout();
+
+        // A long item holds the executor: the late InvokeAsync must queue behind it, not run inline beside it.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.True(executor.TryPost(new TestItem(async _ =>
+        {
+            order.Enqueue("blocker start");
+            await release.Task;
+            order.Enqueue("blocker end");
+        })));
+        await DialogTestHelpers.WaitUntilAsync(() => order.Contains("blocker start"));
+        itemDone.SetResult();
+        await Task.Delay(50);
+        Assert.DoesNotContain("invoked", order);
+        release.SetResult();
+
+        Assert.True(await later.WithTimeout());
+        Assert.Equal(["blocker start", "blocker end", "invoked"], order);
+    }
+
+    [Fact]
+    public async Task A_callback_and_what_it_awaits_are_executor_work_until_it_returns_but_not_what_it_leaves_running()
+    {
+        await using SipSerialExecutor executor = NewExecutor(capacity: 1);
+        var callbackReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var itemMayFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool inCallback = false, awaitedSpawn = false, inlineFromAwaitedSpawn = false, afterCallback = false, outside = true;
+        Task<bool> leftRunning = null!;
+
+        outside = await executor.RunCallbackAsync(static (e, _) => ValueTask.FromResult(e.IsCurrent), executor, CancellationToken.None);
+        Task item = executor.InvokeAsync(async token =>
+        {
+            await executor.RunCallbackAsync(
+                async (_, callbackToken) =>
+                {
+                    inCallback = executor.IsCurrent;
+
+                    // A task the callback awaits counts as executor work: queuing its operations would wait for this item.
+                    (awaitedSpawn, inlineFromAwaitedSpawn) = await Task.Run(async () =>
+                    {
+                        bool current = executor.IsCurrent;
+                        bool inline = await executor.InvokeAsync(_ => ValueTask.FromResult(true)).WaitAsync(TimeSpan.FromSeconds(5));
+                        return (current, inline);
+                    });
+
+                    leftRunning = Task.Run(async () =>
+                    {
+                        await callbackReturned.Task;
+                        return executor.IsCurrent;
+                    });
+                },
+                0,
+                token);
+            afterCallback = executor.IsCurrent;
+            callbackReturned.SetResult();
+
+            // The item goes on after the callback returned.
+            await itemMayFinish.Task;
+        });
+
+        // While the item still runs, the task the callback left running is no longer executor work.
+        await DialogTestHelpers.WaitUntilAsync(() => Volatile.Read(ref leftRunning) is not null);
+        Assert.False(await leftRunning.WithTimeout());
+        Assert.False(item.IsCompleted);
+        itemMayFinish.SetResult();
+        await item.WithTimeout();
+
+        Assert.False(outside);
+        Assert.True(inCallback);
+        Assert.True(awaitedSpawn);
+        Assert.True(inlineFromAwaitedSpawn);
+        Assert.True(afterCallback);
+    }
+
+    [Fact]
+    public async Task A_synchronous_callback_gets_its_own_scope_and_the_item_keeps_its_own()
+    {
+        await using SipSerialExecutor executor = NewExecutor();
+        var callbackReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool inCallback = false, afterCallback = false, outside = true;
+        Task<bool> leftRunning = null!;
+
+        executor.RunCallback(_ => outside = executor.IsCurrent, 0);
+        await executor.InvokeAsync(async _ =>
+        {
+            executor.RunCallback(
+                _ =>
+                {
+                    inCallback = executor.IsCurrent;
+                    leftRunning = Task.Run(async () =>
+                    {
+                        await callbackReturned.Task;
+                        return executor.IsCurrent;
+                    });
+                },
+                0);
+            afterCallback = executor.IsCurrent;
+            callbackReturned.SetResult();
+            Assert.False(await leftRunning.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.True(executor.IsCurrent);
+        }).WithTimeout();
+
+        Assert.False(outside);
+        Assert.True(inCallback);
+        Assert.True(afterCallback);
+    }
+
+    [Fact]
     public async Task Dispose_runs_queued_items_with_a_cancelled_token_and_refuses_new_ones()
     {
         SipSerialExecutor executor = NewExecutor(capacity: 2);

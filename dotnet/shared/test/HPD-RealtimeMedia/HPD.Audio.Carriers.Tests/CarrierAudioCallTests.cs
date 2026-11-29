@@ -22,6 +22,31 @@ public sealed class CarrierAudioCallTests(ITestOutputHelper output)
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     [Theory]
+    [InlineData(AudioCallDirection.Inbound)]
+    [InlineData(AudioCallDirection.Outbound)]
+    public async Task Direction_IsTheDirectionTheCarrierReported(AudioCallDirection direction)
+    {
+        (WebSocket server, WebSocket client) = LoopbackStream.CreateSocketPair();
+        await using var peer = new FakeCarrierPeer(client, 0);
+        peer.SendConnected();
+        peer.SendStart("CA9");
+        var protocol = new FakeJsonProtocol();
+        CarrierCallInfo read = await CarrierAudioCall.ReadStartAsync(server, protocol, Timeout);
+        var info = new CarrierCallInfo
+        {
+            Carrier = read.Carrier,
+            CallId = read.CallId,
+            StreamId = read.StreamId,
+            MediaFormat = read.MediaFormat,
+            Direction = direction
+        };
+
+        await using CarrierAudioCall call = CarrierAudioCall.Start(server, protocol, info, new CarrierAudioCallOptions { InboundAudioSink = new CollectingSink() }, control: null);
+        Assert.Equal(direction, call.Direction);
+        Assert.Equal(direction, call.Info.Direction);
+    }
+
+    [Theory]
     [InlineData("PCMU")]
     [InlineData("PCMA")]
     public async Task InboundTone_ArrivesAtLevel_WithG711Snr(string encoding)

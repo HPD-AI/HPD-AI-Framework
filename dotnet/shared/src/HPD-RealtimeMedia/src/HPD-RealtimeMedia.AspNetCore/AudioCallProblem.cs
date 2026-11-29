@@ -36,9 +36,13 @@ public sealed class AudioCallProblem
     /// <summary>Gets the HTTP status a reason maps to.</summary>
     public static int StatusCodeFor(AudioCallFailure reason) => reason switch
     {
-        AudioCallFailure.UnknownCall => 404,
-        AudioCallFailure.Busy or AudioCallFailure.InvalidState => 409,
+        AudioCallFailure.UnknownCall or AudioCallFailure.NotFound => 404,
+        AudioCallFailure.Busy or AudioCallFailure.InvalidState or AudioCallFailure.RemoteBusy => 409,
         AudioCallFailure.IceFailed or AudioCallFailure.DtlsFailed => 500,
+        AudioCallFailure.NoAnswer => 408,
+        AudioCallFailure.Declined => 403,
+        AudioCallFailure.Unreachable => 502,
+        AudioCallFailure.AuthenticationFailed => 401,
         _ => 400
     };
 

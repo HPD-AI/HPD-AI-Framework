@@ -146,11 +146,11 @@ public sealed partial class TwilioCarrierTests
         Assert.Equal("+14158675309", inbound.From);
         Assert.Equal("+18005551212", inbound.To);
         Assert.Equal(TwilioTestValues.AccountSid, inbound.AccountId);
-        Assert.Equal(CarrierCallDirection.Inbound, inbound.Direction);
+        Assert.Equal(AudioCallDirection.Inbound, inbound.Direction);
         Assert.Equal(9, inbound.Form.Count);
         Assert.Equal([new KeyValuePair<string, string>("lobby", "7")], inbound.Query);
 
-        Assert.Equal(CarrierCallDirection.Outbound, carrier.ReadIncomingCall(Webhook(VoiceForm("outbound-api"))).Direction);
+        Assert.Equal(AudioCallDirection.Outbound, carrier.ReadIncomingCall(Webhook(VoiceForm("outbound-api"))).Direction);
         Assert.Throws<ArgumentException>(() => carrier.ReadIncomingCall(Webhook([new("From", "+1")])));
         Assert.Throws<ArgumentException>(() => carrier.ReadIncomingCall(Webhook([new("CallSid", "CA../x")])));
     }

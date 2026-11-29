@@ -195,7 +195,7 @@ public sealed class AudioCallHostTests
         public static readonly AudioFormat Pcm = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
 
         public FakeCall(string id)
-            : base(id, new FakeOptions())
+            : base(id, AudioCallDirection.Inbound, new FakeOptions())
         {
             CreateAudioEndpoints(Pcm, canReceive: true, canSend: true);
         }

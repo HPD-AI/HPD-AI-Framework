@@ -44,11 +44,25 @@ internal abstract class SipWorkItem
 /// <see cref="OperationCanceledException"/> raised after disposal began is not reported.
 /// </para>
 /// <para>
-/// <b>Re-entrancy.</b> <see cref="IsCurrent"/> is true inside a work item, across its awaits (it flows with the
-/// <see cref="ExecutionContext"/>). <c>InvokeAsync</c> called from inside a work item runs the delegate inline instead of
-/// queuing it, so a work item can call APIs that marshal onto the executor without deadlocking itself. Work started from
-/// a work item without awaiting it (a task that outlives the item) also sees <see cref="IsCurrent"/> true and must not
-/// touch the executor's state.
+/// <b>Re-entrancy.</b> <see cref="IsCurrent"/> is true inside a work item, across its awaits, and false once the item has
+/// finished. <c>InvokeAsync</c> called from inside a work item runs the delegate inline instead of queuing it, so a work
+/// item can call APIs that marshal onto the executor without deadlocking itself.
+/// </para>
+/// <para>
+/// <b>Application callbacks.</b> A work item runs application code (a request handler, a description handler method)
+/// through <see cref="RunCallbackAsync{TState}(Func{TState, CancellationToken, ValueTask}, TState, CancellationToken)"/>
+/// or <see cref="RunCallback{TState}(Action{TState}, TState)"/>. While the callback runs, the callback and whatever it
+/// awaits count as executor work, since the item is waiting for them: a session operation the callback awaits runs inline
+/// or starts off the executor instead of queuing behind the item that waits for it. Once the callback returns, work it
+/// started and did not finish (<c>Task.Run</c>, an unawaited async method that later resumes, a timer) no longer counts:
+/// its session operations queue onto the executor like any other caller's, and wait for their result.
+/// </para>
+/// <para>
+/// <b>Recognizing executor work.</b> Each work item and each callback gets its own scope, carried by an async-local value
+/// that flows with the <see cref="ExecutionContext"/>; the scope ends when the item or the callback finishes, and
+/// <see cref="IsCurrent"/> holds only inside a scope that has not ended. A copy of the context captured by work that
+/// outlives its item or callback therefore stops counting as executor work by itself, without the application having to
+/// suppress the context's flow.
 /// </para>
 /// <para>
 /// <b>Disposal.</b> <see cref="DisposeAsync"/> stops admission (posting returns false or throws
@@ -63,7 +77,7 @@ internal abstract class SipWorkItem
 /// </remarks>
 internal sealed class SipSerialExecutor : IAsyncDisposable
 {
-    private static readonly AsyncLocal<SipSerialExecutor?> Current = new();
+    private static readonly AsyncLocal<WorkScope?> Current = new();
 
     private readonly Channel<Entry> channel;
     private readonly SemaphoreSlim room;
@@ -105,8 +119,12 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
     /// <summary>Gets how many bounded items are waiting to start.</summary>
     public int PendingBounded => Capacity - room.CurrentCount;
 
-    /// <summary>Gets whether the caller runs inside a work item of this executor.</summary>
-    public bool IsCurrent => ReferenceEquals(Current.Value, this);
+    /// <summary>
+    /// Gets whether the caller runs inside a work item of this executor, or inside an application callback such an item
+    /// is running (<see cref="RunCallbackAsync{TState}(Func{TState, CancellationToken, ValueTask}, TState, CancellationToken)"/>).
+    /// False for work that outlived the item or callback that started it.
+    /// </summary>
+    public bool IsCurrent => Current.Value is { } scope && ReferenceEquals(scope.Executor, this) && scope.IsActive;
 
     /// <summary>Gets whether disposal has begun.</summary>
     public bool IsDisposed => Volatile.Read(ref disposed) != 0;
@@ -237,6 +255,57 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
     }
 
     /// <summary>
+    /// Runs an application callback from a work item in its own scope: the callback and what it awaits count as executor
+    /// work (<see cref="IsCurrent"/>) until it returns, and work it leaves running afterwards does not. Called outside the
+    /// executor, it just runs the callback.
+    /// </summary>
+    /// <param name="callback">The application code.</param>
+    /// <param name="state">The callback's state.</param>
+    /// <param name="cancellationToken">The token passed to the callback.</param>
+    public ValueTask RunCallbackAsync<TState>(Func<TState, CancellationToken, ValueTask> callback, TState state, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        return IsCurrent ? RunInScopeAsync(callback, state, cancellationToken) : callback(state, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs an application callback that returns a result in its own scope (see
+    /// <see cref="RunCallbackAsync{TState}(Func{TState, CancellationToken, ValueTask}, TState, CancellationToken)"/>).
+    /// </summary>
+    public ValueTask<T> RunCallbackAsync<TState, T>(Func<TState, CancellationToken, ValueTask<T>> callback, TState state, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        return IsCurrent ? RunInScopeAsync(callback, state, cancellationToken) : callback(state, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a synchronous application callback in its own scope (see
+    /// <see cref="RunCallbackAsync{TState}(Func{TState, CancellationToken, ValueTask}, TState, CancellationToken)"/>).
+    /// </summary>
+    public void RunCallback<TState>(Action<TState> callback, TState state)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        if (!IsCurrent)
+        {
+            callback(state);
+            return;
+        }
+
+        WorkScope? previous = Current.Value;
+        var scope = new WorkScope(this);
+        Current.Value = scope;
+        try
+        {
+            callback(state);
+        }
+        finally
+        {
+            scope.End();
+            Current.Value = previous;
+        }
+    }
+
+    /// <summary>
     /// Creates a timer on the executor's clock whose expiries run <paramref name="callback"/> on the executor. Created
     /// disarmed; arm it with <see cref="ITimer.Change"/>. An expiry already queued when the timer is changed or disposed
     /// does not run. Disposing the executor disposes its timers.
@@ -299,7 +368,6 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
 
     private async Task RunLoopAsync()
     {
-        Current.Value = this;
         ChannelReader<Entry> reader = channel.Reader;
         while (await reader.WaitToReadAsync().ConfigureAwait(false))
         {
@@ -310,6 +378,9 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
                     room.Release();
                 }
 
+                // Each item runs in its own scope, which ends with the item: work it leaves running is not executor work.
+                var scope = new WorkScope(this);
+                Current.Value = scope;
                 try
                 {
                     await entry.Item.RunAsync(stopping.Token).ConfigureAwait(false);
@@ -324,9 +395,42 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
                 }
                 finally
                 {
+                    scope.End();
                     Interlocked.Increment(ref processed);
                 }
             }
+
+            // The loop waits for the next item outside any scope.
+            Current.Value = null;
+        }
+    }
+
+    /// <summary>Runs a callback with a new scope set for its flow; an async method, so the caller's scope is untouched.</summary>
+    private async ValueTask RunInScopeAsync<TState>(Func<TState, CancellationToken, ValueTask> callback, TState state, CancellationToken cancellationToken)
+    {
+        var scope = new WorkScope(this);
+        Current.Value = scope;
+        try
+        {
+            await callback(state, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            scope.End();
+        }
+    }
+
+    private async ValueTask<T> RunInScopeAsync<TState, T>(Func<TState, CancellationToken, ValueTask<T>> callback, TState state, CancellationToken cancellationToken)
+    {
+        var scope = new WorkScope(this);
+        Current.Value = scope;
+        try
+        {
+            return await callback(state, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            scope.End();
         }
     }
 
@@ -355,6 +459,21 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
         {
             timers.Remove(timer);
         }
+    }
+
+    /// <summary>
+    /// The scope of one work item or one application callback. The async-local value that carries it flows into every
+    /// continuation and every task started inside; ending the scope makes all those copies stop counting as executor work.
+    /// </summary>
+    private sealed class WorkScope(SipSerialExecutor executor)
+    {
+        private volatile bool ended;
+
+        public SipSerialExecutor Executor { get; } = executor;
+
+        public bool IsActive => !ended;
+
+        public void End() => ended = true;
     }
 
     private readonly struct Entry(SipWorkItem item, bool bounded)

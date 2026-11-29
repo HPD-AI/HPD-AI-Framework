@@ -53,6 +53,14 @@ namespace HPD.Audio.Sip;
 /// gets a byte-identical answer with the same keys (livekit/sip <c>media_port_test.go:286-319</c>).
 /// </para>
 /// <para>
+/// A failed exchange can be undone. <see cref="RollbackOffer"/> withdraws the outstanding offer when the peer
+/// rejects it (488 or 491 to a re-INVITE or UPDATE, or a failure after a provisional answer): the local
+/// description, its <c>o=</c> version, the local keys, and the negotiated media return to what they were before the
+/// offer, so the next offer continues the version sequence the peer saw (RFC 3264 section 8). <see cref="RollbackAnswer"/>
+/// withdraws this side's last answer when the signaling discards it unsent (a re-INVITE cancelled before its 2xx),
+/// returning the media negotiated before it.
+/// </para>
+/// <para>
 /// One negotiator serves one dialog. Calls are serialized: a call made while another runs waits for it.
 /// </para>
 /// </remarks>
@@ -78,6 +86,7 @@ public sealed class SipSdpNegotiator
     private ulong generation;
     private string? localDescription;
     private StrongBox<SdpSessionDescription>? remoteDescription;
+    private Snapshot? beforeAnswer;
 
     /// <summary>Initializes a negotiator for one dialog.</summary>
     /// <param name="options">The media options.</param>
@@ -109,6 +118,18 @@ public sealed class SipSdpNegotiator
 
     /// <summary>Gets the <c>o=</c> version of the last local description.</summary>
     public ulong SessionVersion => Volatile.Read(ref version);
+
+    /// <summary>
+    /// Gets a value indicating whether an offer from <see cref="CreateOffer"/> waits for its final answer, so
+    /// <see cref="RollbackOffer"/> can withdraw it.
+    /// </summary>
+    public bool HasOutstandingOffer => Volatile.Read(ref pending) is not null;
+
+    /// <summary>
+    /// Gets a value indicating whether the last exchange was this side's answer to a peer's offer, so
+    /// <see cref="RollbackAnswer"/> can withdraw it.
+    /// </summary>
+    public bool CanRollbackAnswer => Volatile.Read(ref beforeAnswer) is not null;
 
     /// <summary>
     /// Discards the local SDES keys, so the next offer or answer carries fresh ones: for a re-INVITE after
@@ -147,6 +168,7 @@ public sealed class SipSdpNegotiator
         gate.Wait();
         try
         {
+            Snapshot before = Capture();
             LocalFormats formats = BuildLocalFormats(pinned: current?.LocalAudio);
             bool secure = options.Sdes == SdesMode.Required;
             string protocol = secure ? "RTP/SAVP" : "RTP/AVP";
@@ -191,7 +213,8 @@ public sealed class SipSdpNegotiator
 
             string text = Render([audio], ConnectionFor(zeroAddress), out ulong nextVersion);
             CommitLocal(text, nextVersion);
-            pending = new PendingOffer(audio, crypto, offerMux, direction, zeroAddress);
+            pending = new PendingOffer(audio, crypto, offerMux, direction, zeroAddress, before);
+            beforeAnswer = null;
             return text;
         }
         finally
@@ -245,6 +268,7 @@ public sealed class SipSdpNegotiator
                 current = previous with { Media = removed, Removed = true };
                 Volatile.Write(ref remoteDescription, new StrongBox<SdpSessionDescription>(description));
                 pending = provisional ? pending : null;
+                beforeAnswer = null;
                 return removed;
             }
 
@@ -292,6 +316,7 @@ public sealed class SipSdpNegotiator
                 pending = null;
             }
 
+            beforeAnswer = null;
             return media;
         }
         finally
@@ -328,6 +353,7 @@ public sealed class SipSdpNegotiator
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            Snapshot before = Capture();
             SdpSessionDescription description = Parse(offer);
             SdpMediaSection[] sections = description.MediaSections.ToArray();
             int? previousIndex = current is { Removed: false } active ? active.AudioIndex : null;
@@ -391,6 +417,7 @@ public sealed class SipSdpNegotiator
                     current = previous with { Media = removedMedia, Removed = true };
                     Volatile.Write(ref remoteDescription, new StrongBox<SdpSessionDescription>(description));
                     pending = null;
+                    beforeAnswer = before;
                     return (rejectedText, removedMedia);
                 }
 
@@ -405,12 +432,125 @@ public sealed class SipSdpNegotiator
 
             // A peer's offer supersedes one of ours that is still waiting (an UPDATE during early media).
             pending = null;
+            beforeAnswer = before;
             return (text, accepted.Media);
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Withdraws the outstanding offer after the peer rejected it, such as a 488 or 491 to a re-INVITE or UPDATE, a
+    /// failure after a provisional answer, or a final answer without the expected SDP. The local description, its
+    /// <c>o=</c> version, the local SDES keys, the pending offer, the remote description, and the negotiated media
+    /// return to what they were before <see cref="CreateOffer"/>; the next offer is numbered as if the withdrawn one had
+    /// never been written.
+    /// </summary>
+    /// <returns>
+    /// The media to run again when a provisional answer to the withdrawn offer had changed it (early media on a
+    /// re-INVITE): the media from before the offer, with <see cref="SipNegotiatedMedia.Changes"/> relative to the
+    /// provisional media it replaces. Null when no answer had been applied, so the running media is still right, or
+    /// when the withdrawn offer was the dialog's first, so there is no earlier media (<see cref="CurrentMedia"/> is then
+    /// null and the caller releases what the provisional answer started).
+    /// </returns>
+    /// <exception cref="InvalidOperationException">No offer is outstanding (<see cref="HasOutstandingOffer"/> is false).</exception>
+    public SipNegotiatedMedia? RollbackOffer()
+    {
+        gate.Wait();
+        try
+        {
+            PendingOffer offer = pending ?? throw new InvalidOperationException("No offer is outstanding; there is nothing to roll back.");
+            Negotiated? applied = current;
+            Restore(offer.Before);
+            return RestoreMedia(applied, offer.Before.Current);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Withdraws this side's last answer (<see cref="AnswerAsync"/>) after the signaling discarded it unsent, such as
+    /// the answer to a re-INVITE cancelled before its 2xx was sent. The local description, its <c>o=</c> version, the
+    /// local SDES keys, the pending offer, the remote description, and the negotiated media return to what they were
+    /// before the peer's offer.
+    /// </summary>
+    /// <returns>
+    /// The media negotiated before the discarded answer, with <see cref="SipNegotiatedMedia.Changes"/> relative to the
+    /// discarded media, for the caller to run again (<see cref="SipRtpMedia.ApplyAsync"/>); null when the discarded
+    /// answer was the dialog's first, so there is no earlier media and the caller releases the media it started.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The last exchange was not this side's answer (<see cref="CanRollbackAnswer"/> is false).</exception>
+    public SipNegotiatedMedia? RollbackAnswer()
+    {
+        gate.Wait();
+        try
+        {
+            Snapshot before = beforeAnswer ?? throw new InvalidOperationException("The last exchange was not an answer from this side; there is nothing to roll back.");
+            Negotiated? applied = current;
+            Restore(before);
+            return before.Current is null ? null : RestoreMedia(applied, before.Current);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Captures what a rollback restores. Holds <see cref="gate"/>.</summary>
+    private Snapshot Capture() => new(
+        localDescription,
+        version,
+        pending,
+        current,
+        remoteDescription,
+        [.. localKeys]);
+
+    /// <summary>Puts a captured state back; the media generation keeps counting up. Holds <see cref="gate"/>.</summary>
+    private void Restore(Snapshot snapshot)
+    {
+        Volatile.Write(ref version, snapshot.Version);
+        Volatile.Write(ref localDescription, snapshot.LocalDescription);
+
+        pending = snapshot.Pending;
+        current = snapshot.Current;
+        Volatile.Write(ref remoteDescription, snapshot.Remote);
+        localKeys.Clear();
+        foreach ((SdesCryptoSuite suite, SdesKeyParameter key) in snapshot.Keys)
+        {
+            localKeys[suite] = key;
+        }
+
+        beforeAnswer = null;
+    }
+
+    /// <summary>
+    /// Returns the restored media to run again, with its changes relative to the media being withdrawn, or null when
+    /// the withdrawn exchange applied nothing. Holds <see cref="gate"/>.
+    /// </summary>
+    private SipNegotiatedMedia? RestoreMedia(Negotiated? withdrawn, Negotiated? restored)
+    {
+        if (ReferenceEquals(withdrawn, restored) || restored is null)
+        {
+            return null;
+        }
+
+        SipNegotiatedMedia media;
+        if (restored.Removed)
+        {
+            media = restored.Media;
+        }
+        else
+        {
+            SipMediaChange changes = Compare(withdrawn, restored.Media, restored.CodecSignature);
+            media = restored.Media.WithChanges(changes);
+        }
+
+        current = restored with { Media = media };
+        return media;
     }
 
     private async ValueTask<Accepted> AcceptAsync(
@@ -647,9 +787,11 @@ public sealed class SipSdpNegotiator
         return changes == SipMediaChange.None ? media : media.WithChanges(changes);
     }
 
-    private SipMediaChange CompareWithCurrent(SipNegotiatedMedia next, string signature)
+    private SipMediaChange CompareWithCurrent(SipNegotiatedMedia next, string signature) => Compare(current, next, signature);
+
+    private static SipMediaChange Compare(Negotiated? from, SipNegotiatedMedia next, string signature)
     {
-        if (current is not { Removed: false } previous)
+        if (from is not { Removed: false } previous)
         {
             return SipMediaChange.Remote | SipMediaChange.Direction | SipMediaChange.Codecs | SipMediaChange.Keys | SipMediaChange.Rtcp;
         }
@@ -1122,7 +1264,17 @@ public sealed class SipSdpNegotiator
         IReadOnlyList<SdesCryptoAttribute> Crypto,
         bool OfferedMux,
         SdpMediaDirection Direction,
-        bool ZeroAddress);
+        bool ZeroAddress,
+        Snapshot Before);
+
+    /// <summary>The negotiator state a rollback returns to.</summary>
+    private sealed record Snapshot(
+        string? LocalDescription,
+        ulong Version,
+        PendingOffer? Pending,
+        Negotiated? Current,
+        StrongBox<SdpSessionDescription>? Remote,
+        KeyValuePair<SdesCryptoSuite, SdesKeyParameter>[] Keys);
 
     private sealed record Accepted(SdpMediaSection Answer, SipNegotiatedMedia Media, string Signature);
 

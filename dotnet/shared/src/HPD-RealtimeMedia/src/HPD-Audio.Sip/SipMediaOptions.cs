@@ -14,7 +14,7 @@ namespace HPD.Audio.Sip;
 /// <remarks>
 /// The defaults fit PBXs, carrier trunks, and SIP phones: G.711 µ-law and A-law, RFC 4733 telephone events
 /// on payload type 101, 20 ms packets, a single answered codec, separate RTCP on the RTP port + 1 (rtcp-mux
-/// answered when offered), best-effort SDES-SRTP, symmetric RTP latching, a media timeout, and encoded silence
+/// answered when offered), plain RTP with SDES-SRTP off, symmetric RTP latching, a media timeout, and encoded silence
 /// while the application writes no audio. The options are immutable and safe to share between calls.
 /// </remarks>
 public sealed record SipMediaOptions

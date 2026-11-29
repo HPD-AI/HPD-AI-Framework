@@ -103,10 +103,10 @@ public sealed class TwilioRealCallTests(ITestOutputHelper output)
         output.WriteLine($"Dialed {dialed.CallSid} ({dialed.Status}).");
 
         // B's leg is the inbound call from A; A's leg is the dialed call, admitted after it plays 1234# to B.
-        RealCallServer.Leg b = await server.WaitForCallAsync(call => call.Info.Direction == CarrierCallDirection.Inbound, AnswerTimeout);
+        RealCallServer.Leg b = await server.WaitForCallAsync(call => call.Info.Direction == AudioCallDirection.Inbound, AnswerTimeout);
         RealCallServer.Leg a = await server.WaitForCallAsync(call => call.Id == dialed.CallSid, AnswerTimeout);
         output.WriteLine($"A {a.Call.Id} ({a.Call.Info.Direction}), B {b.Call.Id} from {b.Call.Info.From}.");
-        Assert.Equal(CarrierCallDirection.Outbound, a.Call.Info.Direction);
+        Assert.Equal(AudioCallDirection.Outbound, a.Call.Info.Direction);
         Assert.Equal(account.NumberA, b.Call.Info.From);
 
         // Signatures: both webhooks and both upgrades.
@@ -484,7 +484,7 @@ internal sealed class DigitsFirstTwilio(TwilioCarrier twilio, string? digitsTo) 
     {
         CarrierHttpResponse response = twilio.Connect(call, streamUrl, parameters);
         // Only the leg dialed to number B plays digits, for B to receive; a person's phone hears none.
-        return call.Direction == CarrierCallDirection.Outbound && digitsTo is not null && call.To == digitsTo
+        return call.Direction == AudioCallDirection.Outbound && digitsTo is not null && call.To == digitsTo
             ? response with { Body = response.Body!.Replace("<Response><Connect>", "<Response><Pause length=\"2\" /><Play digits=\"1234#\" /><Connect>", StringComparison.Ordinal) }
             : response;
     }

@@ -91,7 +91,7 @@ endpoint ends the calls it admitted; disposing the host ends every call.
 
 ### Signaling
 
-`MapWebRtcAudioCalls` serves signaling contract 2.2.0. Offers and candidates use pipecat's
+`MapWebRtcAudioCalls` serves signaling contract 2.3.0. Offers and candidates use pipecat's
 SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
@@ -131,6 +131,19 @@ Codecs are listed in preference order. On a platform without a bundled libopus, 
 fall back to PCMU; `RealtimeMediaDefaults.OpusVersion` says which libopus loaded, if any. To
 use another libopus build, create the factory with `LibOpusOptions.LibraryPath` and pass
 `RtpAudioCodec.Opus(new OpusCodecFactory(factory))`.
+
+`RealtimeMediaDefaults.Sip` gives `SipAudioCallOptions` with the codecs SIP trunks and PBXs
+carry: PCMU, then PCMA. Opus is not in the SIP default, since providers do not carry it end
+to end; set it on a trunk that does. A call keeps one audio format for its whole life, so a
+stereo codec may sit beside G.711: the call converts between mono and stereo at its edge.
+
+```csharp
+SipAudioCallOptions sip = RealtimeMediaDefaults.Sip with
+{
+    Encryption = SipMediaEncryption.BestEffort,                 // SDES-SRTP where the trunk offers it (HPD.Audio.Sip)
+    AdvertisedAddress = IPAddress.Parse("203.0.113.7")
+};
+```
 
 ### Placing a call
 

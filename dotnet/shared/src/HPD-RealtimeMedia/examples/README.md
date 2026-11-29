@@ -31,6 +31,10 @@ connections if the firewall asks, or the call cannot connect.
 | [`own-signaling.cs`](own-signaling.cs) | Serve signaling from `HttpListener` instead of ASP.NET Core. | 5207 |
 | [`dtmf-ivr.cs`](dtmf-ivr.cs) | Read the keys a browser caller presses (RFC 4733) and answer with DTMF of your own. | 5212 |
 | [`phone-bridge.cs`](phone-bridge.cs) | Answer a phone call through Twilio and bridge it to a browser call with `AudioBridge`; needs a Twilio account and a public HTTPS tunnel. | 5211 |
+| [`sip-answer.cs`](sip-answer.cs) | Answer SIP calls from a PBX, a trunk, or a softphone: echo plus a DTMF menu; no trunk needed on localhost. | 5213 (SIP) |
+| [`sip-dial.cs`](sip-dial.cs) | Place a SIP call and print its progress and outcome; `--check` tests audio and DTMF against `sip-answer.cs`. | 5214 (SIP) |
+| [`sip-browser-bridge.cs`](sip-browser-bridge.cs) | Bridge a browser call to a SIP call it places; one handler runs both kinds. | 5215, 5216 (SIP) |
+| [`sip-transfer.cs`](sip-transfer.cs) | Answer a SIP call, then blind-transfer the caller with REFER when they press 1. | 5217 (SIP) |
 
 ## Clients And Networks
 

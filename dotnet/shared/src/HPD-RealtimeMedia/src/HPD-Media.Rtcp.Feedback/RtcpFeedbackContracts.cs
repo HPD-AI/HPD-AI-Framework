@@ -733,7 +733,7 @@ public static class RtcpFeedbackPacketWriter
         Span<byte> fci = destination[FeedbackFixedLength..requiredLength];
         BinaryPrimitives.WriteUInt32BigEndian(fci[..4], RembUniqueIdentifier);
         fci[4] = checked((byte)receiverEstimatedMaximumBitrate.Ssrcs.Length);
-        fci[5] = (byte)((exponent << 2) | ((mantissa >> 16) & 0x03));
+        fci[5] = (byte)(((uint)exponent << 2) | ((mantissa >> 16) & 0x03));
         BinaryPrimitives.WriteUInt16BigEndian(fci.Slice(6, 2), (ushort)(mantissa & 0xFFFF));
         int cursor = RembFixedFciLength;
         foreach (uint ssrc in receiverEstimatedMaximumBitrate.Ssrcs.Span)

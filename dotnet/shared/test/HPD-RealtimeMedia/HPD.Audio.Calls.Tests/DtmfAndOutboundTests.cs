@@ -219,6 +219,16 @@ public sealed class DtmfAndOutboundTests
     }
 
     [Fact]
+    public async Task SendDtmf_CallEndingMidSend_IsInvalidState()
+    {
+        await using var call = new DtmfCall(canSend: true) { MediaDisposedDuringSend = true };
+        call.Connect();
+
+        AudioCallException error = await Assert.ThrowsAsync<AudioCallException>(async () => await call.SendDtmfAsync("12"));
+        Assert.Equal(AudioCallFailure.InvalidState, error.Reason);
+    }
+
+    [Fact]
     public async Task SendDtmf_PassesParsedDigitsAndTone_ToTheCallKind()
     {
         await using var call = new DtmfCall(canSend: true);
@@ -261,6 +271,104 @@ public sealed class DtmfAndOutboundTests
         var target = new FakeClearableSink();
         call.AttachTarget(target);
         Assert.Equal(0, target.Written);
+    }
+
+    [Fact]
+    public async Task Outbound_AttachedButNotOpen_DropsFramesUntilOpened()
+    {
+        await using var call = new DtmfCall();
+        var target = new FakeClearableSink();
+        call.AttachTarget(target, open: false);
+        IAudioSink outbound = call.OutboundAudio!;
+
+        // Attached early (as for early media) but not opened: the application is not heard yet.
+        Assert.True(outbound.TryWrite(Frame()));
+        await outbound.WriteAsync(Frame());
+        await outbound.FlushAsync();
+        Assert.Equal(0, target.Written);
+        Assert.Equal(AudioSinkState.Open, outbound.State);
+
+        call.Open();
+        Assert.True(outbound.TryWrite(Frame()));
+        await outbound.WriteAsync(Frame());
+        Assert.Equal(2, target.Written);
+
+        // Opening again changes nothing.
+        call.Open();
+        Assert.True(outbound.TryWrite(Frame()));
+        Assert.Equal(3, target.Written);
+    }
+
+    [Fact]
+    public async Task Outbound_OpenedBeforeAnyTarget_ForwardsOnceATargetIsAttached()
+    {
+        await using var call = new DtmfCall();
+        call.Open();
+        Assert.True(call.OutboundAudio!.TryWrite(Frame()));
+
+        var target = new FakeClearableSink();
+        call.AttachTarget(target, open: false);
+        Assert.True(call.OutboundAudio.TryWrite(Frame()));
+        Assert.Equal(1, target.Written);
+    }
+
+    [Fact]
+    public async Task Outbound_ReplacingTheTarget_KeepsTheGateState()
+    {
+        await using var call = new DtmfCall();
+        var first = new FakeClearableSink();
+        var second = new FakeClearableSink();
+        call.AttachTarget(first, open: false);
+        call.AttachTarget(second, open: false);
+        Assert.True(call.OutboundAudio!.TryWrite(Frame()));
+        Assert.Equal(0, first.Written + second.Written);
+
+        call.Open();
+        var third = new FakeClearableSink();
+        call.AttachTarget(third, open: false);
+        Assert.True(call.OutboundAudio.TryWrite(Frame()));
+        Assert.Equal(0, first.Written + second.Written);
+        Assert.Equal(1, third.Written);
+
+        // Detaching sends nowhere; frames are dropped without error.
+        call.AttachTarget(null, open: false);
+        Assert.True(call.OutboundAudio.TryWrite(Frame()));
+        await call.OutboundAudio.WriteAsync(Frame());
+        Assert.Equal(1, third.Written);
+    }
+
+    [Theory]
+    [InlineData(AudioCallDirection.Inbound)]
+    [InlineData(AudioCallDirection.Outbound)]
+    public async Task Direction_IsWhatTheCallKindSet(AudioCallDirection direction)
+    {
+        await using var call = new DtmfCall(direction: direction);
+        Assert.Equal(direction, call.Direction);
+    }
+
+    [Fact]
+    public void Direction_Undefined_IsRefused() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DtmfCall(direction: (AudioCallDirection)7));
+
+    [Fact]
+    public async Task AudioEndpoints_CanBeCreatedAtConstruction_AndOnlyOnce()
+    {
+        await using var late = new DtmfCall(createEndpoints: false);
+        Assert.Null(late.EndpointFormat);
+        Assert.Null(late.InboundAudio);
+        Assert.Null(late.OutboundAudio);
+        late.CreateEndpoints();
+        Assert.Equal(Pcm, late.EndpointFormat);
+
+        await using var call = new DtmfCall();
+        IAudioSource? inbound = call.InboundAudio;
+        IAudioSink? outbound = call.OutboundAudio;
+        Assert.NotNull(inbound);
+        Assert.NotNull(outbound);
+        Assert.Equal(Pcm, call.EndpointFormat);
+        Assert.Throws<InvalidOperationException>(call.CreateEndpoints);
+        Assert.Same(inbound, call.InboundAudio);
+        Assert.Same(outbound, call.OutboundAudio);
     }
 
     [Fact]
@@ -425,13 +533,20 @@ public sealed class DtmfAndOutboundTests
         private readonly bool canSend;
         private readonly bool overrideCore;
 
-        public DtmfCall(bool canSend = false, bool overrideCore = true, bool canSendAudio = true)
-            : base("dtmf", new DtmfCallOptions())
+        public DtmfCall(bool canSend = false, bool overrideCore = true, bool canSendAudio = true, AudioCallDirection direction = AudioCallDirection.Inbound, bool createEndpoints = true)
+            : base("dtmf", direction, new DtmfCallOptions())
         {
             this.canSend = canSend;
             this.overrideCore = overrideCore;
-            CreateAudioEndpoints(Pcm, canReceive: true, canSend: canSendAudio);
+            if (createEndpoints)
+            {
+                CreateAudioEndpoints(Pcm, canReceive: true, canSend: canSendAudio);
+            }
         }
+
+        public AudioFormat? EndpointFormat => AudioEndpointFormat;
+
+        public void CreateEndpoints() => CreateAudioEndpoints(Pcm, canReceive: true, canSend: true);
 
         public List<(DtmfDigit[] Digits, TimeSpan Tone)> Sent { get; } = [];
 
@@ -441,7 +556,16 @@ public sealed class DtmfAndOutboundTests
 
         public void Connect() => SetConnected();
 
-        public void AttachTarget(IAudioSink sink) => AttachOutbound(sink);
+        public void AttachTarget(IAudioSink? sink, bool open = true)
+        {
+            AttachOutbound(sink);
+            if (open)
+            {
+                OpenOutbound();
+            }
+        }
+
+        public void Open() => OpenOutbound();
 
         public bool WriteInbound(in AudioFrameView frame) => InboundFrameSink!.TryWrite(frame);
 
@@ -457,9 +581,16 @@ public sealed class DtmfAndOutboundTests
                 return base.SendDtmfCoreAsync(digits, toneDuration, cancellationToken);
             }
 
+            if (MediaDisposedDuringSend)
+            {
+                return ValueTask.FromException(new ObjectDisposedException("RtpAudioSession"));
+            }
+
             Sent.Add((digits.ToArray(), toneDuration));
             return ValueTask.CompletedTask;
         }
+
+        public bool MediaDisposedDuringSend { get; set; }
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 

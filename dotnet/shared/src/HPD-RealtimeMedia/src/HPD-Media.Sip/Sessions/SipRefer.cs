@@ -684,7 +684,7 @@ internal sealed class SipReferAgent : IDisposable
             notifiers.Add(notifier);
         }
 
-        await handler(refer, cancellationToken).ConfigureAwait(false);
+        await dialog.Executor.RunCallbackAsync(static (state, token) => state.handler(state.refer, token), (handler, refer), cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask HandleNotifyAsync(SipDialog dialog, ISipServerTransaction transaction, SipEvent notifyEvent, CancellationToken cancellationToken)
@@ -986,7 +986,7 @@ internal sealed class SipReferNotifier
 {
     private readonly SipReferAgent agent;
     private readonly ISipServerTransaction transaction;
-    private readonly Channel<SipRequest> outbox = Channel.CreateUnbounded<SipRequest>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<PendingNotify> outbox = Channel.CreateUnbounded<PendingNotify>(new UnboundedChannelOptions { SingleReader = true });
     private SipReferRequest? refer;
     private ITimer? expiryTimer;
     private long expiresAt;
@@ -1188,14 +1188,6 @@ internal sealed class SipReferNotifier
             return;
         }
 
-        SipRequest notify = Dialog.CreateRequest(SipMethod.Notify);
-        notify.Headers.Set(SipHeaderNames.Event, SipReferEvent.Format(EventId));
-        notify.Headers.Set(
-            SipHeaderNames.SubscriptionState,
-            final
-                ? "terminated;reason=" + (terminationReason ?? SipReferEvent.NoResource)
-                : "active;expires=" + RemainingSeconds().ToString(CultureInfo.InvariantCulture));
-        notify.SetBody(SipSipfrag.Create(status, reason));
         if (final)
         {
             terminated = true;
@@ -1203,7 +1195,7 @@ internal sealed class SipReferNotifier
             expiryTimer = null;
         }
 
-        outbox.Writer.TryWrite(notify);
+        outbox.Writer.TryWrite(new PendingNotify(status, reason, final, terminationReason));
         if (final)
         {
             outbox.Writer.TryComplete();
@@ -1214,13 +1206,17 @@ internal sealed class SipReferNotifier
 
     private async Task PumpAsync()
     {
-        // One NOTIFY at a time, each after the previous one's final response, so they arrive in CSeq order.
-        await foreach (SipRequest notify in outbox.Reader.ReadAllAsync().ConfigureAwait(false))
+        // One NOTIFY at a time, each after the previous one's final response. Each takes its CSeq and starts its transaction
+        // in one executor step, so it cannot be overtaken by, or overtake, another request of the dialog (a BYE) with a
+        // different CSeq and get refused as out of order (RFC 3261 section 12.2.2).
+        await foreach (PendingNotify pending in outbox.Reader.ReadAllAsync().ConfigureAwait(false))
         {
+            SipRequest notify;
             SipResponse response;
             try
             {
-                response = await Dialog.SendRequestAsync(notify).ConfigureAwait(false);
+                (notify, Task<SipResponse> sending) = await Dialog.Executor.InvokeAsync(_ => ValueTask.FromResult(StartNotify(pending))).ConfigureAwait(false);
+                response = await sending.ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or SipAuthenticationFailedException)
             {
@@ -1245,6 +1241,33 @@ internal sealed class SipReferNotifier
         await EndAsync().ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Builds a queued NOTIFY with the dialog's next CSeq and starts its transaction, both on the executor, so requests of the
+    /// dialog reach the transport in CSeq order; the response is awaited without the executor's context.
+    /// </summary>
+    private (SipRequest Notify, Task<SipResponse> Sending) StartNotify(PendingNotify pending)
+    {
+        SipRequest notify = BuildNotify(pending);
+        using (ExecutionContext.SuppressFlow())
+        {
+            return (notify, Dialog.SendRequestAsync(notify).AsTask());
+        }
+    }
+
+    /// <summary>Builds a queued NOTIFY with the dialog's next CSeq (on the executor).</summary>
+    private SipRequest BuildNotify(PendingNotify pending)
+    {
+        SipRequest notify = Dialog.CreateRequest(SipMethod.Notify);
+        notify.Headers.Set(SipHeaderNames.Event, SipReferEvent.Format(EventId));
+        notify.Headers.Set(
+            SipHeaderNames.SubscriptionState,
+            pending.Final
+                ? "terminated;reason=" + (pending.TerminationReason ?? SipReferEvent.NoResource)
+                : "active;expires=" + RemainingSeconds().ToString(CultureInfo.InvariantCulture));
+        notify.SetBody(SipSipfrag.Create(pending.Status, pending.Reason));
+        return notify;
+    }
+
     private Task EndAsync() =>
         SipReferAgent.RunOnExecutorAsync(Dialog, () =>
         {
@@ -1260,6 +1283,9 @@ internal sealed class SipReferNotifier
             }
         });
 }
+
+/// <summary>A NOTIFY waiting for its turn: what it reports, built into a request when it is sent.</summary>
+internal readonly record struct PendingNotify(int Status, string? Reason, bool Final, string? TerminationReason);
 
 /// <summary>The REFER session extension's factory (RFC 3515, RFC 4488).</summary>
 internal sealed class SipReferExtensionFactory : ISipSessionExtensionFactory
@@ -1393,7 +1419,8 @@ public sealed partial class SipInviteSession
     /// Gets or sets the handler of REFER requests received in the session's dialog (RFC 3515 section 2.4.2). It runs on the
     /// session's executor; it, or code it hands the request to, calls <see cref="SipReferRequest.AcceptAsync"/> or
     /// <see cref="SipReferRequest.RejectAsync"/>, then reports progress with <see cref="SipReferRequest.NotifyAsync"/>.
-    /// Without a handler, REFER is answered 405.
+    /// Without a handler, REFER is answered 405. A task the handler starts and leaves running, such as the transfer's new
+    /// call, is ordinary application work once the handler returns: its session operations queue onto the executor and wait.
     /// </summary>
     public Func<SipReferRequest, CancellationToken, ValueTask>? ReferHandler
     {

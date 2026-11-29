@@ -4,12 +4,13 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
+using HPD.Audio.Sip;
 using HPD.Audio.WebRTC;
 using HPD.Media.Dtls.BouncyCastle;
 
 namespace HPD.RealtimeMedia;
 
-/// <summary>Ready-made settings for every call kind, with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</summary>
+/// <summary>Ready-made settings for every call kind (WebRTC and SIP), with BouncyCastle DTLS, Opus (bundled libopus), and G.711 wired in.</summary>
 public static class RealtimeMediaDefaults
 {
     private static readonly Lazy<LibOpusCodecProviderFactory?> Opus = new(() =>
@@ -25,6 +26,17 @@ public static class RealtimeMediaDefaults
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Codecs = Codecs
+    };
+
+    /// <summary>
+    /// Gets options for <see cref="SipAudioCall"/> and SIP trunks with the codecs trunks and PBXs carry: G.711 µ-law
+    /// (PCMU) then A-law (PCMA). Opus is not in the default, since SIP providers do not carry it end to end; a trunk that
+    /// does sets it in its own media options. Adjust with <c>with { Codecs = [...], Encryption = ... }</c>; a new
+    /// instance is returned on each read. Reading it loads no native library.
+    /// </summary>
+    public static SipAudioCallOptions Sip => new()
+    {
+        Codecs = [RtpAudioCodec.Pcmu(), RtpAudioCodec.Pcma()]
     };
 
     /// <summary>
