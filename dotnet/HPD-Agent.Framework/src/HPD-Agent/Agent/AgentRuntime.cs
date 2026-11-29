@@ -349,15 +349,13 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// <summary>
     /// Returns the built agent for <paramref name="agentId"/>, building it on first use; null resolves the default agent.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No id was given and the runtime has no default agent.</exception>
+    /// <exception cref="NoDefaultAgentException">No id was given and the runtime has no default agent.</exception>
     internal Task<Agent> GetAgentAsync(string? agentId = null, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         var id = agentId is { Length: > 0 }
             ? agentId
-            : DefaultAgentId ?? throw new InvalidOperationException(
-                "The input names no agent and the runtime has no default agent. Name an agent with AgentId, or " +
-                "register a default agent with AgentRuntimeBuilder.AddAgent(id, config, isDefault: true).");
+            : DefaultAgentId ?? throw new NoDefaultAgentException();
         return Catalog.GetOrBuildAsync(id, cancellationToken);
     }
 

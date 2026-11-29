@@ -17,7 +17,7 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 /// <summary>
 /// Integration tests for <see cref="AgentStreamingService.SubmitInputAsync"/> admission and dispatch,
 /// driven through the HTTP input route (<c>POST /sessions/{sid}/threads/{tid}/inputs</c>)
-/// against the runtime <c>AddHPDAgent</c> registers.
+/// against the runtime <c>AddHPDAgentRuntime</c> hosts.
 /// </summary>
 public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebApplicationFactory>
 {

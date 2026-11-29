@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1616,
-  "MethodCount": 6252,
-  "ConstructorCount": 1055,
+  "TypeCount": 1617,
+  "MethodCount": 6253,
+  "ConstructorCount": 1056,
   "PropertyCount": 5573,
   "FieldCount": 1183,
   "EventCount": 1,
-  "Fingerprint": "1ba782c1c0745d11a66cbd7374640db5f8ff60cc047e9ba9790a73ca5629b2e3",
+  "Fingerprint": "43c79007c54f59d9b423be68e618617c8c0421efacd9c4620cfc83baeffb2fbf",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -21865,6 +21865,21 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.NoDefaultAgentException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.ObservabilityConfig",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -30129,6 +30144,29 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.RuntimeAgentConfiguration",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.SubAgentConfigurationSource",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.RuntimeAgentConfiguration\u003E",
+        "System.IEquatable\u003CHPD.Agent.SubAgentConfigurationSource\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.RuntimeAgentConfiguration? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.SubAgentConfigurationSource? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.RuntimeAgentConfiguration \u003CClone\u003E$()"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.RuntimeAgentDurableEvent",
       "Attributes": [
         "[DurableEventAttribute]",
@@ -32622,6 +32660,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig? Deserialize(System.String[]Microsoft.Extensions.Configuration.IConfiguration configuration,System.String[]HPD.Agent.Providers.ProviderComposition providerComposition)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig? Deserialize(System.String[]System.String text,System.String[]HPD.Agent.Providers.ProviderComposition providerComposition,System.String[]HPD.Serialization.HpdConfigFormat format = Json)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig? Deserialize(System.String[]System.String text,System.String[]HPD.Serialization.HpdConfigFormat format = Json)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig? ReadFile(System.String[]System.String path)",
@@ -33700,29 +33739,6 @@
         "System.String[]System.DateTime UpdatedAt { get; set; }",
         "System.String[]System.String Id { get; init; }"
       ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.StoredAgentConfiguration",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.SubAgentConfigurationSource",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.StoredAgentConfiguration\u003E",
-        "System.IEquatable\u003CHPD.Agent.SubAgentConfigurationSource\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.StoredAgentConfiguration? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.SubAgentConfigurationSource? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.StoredAgentConfiguration \u003CClone\u003E$()"
-      ],
-      "Properties": [],
       "Fields": [],
       "Events": []
     },

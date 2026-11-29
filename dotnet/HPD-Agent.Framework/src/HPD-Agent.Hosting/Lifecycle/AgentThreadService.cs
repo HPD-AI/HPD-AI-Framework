@@ -153,6 +153,10 @@ public sealed class AgentThreadService : IAgentThreadService
                 "ForkMessageNotPresent",
                 ex.Message);
         }
+        catch (NoDefaultAgentException ex)
+        {
+            return AgentServiceResult<ThreadForkResultDto>.Validation("AgentIdRequired", ex.Message);
+        }
 
         var newThread = await _host.Store.ProjectThreadAsync(
                 forkResult.Target.SessionId,

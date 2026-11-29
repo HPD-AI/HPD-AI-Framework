@@ -14,9 +14,32 @@ Use `HPD-Agent.AspNetCore` when an agent must expose session and thread
 lifecycle, deduplicated input submission, content upload/download, execution
 control, runtime state, and committed resumable SSE through ASP.NET Core.
 
-Register the host with `AddHPDAgentHost(...)` and map its endpoints with
+Host a runtime with `AddHPDAgentRuntime(...)` and map its endpoints with
 `MapHPDAgent(...)`. Add `HPD-Agent.AspNetCore.OpenApi` when consumers need
 the generated OpenAPI 3.1 contract or the deterministic HPD C# client.
+
+## Hosting a runtime
+
+```csharp
+builder.Services.AddHPDAgentRuntime("support", runtime => runtime
+    .WithFileSessionStore("./data")
+    .AddAgent("assistant", assistant, isDefault: true)
+    .AddAgent("planner", planner));
+
+var app = builder.Build();
+app.MapGroup("/support").MapHPDAgent("support");
+```
+
+The recipe is the same `AgentRuntimeBuilder` chain a console app uses; the
+generated provider, event, and input composition and the application's service
+provider are applied first. The name (`"support"`) selects the runtime in
+`MapHPDAgent` and keys its services; it is not an agent id. The unnamed
+overload, `AddHPDAgentRuntime(runtime => ...)`, hosts the runtime `MapHPDAgent()`
+maps. A recipe that needs application services takes them as its first
+parameter: `AddHPDAgentRuntime("support", (services, runtime) => ...)`.
+
+A runtime with no code agents serves only stored agents. It has no default
+agent, so every input names its agent.
 
 ## Agents and composition routes
 

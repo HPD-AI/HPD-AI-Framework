@@ -19,6 +19,16 @@ public sealed class AgentDefinitionReadOnlyException(string agentId, string owne
     public string Owner { get; } = owner;
 }
 
+/// <summary>
+/// Raised when an input or operation names no agent and the runtime has no default agent, as in a runtime with no
+/// code agents. Name the agent (<see cref="AgentInputEvent.AgentId"/>), or register a default with
+/// <see cref="AgentRuntimeBuilder.AddAgent(string, AgentConfig, bool)"/>.
+/// </summary>
+public sealed class NoDefaultAgentException()
+    : InvalidOperationException(
+        "The input names no agent and the runtime has no default agent. Name an agent with AgentId, or " +
+        "register a default agent with AgentRuntimeBuilder.AddAgent(id, config, isDefault: true).");
+
 /// <summary>Raised when a thread is created under an id its session already has.</summary>
 public sealed class ThreadExistsException(ThreadKey thread)
     : InvalidOperationException($"Thread '{thread.ThreadId}' already exists in session '{thread.SessionId}'.")

@@ -10,7 +10,8 @@ using HPD.Agent.AspNetCore;
 using HPD.Agent.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 
-builder.Services.AddHPDAgentHost("assistant");
+builder.Services.AddHPDAgentRuntime("assistant", runtime => runtime
+    .AddAgent("assistant", new AgentConfig { Name = "Assistant" }));
 builder.Services.AddHPDAgentOpenApi();
 
 var app = builder.Build();

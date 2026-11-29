@@ -4,10 +4,10 @@ using Microsoft.Extensions.Hosting;
 namespace HPD.Agent.AspNetCore.Lifecycle;
 
 /// <summary>
-/// Builds every hosted agent when the host starts and disposes them when it stops, so middleware
+/// Builds every hosted runtime when the host starts and disposes them when it stops, so middleware
 /// start hooks run once at startup and stop hooks run inside the shutdown window.
 /// </summary>
-internal sealed class HPDAgentRuntimeHostedService(HPDAgentRegistry registry) : IHostedService
+internal sealed class HPDAgentRuntimeHostedService(HPDAgentRuntimeRegistry registry) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {

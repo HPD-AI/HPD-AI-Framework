@@ -471,7 +471,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 static pair => pair.Key,
                 static pair => (object?)pair.Value,
                 StringComparer.Ordinal),
-            definition.Config);
+            definition.Config,
+            definition.IsDefault);
 
     private static AgentTuiThreadInfo ToThreadInfo(Thread thread, string sessionId)
         => new(

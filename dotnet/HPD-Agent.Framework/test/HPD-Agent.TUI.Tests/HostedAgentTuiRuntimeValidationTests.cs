@@ -609,6 +609,67 @@ public sealed class HostedAgentTuiRuntimeValidationTests
         return $"{{\"event\":{eventJson},\"route\":{route}}}";
     }
 
+    [Theory]
+    [InlineData("[{\"id\":\"planner\",\"source\":\"Stored\",\"isDefault\":false},{\"id\":\"assistant\",\"source\":\"Code\",\"isDefault\":true}]", "assistant")]
+    [InlineData("[{\"id\":\"planner\",\"source\":\"Stored\",\"isDefault\":false}]", "planner")]
+    public async Task ResolveInitialTarget_WithoutAConfiguredScope_UsesTheServerRuntimesDefaultAgent(
+        string agentsJson,
+        string expectedAgentId)
+    {
+        var handler = new AgentListHandler(agentsJson);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/") };
+        await using var runtime = new HostedAgentTuiRuntime(http, new HostedAgentTuiRuntimeOptions
+        {
+            EventComposition = TestEventComposition,
+            ProviderComposition = TestProviderComposition,
+            BaseAddress = http.BaseAddress
+        });
+
+        var resolution = await runtime.ResolveInitialTargetAsync(requested: null);
+
+        resolution.Target.Scope.AgentId.Should().Be(expectedAgentId);
+        handler.Requests.Should().StartWith("GET agents");
+    }
+
+    [Fact]
+    public async Task ResolveInitialTarget_WithoutAConfiguredScope_FailsWhenTheServerRuntimeHasNoDefaultAgent()
+    {
+        var handler = new AgentListHandler(
+            "[{\"id\":\"a\",\"source\":\"Stored\",\"isDefault\":false},{\"id\":\"b\",\"source\":\"Stored\",\"isDefault\":false}]");
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/") };
+        await using var runtime = new HostedAgentTuiRuntime(http, new HostedAgentTuiRuntimeOptions
+        {
+            EventComposition = TestEventComposition,
+            ProviderComposition = TestProviderComposition,
+            BaseAddress = http.BaseAddress
+        });
+
+        var act = () => runtime.ResolveInitialTargetAsync(requested: null);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*no default agent*a, b*");
+    }
+
+    private sealed class AgentListHandler(string agentsJson) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri?.PathAndQuery
+                .Replace("/api/hpd-agent/", string.Empty, StringComparison.Ordinal) ?? string.Empty;
+            Requests.Add($"{request.Method} {path}");
+            if (request.Method == HttpMethod.Get && path == "agents")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(agentsJson, System.Text.Encoding.UTF8, "application/json")
+                });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
     private sealed class ScopeInitializationHandler : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];

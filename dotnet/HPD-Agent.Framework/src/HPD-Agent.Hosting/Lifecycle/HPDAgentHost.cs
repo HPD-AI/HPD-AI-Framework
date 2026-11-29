@@ -32,7 +32,7 @@ public sealed class HPDAgentHost : IAsyncDisposable
         Options = options ?? new HPDAgentHostTransportOptions();
     }
 
-    /// <summary>The profile name.</summary>
+    /// <summary>The runtime's name: the key the application hosts and maps it under. It is not an agent id.</summary>
     public string Name { get; }
 
     /// <summary>Transport options the hosting services apply.</summary>

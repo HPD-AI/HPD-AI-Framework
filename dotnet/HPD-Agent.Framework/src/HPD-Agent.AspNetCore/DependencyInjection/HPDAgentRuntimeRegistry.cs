@@ -6,14 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace HPD.Agent.AspNetCore.DependencyInjection;
 
-/// <summary>The hosted agent profiles: one <see cref="HPDAgentHost"/> and its services per name.</summary>
-internal sealed class HPDAgentRegistry : IAsyncDisposable
+/// <summary>The hosted runtimes: one <see cref="HPDAgentHost"/> and its services per runtime name.</summary>
+internal sealed class HPDAgentRuntimeRegistry : IAsyncDisposable
 {
-    private readonly ConcurrentDictionary<string, HPDAgentPair> _pairs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, HPDHostedAgentRuntime> _runtimes = new(StringComparer.Ordinal);
     private readonly IServiceProvider _serviceProvider;
-    private readonly IReadOnlyDictionary<string, HPDAgentHostRegistration> _registrations;
+    private readonly IReadOnlyDictionary<string, HPDAgentRuntimeRegistration> _registrations;
 
-    public HPDAgentRegistry(IServiceProvider serviceProvider, IEnumerable<HPDAgentHostRegistration> registrations)
+    public HPDAgentRuntimeRegistry(IServiceProvider serviceProvider, IEnumerable<HPDAgentRuntimeRegistration> registrations)
     {
         _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
         _registrations = registrations
@@ -23,16 +23,17 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
 
     public IEnumerable<string> Names => _registrations.Keys;
 
-    public HPDAgentPair Get(string name)
+    public HPDHostedAgentRuntime Get(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return _pairs.GetOrAdd(name, CreatePair);
+        return _runtimes.GetOrAdd(name, Create);
     }
 
-    private HPDAgentPair CreatePair(string name)
+    private HPDHostedAgentRuntime Create(string name)
     {
         if (!_registrations.TryGetValue(name, out var registration))
-            throw new InvalidOperationException($"No HPD agent is registered under the name '{name}'. Call AddHPDAgent first.");
+            throw new InvalidOperationException(
+                $"No HPD agent runtime is registered under the name '{name}'. Call AddHPDAgentRuntime first.");
         var composition = _serviceProvider.GetRequiredService<HPDApplicationComposition>();
         var host = new HPDAgentHost(name, ct => BuildAsync(registration, composition, ct), registration.Transport);
         var services = new HPDAgentHostingServices(
@@ -45,39 +46,34 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
             new AgentStreamingService(host, inputComposition: composition.Inputs),
             new AgentCapabilityService(host),
             new AgentCompositionService(host));
-        return new HPDAgentPair(host, services, composition.Events, composition.Inputs);
+        return new HPDHostedAgentRuntime(host, services, composition.Events, composition.Inputs);
     }
 
     private async Task<AgentRuntime> BuildAsync(
-        HPDAgentHostRegistration registration,
+        HPDAgentRuntimeRegistration registration,
         HPDApplicationComposition composition,
         CancellationToken cancellationToken)
     {
-        // The profile's definition is the runtime's default agent, registered under the profile name.
-        var definition = await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false);
-        var agentId = string.IsNullOrWhiteSpace(registration.Name) ? "default" : registration.Name;
-
+        // The generated composition and the application's services come first; the recipe then adds
+        // the runtime's agents and settings exactly as a console app's AgentRuntimeBuilder chain does.
         var builder = new AgentRuntimeBuilder(composition.Providers)
             .WithEventComposition(composition.Events)
             .WithInputComposition(composition.Inputs)
-            .WithServiceProvider(_serviceProvider)
-            .AddAgent(agentId, definition, isDefault: true);
-        registration.Configure?.Invoke(builder);
+            .WithServiceProvider(_serviceProvider);
+        registration.Configure(_serviceProvider, builder);
         return await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var pair in _pairs.Values)
-            await pair.Host.DisposeAsync().ConfigureAwait(false);
+        foreach (var runtime in _runtimes.Values)
+            await runtime.Host.DisposeAsync().ConfigureAwait(false);
     }
 }
 
-/// <summary>One hosted profile: the host handle and the services endpoints call.</summary>
-internal sealed record HPDAgentPair(
+/// <summary>One hosted runtime: the host handle and the services endpoints call.</summary>
+internal sealed record HPDHostedAgentRuntime(
     HPDAgentHost Host,
     HPDAgentHostingServices HostingServices,
     AgentEventComposition EventComposition,
-    AgentInputComposition InputComposition)
-{
-}
+    AgentInputComposition InputComposition);

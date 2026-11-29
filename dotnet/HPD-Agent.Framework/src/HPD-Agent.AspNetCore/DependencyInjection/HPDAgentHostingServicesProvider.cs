@@ -4,9 +4,9 @@ namespace HPD.Agent.AspNetCore.DependencyInjection;
 
 internal sealed class HPDAgentHostingServicesProvider : IHPDAgentHostingServicesProvider
 {
-    private readonly HPDAgentRegistry _registry;
+    private readonly HPDAgentRuntimeRegistry _registry;
 
-    public HPDAgentHostingServicesProvider(HPDAgentRegistry registry)
+    public HPDAgentHostingServicesProvider(HPDAgentRuntimeRegistry registry)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     }

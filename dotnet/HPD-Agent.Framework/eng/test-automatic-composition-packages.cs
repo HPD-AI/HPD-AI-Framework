@@ -61,7 +61,7 @@ await File.WriteAllTextAsync(
     using Microsoft.Extensions.DependencyInjection;
 
     var services = new ServiceCollection();
-    services.AddHPDAgentHost("automatic");
+    services.AddHPDAgentRuntime("automatic", _ => { });
     using var provider = services.BuildServiceProvider();
     var composition = provider.GetRequiredService<HPDApplicationComposition>();
     return composition.Providers.Descriptors.TryGet("anthropic", out _) ? 0 : 1;

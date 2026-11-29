@@ -202,7 +202,8 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Configures the store of stored agents, which <see cref="AgentRuntime.Agents"/> creates, updates, and deletes
-    /// while the runtime runs. Without one the runtime keeps stored agents in memory.
+    /// while the runtime runs. Without one the runtime uses an <see cref="IAgentStore"/> registered in the services
+    /// (<see cref="WithServiceProvider"/>), or keeps stored agents in memory.
     /// </summary>
     public AgentRuntimeBuilder WithAgentStore(IAgentStore store)
     {
@@ -238,7 +239,8 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Provides the application services the runtime resolves optional dependencies from: the logger factory, a
-    /// distributed cache, credential and content stores, and services harnesses take in their constructors.
+    /// distributed cache, credential stores, the session, agent, content, and skill stores the builder does not name,
+    /// and services harnesses take in their constructors.
     /// </summary>
     public AgentRuntimeBuilder WithServiceProvider(IServiceProvider serviceProvider)
     {
@@ -459,7 +461,8 @@ public sealed partial class AgentRuntimeBuilder
     /// <summary>
     /// Adds a middleware instance shared by every agent the runtime runs. A middleware an agent's definition declares
     /// (<see cref="AgentConfig.Middlewares"/>) supersedes the shared instance of the same type for that agent. The
-    /// first agent built runs its runtime start and stop hooks, once.
+    /// runtime runs its start hooks once in <see cref="BuildAsync"/> and its stop hooks once when it is disposed;
+    /// agents run only its turn hooks.
     /// </summary>
     /// <exception cref="InvalidOperationException">The middleware takes <c>IConfig&lt;T&gt;</c>; register it on a definition with <c>WithMiddleware&lt;T&gt;(config)</c>.</exception>
     public AgentRuntimeBuilder WithMiddleware(IAgentMiddleware middleware)
@@ -687,6 +690,12 @@ public sealed partial class AgentRuntimeBuilder
             {
                 sessionStore = _sessionStore;
             }
+            else if (_serviceProvider?.GetService<ISessionStore>() is { } registeredSessionStore)
+            {
+                // A session store registered in the host's services (for example AddHpdBaseSessionStore) is the
+                // runtime's store unless the builder names one; the host's container owns its lifetime.
+                sessionStore = registeredSessionStore;
+            }
             else
             {
                 sessionStore = new InMemorySessionStore(eventComposition.Codec);
@@ -731,7 +740,7 @@ public sealed partial class AgentRuntimeBuilder
                 OwnsSessionStore = ownsSessionStore,
                 ContentStore = contentStore,
                 OwnsContentStore = ownsContentStore,
-                AgentStore = _agentStore ?? new InMemoryAgentStore(),
+                AgentStore = _agentStore ?? _serviceProvider?.GetService<IAgentStore>() ?? new InMemoryAgentStore(),
                 ValidationLimits = _validationLimits,
                 SkillStore = _skillStore ?? _serviceProvider?.GetService<ISkillStore>(),
                 ToolSerializerOptions = _toolSerializerOptions,

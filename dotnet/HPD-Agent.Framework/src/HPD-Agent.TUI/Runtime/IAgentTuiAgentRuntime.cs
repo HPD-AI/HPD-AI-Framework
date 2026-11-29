@@ -45,6 +45,7 @@ public sealed record AgentTuiUpdateAgentRequest(
 /// <param name="UpdatedAt">When a stored agent was last saved; null for a code agent.</param>
 /// <param name="Metadata">A stored agent's metadata.</param>
 /// <param name="Config">The definition's portable part.</param>
+/// <param name="IsDefault">Whether the runtime runs this agent for input that names none.</param>
 public sealed record AgentTuiAgentInfo(
     string Id,
     string Name,
@@ -52,4 +53,5 @@ public sealed record AgentTuiAgentInfo(
     DateTimeOffset? CreatedAt,
     DateTimeOffset? UpdatedAt,
     IReadOnlyDictionary<string, object?>? Metadata = null,
-    AgentConfig? Config = null);
+    AgentConfig? Config = null,
+    bool IsDefault = false);

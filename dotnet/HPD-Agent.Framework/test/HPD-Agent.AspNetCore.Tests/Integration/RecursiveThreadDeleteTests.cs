@@ -35,10 +35,11 @@ public class RecursiveDeleteEnabledFactory : IDisposable
             {
                 services.AddRouting();
                 services.AddSingleton(_fakeChatClient);
-                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgentRuntime(
                     "test-agent",
-                    TestAgentDefinitions.Create("test-agent"),
-                    agent => agent.WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-recursive-{Guid.NewGuid()}")),
+                    runtime => runtime
+                        .AddAgent("test-agent", TestAgentDefinitions.Create("test-agent"))
+                        .WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-recursive-{Guid.NewGuid()}")),
                     new HPD.Agent.Hosting.Lifecycle.HPDAgentHostTransportOptions { AllowRecursiveThreadDelete = true });
             })
             .Configure(app =>

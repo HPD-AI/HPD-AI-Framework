@@ -14,7 +14,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
 
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
-    private readonly AgentTuiRuntimeScope _defaultScope;
+    private readonly AgentTuiRuntimeScope? _defaultScope;
     private readonly AgentInputCodec _inputCodec;
     private readonly AgentEventCodec _eventCodec;
 
@@ -42,10 +42,8 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         _ownsHttpClient = ownsHttpClient;
         _inputCodec = new AgentInputCodec(options.ProviderComposition);
         _eventCodec = options.EventComposition.Codec;
-        _defaultScope = options.DefaultScope ?? new AgentTuiRuntimeScope(
-            "default",
-            "local-session",
-            "main");
+        // Without a configured scope, the initial target is the server runtime's default agent.
+        _defaultScope = options.DefaultScope;
 
         if (_http.BaseAddress is null)
         {
@@ -59,7 +57,8 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         AgentTuiExecutionTarget? requested,
         CancellationToken cancellationToken = default)
     {
-        var target = requested ?? new DirectAgentTuiExecutionTarget(_defaultScope);
+        var target = requested ?? new DirectAgentTuiExecutionTarget(
+            _defaultScope ?? await ResolveServerDefaultScopeAsync(cancellationToken).ConfigureAwait(false));
         var scope = target.Scope;
         if (await ScopeExistsAsync(scope, cancellationToken).ConfigureAwait(false))
         {
@@ -157,6 +156,19 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         }
 
         return false;
+    }
+
+    private async Task<AgentTuiRuntimeScope> ResolveServerDefaultScopeAsync(CancellationToken cancellationToken)
+    {
+        var agents = await ListAgentsAsync(cancellationToken).ConfigureAwait(false);
+        var agent = agents.FirstOrDefault(static candidate => candidate.IsDefault)
+            ?? (agents.Count == 1 ? agents[0] : null)
+            ?? throw new InvalidOperationException(
+                agents.Count == 0
+                    ? "The hosted runtime has no agents. Create one, or configure a default scope with an agent id."
+                    : "The hosted runtime has no default agent. Configure a default scope that names one of its agents: " +
+                      string.Join(", ", agents.Select(static candidate => candidate.Id)) + ".");
+        return new AgentTuiRuntimeScope(agent.Id, "local-session", "main");
     }
 
     public async Task<IReadOnlyList<AgentTuiAgentInfo>> ListAgentsAsync(
@@ -1333,7 +1345,8 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             GetOptionalDateTimeOffset(element, "createdAt"),
             GetOptionalDateTimeOffset(element, "updatedAt"),
             metadata,
-            config);
+            config,
+            element.TryGetProperty("isDefault", out var isDefault) && isDefault.ValueKind == JsonValueKind.True);
     }
 
     private static AgentTuiThreadInfo ParseThreadInfo(JsonElement element)

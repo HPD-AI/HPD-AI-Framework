@@ -321,6 +321,63 @@ public sealed class RuntimeCatalogTests
         }
     }
 
+    [Fact]
+    public async Task FromAgentId_NamesACodeAgent_WithoutAnAgentStore()
+    {
+        await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", ParentConfig().WithToolHarness<RuntimeAgentSubAgentHarness>(), isDefault: true)
+            .AddAgent("planner", new AgentConfig
+            {
+                Name = "Planner",
+                Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+            })
+            .BuildAsync();
+
+        var capabilities = await runtime.InspectCapabilitiesAsync("HPD-Agent");
+
+        Assert.NotNull(capabilities);
+    }
+
+    [Fact]
+    public async Task FromAgentId_NamesAStoredAgent()
+    {
+        var agentStore = new InMemoryAgentStore();
+        await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .WithAgentStore(agentStore)
+            .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", ParentConfig().WithToolHarness<RuntimeAgentSubAgentHarness>())
+            .BuildAsync();
+        await runtime.Agents.CreateAsync("planner", new AgentConfig
+        {
+            Name = "Planner",
+            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        });
+
+        var capabilities = await runtime.InspectCapabilitiesAsync("HPD-Agent");
+
+        Assert.NotNull(capabilities);
+    }
+
+    [Fact]
+    public async Task FromAgentId_NamingAnUnknownAgent_FailsTheParentBuild()
+    {
+        await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .WithAgentStore(new InMemoryAgentStore())
+            .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", ParentConfig().WithToolHarness<RuntimeAgentSubAgentHarness>())
+            .BuildAsync();
+
+        var failure = await Assert.ThrowsAsync<AgentBuildFailedException>(
+            () => runtime.InspectCapabilitiesAsync("HPD-Agent").AsTask());
+
+        Assert.Contains("'planner'", failure.ToString());
+        Assert.Contains("neither a code agent of this runtime nor a stored agent", failure.ToString());
+    }
+
     private static AgentConfig ParentConfig() => new()
     {
         Name = "Support Parent",
@@ -339,4 +396,14 @@ public sealed class CatalogTestHarness
         "Escalates support questions to a specialist.",
         new AgentConfig { Name = "Support Escalation", SystemInstructions = "You are a support escalation specialist." },
         SubAgentContextPolicy.Fresh);
+}
+
+/// <summary>Declares a subagent that runs the runtime's agent "planner", whichever kind it is.</summary>
+public sealed class RuntimeAgentSubAgentHarness
+{
+    [SubAgent]
+    public static SubAgent Planner() => SubAgent.FromAgentId(
+        "planner",
+        "ask_planner",
+        "Asks the planner for a plan.");
 }

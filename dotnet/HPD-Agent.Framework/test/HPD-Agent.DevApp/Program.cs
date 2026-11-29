@@ -19,11 +19,11 @@ var builder = WebApplication.CreateBuilder(args);
 var agentId = builder.Configuration["Agent:Id"] ?? "dev-agent";
 
 builder.Services.AddHPD();
-// The profile's definition is the hosted runtime's default agent, registered under the profile name.
-builder.Services.AddHPDAgent(agentId, new AgentConfig { Name = agentId }
+// The hosted runtime's one code agent is its default; the bot adapters below name it by agentId.
+builder.Services.AddHPDAgentRuntime(runtime => runtime.AddAgent(agentId, new AgentConfig { Name = agentId }
     .WithAnthropic(
         model: builder.Configuration["Agent:Model"] ?? "claude-sonnet-4-5-20250929",
-        apiKey: builder.Configuration["Anthropic:ApiKey"]));
+        apiKey: builder.Configuration["Anthropic:ApiKey"])));
 
 builder.Services.AddHttpClient();
 

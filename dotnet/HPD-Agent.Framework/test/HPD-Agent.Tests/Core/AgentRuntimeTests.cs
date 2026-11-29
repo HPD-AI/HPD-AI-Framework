@@ -165,7 +165,7 @@ public sealed class AgentRuntimeTests
         await using (var none = await Runtime(new FakeChatClient()).BuildAsync())
         {
             Assert.Null(none.DefaultAgentId);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => none.RunAsync("Hi."));
+            await Assert.ThrowsAsync<NoDefaultAgentException>(() => none.RunAsync("Hi."));
         }
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Runtime(new FakeChatClient())
@@ -214,6 +214,35 @@ public sealed class AgentRuntimeTests
 
         // The runtime clears its copy of the key when it is disposed.
         Assert.Throws<ObjectDisposedException>(() => runtime.SecretRegistry.Acquire(authentication.RuntimeRegistrationName));
+    }
+
+    [Fact]
+    public async Task StoresRegisteredInServices_AreTheRuntimesStores_UnlessTheBuilderNamesOne()
+    {
+        var sessionStore = new InMemorySessionStore(TestEventApplication.Codec);
+        var agentStore = new InMemoryAgentStore();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<ISessionStore>(services, sessionStore);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IAgentStore>(services, agentStore);
+        await using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+
+        await using (var fromServices = await Runtime(new FakeChatClient())
+            .WithServiceProvider(provider)
+            .AddAgent("reviewer", Definition("Reviewer"))
+            .BuildAsync())
+        {
+            Assert.Same(sessionStore, fromServices.SessionStore);
+            await fromServices.Agents.CreateAsync("planner", Definition("Planner"));
+            Assert.NotNull(await agentStore.LoadAsync("planner"));
+        }
+
+        var named = new InMemorySessionStore(TestEventApplication.Codec);
+        await using var fromBuilder = await Runtime(new FakeChatClient())
+            .WithServiceProvider(provider)
+            .WithSessionStore(named)
+            .AddAgent("reviewer", Definition("Reviewer"))
+            .BuildAsync();
+        Assert.Same(named, fromBuilder.SessionStore);
     }
 
     private static AgentRuntimeBuilder Runtime(IChatClient client, IAgentStore? agentStore = null)

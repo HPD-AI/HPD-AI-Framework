@@ -323,6 +323,45 @@ public static class HpdAgentConfigSerializer
     }
 
     /// <summary>
+    /// Reads an agent configuration from a configuration section (for example <c>appsettings.json</c> or
+    /// environment variables) and binds provider-specific family payloads through the generated provider composition.
+    /// </summary>
+    /// <param name="configuration">The section holding the definition; its keys are the JSON property names.</param>
+    /// <param name="providerComposition">The consuming host's generated provider composition.</param>
+    /// <returns>The deserialized configuration, or <see langword="null"/> when the section is empty.</returns>
+    public static AgentConfig? Deserialize(
+        Microsoft.Extensions.Configuration.IConfiguration configuration,
+        ProviderComposition providerComposition)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(providerComposition);
+        return configuration.GetChildren().Any()
+            ? Deserialize(ConfigurationToJson(configuration).ToJsonString(), providerComposition)
+            : null;
+    }
+
+    private static JsonNode ConfigurationToJson(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        var children = configuration.GetChildren().ToArray();
+        if (children.Length == 0)
+            return JsonValue.Create(
+                (configuration as Microsoft.Extensions.Configuration.IConfigurationSection)?.Value ?? string.Empty)!;
+
+        if (children.All(static child => int.TryParse(child.Key, out _)))
+        {
+            var array = new JsonArray();
+            foreach (var child in children.OrderBy(static child => int.Parse(child.Key)))
+                array.Add(ConfigurationToJson(child));
+            return array;
+        }
+
+        var obj = new JsonObject();
+        foreach (var child in children)
+            obj[child.Key] = ConfigurationToJson(child);
+        return obj;
+    }
+
+    /// <summary>
     /// Deserializes one run configuration and binds provider-specific family payloads
     /// through the immutable generated provider composition.
     /// </summary>

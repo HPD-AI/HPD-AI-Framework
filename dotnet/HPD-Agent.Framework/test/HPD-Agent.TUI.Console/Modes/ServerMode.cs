@@ -31,9 +31,8 @@ internal static class ServerMode
         builder.Logging.ClearProviders();
         builder.Services.AddRouting();
         builder.Services.AddHPD();
-        builder.Services.AddHPDAgent(
-            agentId,
-            new AgentConfig
+        builder.Services.AddHPDAgentRuntime(agentId, runtime => runtime
+            .AddAgent(agentId, new AgentConfig
             {
                 Name = "TUI Console Agent",
                 SystemInstructions = "You are a server-hosted HPD Agent. Be concise and helpful.",
@@ -45,10 +44,9 @@ internal static class ServerMode
                         ModelName = model
                     }
                 }
-            },
-            runtime => runtime
-                .WithFileSessionStore(Path.Combine(dataRoot, "sessions"))
-                .WithAgentStore(new JsonAgentStore(Path.Combine(dataRoot, "agents"))));
+            })
+            .WithFileSessionStore(Path.Combine(dataRoot, "sessions"))
+            .WithAgentStore(new JsonAgentStore(Path.Combine(dataRoot, "agents"))));
 
         await using var server = builder.Build();
         server.MapGet("/", () => "HPD Agent TUI console server is running.");

@@ -23,7 +23,7 @@ public class EndpointComposabilityTests
     public async Task CompositionEvents_ExposeTheAuthoritativeApplicationDigest()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            services => services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" })),
             endpoints => endpoints.MapHPDAgent());
         using var client = CreateClient(server);
 
@@ -40,7 +40,7 @@ public class EndpointComposabilityTests
     public async Task MapCompositionFalse_DoesNotMapCompositionRoutes()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            services => services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" })),
             endpoints => endpoints.MapHPDAgent(options => options.MapComposition = false));
         using var client = CreateClient(server);
 
@@ -52,7 +52,7 @@ public class EndpointComposabilityTests
     public async Task MapSessionsFalse_DoesNotMapBuiltInSessionRoutes_ButKeepsOtherGroups()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            services => services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" })),
             endpoints => endpoints.MapHPDAgent(options => options.MapSessions = false));
         using var client = CreateClient(server);
 
@@ -67,7 +67,7 @@ public class EndpointComposabilityTests
     public async Task ConfigureRoutes_AddsCustomRouteInsideAgentGroup()
     {
         using var server = CreateServer(
-            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            services => services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" })),
             endpoints => endpoints.MapHPDAgent(options =>
             {
                 options.RoutePrefix = "/agent";
@@ -92,7 +92,7 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IHPDAgentHostingServicesProvider, CustomHostingServicesProvider>();
-                services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" });
+                services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" }));
             },
             endpoints => endpoints.MapHPDAgent(options =>
             {
@@ -118,7 +118,7 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IAgentSessionService, CustomSessionService>();
-                services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" });
+                services.AddTestApplicationCompositions().AddHPDAgentRuntime(runtime => runtime.AddAgent("default", new AgentConfig { Name = "default" }));
             },
             endpoints => endpoints.MapHPDAgent(options =>
             {
@@ -144,7 +144,9 @@ public class EndpointComposabilityTests
             services =>
             {
                 services.AddSingleton<IHPDAgentHostingServicesProvider, CustomHostingServicesProvider>();
-                services.AddTestApplicationCompositions().AddHPDAgent("named-agent", new AgentConfig { Name = "named-agent" });
+                services.AddTestApplicationCompositions().AddHPDAgentRuntime(
+                    "named-agent",
+                    runtime => runtime.AddAgent("named-agent", new AgentConfig { Name = "named-agent" }));
             },
             endpoints => endpoints.MapHPDAgent("named-agent", options =>
             {
@@ -169,8 +171,8 @@ public class EndpointComposabilityTests
         using var server = CreateServer(
             services => services
                 .AddTestApplicationCompositions()
-                .AddHPDAgent("host-a", new AgentConfig { Name = "host-a" })
-                .AddHPDAgent("host-b", new AgentConfig { Name = "host-b" }),
+                .AddHPDAgentRuntime("host-a", runtime => runtime.AddAgent("host-a", new AgentConfig { Name = "host-a" }))
+                .AddHPDAgentRuntime("host-b", runtime => runtime.AddAgent("host-b", new AgentConfig { Name = "host-b" })),
             endpoints =>
             {
                 endpoints.MapHPDAgent("host-a", options =>

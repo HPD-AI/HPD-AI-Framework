@@ -75,10 +75,11 @@ public class EvalTestWebApplicationFactory : IDisposable
                     services.AddSingleton<IDatasetStore>(DatasetStore);
                 }
                 services.AddHPDAgentEvaluations();
-                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgentRuntime(
                     "test-agent",
-                    TestAgentDefinitions.Create("test-agent"),
-                    agent => agent.WithSessionStore(new FileSessionStore(
+                    runtime => runtime
+                        .AddAgent("test-agent", TestAgentDefinitions.Create("test-agent"))
+                        .WithSessionStore(new FileSessionStore(
                         Path.Combine(Path.GetTempPath(), $"hpd-eval-tests-{Guid.NewGuid()}"),
                         HPD.Agent.AspNetCore.Tests.TestEventApplication.Codec)));
             })

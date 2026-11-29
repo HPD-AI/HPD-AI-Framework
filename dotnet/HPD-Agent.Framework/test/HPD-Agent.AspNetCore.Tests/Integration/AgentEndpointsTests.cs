@@ -498,10 +498,12 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     private sealed class ProcessLocalFactory : IAsyncDisposable
     {
         private readonly TestWebApplicationFactory _factory = new(services =>
-            services.AddHPDAgent(
+            services.AddHPDAgentRuntime(
                 "test-agent",
-                TestAgentDefinitions.Create("test-agent")
-                    .UseChatClientMiddleware(static (client, _) => client)));
+                runtime => runtime.AddAgent(
+                    "test-agent",
+                    TestAgentDefinitions.Create("test-agent")
+                        .UseChatClientMiddleware(static (client, _) => client))));
 
         public HttpClient CreateClient() => _factory.CreateClient();
 

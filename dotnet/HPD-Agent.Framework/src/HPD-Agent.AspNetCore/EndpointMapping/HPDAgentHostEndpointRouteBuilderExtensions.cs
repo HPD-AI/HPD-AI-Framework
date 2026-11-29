@@ -20,7 +20,7 @@ namespace HPD.Agent.AspNetCore;
 public static class HPDAgentHostEndpointRouteBuilderExtensions
 {
     /// <summary>
-    /// Maps all HPD agent-host API endpoints for the default host profile.
+    /// Maps all HPD agent-host API endpoints for the unnamed hosted runtime.
     /// </summary>
     /// <remarks>
     /// Endpoint behavior is resolved through <see cref="IHPDAgentHostingServicesProvider"/>.
@@ -36,8 +36,8 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         => endpoints.MapHPDAgent(Options.DefaultName, configure);
 
     /// <summary>
-    /// Maps all HPD agent-host API endpoints for a named host profile.
-    /// The name must match a previous AddHPDAgentHost(name, ...) registration.
+    /// Maps all HPD agent-host API endpoints for a named hosted runtime.
+    /// The name must match a previous AddHPDAgentRuntime(name, ...) registration.
     /// </summary>
     /// <returns>RouteGroupBuilder for further customization</returns>
     /// <remarks>
@@ -52,7 +52,7 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
     /// </remarks>
     /// <remarks>
     /// Endpoint behavior is resolved through <see cref="IHPDAgentHostingServicesProvider"/>
-    /// for both default and named host profiles.
+    /// for both unnamed and named hosted runtimes.
     /// </remarks>
     public static RouteGroupBuilder MapHPDAgent(
         this IEndpointRouteBuilder endpoints,
@@ -89,7 +89,7 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         // mount has a knowable full path; a nested group's outer prefix is not visible here.
         if (endpoints is not RouteGroupBuilder &&
             endpoints.ServiceProvider.GetService<HPDAgentApiMounts>() is { } mounts)
-            mounts.Record(endpoints.ServiceProvider.GetRequiredService<HPDAgentRegistry>().Get(name).Host, options.RoutePrefix);
+            mounts.Record(endpoints.ServiceProvider.GetRequiredService<HPDAgentRuntimeRegistry>().Get(name).Host, options.RoutePrefix);
 
         return routeGroup;
     }
@@ -100,7 +100,7 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         this IEndpointRouteBuilder endpoints)
         => endpoints.MapHPDAgentRuntimeApi(Options.DefaultName);
 
-    /// <summary>Maps the application-facing API for a named host profile.</summary>
+    /// <summary>Maps the application-facing API for a named hosted runtime.</summary>
     public static RouteGroupBuilder MapHPDAgentRuntimeApi(
         this IEndpointRouteBuilder endpoints,
         string name)
@@ -132,13 +132,13 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         this IEndpointRouteBuilder endpoints)
         => endpoints.MapHPDAgentAdministrationApi(Options.DefaultName);
 
-    /// <summary>Maps administration routes for a named host profile.</summary>
+    /// <summary>Maps administration routes for a named hosted runtime.</summary>
     public static RouteGroupBuilder MapHPDAgentAdministrationApi(
         this IEndpointRouteBuilder endpoints,
         string name)
         => endpoints.MapHPDAgentAdministrationApi(name, null);
 
-    /// <summary>Maps selected administration routes for a named host profile.</summary>
+    /// <summary>Maps selected administration routes for a named hosted runtime.</summary>
     public static RouteGroupBuilder MapHPDAgentAdministrationApi(
         this IEndpointRouteBuilder endpoints,
         string name,
@@ -165,12 +165,12 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         string name,
         HPDAgentEndpointOptions options)
     {
-        var pair = endpoints.ServiceProvider.GetRequiredService<HPDAgentRegistry>().Get(name);
+        var runtime = endpoints.ServiceProvider.GetRequiredService<HPDAgentRuntimeRegistry>().Get(name);
         var hostingServices = endpoints.ServiceProvider
             .GetRequiredService<IHPDAgentHostingServicesProvider>()
             .Get(name);
-        var eventComposition = pair.EventComposition;
-        var inputComposition = pair.InputComposition;
+        var eventComposition = runtime.EventComposition;
+        var inputComposition = runtime.InputComposition;
         var endpointName = ResolveEndpointName(name);
 
         if (options.MapRuntimeExtensions)

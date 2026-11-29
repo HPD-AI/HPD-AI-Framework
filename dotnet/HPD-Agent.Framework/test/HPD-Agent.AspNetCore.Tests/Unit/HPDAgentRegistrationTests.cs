@@ -4,6 +4,7 @@ using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Middleware;
 using HPD.Agent.Providers;
+using HPD.Agent.Serialization;
 using HPD.Agent.Validation;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Configuration;
@@ -13,22 +14,23 @@ using Microsoft.Extensions.Options;
 
 namespace HPD.Agent.AspNetCore.Tests.Unit;
 
-/// <summary>AddHPDAgent: one hosted runtime per name, built from a definition and a builder recipe.</summary>
+/// <summary>AddHPDAgentRuntime: one hosted runtime per name, built from a runtime recipe that registers its agents.</summary>
 public sealed class HPDAgentRegistrationTests
 {
     [Fact]
-    public async Task AddHPDAgent_BuildsTheRuntimeAtStartup_AndStopsItAtShutdown()
+    public async Task AddHPDAgentRuntime_BuildsTheRuntimeAtStartup_AndStopsItAtShutdown()
     {
         var probe = new LifecycleProbe();
-        await using var provider = BuildProvider(services => services.AddHPDAgent(
+        await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
             "hosted",
-            TestAgentDefinitions.Create("hosted"),
-            agent => agent.WithMiddleware(probe)));
+            runtime => runtime
+                .AddAgent("assistant", TestAgentDefinitions.Create("assistant"))
+                .WithMiddleware(probe)));
         var host = provider.GetRequiredKeyedService<HPDAgentHost>("hosted");
         host.IsStarted.Should().BeFalse();
 
         await StartAsync(provider);
-        host.Runtime.DefaultAgentId.Should().Be("hosted");
+        host.Runtime.DefaultAgentId.Should().Be("assistant");
         probe.Starts.Should().Be(1);
 
         await StopAsync(provider);
@@ -36,11 +38,69 @@ public sealed class HPDAgentRegistrationTests
     }
 
     [Fact]
-    public async Task NamedProfiles_AreIndependentRuntimes()
+    public async Task RuntimeName_IsNotAnAgentId()
+    {
+        await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+            "support",
+            runtime => runtime
+                .AddAgent("assistant", TestAgentDefinitions.Create("assistant"), isDefault: true)
+                .AddAgent("planner", TestAgentDefinitions.Create("planner"))));
+        await StartAsync(provider);
+
+        var runtime = provider.GetRequiredKeyedService<HPDAgentHost>("support").Runtime;
+        runtime.DefaultAgentId.Should().Be("assistant");
+        (await runtime.Agents.ListAsync()).Select(static agent => agent.Id)
+            .Should().BeEquivalentTo(["assistant", "planner"]);
+        (await runtime.Agents.GetAsync("support")).Should().BeNull();
+        await StopAsync(provider);
+    }
+
+    [Fact]
+    public async Task UnnamedRuntime_RegistersOnlyTheRecipesAgents()
+    {
+        await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+            runtime => runtime.AddAgent("assistant", TestAgentDefinitions.Create("assistant"))));
+        await StartAsync(provider);
+
+        var host = provider.GetRequiredService<HPDAgentHost>();
+        host.Name.Should().BeEmpty();
+        (await host.Runtime.Agents.ListAsync()).Should().ContainSingle()
+            .Which.Id.Should().Be("assistant");
+        (await host.Runtime.Agents.GetAsync("default")).Should().BeNull();
+        await StopAsync(provider);
+    }
+
+    [Fact]
+    public async Task RuntimeWithoutCodeAgents_HasNoDefaultAgent()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"hpd-host-stored-{Guid.NewGuid():N}");
+        try
+        {
+            await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+                "stored",
+                runtime => runtime.WithAgentStore(new JsonAgentStore(root))));
+            await StartAsync(provider);
+
+            var runtime = provider.GetRequiredKeyedService<HPDAgentHost>("stored").Runtime;
+            runtime.DefaultAgentId.Should().BeNull();
+            (await runtime.Agents.ListAsync()).Should().BeEmpty();
+            var unnamed = () => runtime.GetAgentAsync(null);
+            await unnamed.Should().ThrowAsync<NoDefaultAgentException>();
+            await StopAsync(provider);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task NamedRuntimes_AreIndependentRuntimes()
     {
         await using var provider = BuildProvider(services => services
-            .AddHPDAgent("first", TestAgentDefinitions.Create("first"))
-            .AddHPDAgent("second", TestAgentDefinitions.Create("second")));
+            .AddHPDAgentRuntime("first", runtime => runtime.AddAgent("first", TestAgentDefinitions.Create("first")))
+            .AddHPDAgentRuntime("second", runtime => runtime.AddAgent("second", TestAgentDefinitions.Create("second"))));
         await StartAsync(provider);
 
         var first = provider.GetRequiredKeyedService<HPDAgentHost>("first");
@@ -53,7 +113,19 @@ public sealed class HPDAgentRegistrationTests
     }
 
     [Fact]
-    public async Task AddHPDAgentFromFile_ReadsTheDefaultAgentAtStartup()
+    public void AddHPDAgentRuntime_RequiresARecipe()
+    {
+        var services = new ServiceCollection();
+
+        var unnamed = () => services.AddHPDAgentRuntime((Action<AgentRuntimeBuilder>)null!);
+        var named = () => services.AddHPDAgentRuntime("hosted", (Action<IServiceProvider, AgentRuntimeBuilder>)null!);
+
+        unnamed.Should().Throw<ArgumentNullException>();
+        named.Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public async Task Recipe_ReadsADefinitionFileThroughTheApplicationsProviderComposition()
     {
         var path = Path.Combine(Path.GetTempPath(), $"hpd-host-agent-{Guid.NewGuid():N}.yaml");
         File.WriteAllText(path, """
@@ -63,10 +135,14 @@ public sealed class HPDAgentRegistrationTests
         """);
         try
         {
-            await using var provider = BuildProvider(services => services.AddHPDAgentFromFile("hosted", path));
+            await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+                "hosted",
+                (app, runtime) => runtime.AddAgent(
+                    "assistant",
+                    HpdAgentConfigSerializer.ReadFileWithSource(path, app.GetRequiredService<ProviderComposition>())!)));
             await StartAsync(provider);
 
-            var agent = await provider.GetRequiredKeyedService<HPDAgentHost>("hosted").Runtime.GetAgentAsync(null);
+            var agent = await provider.GetRequiredKeyedService<HPDAgentHost>("hosted").Runtime.GetAgentAsync("assistant");
             agent.Config!.Name.Should().Be("Hosted YAML Agent");
             agent.Config.MaxAgenticIterations.Should().Be(7);
             await StopAsync(provider);
@@ -78,7 +154,7 @@ public sealed class HPDAgentRegistrationTests
     }
 
     [Fact]
-    public async Task AddHPDAgentFromConfiguration_BindsTheDefaultAgent()
+    public async Task Recipe_BindsADefinitionFromConfiguration()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -87,11 +163,16 @@ public sealed class HPDAgentRegistrationTests
                 ["agent:systemInstructions"] = "Run from IConfiguration."
             })
             .Build();
-        await using var provider = BuildProvider(services =>
-            services.AddHPDAgentFromConfiguration("configured", configuration.GetSection("agent")));
+        await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+            "configured",
+            (app, runtime) => runtime.AddAgent(
+                "assistant",
+                HpdAgentConfigSerializer.Deserialize(
+                    configuration.GetSection("agent"),
+                    app.GetRequiredService<ProviderComposition>())!)));
         await StartAsync(provider);
 
-        (await provider.GetRequiredKeyedService<HPDAgentHost>("configured").Runtime.GetAgentAsync(null)).Config!.Name
+        (await provider.GetRequiredKeyedService<HPDAgentHost>("configured").Runtime.GetAgentAsync("assistant")).Config!.Name
             .Should().Be("Hosted IConfiguration Agent");
         await StopAsync(provider);
     }
@@ -101,10 +182,11 @@ public sealed class HPDAgentRegistrationTests
     {
         var definition = TestAgentDefinitions.Create("limited");
         definition.MaxAgenticIterations = 500;
-        await using var provider = BuildProvider(services => services.AddHPDAgent(
+        await using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
             "limited",
-            definition,
-            agent => agent.WithDefinitionValidationLimits(new AgentConfigValidationLimits { MaximumAgenticIterations = 10 })));
+            runtime => runtime
+                .AddAgent("limited", definition)
+                .WithDefinitionValidationLimits(new AgentConfigValidationLimits { MaximumAgenticIterations = 10 })));
 
         var start = () => StartAsync(provider);
 
@@ -112,9 +194,11 @@ public sealed class HPDAgentRegistrationTests
     }
 
     [Fact]
-    public void AddHPDAgent_RegistersJsonOptionsWithTheRunConfigConverter()
+    public void AddHPDAgentRuntime_RegistersJsonOptionsWithTheRunConfigConverter()
     {
-        using var provider = BuildProvider(services => services.AddHPDAgent("json", TestAgentDefinitions.Create("json")));
+        using var provider = BuildProvider(services => services.AddHPDAgentRuntime(
+            "json",
+            runtime => runtime.AddAgent("json", TestAgentDefinitions.Create("json"))));
 
         var options = provider.GetRequiredService<IOptions<JsonOptions>>().Value;
 

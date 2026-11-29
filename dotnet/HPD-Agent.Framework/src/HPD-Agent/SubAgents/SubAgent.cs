@@ -20,9 +20,10 @@ public sealed record SuppliedAgentConfiguration(AgentConfig Config) : SubAgentCo
 public sealed record ParentAgentConfiguration : SubAgentConfigurationSource;
 
 /// <summary>
-/// Resolves an existing definition from the configured <see cref="IAgentStore"/>.
+/// Resolves an agent the runtime knows by id: a code agent registered on the runtime, or a stored agent in its
+/// agent store.
 /// </summary>
-public sealed record StoredAgentConfiguration : SubAgentConfigurationSource;
+public sealed record RuntimeAgentConfiguration : SubAgentConfigurationSource;
 
 /// <summary>
 /// Controls the agent depths from which a particular subagent capability may be invoked.
@@ -217,9 +218,9 @@ public sealed class SubAgent
             toolharnessTypes);
 
     /// <summary>
-    /// Creates a stored-agent subagent definition.
+    /// Creates a subagent that runs an agent the runtime knows: a code agent registered on the runtime or a stored agent.
     /// </summary>
-    /// <param name="agentId">The stored child agent id.</param>
+    /// <param name="agentId">The child agent's id.</param>
     /// <param name="name">The model-facing subagent tool name.</param>
     /// <param name="description">The model-facing subagent tool description.</param>
     /// <param name="contextPolicy">The child context policy.</param>
@@ -245,7 +246,7 @@ public sealed class SubAgent
             AgentId = agentId,
             Name = name,
             Description = description,
-            Configuration = new StoredAgentConfiguration(),
+            Configuration = new RuntimeAgentConfiguration(),
             ContextPolicy = contextPolicy,
             InvocationModePolicy = invocationModePolicy,
             OperationNotification = operationNotification

@@ -93,11 +93,14 @@ public class TestWebApplicationFactory : IDisposable
                 services.AddSingleton(_fakeChatClient);
                 // Every agent in the runtime, including ones created over HTTP, resolves the "test"
                 // provider to the shared FakeChatClient.
-                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgent(
+                services.AddTestApplicationCompositions(_fakeChatClient).AddHPDAgentRuntime(
                     "test-agent",
-                    TestAgentDefinitions.Create("test-agent").WithCircuitBreaker(5),
                     runtime =>
                     {
+                        runtime.AddAgent(
+                            "test-agent",
+                            TestAgentDefinitions.Create("test-agent").WithCircuitBreaker(5),
+                            isDefault: true);
                         runtime.WithFileSessionStore(Path.Combine(Path.GetTempPath(), $"hpd-agent-tests-{Guid.NewGuid()}"));
                         _configureAgent?.Invoke(runtime);
                     },

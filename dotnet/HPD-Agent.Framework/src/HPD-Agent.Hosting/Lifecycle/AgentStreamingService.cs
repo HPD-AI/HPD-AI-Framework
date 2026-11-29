@@ -84,7 +84,16 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (work)
             _ = ObserveExecutionAsync(run);
 
-        var start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+        AgentRunStart start;
+        try
+        {
+            start = await run.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (NoDefaultAgentException exception)
+        {
+            // A runtime with no code agents has no default agent; its inputs name their agent.
+            return AgentServiceResult<InputSubmissionDto>.Validation("AgentIdRequired", exception.Message);
+        }
         var result = start is AgentRunStart.NoExecution
             ? await run.Completion.WaitAsync(cancellationToken).ConfigureAwait(false)
             : null;
@@ -206,7 +215,10 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 [])
             : null;
 
-    /// <summary>Checks that the session, the thread, and a named agent exist; no agent runs the default agent.</summary>
+    /// <summary>
+    /// Checks that the session, the thread, and a named agent exist. An input that names no agent runs on the thread's
+    /// running execution or the default agent; in a runtime without one it is refused as <c>AgentIdRequired</c>.
+    /// </summary>
     private async Task<AgentServiceResult> ValidateExecutionRouteAsync(
         string? agentId,
         string sessionId,

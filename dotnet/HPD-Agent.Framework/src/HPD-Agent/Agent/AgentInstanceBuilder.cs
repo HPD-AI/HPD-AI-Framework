@@ -1359,11 +1359,18 @@ internal sealed partial class AgentInstanceBuilder
         foreach (var declaration in declarations)
         {
             var definition = declaration.Definition;
-            if (definition.Configuration is StoredAgentConfiguration)
+            if (definition.Configuration is RuntimeAgentConfiguration)
             {
-                // A stored subagent runs a definition already in the agent store; a missing id fails the build.
-                _ = await _runtimeOptions.AgentStore!.LoadAsync(definition.AgentId, cancellationToken).ConfigureAwait(false)
-                    ?? throw new InvalidOperationException($"Stored subagent definition '{definition.AgentId}' was not found.");
+                // The subagent runs an agent the runtime knows: a code agent or a stored agent. An unknown id fails
+                // the build.
+                if (_runtime.Catalog.IsCodeOwned(definition.AgentId, out _))
+                    continue;
+                var stored = _runtimeOptions.AgentStore is null
+                    ? null
+                    : await _runtimeOptions.AgentStore.LoadAsync(definition.AgentId, cancellationToken).ConfigureAwait(false);
+                if (stored is null)
+                    throw new InvalidOperationException(
+                        $"Subagent '{definition.Name}' names agent '{definition.AgentId}', which is neither a code agent of this runtime nor a stored agent.");
                 continue;
             }
 

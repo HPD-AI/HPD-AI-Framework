@@ -599,7 +599,9 @@ internal static class AuditSuite
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
             builder.Logging.ClearProviders();
-            builder.Services.AddHPD().AddHPDAgent("dx-host-auto", new AgentConfig { Name = "dx-host-auto" });
+            builder.Services.AddHPD().AddHPDAgentRuntime(
+                "dx-host-auto",
+                runtime => runtime.AddAgent("assistant", new AgentConfig { Name = "assistant" }));
 
             await using var app = builder.Build();
             app.MapHPDAgent("dx-host-auto", options =>
@@ -611,7 +613,7 @@ internal static class AuditSuite
             return Pass(
                 id,
                 area,
-                "AddHPDAgent and MapHPDAgent start from the explicit AddHPD composition.");
+                "AddHPDAgentRuntime and MapHPDAgent start from the explicit AddHPD composition.");
         }
         catch (Exception exception)
         {
@@ -717,11 +719,12 @@ internal static class AuditSuite
                 .ToHashSet(StringComparer.Ordinal);
 
             Require(
-                serviceMethods.Contains("AddHPDAgent", StringComparer.Ordinal),
-                "AddHPDAgent is missing.");
+                serviceMethods.Contains("AddHPDAgentRuntime", StringComparer.Ordinal),
+                "AddHPDAgentRuntime is missing.");
             Require(
-                !serviceMethods.Contains("AddHPDAgentHost", StringComparer.Ordinal),
-                "The removed AddHPDAgentHost registration is still exported.");
+                !serviceMethods.Any(static name => name is "AddHPDAgent" or "AddHPDAgentFromFile"
+                    or "AddHPDAgentFromConfiguration" or "AddHPDAgentHost"),
+                "A removed agent-shaped host registration is still exported.");
             Require(
                 endpointMethods.Contains("MapHPDAgent", StringComparer.Ordinal),
                 "MapHPDAgent is missing.");
@@ -745,14 +748,14 @@ internal static class AuditSuite
             return Pass(
                 id,
                 area,
-                "ASP.NET hosting exports host-profile vocabulary without legacy or evaluation coupling.");
+                "ASP.NET hosting exports runtime-hosting vocabulary without legacy or evaluation coupling.");
         }
         catch (Exception exception)
         {
             return Failure(
                 id,
                 area,
-                "ASP.NET hosting should expose unambiguous host-profile vocabulary.",
+                "ASP.NET hosting should expose unambiguous runtime-hosting vocabulary.",
                 exception);
         }
     }
@@ -872,7 +875,9 @@ internal static class AuditSuite
             builder.Logging.ClearProviders();
             builder.Services.AddHPD(hpd =>
                 hpd.UseProviderComposition(ProviderComposition.Create([])));
-            builder.Services.AddHPDAgent("dx-host-endpoints", new AgentConfig { Name = "dx-host-endpoints" });
+            builder.Services.AddHPDAgentRuntime(
+                "dx-host-endpoints",
+                runtime => runtime.AddAgent("assistant", new AgentConfig { Name = "assistant" }));
 
             await using var app = builder.Build();
             app.MapHPDAgent("dx-host-endpoints", options =>
