@@ -15,20 +15,31 @@ public sealed class AgentStudioModuleRegistryTests
         StudioModuleRegistration module = AgentStudioModuleRegistry.Create(Snapshot());
 
         Assert.Equal("agents", module.Identity.ModuleId);
-        Assert.Equal(16, module.Pages.Length);
+        Assert.Equal(
+            ["agent.catalog", "agent.creation", "agent.workspace", "aiFunction.detail", "execution.detail",
+             "harness.catalog", "harness.detail", "observability.events", "observability.metrics",
+             "observability.overview", "provider.catalog", "session.catalog", "session.detail", "thread.detail",
+             "trace.catalog", "trace.detail"],
+            module.Pages.Select(static value => value.PageId));
+        // Agents, the composition, and providers are read with the public agent client, not Studio operations.
+        foreach (string pageId in new[] { "agent.catalog", "agent.creation", "agent.workspace", "harness.catalog",
+                     "harness.detail", "aiFunction.detail", "provider.catalog" })
+            Assert.Empty(module.Pages.Single(value => value.PageId == pageId).RequiredEndpointIds);
+        Assert.Empty(module.Pages.Single(value => value.PageId == "agent.creation").Presentation.Sections
+            .SelectMany(static value => value.CommandIds));
         Assert.Empty(module.Pages.Single(value => value.PageId == "agent.catalog").AcceptedResources);
         Assert.Equal(StudioResourceKind.Application,
             Assert.Single(module.Pages.Single(value => value.PageId == "agent.creation").AcceptedResources));
         Assert.Equal(
             [StudioResourceKind.Application, StudioResourceKind.Agent, StudioResourceKind.AgentSession, StudioResourceKind.AgentThread,
              StudioResourceKind.AgentExecution, StudioResourceKind.ToolHarness, StudioResourceKind.AgentTrace,
-             StudioResourceKind.AiFunction, StudioResourceKind.AiFunctionAction],
+             StudioResourceKind.AiFunction],
             module.Resources.Select(static value => value.Kind));
-        Assert.Equal(7, module.Links.Length);
+        Assert.Equal(6, module.Links.Length);
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
-        Assert.Equal(12, module.Commands.Length);
+        Assert.Equal(11, module.Commands.Length);
         Assert.Equal(
-            ["agent.client-tool.respond", "agent.continuation.respond", "agent.create",
+            ["agent.client-tool.respond", "agent.continuation.respond",
              "agent.execution.cancel", "agent.input.submit",
              "agent.permission.respond", "agent.question.respond", "agent.session.create",
              "agent.session.delete", "agent.thread.create", "agent.thread.delete", "agent.thread.fork"],
@@ -47,8 +58,6 @@ public sealed class AgentStudioModuleRegistryTests
             module.Commands.Single(value => value.CommandId == "agent.continuation.respond").ActionClass);
         Assert.Equal(StudioActionClass.Routine,
             module.Commands.Single(value => value.CommandId == "agent.client-tool.respond").ActionClass);
-        Assert.Equal(StudioActionClass.OperationalTransition,
-            module.Commands.Single(value => value.CommandId == "agent.create").ActionClass);
         Assert.Equal(StudioActionClass.Destructive,
             module.Commands.Single(value => value.CommandId == "agent.session.delete").ActionClass);
         Assert.Equal(StudioActionClass.Destructive,
@@ -58,7 +67,7 @@ public sealed class AgentStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(34, runtime.Producers.Length);
+        Assert.Equal(31, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);

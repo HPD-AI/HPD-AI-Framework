@@ -7,11 +7,8 @@ using HPD.Agent.ClientTools;
 using HPD.Agent.Hosting.Data;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Permissions;
-using HPD.Agent.Serialization;
-using HPD.Agent.Validation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Options;
 
 namespace HPD.Agent.Studio;
 
@@ -29,8 +26,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             .Select(Uri.UnescapeDataString).ToArray();
         return operationId switch
         {
-            "agent.list" when segments is ["agents"] => await AgentsAsync(applicationId, cancellationToken).ConfigureAwait(false),
-            "agent.get" when segments is ["agents", var agentId] => await AgentAsync(applicationId, agentId, cancellationToken).ConfigureAwait(false),
             "session.list" when segments is ["sessions"] => await SessionsAsync(applicationId, cancellationToken).ConfigureAwait(false),
             "session.get" when segments is ["sessions", var sessionId] => await SessionAsync(applicationId, sessionId, cancellationToken).ConfigureAwait(false),
             "thread.list" when segments is ["sessions", var sessionId, "threads"] =>
@@ -41,12 +36,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 await ExecutionsAsync(applicationId, sessionId, threadId, cancellationToken).ConfigureAwait(false),
             "execution.get" when segments is ["sessions", var sessionId, "threads", var threadId, "executions", var executionId] =>
                 await ExecutionAsync(applicationId, sessionId, threadId, executionId, cancellationToken).ConfigureAwait(false),
-            "harness.list" when segments is ["harnesses"] => await HarnessesAsync(applicationId, null, cancellationToken).ConfigureAwait(false),
-            "harness.get" when segments is ["harnesses", var harnessId] => await HarnessesAsync(applicationId, harnessId, cancellationToken).ConfigureAwait(false),
-            "function.get" when segments is ["harnesses", var harnessId, "functions", var functionId] =>
-                await FunctionAsync(applicationId, harnessId, functionId, cancellationToken).ConfigureAwait(false),
-            "function.action.get" when segments is ["harnesses", var harnessId, "functions", var functionId, "actions", var actionId] =>
-                await FunctionActionAsync(applicationId, harnessId, functionId, actionId, cancellationToken).ConfigureAwait(false),
             "observability.summary" when segments is ["observability", "summary"] =>
                 await ObservabilityAsync(applicationId, cancellationToken).ConfigureAwait(false),
             "metrics.query" when segments is ["observability", "metrics"] =>
@@ -74,9 +63,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 StudioAgentSessionResource session => await SessionExistsAsync(session.SessionId, cancellationToken).ConfigureAwait(false),
                 StudioAgentThreadResource thread => await ThreadExistsAsync(thread.SessionId, thread.ThreadId, cancellationToken).ConfigureAwait(false),
                 StudioAgentExecutionResource execution => await ExecutionExistsAsync(execution, cancellationToken).ConfigureAwait(false),
-                StudioToolHarnessResource harness => await HarnessExistsAsync(harness.HarnessId, cancellationToken).ConfigureAwait(false),
-                StudioAIFunctionResource function => await FunctionExistsAsync(function, cancellationToken).ConfigureAwait(false),
-                StudioAIFunctionActionResource action => await FunctionActionExistsAsync(action, cancellationToken).ConfigureAwait(false),
+                StudioToolHarnessResource harness => HarnessExists(harness.HarnessId),
+                StudioAIFunctionResource function => FunctionExists(function),
                 StudioAgentTraceResource trace => await TraceExistsAsync(trace.TraceId, cancellationToken).ConfigureAwait(false),
                 _ => false,
             };
@@ -85,52 +73,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         {
             return false;
         }
-    }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> AgentsAsync(string applicationId, CancellationToken cancellationToken)
-    {
-        if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
-        IReadOnlyList<AgentDefinitionDto> values = await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            writer.WriteStartArray("items");
-            foreach (AgentDefinitionDto value in values.OrderBy(static item => item.Id, StringComparer.Ordinal))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("id", value.Id);
-                writer.WriteString("name", value.Config.Name);
-                WriteTimestamp(writer, "createdAt", value.CreatedAt);
-                WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
-                writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        });
-    }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> AgentAsync(
-        string applicationId, string agentId, CancellationToken cancellationToken)
-    {
-        if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
-        AgentDefinitionDto? value = await agents.GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
-        if (value is null) return null;
-        string config = HpdAgentConfigSerializer.Serialize(value.Config);
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            writer.WriteString("id", value.Id);
-            writer.WriteString("name", value.Config.Name);
-            WriteTimestamp(writer, "createdAt", value.CreatedAt);
-            WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
-            writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
-            writer.WritePropertyName("config");
-            writer.WriteRawValue(config, skipInputValidation: false);
-            writer.WriteEndObject();
-        });
     }
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> SessionsAsync(
@@ -344,173 +286,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteEndObject();
         });
     }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> HarnessesAsync(
-        string applicationId, string? harnessId, CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog = await CollectHarnessesAsync(cancellationToken)
-            .ConfigureAwait(false);
-        HarnessProjection[] values = harnessId is null
-            ? catalog.Values.OrderBy(static value => value.Name, StringComparer.Ordinal)
-                .ThenBy(static value => value.Id, StringComparer.Ordinal).ToArray()
-            : ResolveHarness(catalog, harnessId) is { } selected
-                ? [selected]
-                : [];
-        if (harnessId is not null && values.Length == 0) return null;
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            writer.WriteString("coverage", "generated-runtime-capability-catalog");
-            if (harnessId is null) writer.WriteStartArray("items");
-            foreach (HarnessProjection value in values)
-            {
-                if (harnessId is null) writer.WriteStartObject();
-                WriteHarness(writer, applicationId, value,
-                    services.GetService<IServiceProviderIsService>());
-                if (harnessId is null) writer.WriteEndObject();
-            }
-            if (harnessId is null) writer.WriteEndArray();
-            writer.WriteEndObject();
-        });
-    }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> FunctionAsync(
-        string applicationId, string harnessId, string functionId, CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog = await CollectHarnessesAsync(cancellationToken)
-            .ConfigureAwait(false);
-        HarnessProjection? harness = ResolveHarness(catalog, harnessId);
-        CapabilityProjection? function = harness?.Functions.Values.FirstOrDefault(value =>
-            StringComparer.Ordinal.Equals(value.Capability.Id.Value, functionId) ||
-            StringComparer.Ordinal.Equals(value.Capability.Name, functionId));
-        if (harness is null || function is null) return null;
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            WriteFunction(writer, applicationId, harness, function, writeContainer: false);
-            writer.WriteEndObject();
-        });
-    }
-
-    private async ValueTask<StudioFrameworkSurfaceResponse?> FunctionActionAsync(
-        string applicationId, string harnessId, string functionId, string actionId,
-        CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog = await CollectHarnessesAsync(cancellationToken)
-            .ConfigureAwait(false);
-        HarnessProjection? harness = ResolveHarness(catalog, harnessId);
-        CapabilityProjection? function = harness?.Functions.Values.FirstOrDefault(value =>
-            StringComparer.Ordinal.Equals(value.Capability.Id.Value, functionId) ||
-            StringComparer.Ordinal.Equals(value.Capability.Name, functionId));
-        AgentFunctionActionInspection? action = function?.Capability.Actions.FirstOrDefault(value =>
-            StringComparer.Ordinal.Equals(value.Name, actionId));
-        if (harness is null || function is null || action is null) return null;
-        return Json(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("state", "current");
-            WriteAction(writer, applicationId, harness, function, action, writeContainer: false);
-            writer.WriteEndObject();
-        });
-    }
-
-    private async Task<Dictionary<string, HarnessProjection>> CollectHarnessesAsync(
-        CancellationToken cancellationToken)
-    {
-        ToolHarnessFactory[] factories = AgentGeneratedRegistry.GetToolHarnesses().ToArray();
-        var catalog = new Dictionary<string, HarnessProjection>(StringComparer.Ordinal);
-        foreach (ToolHarnessFactory factory in factories)
-            catalog[factory.ActivationIdentity] = new HarnessProjection(factory.ActivationIdentity, factory);
-
-        IAgentDefinitionService? agents = services.GetService<IAgentDefinitionService>();
-        if (agents is null) return catalog;
-
-        HPDAgentHost? manager = services.GetService<HPDAgentHost>() is { IsStarted: true } started ? started : null;
-        IReadOnlyList<AgentDefinitionDto> definitions =
-            await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (AgentDefinitionDto definition in definitions)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            AgentCapabilityInspectionSnapshot? inspected = null;
-            if (manager is not null)
-            {
-                try
-                {
-                    inspected = await manager.Runtime.InspectCapabilitiesAsync(definition.Id, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    AddConfigurationDiagnostic(catalog, definition, definition.Id,
-                        $"Agent runtime construction failed: {BoundDiagnostic(exception.Message)}");
-                }
-            }
-
-            AgentConfig config = definition.Config;
-            foreach (ToolHarnessReference reference in config.ToolHarnesses)
-            {
-                // Definitions name harnesses by exact activation identity, checked against the runtime's composition.
-                if (!catalog.TryGetValue(reference.Name, out HarnessProjection? projection)) continue;
-                projection.Agents.Add(definition.Id);
-                if (reference.Functions is not null)
-                    foreach (string function in reference.Functions)
-                        projection.ConfiguredFunctions.Add(function);
-            }
-
-            if (inspected is null) continue;
-            try
-            {
-                AgentCapabilityInspectionSnapshot snapshot = inspected;
-                foreach (AgentCapabilityInspection capability in snapshot.Functions)
-                {
-                    HarnessProjection? projection = capability.OwnerHarnessIdentity is { Length: > 0 } owner
-                        ? ResolveHarness(catalog, owner)
-                        : null;
-                    if (projection is null && capability.OwnerHarnessIdentity is { Length: > 0 } unknownOwner)
-                    {
-                        projection = new HarnessProjection(unknownOwner, null);
-                        catalog[unknownOwner] = projection;
-                        projection.Diagnostics.Add("A materialized capability references an owner that is not present in the generated registry.");
-                    }
-                    if (projection is null) continue;
-                    projection.Instantiated = true;
-                    projection.Agents.Add(definition.Id);
-                    projection.AddCapability(capability, definition.Id);
-                }
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                AddConfigurationDiagnostic(catalog, definition, definition.Id,
-                    $"Capability inspection failed: {BoundDiagnostic(exception.Message)}");
-            }
-        }
-
-        return catalog;
-    }
-
-    private static void AddConfigurationDiagnostic(
-        Dictionary<string, HarnessProjection> catalog,
-        AgentDefinitionDto stored,
-        string agentId,
-        string diagnostic)
-    {
-        foreach (ToolHarnessReference reference in stored.Config.ToolHarnesses)
-        {
-            if (!catalog.TryGetValue(reference.Name, out HarnessProjection? projection)) continue;
-            projection.Agents.Add(agentId);
-            projection.Diagnostics.Add(diagnostic);
-            if (reference.Functions is not null)
-                foreach (string function in reference.Functions)
-                    projection.ConfiguredFunctions.Add(function);
-        }
-    }
-
-    private static HarnessProjection? ResolveHarness(
-        Dictionary<string, HarnessProjection> catalog, string identity) =>
-        catalog.TryGetValue(identity, out HarnessProjection? exact) ? exact : null;
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> ObservabilityAsync(
         string applicationId, CancellationToken cancellationToken)
@@ -1780,387 +1555,17 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         return events?.OfType<ThreadExecutionStartedEvent>().ToList() ?? [];
     }
 
-    private async ValueTask<bool> HarnessExistsAsync(string harnessId, CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog =
-            await CollectHarnessesAsync(cancellationToken).ConfigureAwait(false);
-        return ResolveHarness(catalog, harnessId) is not null;
-    }
+    private ToolHarnessDescriptorDto? ComposedHarness(string harnessId) =>
+        services.GetService<HPDAgentHost>() is { IsStarted: true } &&
+        services.GetService<IAgentCompositionService>() is { } composition
+            ? composition.ListHarnesses().FirstOrDefault(value => StringComparer.Ordinal.Equals(value.Identity, harnessId))
+            : null;
 
-    private async ValueTask<bool> FunctionExistsAsync(
-        StudioAIFunctionResource resource, CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog =
-            await CollectHarnessesAsync(cancellationToken).ConfigureAwait(false);
-        HarnessProjection? harness = ResolveHarness(catalog, resource.HarnessId);
-        return harness?.Functions.Values.Any(value =>
-            StringComparer.Ordinal.Equals(value.Capability.Id.Value, resource.FunctionId) ||
-            StringComparer.Ordinal.Equals(value.Capability.Name, resource.FunctionId)) == true;
-    }
+    private bool HarnessExists(string harnessId) => ComposedHarness(harnessId) is not null;
 
-    private async ValueTask<bool> FunctionActionExistsAsync(
-        StudioAIFunctionActionResource resource, CancellationToken cancellationToken)
-    {
-        Dictionary<string, HarnessProjection> catalog =
-            await CollectHarnessesAsync(cancellationToken).ConfigureAwait(false);
-        HarnessProjection? harness = ResolveHarness(catalog, resource.HarnessId);
-        CapabilityProjection? function = harness?.Functions.Values.FirstOrDefault(value =>
-            StringComparer.Ordinal.Equals(value.Capability.Id.Value, resource.FunctionId) ||
-            StringComparer.Ordinal.Equals(value.Capability.Name, resource.FunctionId));
-        return function?.Capability.Actions.Any(value =>
-            StringComparer.Ordinal.Equals(value.Name, resource.ActionId)) == true;
-    }
-
-    private static void WriteHarness(
-        Utf8JsonWriter writer, string applicationId, HarnessProjection value,
-        IServiceProviderIsService? serviceProbe)
-    {
-        ToolHarnessFactory? factory = value.Factory;
-        string[] functionNames = value.Functions.Values.Select(static item => item.Capability.Name)
-            .Concat(factory?.FunctionNames ?? [])
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        Dictionary<string, int> declaredActions = (factory?.FunctionDeclarations ?? [])
-            .GroupBy(static item => item.FunctionName, StringComparer.Ordinal)
-            .ToDictionary(static group => group.Key,
-                static group => group.Max(item => item.ActionNames.Count), StringComparer.Ordinal);
-        var materializedNames = new HashSet<string>(
-            value.Functions.Values.Select(static item => item.Capability.Name), StringComparer.Ordinal);
-        int actionCount = value.Functions.Values.Sum(item =>
-            Math.Max(item.Capability.Actions.Count,
-                declaredActions.GetValueOrDefault(item.Capability.Name)));
-        actionCount += declaredActions
-            .Where(pair => !materializedNames.Contains(pair.Key))
-            .Sum(static pair => pair.Value);
-        string[] skills = value.Functions.Values
-            .Where(static item => item.Capability.Kind is
-                HPDCapabilityKind.SkillActivation or
-                HPDCapabilityKind.SkillResource or
-                HPDCapabilityKind.SkillScript)
-            .Select(static item => item.Capability.Name)
-            .Concat(factory?.SkillDeclarationNames ?? [])
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        string[] subAgents = factory?.SubAgentDeclarationNames?.Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal).ToArray() ?? [];
-        string[] mcpServers = factory?.McpSourceNames?.Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal).ToArray() ?? [];
-        string[] openApiSources = factory?.OpenApiSourceNames?.Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal).ToArray() ?? [];
-        string[] workflows = factory?.MultiAgentDeclarationNames?.Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal).ToArray() ?? [];
-
-        writer.WriteString("id", value.Id);
-        writer.WriteString("harnessId", value.Id);
-        writer.WriteString("name", value.Name);
-        writer.WriteString("description", factory?.Description ?? "");
-        writer.WriteString("activationIdentity", value.Id);
-        writer.WriteString("ownerType", factory?.ToolHarnessType.FullName ?? "");
-        writer.WriteString("assembly", factory?.ToolHarnessType.Assembly.GetName().Name ?? "");
-        writer.WriteString("origin", factory is null ? "unresolved" : "generated");
-        writer.WriteString("availability", factory is null
-            ? "unavailable"
-            : value.Instantiated ? "available" : "declared");
-        writer.WriteString("runtimeState", value.Instantiated ? "materialized" : "not-materialized");
-        writer.WriteString("instanceStatus", value.Instantiated ? "generated-instance" : "not-instantiated");
-        writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(
-            new StudioToolHarnessResource(applicationId, value.Id)));
-
-        WriteStringArray(writer, "agents", value.Agents);
-        WriteStringArray(writer, "configuredFunctions", value.ConfiguredFunctions);
-        WriteStringArray(writer, "availableFunctions", functionNames);
-        WriteStringArray(writer, "skills", skills);
-        WriteStringArray(writer, "subAgents", subAgents);
-        WriteStringArray(writer, "mcpServers", mcpServers);
-        WriteStringArray(writer, "openApiSources", openApiSources);
-        WriteStringArray(writer, "multiAgentWorkflows", workflows);
-        WriteStringArray(writer, "inheritedHarnessIdentities",
-            factory?.InheritedHarnessIdentities ?? []);
-        writer.WriteNumber("functionCount", functionNames.Length);
-        writer.WriteNumber("actionCount", actionCount);
-        writer.WriteNumber("skillCount", skills.Length);
-        writer.WriteNumber("subAgentCount", subAgents.Length);
-        writer.WriteNumber("mcpServerCount", mcpServers.Length);
-        writer.WriteNumber("openApiSourceCount", openApiSources.Length);
-        writer.WriteNumber("multiAgentWorkflowCount", workflows.Length);
-
-        writer.WriteStartArray("functions");
-        foreach (CapabilityProjection function in value.Functions.Values
-                     .OrderBy(static item => item.Capability.Name, StringComparer.Ordinal)
-                     .ThenBy(static item => item.Capability.Id.Value, StringComparer.Ordinal))
-            WriteFunction(writer, applicationId, value, function);
-        writer.WriteEndArray();
-
-        writer.WritePropertyName("collapsing");
-        writer.WriteStartObject();
-        writer.WriteBoolean("collapsed", factory?.HasDescription == true);
-        WriteNullableString(writer, "description", factory?.Description);
-        WriteNullableString(writer, "functionResult", factory?.FunctionResult);
-        WriteNullableString(writer, "systemPrompt", factory?.SystemPrompt);
-        writer.WriteEndObject();
-
-        writer.WritePropertyName("settings");
-        writer.WriteStartObject();
-        writer.WriteBoolean("available", factory?.Configuration is not null);
-        WriteNullableString(writer, "configurationType",
-            factory?.Configuration?.ConfigurationType.FullName);
-        writer.WriteBoolean("supportsRunOverrides",
-            factory?.Configuration?.SupportsRunOverrides == true);
-        writer.WriteBoolean("hasValidator", factory?.Configuration?.HasValidator == true);
-        if (factory?.Configuration is { } configuration)
-        {
-            writer.WritePropertyName("schema");
-            WriteSettingSchema(writer, configuration.Schema);
-            try
-            {
-                writer.WritePropertyName("defaults");
-                configuration.Encode(configuration.CreateDefaults()).WriteTo(writer);
-            }
-            catch (Exception)
-            {
-                writer.WriteNull("defaults");
-            }
-        }
-        writer.WriteEndObject();
-
-        writer.WritePropertyName("metadata");
-        writer.WriteStartObject();
-        writer.WriteBoolean("typed", factory?.MetadataType is not null);
-        WriteNullableString(writer, "type", factory?.MetadataType?.FullName);
-        writer.WriteEndObject();
-
-        writer.WriteStartArray("dependencies");
-        foreach (ToolHarnessConstructorDependencyDescriptor dependency in
-                 factory?.ConstructorDependencies ?? [])
-        {
-            if (factory is null) continue;
-            writer.WriteStartObject();
-            writer.WriteString("name", dependency.Name);
-            writer.WriteString("typeName", TrimGlobalPrefix(dependency.TypeName));
-            writer.WriteString("kind", dependency.Kind.ToString());
-            writer.WriteBoolean("optional", dependency.IsOptional);
-            writer.WriteString("resolutionSource",
-                ResolveDependencySource(factory, dependency, serviceProbe));
-            writer.WriteEndObject();
-        }
-        writer.WriteEndArray();
-
-        writer.WriteStartArray("middleware");
-        foreach (ToolHarnessMiddlewareDescriptor middleware in factory?.EagerMiddleware ?? [])
-            WriteMiddleware(writer, middleware, "eager");
-        foreach (ToolHarnessMiddlewareDescriptor middleware in factory?.Middleware ?? [])
-            WriteMiddleware(writer, middleware, "expansion-gated");
-        writer.WriteEndArray();
-
-        WriteStringArray(writer, "diagnostics", value.Diagnostics);
-        WriteCapabilityGraph(writer, value, skills, subAgents, mcpServers, openApiSources, workflows);
-    }
-
-    private static void WriteFunction(
-        Utf8JsonWriter writer, string applicationId, HarnessProjection harness,
-        CapabilityProjection value, bool writeContainer = true)
-    {
-        AgentCapabilityInspection capability = value.Capability;
-        if (writeContainer) writer.WriteStartObject();
-        writer.WriteString("id", capability.Id.Value);
-        writer.WriteString("functionId", capability.Id.Value);
-        writer.WriteString("name", capability.Name);
-        writer.WriteString("description", capability.Description);
-        writer.WriteString("kind", capability.Kind.ToString());
-        writer.WriteString("invocationMode", capability.InvocationModePolicy.ToString());
-        writer.WriteString("invocationHandling", capability.InvocationModeHandling.ToString());
-        writer.WriteString("replayPolicy", capability.ReplayPolicy.ToString());
-        WritePermission(writer, capability.Permission);
-        WriteJson(writer, "schema", capability.InputSchema);
-        if (capability.ReturnSchema is { } returnSchema)
-            WriteJson(writer, "returnSchema", returnSchema);
-        WriteNullableString(writer, "schemaFingerprint", capability.SchemaFingerprint);
-        WriteNullableString(writer, "ownerHarnessIdentity", capability.OwnerHarnessIdentity);
-        WriteNullableString(writer, "declaringHarnessIdentity", capability.DeclaringHarnessIdentity);
-        WriteNullableString(writer, "declarationMemberName", capability.DeclarationMemberName);
-        WriteNullableString(writer, "implementationIdentity", capability.ImplementationIdentity);
-        WriteNullableString(writer, "actionArgumentName", capability.ActionArgumentName);
-        WriteNullableString(writer, "actionDiscriminator", capability.ActionDiscriminator);
-        WriteStringArray(writer, "parentContainerIds",
-            capability.ParentContainerIds.Select(static item => item.Value));
-        WriteStringArray(writer, "reveals",
-            capability.RevealedCapabilityIds.Select(static item => item.Value));
-        WriteStringArray(writer, "agents", value.Agents);
-        writer.WriteNumber("variantCount", value.VariantCount);
-        writer.WriteBoolean("isSubAgent", capability.IsSubAgent);
-        WriteNullableString(writer, "executionModel", capability.ExecutionModel);
-        writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(
-            new StudioAIFunctionResource(applicationId, harness.Id, capability.Id.Value)));
-        writer.WriteStartArray("actions");
-        foreach (AgentFunctionActionInspection action in capability.Actions)
-            WriteAction(writer, applicationId, harness, value, action);
-        writer.WriteEndArray();
-        if (writeContainer) writer.WriteEndObject();
-    }
-
-    private static void WriteAction(
-        Utf8JsonWriter writer, string applicationId, HarnessProjection harness,
-        CapabilityProjection function, AgentFunctionActionInspection value,
-        bool writeContainer = true)
-    {
-        if (writeContainer) writer.WriteStartObject();
-        writer.WriteString("id", value.Name);
-        writer.WriteString("actionId", value.Name);
-        writer.WriteString("name", value.Name);
-        writer.WriteString("description", value.Description);
-        writer.WriteString("invocationMode", value.InvocationModePolicy.ToString());
-        writer.WriteString("invocationHandling", value.InvocationModeHandling.ToString());
-        writer.WriteString("replayPolicy", value.ReplayPolicy.ToString());
-        WritePermission(writer, value.Permission);
-        WriteJson(writer, "schema", value.InputSchema);
-        writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(
-            new StudioAIFunctionActionResource(
-                applicationId, harness.Id, function.Capability.Id.Value, value.Name)));
-        if (writeContainer) writer.WriteEndObject();
-    }
-
-    private static void WritePermission(
-        Utf8JsonWriter writer, AIFunctionPermissionDeclaration? permission)
-    {
-        writer.WritePropertyName("permission");
-        writer.WriteStartObject();
-        writer.WriteString("kind", permission is null
-            ? "unavailable"
-            : permission.RequiresPermission ? "required" : "not-required");
-        writer.WriteBoolean("requiresPermission", permission?.RequiresPermission == true);
-        WriteNullableString(writer, "authority", permission?.Authority);
-        WriteNullableString(writer, "policyId", permission?.PolicyDescriptorId);
-        WriteNullableString(writer, "source", permission?.Source.ToString());
-        writer.WriteEndObject();
-    }
-
-    private static void WriteCapabilityGraph(
-        Utf8JsonWriter writer, HarnessProjection harness,
-        IReadOnlyList<string> skills, IReadOnlyList<string> subAgents,
-        IReadOnlyList<string> mcpServers, IReadOnlyList<string> openApiSources,
-        IReadOnlyList<string> workflows)
-    {
-        const string harnessNode = "harness:";
-        writer.WritePropertyName("capabilityGraph");
-        writer.WriteStartObject();
-        writer.WriteStartArray("nodes");
-        WriteGraphNode(writer, harnessNode + harness.Id, "ToolHarness", harness.Name,
-            harness.Factory?.ToolHarnessType.FullName ?? "");
-        foreach (CapabilityProjection function in harness.Functions.Values
-                     .OrderBy(static item => item.Capability.Name, StringComparer.Ordinal))
-        {
-            string functionNode = "function:" + function.Capability.Id.Value;
-            WriteGraphNode(writer, functionNode, function.Capability.Kind.ToString(),
-                function.Capability.Name, function.Capability.Id.Value);
-            foreach (AgentFunctionActionInspection action in function.Capability.Actions)
-                WriteGraphNode(writer, functionNode + ":action:" + action.Name,
-                    "AIFunctionAction", action.Name, action.Description);
-        }
-        foreach ((string kind, IReadOnlyList<string> names) in new[]
-                 {
-                     ("Skill", skills),
-                     ("SubAgent", subAgents),
-                     ("MCP", mcpServers),
-                     ("OpenAPI", openApiSources),
-                     ("MultiAgent", workflows)
-                 })
-            foreach (string name in names)
-                WriteGraphNode(writer, kind.ToLowerInvariant() + ":" + harness.Id + ":" + name,
-                    kind, name, "");
-        writer.WriteEndArray();
-        writer.WriteStartArray("edges");
-        foreach (CapabilityProjection function in harness.Functions.Values)
-        {
-            string functionNode = "function:" + function.Capability.Id.Value;
-            WriteGraphEdge(writer, harnessNode + harness.Id, functionNode, "owns");
-            foreach (AgentFunctionActionInspection action in function.Capability.Actions)
-                WriteGraphEdge(writer, functionNode,
-                    functionNode + ":action:" + action.Name, "contains");
-        }
-        foreach ((string kind, IReadOnlyList<string> names) in new[]
-                 {
-                     ("Skill", skills),
-                     ("SubAgent", subAgents),
-                     ("MCP", mcpServers),
-                     ("OpenAPI", openApiSources),
-                     ("MultiAgent", workflows)
-                 })
-            foreach (string name in names)
-                WriteGraphEdge(writer, harnessNode + harness.Id,
-                    kind.ToLowerInvariant() + ":" + harness.Id + ":" + name, "declares");
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-    }
-
-    private static void WriteGraphNode(
-        Utf8JsonWriter writer, string id, string kind, string label, string description)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("id", id);
-        writer.WriteString("kind", kind);
-        writer.WriteString("label", label);
-        writer.WriteString("description", description);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteGraphEdge(
-        Utf8JsonWriter writer, string source, string target, string relation)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("source", source);
-        writer.WriteString("target", target);
-        writer.WriteString("relation", relation);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteMiddleware(
-        Utf8JsonWriter writer, ToolHarnessMiddlewareDescriptor value, string activation)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("name", value.MiddlewareType.Name);
-        writer.WriteString("type", value.MiddlewareType.FullName ?? value.MiddlewareType.Name);
-        writer.WriteString("activation", activation);
-        writer.WriteString("ownership", value.Ownership.ToString());
-        WriteNullableString(writer, "configIdentity", value.Config?.Identity);
-        writer.WriteBoolean("requiresCanonicalWorkspaceIdentity",
-            value.RequiresCanonicalWorkspaceIdentity);
-        WriteNullableString(writer, "configurationType", value.Config?.Contract.ConfigurationType.FullName);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteSettingSchema(Utf8JsonWriter writer, ConfigSchema schema)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("kind", schema.Kind.ToString());
-        writer.WriteBoolean("run", schema.Run);
-        writer.WriteBoolean("nullable", schema.Nullable);
-        if (schema.Properties is { Count: > 0 })
-        {
-            writer.WritePropertyName("properties");
-            writer.WriteStartObject();
-            foreach (var pair in schema.Properties.OrderBy(static item => item.Key, StringComparer.Ordinal))
-            {
-                writer.WritePropertyName(pair.Key);
-                WriteSettingSchema(writer, pair.Value);
-            }
-            writer.WriteEndObject();
-        }
-        if (schema.Element is not null)
-        {
-            writer.WritePropertyName("element");
-            WriteSettingSchema(writer, schema.Element);
-        }
-        writer.WriteEndObject();
-    }
-
-    private static void WriteJson(Utf8JsonWriter writer, string name, JsonElement value)
-    {
-        writer.WritePropertyName(name);
-        if (value.ValueKind == JsonValueKind.Undefined) writer.WriteNullValue();
-        else value.WriteTo(writer);
-    }
+    private bool FunctionExists(StudioAIFunctionResource resource) =>
+        ComposedHarness(resource.HarnessId)?.Functions.Any(value =>
+            StringComparer.Ordinal.Equals(value.Name, resource.FunctionId)) == true;
 
     private static void WriteNullableString(Utf8JsonWriter writer, string name, string? value)
     {
@@ -2180,34 +1585,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         int index = Math.Clamp((int)Math.Ceiling(percentile * values.Count) - 1, 0, values.Count - 1);
         return values[index];
     }
-
-    private static void WriteStringArray(
-        Utf8JsonWriter writer, string name, IEnumerable<string> values)
-    {
-        writer.WriteStartArray(name);
-        foreach (string value in values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            writer.WriteStringValue(value);
-        writer.WriteEndArray();
-    }
-
-    private static string ResolveDependencySource(
-        ToolHarnessFactory factory, ToolHarnessConstructorDependencyDescriptor dependency,
-        IServiceProviderIsService? serviceProbe)
-    {
-        if (dependency.Kind == ToolHarnessConstructorDependencyKind.HarnessConfiguration)
-            return "generated-settings-contract";
-        if (dependency.Kind == ToolHarnessConstructorDependencyKind.Literal)
-            return "generated-literal-default";
-        if (factory.DependencyDefaults?.Any(value =>
-                value.ServiceType == dependency.ContractType) == true)
-            return "owner-local-default";
-        return serviceProbe?.IsService(dependency.ContractType) == true
-            ? "application-di"
-            : dependency.IsOptional ? "optional-unresolved" : "missing";
-    }
-
-    private static string TrimGlobalPrefix(string value) =>
-        value.StartsWith("global::", StringComparison.Ordinal) ? value[8..] : value;
 
     private static string BoundDiagnostic(string value)
     {
@@ -2276,41 +1653,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         writer.WriteString("code", code);
         writer.WriteEndObject();
     });
-
-    private sealed class HarnessProjection(string id, ToolHarnessFactory? factory)
-    {
-        public string Id { get; } = id;
-        public ToolHarnessFactory? Factory { get; } = factory;
-        public string Name { get; set; } = factory?.Name ?? id;
-        public bool Instantiated { get; set; }
-        public HashSet<string> Agents { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> ConfiguredFunctions { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, CapabilityProjection> Functions { get; } =
-            new(StringComparer.Ordinal);
-        public List<string> Diagnostics { get; } = [];
-
-        public void AddCapability(AgentCapabilityInspection capability, string agentId)
-        {
-            if (!Functions.TryGetValue(capability.Id.Value, out CapabilityProjection? function))
-            {
-                function = new CapabilityProjection(capability);
-                Functions.Add(capability.Id.Value, function);
-            }
-            else if (!StringComparer.Ordinal.Equals(
-                         function.Capability.SchemaFingerprint, capability.SchemaFingerprint))
-            {
-                function.VariantCount++;
-            }
-            function.Agents.Add(agentId);
-        }
-    }
-
-    private sealed class CapabilityProjection(AgentCapabilityInspection capability)
-    {
-        public AgentCapabilityInspection Capability { get; } = capability;
-        public HashSet<string> Agents { get; } = new(StringComparer.Ordinal);
-        public int VariantCount { get; set; } = 1;
-    }
 
     private sealed record TraceQueryResult(
         IReadOnlyList<TraceProjection> Traces,

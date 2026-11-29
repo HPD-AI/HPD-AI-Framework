@@ -384,6 +384,8 @@ export interface AgentConfigUpdate {
   privacy?: PrivacyConfig | null;
   compaction?: CompactionConfig | null;
   goals?: GoalConfig | null;
+  planMode?: PlanModeConfig | null;
+  permissions?: AgentPermissionsConfig | null;
   enableParentCommunication?: boolean | null;
   allowUserQuestions?: boolean | null;
   agenticLoop?: AgenticLoopConfig | null;
@@ -398,6 +400,7 @@ export interface AgentConfigUpdate {
   observability?: ObservabilityConfig | null;
   backgroundResponses?: BackgroundResponsesConfig | null;
   audio?: AudioConfig | null;
+  imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
   clear?: Array<string> | null;

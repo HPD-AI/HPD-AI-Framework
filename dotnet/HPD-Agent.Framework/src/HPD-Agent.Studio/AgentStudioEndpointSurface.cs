@@ -39,16 +39,10 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
 
     internal static ImmutableArray<StudioFrameworkSurfaceOperation> CreateOperations() =>
     [
-        Operation("agent.get", "agents/{agentId}"),
-        Operation("agent.list", "agents"),
         Operation("event.get", "events/{eventId}"),
         Operation("events.list", "events"),
         Operation("execution.get", "sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),
         Operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
-        Operation("function.action.get", "harnesses/{harnessId}/functions/{functionId}/actions/{actionId}"),
-        Operation("function.get", "harnesses/{harnessId}/functions/{functionId}"),
-        Operation("harness.get", "harnesses/{harnessId}"),
-        Operation("harness.list", "harnesses"),
         Operation("metrics.query", "observability/metrics"),
         Operation("observability.summary", "observability/summary"),
         Operation("session.get", "sessions/{sessionId}"),

@@ -1,5 +1,11 @@
 <script lang="ts">
-  import AgentWorkbench from "./AgentWorkbench.svelte";
+  import AgentCatalog from "./AgentCatalog.svelte";
+  import AgentPage from "./AgentPage.svelte";
+  import FunctionDetail from "./FunctionDetail.svelte";
+  import HarnessCatalog from "./HarnessCatalog.svelte";
+  import HarnessDetail from "./HarnessDetail.svelte";
+  import ProviderCatalog from "./ProviderCatalog.svelte";
+  import { agentCreationHref } from "./routes.ts";
   import { onMount, untrack } from 'svelte';
   import {
     StudioButton,
@@ -9,11 +15,9 @@
     StudioStatusBadge
   } from '@hpd-research/hpd-studio-design';
   import type { StudioOutwardResourceAuthority, StudioPageProps } from '@hpd-research/hpd-studio-core';
-  import { readAction, readEventCatalog, readEventPayload, readExecution,
-    readFunction, readLiveEvent, readMetrics, readSession, readThreadDetail, readToolHarness, readTrace } from './read-model.ts';
+  import { readEventCatalog, readEventPayload, readExecution,
+    readLiveEvent, readMetrics, readSession, readThreadDetail, readTrace } from './read-model.ts';
   import type { AgentPendingRequestProjection, AgentTraceEventProjection } from './read-model.ts';
-  import AIFunctionCard from './AIFunctionCard.svelte';
-  import CapabilityGraph from './CapabilityGraph.svelte';
   import { requireAgentStudioRuntime, type AgentStudioClient } from './runtime-context.ts';
 
   let { route, resource, commands }: StudioPageProps = $props();
@@ -38,9 +42,6 @@
   let savedViews = $state<SavedObservabilityView[]>([]);
   let savedViewName: string = $state("");
   let savedViewMessage: string = $state("");
-  let harness = $derived(readToolHarness(payload));
-  let functionProjection = $derived(readFunction(payload)[0] ?? null);
-  let actionProjection = $derived(readAction(payload)[0] ?? null);
   let sessionProjection = $derived(readSession(payload));
   let threadProjection = $derived(readThreadDetail(payload));
   let executionProjection = $derived(readExecution(payload)[0] ?? null);
@@ -452,32 +453,16 @@
     URL.revokeObjectURL(url);
   }
 
-  function currentAgent(): StudioOutwardResourceAuthority | null {
-    return resource?.kind === "agent" ? resource : null;
-  }
-
-  function agentId(): string {
-    const value = currentAgent()?.agentId;
-    return typeof value === "string" ? value : "";
-  }
-
-  function agentLink(token: unknown): string {
-    return typeof token === "string" ? `/studio/operations/agents/${encodeURIComponent(token)}` : "#";
-  }
-
-  function agentName(): string {
-    const name = (payload as { name?: unknown } | null)?.name;
-    return text(name) || agentId() || "Agent";
-  }
+  // Pages that read the public agent client render their own header and state.
+  const clientPages = new Set(["agent.catalog", "agent.workspace", "harness.catalog", "harness.detail",
+    "aiFunction.detail", "provider.catalog"]);
+  const ownHeader = new Set(["agent.workspace", "harness.detail", "aiFunction.detail"]);
 
   function title(): string {
     return ({
       "agent.catalog": "Agents",
-      "agent.workspace": agentName(),
-      "harness.catalog": "ToolHarnesses",
-      "harness.detail": harness?.name || text(resource?.harnessId) || "ToolHarness",
-      "aiFunction.detail": functionProjection?.name || text(resource?.functionId) || "AIFunction",
-      "aiFunction.action.detail": actionProjection?.name || text(resource?.actionId) || "AIFunctionAction",
+      "harness.catalog": "Harnesses",
+      "provider.catalog": "Providers",
       "session.catalog": "Sessions",
       "session.detail": text(resource?.sessionId) || "Session",
       "thread.detail": text(resource?.threadId) || "Thread",
@@ -497,17 +482,8 @@
     resource: StudioOutwardResourceAuthority | null,
     signal: AbortSignal,
   ): Promise<unknown> {
-    if (pageId === "agent.catalog") return client.listAgents(signal);
-    // The chat reads everything through the public agent client.
-    if (pageId === "agent.workspace")
-      return agentRuntime.agentClient?.agents.get(requiredText(resource, "agentId"), { signal }) ?? null;
-    if (pageId === "harness.catalog") return client.listHarnesses(signal);
-    if (pageId === "harness.detail") return client.getHarness(requiredText(resource, "harnessId"), signal);
-    if (pageId === "aiFunction.detail")
-      return client.getFunction(requiredText(resource, "harnessId"), requiredText(resource, "functionId"), signal);
-    if (pageId === "aiFunction.action.detail")
-      return client.getFunctionAction(requiredText(resource, "harnessId"), requiredText(resource, "functionId"),
-        requiredText(resource, "actionId"), signal);
+    // Agents, the runtime's composition, and providers are read by their pages with the public agent client.
+    if (clientPages.has(pageId)) return null;
     if (pageId === "session.catalog") return client.listSessions(signal);
     if (pageId === "session.detail") {
       const sessionId = requiredText(resource, "sessionId");
@@ -829,17 +805,18 @@
   {/snippet}
 
   <div class="mx-auto grid w-full max-w-[96rem] gap-5">
-    <StudioPageHeader title={title()}>
-      {#snippet actions()}
-        {#if pageId === "agent.catalog"}
-          <StudioButton variant="primary" type="button"
-            onclick={() => location.assign("/studio/operations/agent-creation")}>+ New Agent</StudioButton>
-        {/if}
-        {#if phase !== "ready"}
-          <StudioStatusBadge tone={phase === "failed" ? "danger" : "neutral"}>{phase === "failed" ? "Unavailable" : "Loading"}</StudioStatusBadge>
-        {/if}
-      {/snippet}
-    </StudioPageHeader>
+    {#if !ownHeader.has(pageId)}
+      <StudioPageHeader title={title()}>
+        {#snippet actions()}
+          {#if pageId === "agent.catalog"}
+            <StudioButton variant="primary" type="button" onclick={() => location.assign(agentCreationHref)}>New stored agent</StudioButton>
+          {/if}
+          {#if phase !== "ready"}
+            <StudioStatusBadge tone={phase === "failed" ? "danger" : "neutral"}>{phase === "failed" ? "Unavailable" : "Loading"}</StudioStatusBadge>
+          {/if}
+        {/snippet}
+      </StudioPageHeader>
+    {/if}
 
 
     {#if phase === "ready" && ["observability.overview", "observability.metrics", "observability.events", "trace.catalog", "trace.detail"].includes(pageId)}
@@ -893,178 +870,17 @@
         <p class="studio-text-safe">{failure}</p>
       </StudioNotice>
     {:else if pageId === "agent.catalog"}
-      <section class="studio-panel overflow-x-auto">
-        <table class="w-full border-collapse text-left text-sm">
-          <thead><tr class="border-b border-studio-line"><th class="p-3">Agent</th><th class="p-3">ID</th><th class="p-3">Updated</th><th class="p-3"></th></tr></thead>
-          <tbody>{#each rows(payload) as item}
-            <tr class="border-b border-studio-line">
-              <td class="p-3 font-semibold">{text(item.name)}</td>
-              <td class="studio-text-safe p-3 font-mono text-xs">{text(item.id)}</td>
-              <td class="p-3 text-studio-muted">{when(item.updatedAt)}</td>
-              <td class="p-3 text-right"><a class="studio-button studio-button-sm" href={agentLink(item.resourceToken)}>Open</a></td>
-            </tr>
-          {/each}</tbody>
-        </table>
-        {#if rows(payload).length === 0}<p class="p-6 text-sm text-studio-muted">No Agent definitions are available.</p>{/if}
-      </section>
+      <AgentCatalog />
     {:else if pageId === "agent.workspace"}
-      <AgentWorkbench agentId={agentId()} />
+      <AgentPage agentId={requiredText(resource, "agentId")} />
     {:else if pageId === "harness.catalog"}
-      <div class="grid gap-3 lg:grid-cols-2">
-        {#each rows(payload) as item}
-          {@const projection = readToolHarness(item)}
-          {#if projection}
-            <StudioPanel>
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="studio-label">ToolHarness</p>
-                  <h2 class="mt-1 text-heading">{projection.name}</h2>
-                  <p class="studio-text-safe mt-1 text-body-sm text-studio-muted">{projection.description || "Capability composition and execution policy."}</p>
-                  <p class="mt-2 font-mono text-meta text-studio-muted">{projection.ownerType || projection.id}</p>
-                </div>
-                <div class="flex flex-wrap justify-end gap-2">
-                  <StudioStatusBadge tone={projection.availability === "available" ? "success" : projection.availability === "declared" ? "info" : "danger"}>{projection.availability}</StudioStatusBadge>
-                  <StudioStatusBadge>{projection.functionCount} functions</StudioStatusBadge>
-                  <StudioStatusBadge>{projection.actionCount} actions</StudioStatusBadge>
-                </div>
-              </div>
-              <p class="text-body-sm text-studio-muted">{projection.agents.length} linked Agents · {projection.inheritedHarnessIdentities.length} inherited owners</p>
-              <StudioButton class="justify-self-start" variant="primary"
-                onclick={() => location.assign(studioLink("harnesses", projection.resourceToken))}>Inspect capability graph</StudioButton>
-            </StudioPanel>
-          {/if}
-        {/each}
-        {#if rows(payload).length === 0}<StudioPanel><p class="text-sm text-studio-muted">No ToolHarness configuration is disclosed.</p></StudioPanel>{/if}
-      </div>
+      <HarnessCatalog />
     {:else if pageId === "harness.detail"}
-      {#if harness}
-        <StudioPanel title={harness.name} description={harness.description || "ToolHarness capability composition."}>
-          <div class="flex flex-wrap gap-2">
-            <StudioStatusBadge tone={harness.availability === "available" ? "success" : harness.availability === "declared" ? "info" : "danger"}>{harness.availability}</StudioStatusBadge>
-            <StudioStatusBadge tone="info">{harness.agents.length} linked Agents</StudioStatusBadge>
-            <StudioStatusBadge>{harness.functionCount} AIFunctions</StudioStatusBadge>
-            <StudioStatusBadge>{harness.actionCount} actions</StudioStatusBadge>
-            <StudioStatusBadge>{harness.skills.length} skills</StudioStatusBadge>
-            <StudioStatusBadge>{harness.subAgents.length} subagents</StudioStatusBadge>
-          </div>
-          <dl class="studio-disclosure-list">
-            <div><dt>Activation identity</dt><dd class="font-mono text-xs">{harness.activationIdentity}</dd></div>
-            <div><dt>Concrete owner</dt><dd class="font-mono text-xs">{harness.ownerType || "Unresolved"}</dd></div>
-            <div><dt>Assembly</dt><dd class="font-mono text-xs">{harness.assembly || "Unavailable"}</dd></div>
-            <div><dt>Instance</dt><dd>{harness.instanceStatus} · {harness.runtimeState}</dd></div>
-            <div><dt>Inherited owners</dt><dd>{harness.inheritedHarnessIdentities.length > 0 ? harness.inheritedHarnessIdentities.join(", ") : "None"}</dd></div>
-          </dl>
-        </StudioPanel>
-
-        {#if harness.diagnostics.length > 0}
-          <StudioNotice tone="danger" title="ToolHarness diagnostics">
-            <ul class="studio-disclosure-values">
-              {#each harness.diagnostics as diagnostic}<li class="studio-text-safe">{diagnostic}</li>{/each}
-            </ul>
-          </StudioNotice>
-        {/if}
-
-        <StudioPanel>
-          <CapabilityGraph projection={harness} />
-        </StudioPanel>
-
-        <div class="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(20rem,.65fr)]">
-          <div class="grid content-start gap-4">
-          {#each harness.functions as item (item.id)}
-            <AIFunctionCard projection={item} />
-          {:else}
-            <StudioPanel title="No AIFunctions disclosed"><p class="text-sm text-studio-muted">The installed ToolHarness does not expose model-facing functions to this session.</p></StudioPanel>
-          {/each}
-          </div>
-
-          <div class="grid content-start gap-4">
-            <StudioPanel title="Construction contract">
-              <div class="flex flex-wrap gap-2">
-                <StudioStatusBadge tone={harness.settings.available ? "success" : "neutral"}>{harness.settings.available ? "Typed settings" : "No settings contract"}</StudioStatusBadge>
-                <StudioStatusBadge>{harness.settings.supportsRunOverrides ? "Run overrides" : "Construction only"}</StudioStatusBadge>
-                {#if harness.settings.hasValidator}<StudioStatusBadge>Validator</StudioStatusBadge>{/if}
-              </div>
-              {#if harness.settings.configurationType}<p class="font-mono text-xs studio-text-safe">{harness.settings.configurationType}</p>{/if}
-              {#if harness.settings.schema}
-                <p class="studio-label">Settings schema</p>
-                <pre class="max-h-64 overflow-auto rounded-studio border border-studio-line bg-studio-panel-raised p-3 text-code studio-text-safe">{JSON.stringify(harness.settings.schema, null, 2)}</pre>
-              {/if}
-              {#if harness.settings.defaults}
-                <p class="studio-label">Library defaults</p>
-                <pre class="max-h-64 overflow-auto rounded-studio border border-studio-line bg-studio-panel-raised p-3 text-code studio-text-safe">{JSON.stringify(harness.settings.defaults, null, 2)}</pre>
-              {/if}
-              <p class="text-body-sm text-studio-muted">Metadata: {harness.metadata.typed ? harness.metadata.type : "No typed metadata contract"}</p>
-            </StudioPanel>
-
-            <StudioPanel title="Dependencies">
-              {#each harness.dependencies as dependency}
-                <div class="border-b border-studio-line py-2 last:border-b-0">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-semibold">{dependency.name}</span>
-                    <StudioStatusBadge tone={dependency.resolutionSource === "missing" ? "danger" : dependency.resolutionSource.includes("optional") ? "warning" : "success"}>{dependency.resolutionSource}</StudioStatusBadge>
-                  </div>
-                  <p class="font-mono text-xs text-studio-muted studio-text-safe">{dependency.typeName}</p>
-                  <p class="text-meta text-studio-muted">{dependency.kind}{dependency.optional ? " · optional" : ""}</p>
-                </div>
-              {:else}
-                <p class="text-body-sm text-studio-muted">No constructor dependency is declared.</p>
-              {/each}
-            </StudioPanel>
-
-            <StudioPanel title="Middleware" description="Middleware in the order it runs.">
-              {#each harness.middleware as middleware}
-                <div class="border-b border-studio-line py-2 last:border-b-0">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="font-semibold">{middleware.name}</span>
-                    <StudioStatusBadge tone="info">{middleware.activation}</StudioStatusBadge>
-                  </div>
-                  <p class="font-mono text-xs text-studio-muted studio-text-safe">{middleware.type}</p>
-                  <p class="text-meta text-studio-muted">{middleware.ownership} ownership{middleware.configIdentity ? ` · config: ${middleware.configIdentity}` : ""}</p>
-                </div>
-              {:else}
-                <p class="text-body-sm text-studio-muted">No ToolHarness middleware is declared.</p>
-              {/each}
-            </StudioPanel>
-
-            <StudioPanel title="Visibility" description="Collapsed tools stay hidden from the model until expanded.">
-              <div class="flex flex-wrap gap-2">
-                <StudioStatusBadge tone={harness.collapsed ? "warning" : "success"}>{harness.collapsed ? "Collapsed" : "Direct"}</StudioStatusBadge>
-                <StudioStatusBadge>{harness.configuredFunctions.length} selected filters</StudioStatusBadge>
-              </div>
-              {#if harness.configuredFunctions.length > 0}<p class="font-mono text-xs studio-text-safe">{harness.configuredFunctions.join(", ")}</p>{/if}
-              {#if harness.collapsingDescription}<p class="text-body-sm text-studio-muted">{harness.collapsingDescription}</p>{/if}
-            </StudioPanel>
-          </div>
-        </div>
-      {:else}
-        <StudioNotice tone="danger" title="ToolHarness projection unavailable"><p>The response did not match the closed ToolHarness read model.</p></StudioNotice>
-      {/if}
+      <HarnessDetail harnessId={requiredText(resource, "harnessId")} />
     {:else if pageId === "aiFunction.detail"}
-      {#if functionProjection}
-        <AIFunctionCard projection={functionProjection} expanded />
-      {:else}
-        <StudioNotice tone="danger" title="AIFunction projection unavailable"><p>The response did not match the closed AIFunction read model.</p></StudioNotice>
-      {/if}
-    {:else if pageId === "aiFunction.action.detail"}
-      {#if actionProjection}
-        <StudioPanel title={actionProjection.name} description={actionProjection.description || "Statically declared AIFunction action."}>
-          <div class="flex flex-wrap gap-2">
-            <StudioStatusBadge tone={permissionTone(actionProjection.permission.kind)}>Permission: {actionProjection.permission.kind}</StudioStatusBadge>
-            <StudioStatusBadge>Invocation: {actionProjection.invocationMode}</StudioStatusBadge>
-            <StudioStatusBadge>Handling: {actionProjection.invocationHandling}</StudioStatusBadge>
-            <StudioStatusBadge>Replay: {actionProjection.replayPolicy}</StudioStatusBadge>
-          </div>
-          {#if actionProjection.permission.authority}<p class="text-body-sm text-studio-muted">Authority: <span class="font-mono studio-text-safe">{actionProjection.permission.authority}</span></p>{/if}
-          {#if actionProjection.permission.policyId}<p class="text-body-sm text-studio-muted">Policy: <span class="font-mono studio-text-safe">{actionProjection.permission.policyId}</span></p>{/if}
-          {#if actionProjection.permission.source}<p class="text-body-sm text-studio-muted">Declaration source: {actionProjection.permission.source}</p>{/if}
-          {#if actionProjection.schema}
-            <p class="studio-label mt-2">Closed action schema</p>
-            <pre class="max-h-[28rem] overflow-auto rounded-studio border border-studio-line bg-studio-panel-raised p-4 text-code studio-text-safe">{JSON.stringify(actionProjection.schema, null, 2)}</pre>
-          {/if}
-        </StudioPanel>
-      {:else}
-        <StudioNotice tone="danger" title="AIFunctionAction projection unavailable"><p>The response did not match the closed action read model.</p></StudioNotice>
-      {/if}
+      <FunctionDetail harnessId={requiredText(resource, "harnessId")} functionId={requiredText(resource, "functionId")} />
+    {:else if pageId === "provider.catalog"}
+      <ProviderCatalog />
     {:else if pageId === "session.catalog"}
       <section class="studio-panel overflow-x-auto">
         <table class="w-full border-collapse text-left text-sm">

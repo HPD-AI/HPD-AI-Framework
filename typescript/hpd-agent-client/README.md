@@ -2,9 +2,9 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:ea064a0a0bb2d61b4838dd47c2d0509564ae738465dfe1129cb625f4c277b30b`
+- OpenAPI SHA-256: `sha256:0ff5f30cdb92c899a9ca98b97fe2192c35703e038accfb2f7e40e4efa2480f76`
 - Input digest: `sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0`
-- IR SHA-256: `sha256:11348b8b4023e0825e0da9cf8bf97125c210f08edd216f12d1eb7c7258538bed`
+- IR SHA-256: `sha256:5dd9fe7d7ddcb87f277f0dd8342bc41c386ab19ad00155efb78c0459435a8cd8`
 - Operations: 75
 - Models: 2688
 - Events: 138

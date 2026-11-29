@@ -2,18 +2,12 @@ import type { AgentClient } from "@hpd-research/hpd-agent-client";
 
 export interface AgentStudioClient {
   readonly principalGeneration: string;
-  listAgents(signal?: AbortSignal): Promise<unknown>;
-  getAgent(agentId: string, signal?: AbortSignal): Promise<unknown>;
   listSessions(signal?: AbortSignal): Promise<unknown>;
   getSession(sessionId: string, signal?: AbortSignal): Promise<unknown>;
   listThreads(sessionId: string, signal?: AbortSignal): Promise<unknown>;
   getThread(sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
   listExecutions(sessionId: string, threadId: string, signal?: AbortSignal): Promise<unknown>;
   getExecution(sessionId: string, threadId: string, executionId: string, signal?: AbortSignal): Promise<unknown>;
-  getFunction(harnessId: string, functionId: string, signal?: AbortSignal): Promise<unknown>;
-  getFunctionAction(harnessId: string, functionId: string, actionId: string, signal?: AbortSignal): Promise<unknown>;
-  listHarnesses(signal?: AbortSignal): Promise<unknown>;
-  getHarness(harnessId: string, signal?: AbortSignal): Promise<unknown>;
   observabilitySummary(signal?: AbortSignal): Promise<unknown>;
   queryMetrics(query?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<unknown>;
   listEvents(query?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<unknown>;

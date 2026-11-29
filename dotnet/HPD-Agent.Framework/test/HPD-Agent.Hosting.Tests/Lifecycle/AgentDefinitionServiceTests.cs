@@ -75,6 +75,40 @@ public class AgentDefinitionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateAgent_SetsAndClearsPlanModePermissionsAndImageHandling()
+    {
+        (await _definitions.CreateAgentAsync(new CreateAgentRequest("stored", Portable("Stored")))).Status
+            .Should().Be(AgentServiceStatus.Success);
+
+        var set = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
+        {
+            PlanMode = new HPD.Agent.Planning.PlanModeConfig { CustomInstructions = "Plan first." },
+            Permissions = new AgentPermissionsConfig
+            {
+                Overrides = [new HPD.Agent.Permissions.PermissionOverride(
+                    new HPD.Agent.Permissions.PermissionOverrideSelector { FunctionName = "Search" }, true)]
+            },
+            ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig()
+        }));
+
+        set.Status.Should().Be(AgentServiceStatus.Success);
+        set.Value!.Config.PlanMode!.CustomInstructions.Should().Be("Plan first.");
+        set.Value.Config.Permissions!.Overrides.Should().ContainSingle();
+        set.Value.Config.ImageHandling.Should().NotBeNull();
+
+        var cleared = await _definitions.UpdateAgentAsync("stored", new UpdateAgentRequest(new AgentConfigUpdate
+        {
+            Clear = ["planMode", "permissions", "imageHandling"]
+        }));
+
+        cleared.Status.Should().Be(AgentServiceStatus.Success);
+        cleared.Value!.Config.PlanMode.Should().BeNull();
+        cleared.Value.Config.Permissions.Should().BeNull();
+        cleared.Value.Config.ImageHandling.Should().BeNull();
+        cleared.Value.Config.Name.Should().Be("Stored");
+    }
+
+    [Fact]
     public async Task ReadingACodeAgent_MapsItsPortablePartAndProcessLocalParts()
     {
         await using var host = new HPDAgentHost(await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))

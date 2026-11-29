@@ -42,6 +42,7 @@
     { label: 'Agents', pageId: 'agent.catalog' },
     { label: 'Sessions', pageId: 'session.catalog' },
     { label: 'Harnesses', pageId: 'harness.catalog' },
+    { label: 'Providers', pageId: 'provider.catalog' },
     { label: 'Observability', pageId: 'observability.overview' }
   ].flatMap(section => {
     const page = pages.find(item => item.moduleId === 'agents' && item.pageId === section.pageId);

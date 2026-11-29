@@ -42,6 +42,10 @@ public sealed class AgentConfigUpdate
     public CompactionConfig Compaction { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Goals.GoalConfig Goals { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Planning.PlanModeConfig PlanMode { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentPermissionsConfig Permissions { get; init; } = null!;
     public bool? EnableParentCommunication { get; init; }
     public bool? AllowUserQuestions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -68,15 +72,17 @@ public sealed class AgentConfigUpdate
     public BackgroundResponsesConfig BackgroundResponses { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AudioConfig Audio { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Middleware.Image.ImageHandlingConfig ImageHandling { get; init; } = null!;
     public bool? IncludeReasoningInModelHistory { get; init; }
     public bool? CoalesceDeltas { get; init; }
 
     /// <summary>
     /// Clears nullable sections by JSON property name.
     /// Supported names are <c>validation</c>, <c>errorHandling</c>,
-    /// <c>resilience</c>, <c>privacy</c>, <c>compaction</c>, <c>goals</c>,
-    /// <c>enableParentCommunication</c>, <c>agenticLoop</c>, <c>toolSelection</c>,
-    /// <c>mcp</c>, <c>observability</c>, <c>backgroundResponses</c>, and <c>audio</c>.
+    /// <c>resilience</c>, <c>privacy</c>, <c>compaction</c>, <c>goals</c>, <c>planMode</c>,
+    /// <c>permissions</c>, <c>enableParentCommunication</c>, <c>agenticLoop</c>, <c>toolSelection</c>,
+    /// <c>mcp</c>, <c>observability</c>, <c>backgroundResponses</c>, <c>audio</c>, and <c>imageHandling</c>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string> Clear { get; init; } = null!;
@@ -92,6 +98,8 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "privacy", config.Privacy);
         AddClear(clear, "compaction", config.Compaction);
         AddClear(clear, "goals", config.Goals);
+        AddClear(clear, "planMode", config.PlanMode);
+        AddClear(clear, "permissions", config.Permissions);
         if (config.EnableParentCommunication is null)
             clear.Add("enableParentCommunication");
         AddClear(clear, "agenticLoop", config.AgenticLoop);
@@ -100,6 +108,7 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "observability", config.Observability);
         AddClear(clear, "backgroundResponses", config.BackgroundResponses);
         AddClear(clear, "audio", config.Audio);
+        AddClear(clear, "imageHandling", config.ImageHandling);
 
         return new AgentConfigUpdate
         {
@@ -119,6 +128,8 @@ public sealed class AgentConfigUpdate
             Privacy = config.Privacy!,
             Compaction = config.Compaction!,
             Goals = config.Goals!,
+            PlanMode = config.PlanMode!,
+            Permissions = config.Permissions!,
             EnableParentCommunication = config.EnableParentCommunication,
             AllowUserQuestions = config.AllowUserQuestions,
             AgenticLoop = config.AgenticLoop!,
@@ -133,6 +144,7 @@ public sealed class AgentConfigUpdate
             Observability = config.Observability!,
             BackgroundResponses = config.BackgroundResponses!,
             Audio = config.Audio!,
+            ImageHandling = config.ImageHandling!,
             IncludeReasoningInModelHistory = config.IncludeReasoningInModelHistory,
             CoalesceDeltas = config.CoalesceDeltas,
             Clear = clear
@@ -153,6 +165,8 @@ public sealed class AgentConfigUpdate
                 case "privacy": config.Privacy = null; break;
                 case "compaction": config.Compaction = null; break;
                 case "goals": config.Goals = null; break;
+                case "planMode": config.PlanMode = null; break;
+                case "permissions": config.Permissions = null; break;
                 case "enableParentCommunication": config.EnableParentCommunication = null; break;
                 case "agenticLoop": config.AgenticLoop = null; break;
                 case "toolSelection": config.ToolSelection = null; break;
@@ -160,6 +174,7 @@ public sealed class AgentConfigUpdate
                 case "observability": config.Observability = null; break;
                 case "backgroundResponses": config.BackgroundResponses = null; break;
                 case "audio": config.Audio = null; break;
+                case "imageHandling": config.ImageHandling = null; break;
                 default:
                     errors.Add($"clear contains unsupported or non-nullable field '{field}'.");
                     break;
@@ -185,6 +200,8 @@ public sealed class AgentConfigUpdate
         if (Privacy is not null) config.Privacy = Privacy;
         if (Compaction is not null) config.Compaction = Compaction;
         if (Goals is not null) config.Goals = Goals;
+        if (PlanMode is not null) config.PlanMode = PlanMode;
+        if (Permissions is not null) config.Permissions = Permissions;
         if (EnableParentCommunication is { } enableParentCommunication)
             config.EnableParentCommunication = enableParentCommunication;
         if (AllowUserQuestions is { } allowUserQuestions)
@@ -201,6 +218,7 @@ public sealed class AgentConfigUpdate
         if (Observability is not null) config.Observability = Observability;
         if (BackgroundResponses is not null) config.BackgroundResponses = BackgroundResponses;
         if (Audio is not null) config.Audio = Audio;
+        if (ImageHandling is not null) config.ImageHandling = ImageHandling;
         if (IncludeReasoningInModelHistory is { } includeReasoning)
             config.IncludeReasoningInModelHistory = includeReasoning;
         if (CoalesceDeltas is { } coalesceDeltas)

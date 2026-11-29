@@ -41,16 +41,10 @@ const generatedContractChecksum = studioSha256("811e852537f0c02ad9807e187335b2f3
 const componentAbiChecksum = studioSha256("9b256fa00bf2b97c3d4ee8c50a89cb476c6ff3de30c8181eb001df867c1b09dd");
 
 const operations: readonly StudioOperation[] = Object.freeze([
-  operation("agent.get", "agents/{agentId}"),
-  operation("agent.list", "agents"),
   operation("event.get", "events/{eventId}"),
   operation("events.list", "events"),
   operation("execution.get", "sessions/{sessionId}/threads/{threadId}/executions/{executionId}"),
   operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
-  operation("function.action.get", "harnesses/{harnessId}/functions/{functionId}/actions/{actionId}"),
-  operation("function.get", "harnesses/{harnessId}/functions/{functionId}"),
-  operation("harness.get", "harnesses/{harnessId}"),
-  operation("harness.list", "harnesses"),
   operation("metrics.query", "observability/metrics"),
   operation("observability.summary", "observability/summary"),
   operation("session.get", "sessions/{sessionId}"),
@@ -98,7 +92,6 @@ const pageIds = [
   "agent.catalog",
   "agent.creation",
   "agent.workspace",
-  "aiFunction.action.detail",
   "aiFunction.detail",
   "execution.detail",
   "harness.catalog",
@@ -106,6 +99,7 @@ const pageIds = [
   "observability.events",
   "observability.metrics",
   "observability.overview",
+  "provider.catalog",
   "session.catalog",
   "session.detail",
   "thread.detail",
@@ -195,8 +189,6 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
     };
     const client: AgentStudioClient = Object.freeze({
       principalGeneration: context.principalGeneration.toString(),
-      listAgents: (signal?: AbortSignal) => read("agent.list", "agents", signal),
-      getAgent: (agentId: string, signal?: AbortSignal) => read("agent.get", `agents/${encodeURIComponent(agentId)}`, signal),
       listSessions: (signal?: AbortSignal) => read("session.list", "sessions", signal),
       getSession: (sessionId: string, signal?: AbortSignal) => read("session.get", `sessions/${encodeURIComponent(sessionId)}`, signal),
       listThreads: (sessionId: string, signal?: AbortSignal) => read("thread.list", `sessions/${encodeURIComponent(sessionId)}/threads`, signal),
@@ -206,12 +198,6 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
         read("execution.list", `sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions`, signal),
       getExecution: (sessionId: string, threadId: string, executionId: string, signal?: AbortSignal) =>
         read("execution.get", `sessions/${encodeURIComponent(sessionId)}/threads/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`, signal),
-      getFunction: (harnessId: string, functionId: string, signal?: AbortSignal) =>
-        read("function.get", `harnesses/${encodeURIComponent(harnessId)}/functions/${encodeURIComponent(functionId)}`, signal),
-      getFunctionAction: (harnessId: string, functionId: string, actionId: string, signal?: AbortSignal) =>
-        read("function.action.get", `harnesses/${encodeURIComponent(harnessId)}/functions/${encodeURIComponent(functionId)}/actions/${encodeURIComponent(actionId)}`, signal),
-      listHarnesses: (signal?: AbortSignal) => read("harness.list", "harnesses", signal),
-      getHarness: (harnessId: string, signal?: AbortSignal) => read("harness.get", `harnesses/${encodeURIComponent(harnessId)}`, signal),
       observabilitySummary: (signal?: AbortSignal) => read("observability.summary", "observability/summary", signal),
       queryMetrics: (query: Readonly<Record<string, string>> = {}, signal?: AbortSignal) =>
         read("metrics.query", withQuery("observability/metrics", query), signal),
@@ -318,8 +304,7 @@ function previewOperation(operationId: string, relativePathTemplate: string): St
 
 function isAgentClient(value: object): value is AgentStudioClient {
   const candidate = value as Record<string, unknown>;
-  return ["listAgents", "getAgent", "listSessions", "getSession", "listThreads", "getThread", "listExecutions",
-    "getExecution", "getFunction", "getFunctionAction", "listHarnesses", "getHarness", "observabilitySummary",
-    "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
+  return ["listSessions", "getSession", "listThreads", "getThread", "listExecutions",
+    "getExecution", "observabilitySummary", "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
     .every(name => typeof candidate[name] === "function");
 }

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { AgentCapabilitiesDto, AgentDefinitionDto, ThreadExecutionDto } from "@hpd-research/hpd-agent-client";
+  import type {
+    AgentCapabilitiesDto, AgentDefinitionDto, AgentRunConfig, ProviderDescriptorDto, ThreadExecutionDto,
+  } from "@hpd-research/hpd-agent-client";
   import {
     createRuntimeRequestActions,
     createThreadState,
@@ -9,6 +11,8 @@
   } from "@hpd-research/hpd-agent-headless-ui-svelte";
   import type { RuntimeRequestActions } from "@hpd-research/hpd-agent-headless-ui-svelte";
   import { StudioButton, StudioNotice } from "@hpd-research/hpd-studio-design";
+  import { chatModel, chatModelLabel, runModelsLabel } from "./definition.ts";
+  import { readDraft, writeDraft } from "./drafts.ts";
   import { requireAgentStudioRuntime } from "./runtime-context.ts";
 
   type TimelineItem = ThreadStateSnapshot["timeline"][number];
@@ -21,19 +25,23 @@
   const chipClass = "inline-flex items-center gap-1.5 rounded-studio-xs bg-studio-panel-soft px-1.5 py-0.5 font-mono text-xs text-studio-ink-soft";
   const ioClass = "whitespace-pre-wrap break-words border-t border-studio-line bg-studio-panel-soft px-3 py-2.5 font-mono text-xs text-studio-ink-soft";
 
-  let { agentId }: { agentId: string } = $props();
+  let { agent }: { agent: AgentDefinitionDto } = $props();
 
   const runtime = requireAgentStudioRuntime();
   const client = runtime.agentClient;
 
-  let agent = $state<AgentDefinitionDto | null>(null);
-  let agentName = $derived(agent?.config.name || agentId);
+  const agentId = $derived(agent.id);
+  const agentName = $derived(agent.config.name || agent.id);
   let capabilities = $state<AgentCapabilitiesDto | null>(null);
   // Where this agent has run: its executions, newest first, grouped by session and thread.
   let executions: ThreadExecutionDto[] = $state([]);
   let threadRuns: ThreadExecutionDto[] = $state([]);
-  let sessionId = $state("");
-  let threadId = $state("");
+  // The open thread and the per-run model survive the page being mounted again.
+  interface ChatState { sessionId: string; threadId: string; runProvider: string; runModel: string; }
+  // svelte-ignore state_referenced_locally
+  const kept = readDraft<ChatState>(`chat:${agent.id}`);
+  let sessionId = $state(kept?.sessionId ?? "");
+  let threadId = $state(kept?.threadId ?? "");
   const sessions = $derived(groupBySession(executions));
   let loadError = $state("");
   let thread = $state<ThreadState | null>(null);
@@ -59,6 +67,32 @@
     return () => signal.abort();
   });
   const model = $derived(chatModel(agent));
+  // A per-run model: sent as runConfig.clients with each message while it is chosen; the definition is unchanged.
+  let providers = $state<ProviderDescriptorDto[]>([]);
+  let runProvider = $state(kept?.runProvider ?? "");
+  let runModel = $state(kept?.runModel ?? "");
+  $effect(() => { writeDraft(`chat:${agentId}`, { sessionId, threadId, runProvider, runModel } satisfies ChatState); });
+  const chatProviders = $derived(providers.filter(provider => provider.families.includes("Chat")));
+  const runProviderModels = $derived(chatProviders.find(provider => provider.key === runProvider)?.models ?? []);
+  const runConfig = $derived<AgentRunConfig | undefined>(runProvider && runModel.trim()
+    ? { clients: { chat: { provider: { key: runProvider }, modelName: runModel.trim() } } }
+    : undefined);
+  const composerModel = $derived(runConfig ? `${runProvider} / ${runModel.trim()}` : chatModelLabel(model));
+
+  $effect(() => {
+    if (!client) return;
+    const signal = new AbortController();
+    client.composition.providers({ signal: signal.signal })
+      .then(value => { providers = value; })
+      .catch(() => { /* The picker stays empty; the agent's own model still runs. */ });
+    return () => signal.abort();
+  });
+
+  function chooseProvider(key: string): void {
+    runProvider = key;
+    const models = chatProviders.find(provider => provider.key === key)?.models ?? [];
+    runModel = models[0]?.id ?? "";
+  }
 
   $effect(() => {
     if (!client || !agentId) return;
@@ -85,11 +119,10 @@
   async function loadAgent(signal: AbortSignal): Promise<void> {
     if (!client) return;
     try {
-      [agent, capabilities] = await Promise.all([
-        client.agents.get(agentId, { signal }),
+      [capabilities, executions] = await Promise.all([
         client.agents.capabilities(agentId, { signal }),
+        client.agents.executions(agentId, {}, { signal }),
       ]);
-      executions = await client.agents.executions(agentId, {}, { signal });
     } catch (error) {
       if (!signal.aborted) loadError = message(error);
     }
@@ -155,11 +188,6 @@
   function when(value: string): string {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
-  }
-
-  function chatModel(value: AgentDefinitionDto | null): { name: string; provider: string } {
-    const chat = (value?.config as { clients?: { chat?: { modelName?: string; provider?: { key?: string } } } } | undefined)?.clients?.chat;
-    return { name: chat?.modelName ?? "Default model", provider: chat?.provider?.key ?? "host" };
   }
 
   function message(error: unknown): string {
@@ -256,10 +284,10 @@
 
       {#if thread}
         <div class="px-6 pt-2 pb-4 [&_[data-hpd-thread-composer]]:mx-auto [&_[data-hpd-thread-composer]]:max-w-[46rem] [&_[data-hpd-thread-composer]]:rounded-[0.875rem] [&_[data-hpd-thread-composer]]:border [&_[data-hpd-thread-composer]]:border-studio-line [&_[data-hpd-thread-composer]]:bg-studio-panel [&_[data-hpd-thread-composer]]:py-2.5 [&_[data-hpd-thread-composer]]:pr-2.5 [&_[data-hpd-thread-composer]]:pl-3.5 [&_[data-hpd-thread-composer]:focus-within]:border-studio-accent-line [&_[data-hpd-thread-composer-textarea]]:block [&_[data-hpd-thread-composer-textarea]]:w-full [&_[data-hpd-thread-composer-textarea]]:resize-none [&_[data-hpd-thread-composer-textarea]]:bg-transparent [&_[data-hpd-thread-composer-textarea]]:text-studio-ink [&_[data-hpd-thread-composer-textarea]]:outline-none">
-          <ThreadComposer {thread} placeholder={`Message ${agentName}`} minRows={1} maxRows={8}>
+          <ThreadComposer {thread} {runConfig} placeholder={`Message ${agentName}`} minRows={1} maxRows={8}>
             {#snippet children({ props })}
-              <div class="mt-1.5 flex items-center gap-3 text-body-sm text-studio-muted">
-                <span>{model.name}</span>
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-body-sm text-studio-muted">
+                {@render modelPicker()}
                 {#if busy}<span>Working…</span>{/if}
                 <StudioButton {...props.submit} class="ml-auto pointer-coarse:min-h-11" variant="primary" size="small">Send message</StudioButton>
               </div>
@@ -276,7 +304,7 @@
             <button class="absolute top-2 right-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-studio-sm text-studio-muted hover:bg-studio-panel-soft hover:text-studio-ink pointer-coarse:size-11" type="button" aria-label="Close details" onclick={() => (panelChoice = false)}>✕</button>
           {/if}
           <h2 class="text-heading font-bold">{agentName}</h2>
-          <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
+          <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code> · {agent.source === "Stored" ? "Stored" : "Code"}</p>
         </section>
         {#if thread}
           <section class={sectionClass}>
@@ -287,6 +315,7 @@
                 <li class="grid grid-cols-[1fr_auto] gap-x-2 text-body-sm">
                   <span class="truncate font-mono" title={run.threadExecutionId}>{run.agentId === agentId ? agentName : run.agentId}</span>
                   <span class={["text-xs", statusTone(run.status)]}>{run.status}</span>
+                  <span class="col-span-2 truncate font-mono text-xs text-studio-ink-soft" title={runModelsLabel(run)}>{runModelsLabel(run)}</span>
                   <span class="col-span-2 text-xs text-studio-muted">{when(run.startedAt)}{#if run.error?.message} · {run.error.message}{/if}</span>
                 </li>
               {/each}
@@ -296,9 +325,13 @@
         <section class={sectionClass}>
           <h3 class={headingClass}>Model</h3>
           <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm">
-            <dt class="text-studio-muted">Provider</dt><dd class="text-right">{model.provider}</dd>
-            <dt class="text-studio-muted">Model</dt><dd class="text-right">{model.name}</dd>
-            <dt class="text-studio-muted">Max iterations</dt><dd class="text-right">{(agent?.config as { maxAgenticIterations?: number } | undefined)?.maxAgenticIterations ?? "—"}</dd>
+            {#if model.inCode}
+              <dt class="text-studio-muted">Client</dt><dd class="text-right">Set in code</dd>
+            {:else}
+              <dt class="text-studio-muted">Provider</dt><dd class="text-right font-mono text-xs">{model.provider || "—"}</dd>
+              <dt class="text-studio-muted">Model</dt><dd class="text-right font-mono text-xs">{model.model || "—"}</dd>
+            {/if}
+            <dt class="text-studio-muted">Max iterations</dt><dd class="text-right">{agent.config.maxAgenticIterations ?? "—"}</dd>
           </dl>
         </section>
         <section class={sectionClass}>
@@ -330,7 +363,7 @@
         </section>
         <section class={sectionClass}>
           <h3 class={headingClass}>Instructions</h3>
-          <p class="whitespace-pre-wrap text-body-sm text-studio-ink-soft">{(agent?.config as { systemInstructions?: string } | undefined)?.systemInstructions || "None"}</p>
+          <p class="whitespace-pre-wrap text-body-sm text-studio-ink-soft">{agent.config.systemInstructions || "None"}</p>
         </section>
       </aside>
     {/if}
@@ -342,7 +375,7 @@
     <div class="flex justify-end"><div class="max-w-[85%] whitespace-pre-wrap rounded-[0.875rem] bg-studio-panel-soft px-3.5 py-2.5">{item.content}</div></div>
   {:else if item.content}
     <div>
-      <p class="mb-1 text-xs font-medium text-studio-muted">{agent?.config.name || "Agent"}</p>
+      <p class="mb-1 text-xs font-medium text-studio-muted">{agentName}</p>
       <div class="whitespace-pre-wrap text-body">{item.content}</div>
     </div>
   {/if}
@@ -386,5 +419,35 @@
       <input class="studio-input" name="answer" placeholder="Your answer" />
       <div class="mt-2 flex gap-2"><StudioButton size="small" variant="primary" type="submit">Answer</StudioButton></div>
     </form>
+  {/if}
+{/snippet}
+
+{#snippet modelPicker()}
+  {#if model.inCode}
+    <span title="This code agent's chat client is a process-local part. It replaces a provider client, including one chosen for a run.">{composerModel}</span>
+  {:else if chatProviders.length === 0}
+    <span>{composerModel}</span>
+  {:else}
+    <label class="inline-flex items-center gap-1.5">
+      <span class="sr-only">Provider for the next messages</span>
+      <select class="max-w-[11rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 text-xs text-studio-ink"
+        value={runProvider} onchange={event => chooseProvider(event.currentTarget.value)}>
+        <option value="">{chatModelLabel(model)} (agent)</option>
+        {#each chatProviders as provider (provider.key)}<option value={provider.key}>{provider.displayName}</option>{/each}
+      </select>
+    </label>
+    {#if runProvider}
+      <label class="inline-flex items-center gap-1.5">
+        <span class="sr-only">Model for the next messages</span>
+        {#if runProviderModels.length > 0}
+          <select class="max-w-[13rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 font-mono text-xs text-studio-ink" bind:value={runModel}>
+            {#each runProviderModels as item (item.id)}<option value={item.id}>{item.id}</option>{/each}
+          </select>
+        {:else}
+          <input class="w-[11rem] rounded-studio-sm border border-studio-line bg-studio-panel px-1.5 py-0.5 font-mono text-xs text-studio-ink" bind:value={runModel} placeholder="model id" />
+        {/if}
+      </label>
+      <span class="text-xs" title="Sent as runConfig.clients with each message while chosen. The agent's definition does not change.">per run</span>
+    {/if}
   {/if}
 {/snippet}

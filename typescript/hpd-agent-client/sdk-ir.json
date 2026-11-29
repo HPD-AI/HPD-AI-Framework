@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:ea064a0a0bb2d61b4838dd47c2d0509564ae738465dfe1129cb625f4c277b30b",
+  "sourceOpenApiSha256": "sha256:0ff5f30cdb92c899a9ca98b97fe2192c35703e038accfb2f7e40e4efa2480f76",
   "eventDigest": "aff61175e25fd9a9e858feb02ef426c87a31eb1174692a002bc1078b5915a820",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -2960,6 +2960,24 @@
             }
           },
           {
+            "name": "planMode",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/PlanModeConfig"
+            }
+          },
+          {
+            "name": "permissions",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentPermissionsConfig"
+            }
+          },
+          {
             "name": "enableParentCommunication",
             "required": false,
             "type": {
@@ -3083,6 +3101,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AudioConfig"
+            }
+          },
+          {
+            "name": "imageHandling",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ImageHandlingConfig"
             }
           },
           {

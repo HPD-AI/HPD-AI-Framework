@@ -10,7 +10,6 @@ namespace HPD.Agent.Studio;
 public static class AgentStudioModuleRegistry
 {
     private const string ClientId = "agent.control-plane";
-    private const string CreateAgentCommand = AgentStudioCreationContracts.CreateAgent;
     private static readonly StudioSha256 RuntimeAbi = Digest("agent.studio.generated-client-runtime-abi.v1");
     private static readonly StudioSha256 ClientContract = Digest("agent.studio.generated-control-plane-contract.v1");
     private static readonly StudioSha256 ComponentAbi = StudioSha256.FromDigest(
@@ -20,14 +19,15 @@ public static class AgentStudioModuleRegistry
 
     private static readonly ImmutableArray<PageSpec> Pages =
     [
-        new("agent.catalog", "operations/agents", StudioPageKind.Overview, ["catalog", "attention"], ["agent.list"]),
+        // Agents, their definitions, the composition, and providers are read with the public agent client.
+        new("agent.catalog", "operations/agents", StudioPageKind.Overview, ["catalog", "attention"], []),
         new("agent.creation", "operations/agent-creation", StudioPageKind.Action,
             ["identity", "model", "runtime", "capabilities", "review"], []),
-        new("agent.workspace", "operations/agents/:resource", StudioPageKind.Action, ["threads", "chat", "execution"], ["agent.get"]),
-        new("harness.catalog", "operations/harnesses", StudioPageKind.ResourceList, ["harnesses"], ["harness.list"]),
-        new("harness.detail", "operations/harnesses/:resource", StudioPageKind.ResourceDetail, ["contents", "configuration", "dependencies"], ["harness.get"]),
-        new("aiFunction.detail", "operations/agent-functions/:resource", StudioPageKind.ResourceDetail, ["summary", "schema", "policy", "activity"], ["function.get"]),
-        new("aiFunction.action.detail", "operations/agent-actions/:resource", StudioPageKind.ResourceDetail, ["summary", "schema", "policy", "usage"], ["function.action.get"]),
+        new("agent.workspace", "operations/agents/:resource", StudioPageKind.Action, ["threads", "chat", "execution"], []),
+        new("harness.catalog", "operations/harnesses", StudioPageKind.ResourceList, ["harnesses"], []),
+        new("harness.detail", "operations/harnesses/:resource", StudioPageKind.ResourceDetail, ["contents", "configuration", "dependencies"], []),
+        new("aiFunction.detail", "operations/agent-functions/:resource", StudioPageKind.ResourceDetail, ["summary", "schema", "policy", "activity"], []),
+        new("provider.catalog", "operations/providers", StudioPageKind.ResourceList, ["providers"], []),
         new("session.catalog", "operations/sessions", StudioPageKind.Collection, ["sessions"], ["session.list"]),
         new("session.detail", "operations/sessions/:resource", StudioPageKind.ResourceDetail, ["summary", "threads", "executions"], ["session.get", "thread.list"]),
         new("thread.detail", "operations/agent-threads/:resource", StudioPageKind.ResourceDetail, ["summary", "messages", "executions"], ["thread.get", "execution.list"]),
@@ -58,17 +58,6 @@ public static class AgentStudioModuleRegistry
         StudioGrantRequirement actionExecute = Grant(authority, "base.studio.action.execute");
         StudioPageRegistration[] pages = Pages.Select(spec => Page(spec, bootstrap, inspect))
             .OrderBy(static value => value.PageId, StringComparer.Ordinal).ToArray();
-        StudioCommandRegistration createAgent = StudioCommandRegistration.Create(
-            CreateAgentCommand, 1, CreateAgentCommand,
-            AgentStudioCreationContracts.Input.TypeId, AgentStudioCreationContracts.Input.NodeChecksum,
-            AgentStudioCreationContracts.Result.TypeId, AgentStudioCreationContracts.Result.NodeChecksum,
-            StudioActionClass.OperationalTransition,
-            [actionDiscover, actionExecute, actionPreview, inspect],
-            1_048_576, 1_048_576, null,
-            [
-                StudioCommandAcknowledgementRequirement.Create(
-                    AgentStudioCreationContracts.ConfirmationId, AgentStudioCreationContracts.ImpactId),
-            ]);
         StudioCommandRegistration[] experimentCommands =
         [
             ExperimentCommand(AgentStudioExperimentContracts.CreateSession, StudioActionClass.Routine,
@@ -97,7 +86,7 @@ public static class AgentStudioModuleRegistry
             LifecycleCommand(AgentStudioExperimentContracts.DeleteThread, StudioActionClass.Destructive,
                 actionDiscover, actionExecute, actionPreview, inspect, "confirm.thread.delete", "impact.thread.delete"),
         ];
-        StudioCommandRegistration[] commands = new[] { createAgent }.Concat(experimentCommands)
+        StudioCommandRegistration[] commands = experimentCommands
             .Concat(lifecycleCommands)
             .OrderBy(static value => value.CommandId, StringComparer.Ordinal)
             .ToArray();
@@ -112,14 +101,12 @@ public static class AgentStudioModuleRegistry
             Resource(StudioResourceKind.ToolHarness, "agent.studio.resolve.harness", "agent.studio.resource.harness", discover, inspect),
             Resource(StudioResourceKind.AgentTrace, "agent.studio.resolve.trace", "agent.studio.resource.trace", discover, inspect),
             Resource(StudioResourceKind.AiFunction, "agent.studio.resolve.function", "agent.studio.resource.function", discover, inspect),
-            Resource(StudioResourceKind.AiFunctionAction, "agent.studio.resolve.action", "agent.studio.resource.action", discover, inspect),
         ];
         StudioLinkRegistration[] links =
         [
             StudioLinkRegistration.Create(StudioResourceKind.Agent, StudioResourceKind.AgentSession, StudioLinkRelation.Owns, "agent.studio.link.agent.sessions"),
             StudioLinkRegistration.Create(StudioResourceKind.Agent, StudioResourceKind.ToolHarness, StudioLinkRelation.Owns, "agent.studio.link.agent.harnesses"),
             StudioLinkRegistration.Create(StudioResourceKind.ToolHarness, StudioResourceKind.AiFunction, StudioLinkRelation.Owns, "agent.studio.link.harness.functions"),
-            StudioLinkRegistration.Create(StudioResourceKind.AiFunction, StudioResourceKind.AiFunctionAction, StudioLinkRelation.Owns, "agent.studio.link.function.actions"),
             StudioLinkRegistration.Create(StudioResourceKind.AgentSession, StudioResourceKind.AgentThread, StudioLinkRelation.Owns, "agent.studio.link.session.threads"),
             StudioLinkRegistration.Create(StudioResourceKind.AgentThread, StudioResourceKind.AgentExecution, StudioLinkRelation.Owns, "agent.studio.link.thread.executions"),
             StudioLinkRegistration.Create(StudioResourceKind.AgentTrace, StudioResourceKind.AgentThread, StudioLinkRelation.ProducedBy, "agent.studio.link.trace.thread"),
@@ -141,7 +128,6 @@ public static class AgentStudioModuleRegistry
         {
             string[] commandIds = spec.Id switch
             {
-                "agent.creation" when index == spec.Sections.Length - 1 => [CreateAgentCommand],
                 "agent.workspace" when index == 1 =>
                 [
                     AgentStudioExperimentContracts.ClientToolRespond,
@@ -175,7 +161,6 @@ public static class AgentStudioModuleRegistry
             "agent.workspace" => [StudioResourceKind.Agent],
             "harness.detail" => [StudioResourceKind.ToolHarness],
             "aiFunction.detail" => [StudioResourceKind.AiFunction],
-            "aiFunction.action.detail" => [StudioResourceKind.AiFunctionAction],
             "session.detail" => [StudioResourceKind.AgentSession],
             "thread.detail" => [StudioResourceKind.AgentThread],
             "execution.detail" => [StudioResourceKind.AgentExecution],

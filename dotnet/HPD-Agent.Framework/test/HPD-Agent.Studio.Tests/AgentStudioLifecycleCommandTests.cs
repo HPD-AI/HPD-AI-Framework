@@ -73,50 +73,6 @@ public sealed class AgentStudioLifecycleCommandTests
     }
 
     [Fact]
-    public async Task Agent_creation_reviews_the_canonical_config_and_creates_the_definition()
-    {
-        var definitions = new DefinitionLifecycle();
-        LifecycleHarness harness = Harness(definitions: definitions);
-        StudioCanonicalJson preview = await PreviewAgentAsync(harness);
-
-        await ExecuteAgentAsync(harness, preview);
-
-        Assert.True(definitions.Exists);
-        Assert.Equal("created-agent", definitions.AgentId);
-        Assert.Equal("Created Agent", definitions.Name);
-    }
-
-    [Fact]
-    public async Task Agent_creation_preview_rejects_an_existing_definition()
-    {
-        var definitions = new DefinitionLifecycle { Exists = true };
-        LifecycleHarness harness = Harness(definitions: definitions);
-
-        StudioCanonicalJson? result = await harness.CreationProducer.PreviewAsync(
-            harness.Invocation("agent.studio.command.agent.create.preview", AgentPreviewRequest(harness, "{}")),
-            CancellationToken.None);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task Agent_creation_rejects_wrong_acknowledgement_evidence()
-    {
-        var definitions = new DefinitionLifecycle();
-        LifecycleHarness harness = Harness(definitions: definitions);
-        StudioCanonicalJson preview = await PreviewAgentAsync(harness);
-        StudioCanonicalJson request = AgentExecuteRequest(
-            harness, preview, PreviewChecksum(preview), purposeId: "confirm.wrong");
-
-        await Assert.ThrowsAsync<StudioCommandFailedBeforeInfluenceException>(() =>
-            harness.CreationProducer.ExecuteAsync(
-                harness.Invocation("agent.studio.command.agent.create.execute", request),
-                CancellationToken.None).AsTask());
-
-        Assert.False(definitions.Exists);
-    }
-
-    [Fact]
     public async Task Session_deletion_requires_the_exact_review_and_removes_the_session()
     {
         var sessionStore = new SessionLifecycle();
@@ -245,33 +201,6 @@ public sealed class AgentStudioLifecycleCommandTests
         return preview;
     }
 
-    private static async Task<StudioCanonicalJson> PreviewAgentAsync(LifecycleHarness harness)
-    {
-        StudioCanonicalJson? result = await harness.CreationProducer.PreviewAsync(
-            harness.Invocation("agent.studio.command.agent.create.preview",
-                AgentPreviewRequest(harness, AgentConfigJson)),
-            CancellationToken.None);
-        StudioCanonicalJson preview = Assert.IsType<StudioCanonicalJson>(result);
-        StudioEndpointContract endpoint = harness.Runtime.Endpoints.Single(value =>
-            value.EndpointId == "agent.studio.command.agent.create.preview");
-        StudioL41JsonValidator.Require(preview, endpoint.ResultNodeId, harness.Runtime.Types);
-        return preview;
-    }
-
-    private static async Task ExecuteAgentAsync(
-        LifecycleHarness harness, StudioCanonicalJson preview)
-    {
-        StudioCanonicalJson request = AgentExecuteRequest(
-            harness, preview, PreviewChecksum(preview));
-        StudioCanonicalJson? result = await harness.CreationProducer.ExecuteAsync(
-            harness.Invocation("agent.studio.command.agent.create.execute", request),
-            CancellationToken.None);
-        StudioCanonicalJson value = Assert.IsType<StudioCanonicalJson>(result);
-        StudioEndpointContract endpoint = harness.Runtime.Endpoints.Single(candidate =>
-            candidate.EndpointId == "agent.studio.command.agent.create.execute");
-        StudioL41JsonValidator.Require(value, endpoint.ResultNodeId, harness.Runtime.Types);
-    }
-
     private static async Task<StudioCanonicalJson> PreviewThreadAsync(
         LifecycleHarness harness, bool recursive)
     {
@@ -321,64 +250,6 @@ public sealed class AgentStudioLifecycleCommandTests
             input = new { },
             pageId = "session.detail",
             responseAuthorityChecksum = Hex(responseAuthority),
-            target,
-        });
-    }
-
-    private const string AgentConfigJson =
-        "{\"name\":\"Created Agent\",\"systemInstructions\":\"Created from Studio.\",\"maxAgenticIterations\":6,\"maxSubAgentDepth\":2}";
-
-    private static StudioCanonicalJson AgentPreviewRequest(
-        LifecycleHarness harness, string configJson)
-    {
-        var target = new
-        {
-            applicationId = ApplicationId,
-            authorityChecksum = Hex(new StudioApplicationResource(ApplicationId).AuthorityChecksum),
-            kind = "application",
-        };
-        return Json(new
-        {
-            commandId = "agent.create",
-            input = new
-            {
-                agentId = DefinitionLifecycle.DefinitionId,
-                configJson,
-            },
-            pageId = "agent.creation",
-            responseAuthorityChecksum = Hex(harness.Authority.Checksum),
-            target,
-        });
-    }
-
-    private static StudioCanonicalJson AgentExecuteRequest(
-        LifecycleHarness harness, StudioCanonicalJson preview, string previewChecksum,
-        string purposeId = AgentStudioCreationContracts.ConfirmationId)
-    {
-        using JsonDocument document = JsonDocument.Parse(preview.ToArray());
-        var target = new
-        {
-            applicationId = ApplicationId,
-            authorityChecksum = Hex(new StudioApplicationResource(ApplicationId).AuthorityChecksum),
-            kind = "application",
-        };
-        return Json(new
-        {
-            acknowledgements = new[]
-            {
-                new
-                {
-                    purposeId,
-                    impactId = AgentStudioCreationContracts.ImpactId,
-                    previewChecksum,
-                },
-            },
-            commandId = "agent.create",
-            freshAuthentication = (string?)null,
-            pageId = "agent.creation",
-            preview = document.RootElement.Clone(),
-            requestIdentity = "create-agent-1",
-            responseAuthorityChecksum = Hex(harness.Authority.Checksum),
             target,
         });
     }
@@ -485,19 +356,16 @@ public sealed class AgentStudioLifecycleCommandTests
         Convert.ToHexString(value.ToArray()).ToLowerInvariant();
 
     private static LifecycleHarness Harness(
-        SessionLifecycle? sessions = null, ThreadLifecycle? threads = null,
-        DefinitionLifecycle? definitions = null)
+        SessionLifecycle? sessions = null, ThreadLifecycle? threads = null)
     {
         sessions ??= new SessionLifecycle();
         threads ??= new ThreadLifecycle();
-        definitions ??= new DefinitionLifecycle();
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new ManualTimeProvider(
             new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero)));
         services.AddSingleton<IAuthorizationService, AllowAuthorization>();
         services.AddSingleton<IAgentSessionService>(sessions);
         services.AddSingleton<IAgentThreadService>(threads);
-        services.AddSingleton<IAgentDefinitionService>(definitions);
         ServiceProvider provider = services.BuildServiceProvider();
 
         HPDBaseStudioAuthoritySnapshot authoritySnapshot = BaseAuthority();
@@ -530,7 +398,6 @@ public sealed class AgentStudioLifecycleCommandTests
                 provider, AgentStudioExperimentContracts.DeleteSession),
             new AgentStudioLifecycleCommandProducer(
                 provider, AgentStudioExperimentContracts.DeleteThread),
-            new AgentStudioCreationCommandProducer(provider),
             (ManualTimeProvider)provider.GetRequiredService<TimeProvider>(),
             Hex(new StudioAgentSessionResource(ApplicationId, SessionLifecycle.SessionId).AuthorityChecksum),
             Hex(new StudioAgentThreadResource(
@@ -588,7 +455,6 @@ public sealed class AgentStudioLifecycleCommandTests
         StudioResponseAuthority Authority,
         AgentStudioLifecycleCommandProducer SessionProducer,
         AgentStudioLifecycleCommandProducer ThreadProducer,
-        AgentStudioCreationCommandProducer CreationProducer,
         ManualTimeProvider Time,
         string SessionTargetChecksum,
         string ThreadTargetChecksum,
@@ -673,54 +539,6 @@ public sealed class AgentStudioLifecycleCommandTests
             Exists = false;
             return Task.FromResult(true);
         }
-    }
-
-    private sealed class DefinitionLifecycle : IAgentDefinitionService
-    {
-        public const string DefinitionId = "created-agent";
-        public bool Exists { get; set; }
-        public string AgentId { get; private set; } = "";
-        public string Name { get; private set; } = "";
-
-        public Task<AgentServiceResult<AgentDefinitionDto>> CreateAgentAsync(
-            CreateAgentRequest request, CancellationToken cancellationToken = default)
-        {
-            if (Exists) return Task.FromResult(AgentServiceResult<AgentDefinitionDto>.Conflict);
-            Exists = true;
-            AgentId = request.AgentId;
-            Name = request.Config.Name;
-            return Task.FromResult(AgentServiceResult<AgentDefinitionDto>.Success(
-                Stored(request.AgentId, request.Config)));
-        }
-
-        public Task<IReadOnlyList<AgentDefinitionDto>> ListAgentsAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AgentDefinitionDto>>([]);
-
-        public Task<AgentDefinitionDto?> GetAgentAsync(
-            string agentId, CancellationToken cancellationToken = default)
-        {
-            if (!Exists || agentId != DefinitionId) return Task.FromResult<AgentDefinitionDto?>(null);
-            return Task.FromResult<AgentDefinitionDto?>(Stored(DefinitionId, new AgentConfig { Name = Name }));
-        }
-
-        public Task<AgentServiceResult<AgentDefinitionDto>> UpdateAgentAsync(
-            string agentId, UpdateAgentRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        private static AgentDefinitionDto Stored(string agentId, AgentConfig config)
-        {
-            DateTime now = DateTime.UtcNow;
-            return new AgentDefinitionDto(agentId, AgentDefinitionSource.Stored, config, [], IsDefault: false, IsEditable: true)
-            {
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-        }
-
-        public Task<AgentServiceResult> DeleteAgentAsync(
-            string agentId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
     }
 
     private sealed class ThreadLifecycle : IAgentThreadService

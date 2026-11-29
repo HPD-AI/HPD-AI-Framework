@@ -73,34 +73,44 @@ Observability saved views store only the current route query, are keyed by princ
 and remain device-local. Authorized JSON export serializes the projection already returned for the
 active query; it never performs an uncapped background read or broadens payload authorization.
 
-## Reviewed Agent Creation
+## Agents, Harnesses, and Providers
 
-The Agent catalog links to a dedicated `agent.creation` page. Its top-right **New Agent** action
-opens the composer, which does not use an existing Agent resource. `agent.create` targets the
-current application resource, so Agent Studio can create the first definition in an empty
-installation without inventing a placeholder Agent identity.
+The Agent pages read the host's agent API with the public client (`@hpd-research/hpd-agent-client`), so the host
+maps it for Studio:
 
-The composer uses semantic sections for identity, model, runtime, capabilities, reliability, and
-advanced policy. Common controls cover provider/model selection, loop limits, subagent fork policy,
-ToolHarnesses, middleware, collapsing, tool output, retries, Goals, retention, and shutdown. Every
-remaining serializable `AgentConfig` section remains available in a focused advanced editor.
-Controls materialize into the same portable definition as JSON and YAML, with either representation
-visible beside the form.
+```csharp
+app.MapHPDAgent(o => o.RoutePrefix = "/api/hpd").RequireStudioAuthorization();
+```
 
-The request carries an immutable Agent ID and the generated complete JSON `AgentConfig`. Preview
-deserializes the draft through the canonical serializer, runs `AgentConfigValidator` with the host
-validation limits, checks that the ID is not already present, and returns a five-minute canonical
-configuration checksum. No definition is written during review.
+Studio serves no agent, harness, or function read of its own. Its server only resolves the route of a harness or
+function page against the runtime's composition (`IAgentCompositionService`), so a page opens only for an identity
+the runtime has.
 
-Execution rechecks the application authority, exact review, acknowledgement, ID availability, and
-configuration before calling `IAgentDefinitionService.CreateAgentAsync`. The host remains
-authoritative for configuration validation and conflict detection, including a concurrent create
-between preview and execution. Successful creation refreshes the catalog and reports the created
-ID and name.
+| Page | Reads |
+| --- | --- |
+| Agents | `client.agents.list()`: code and stored agents together, each with its source |
+| Agent | the chat, the agent's runs, and its definition: the portable settings and, for a code agent, its process-local parts (kind, path, description, details) |
+| Create agent | saves a stored agent with `client.agents.create` |
+| Harnesses, harness, function | `client.composition.harnesses()`; "used by" is the agents whose definition references the harness; a detail page calls `client.agents.capabilities(id)` for the agent it shows the harness built for |
+| Providers | `client.composition.providers()`: families, models, and the secret names each provider reads |
 
-Application resource resolution is reusable across Studio modules. A framework module such as Agent
-Studio may own an application-targeted command while the page still uses the same application
-identity vocabulary as BASE; it does not expose or enable the BASE Studio module.
+Code agents are registered by the application and are read-only: the Agent page has no edit or delete for them and
+says why. **Duplicate as stored agent** creates a stored agent from a code agent's portable settings under an id you
+choose, and lists the process-local parts the copy does not carry. A stored agent's page edits it with
+`client.agents.update` (the editor sends every portable field it holds and clears the optional sections it removed)
+and deletes it with `client.agents.delete`.
+
+A refused definition comes back as a `400` with errors keyed by code, each naming its definition path; the editor
+shows each error on the field or harness row it names and counts errors per section. A `409` for a code agent's id
+or a taken id is shown on the id.
+
+The chat composer has a provider and model picker. A choice is sent as `runConfig.clients` with each message while it
+is selected; the agent's definition does not change. A code agent whose chat client is set in code keeps that
+client, because a process-local client replaces a provider client, so the picker is not offered for it. The Runs
+panel labels each run with the models it called (`ThreadExecutionDto.models`).
+
+Unsaved edits and the open view of an agent are kept in the tab's session storage, so they survive the page being
+mounted again.
 
 ## Reviewed Session and Thread Deletion
 
