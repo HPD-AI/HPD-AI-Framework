@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Stun</RootNamespace>
+    <AssemblyName>HPD.Media.Stun</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.Stun</PackageId>
+    <Description>STUN message codec (RFC 5389) for HPD realtime media: header, attributes, XOR-MAPPED-ADDRESS, MESSAGE-INTEGRITY, FINGERPRINT, ERROR-CODE, Binding messages, and SASLprep.</Description>
+    <PackageTags>hpd;media;stun;nat;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+</Project>

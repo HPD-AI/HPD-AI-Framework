@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sdes\HPD-Media.Sdes.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sip\HPD-Media.Sip.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />

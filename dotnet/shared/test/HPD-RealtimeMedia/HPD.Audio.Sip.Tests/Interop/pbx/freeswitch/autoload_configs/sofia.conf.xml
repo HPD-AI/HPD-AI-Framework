@@ -1,13 +1,19 @@
 <!--
-  One unauthenticated SIP profile for the HPD.Audio.Sip interop tests (5080). SDP advertises the host-reachable
-  address of the published RTP ports; the 'latch' extension overrides it with the container's own address
-  (rtp_adv_audio_ip, see dialplan/hpd.xml). The profile accepts offer-less INVITEs (enable-3pcc), RFC 2833/4733 digits
-  on payload type 101, SDES-SRTP on RTP/SAVP offers (inbound rtp_secure_media defaults to optional), and rtcp-mux when
-  offered; it offers rtcp-mux itself because RTCP is enabled.
+  SIP profiles for the HPD.Audio.Sip interop tests.
+
+  'hpd' (5080 UDP and TCP, TLS on 5081): unauthenticated calls, digest-authenticated REGISTER for the directory domain
+  hpd.test (user 1000). SDP advertises the host-reachable address of the published RTP ports; the 'latch' extension
+  overrides it with the container's own address (rtp_adv_audio_ip, see dialplan/hpd.xml). The profile accepts offer-less
+  INVITEs (enable-3pcc), RFC 2833/4733 digits on payload type 101, SDES-SRTP on RTP/SAVP offers (inbound
+  rtp_secure_media defaults to optional), and rtcp-mux when offered; it offers rtcp-mux itself because RTCP is enabled.
+  Registered contacts are OPTIONS-pinged every ~15 s (all-reg-options-ping). FreeSWITCH never answers 423: a REGISTER
+  below sip-force-expires-min is granted the minimum instead.
 
   Stock FreeSWITCH rejects a=crypto on an RTP/AVP offer (best-effort SDES) with 488 ("a=crypto in RTP/AVP, refer to
   rfc3711"); the tests keep that behavior. NDLB-allow-crypto-in-avp does not help: FreeSWITCH 1.11.3 then answers
   the stream with port 0.
+
+  'hpd-auth' (5090 UDP and TCP): calls challenged with 407 (auth-calls), session timers (90 s) and 100rel.
 -->
 <configuration name="sofia.conf" description="sofia Endpoint">
   <global_settings>
@@ -15,6 +21,9 @@
   </global_settings>
   <profiles>
     <profile name="hpd">
+      <domains>
+        <domain name="hpd.test" alias="false" parse="false"/>
+      </domains>
       <settings>
         <param name="sip-port" value="5080"/>
         <param name="sip-ip" value="$${local_ip_v4}"/>
@@ -27,6 +36,12 @@
         <param name="dialplan" value="XML"/>
         <param name="auth-calls" value="false"/>
         <param name="accept-blind-reg" value="false"/>
+        <param name="challenge-realm" value="hpd.test"/>
+        <param name="force-register-domain" value="hpd.test"/>
+        <param name="force-register-db-domain" value="hpd.test"/>
+        <param name="sip-force-expires-min" value="120"/>
+        <param name="all-reg-options-ping" value="true"/>
+        <param name="ping-mean-interval" value="15"/>
         <param name="manage-presence" value="false"/>
         <param name="inbound-codec-prefs" value="PCMU,PCMA"/>
         <param name="outbound-codec-prefs" value="PCMU,PCMA"/>
@@ -35,10 +50,54 @@
         <param name="rfc2833-pt" value="101"/>
         <param name="enable-3pcc" value="true"/>
         <param name="NDLB-force-rport" value="true"/>
+        <!-- Registrations over TCP/TLS count as NATed, so calls to them reuse the registration connection (design risk 6). -->
+        <param name="tcp-always-nat" value="true"/>
+        <param name="tls-always-nat" value="true"/>
         <param name="rtp-timeout-sec" value="60"/>
         <param name="rtcp-audio-interval-msec" value="5000"/>
         <param name="suppress-cng" value="false"/>
         <param name="user-agent-string" value="HPD-Interop-FreeSWITCH"/>
+        <!-- TLS (certificates from pbx/make-certs.sh: agent.pem and cafile.pem); clients are not verified. -->
+        <param name="tls" value="true"/>
+        <param name="tls-sip-port" value="5081"/>
+        <param name="tls-cert-dir" value="/etc/hpd-certs/freeswitch"/>
+        <param name="tls-version" value="tlsv1.2"/>
+        <param name="tls-verify-policy" value="none"/>
+      </settings>
+    </profile>
+
+    <profile name="hpd-auth">
+      <domains>
+        <domain name="hpd.test" alias="false" parse="false"/>
+      </domains>
+      <settings>
+        <param name="sip-port" value="5090"/>
+        <param name="sip-ip" value="$${local_ip_v4}"/>
+        <param name="rtp-ip" value="$${local_ip_v4}"/>
+        <param name="ext-sip-ip" value="$${hpd_external_ip}"/>
+        <param name="ext-rtp-ip" value="$${hpd_external_ip}"/>
+        <param name="local-network-acl" value="none"/>
+        <param name="context" value="hpd"/>
+        <param name="dialplan" value="XML"/>
+        <param name="auth-calls" value="true"/>
+        <param name="accept-blind-reg" value="false"/>
+        <param name="challenge-realm" value="hpd.test"/>
+        <param name="force-register-domain" value="hpd.test"/>
+        <param name="force-register-db-domain" value="hpd.test"/>
+        <param name="manage-presence" value="false"/>
+        <param name="inbound-codec-prefs" value="PCMU,PCMA"/>
+        <param name="outbound-codec-prefs" value="PCMU,PCMA"/>
+        <param name="inbound-codec-negotiation" value="generous"/>
+        <param name="dtmf-type" value="rfc2833"/>
+        <param name="rfc2833-pt" value="101"/>
+        <param name="NDLB-force-rport" value="true"/>
+        <param name="rtp-timeout-sec" value="60"/>
+        <param name="user-agent-string" value="HPD-Interop-FreeSWITCH"/>
+        <!-- RFC 4028: 90 s sessions; RFC 3262: reliable provisionals when the caller supports them. -->
+        <param name="enable-timer" value="true"/>
+        <param name="session-timeout" value="90"/>
+        <param name="minimum-session-expires" value="90"/>
+        <param name="enable-100rel" value="true"/>
       </settings>
     </profile>
   </profiles>

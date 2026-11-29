@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
@@ -343,7 +344,7 @@ public sealed class TurnAllocationRefreshTests
         {
             byte[] buffer = new byte[2048];
             byte[] response = new byte[256];
-            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
             while (!cancellationToken.IsCancellationRequested)
             {
                 SocketReceiveFromResult result;
@@ -439,7 +440,7 @@ public sealed class TurnAllocationRefreshTests
                 return written;
             }
 
-            byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(Username, realm, Password);
+            byte[] key = StunMessage.CreateLongTermCredentialKey(Username, realm, Password);
             if (requestNonce != nonce || !TurnAllocationMessage.TryVerifyMessageIntegrity(packet, key))
             {
                 _ = TurnAllocationMessage.TryWriteChallengeResponse(response, transactionId, kind, 438, realm, nonce, out written);
@@ -477,7 +478,7 @@ public sealed class TurnAllocationRefreshTests
             if (sign)
             {
                 byte[] signingKey = Signing == ResponseSigning.ForgedControl && control
-                    ? TurnAllocationMessage.CreateLongTermCredentialKey(Username, realm, Password + "-forged")
+                    ? StunMessage.CreateLongTermCredentialKey(Username, realm, Password + "-forged")
                     : key;
                 written = AppendSoftwareAndIntegrity(response, written, signingKey);
             }

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sip\HPD-Media.Sip.csproj" />
+    <!-- The independent oracle drives media through the T-S5 SIP media profile. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
+    <!-- The independent SIP oracle (ScriptedSipPeer, SipWireMessage); it never references HPD.Media.Sip. -->
+    <Compile Include="../Shared/Sip/*.cs" LinkBase="Shared/Sip" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- RFC 4475 and RFC 5118 torture messages, byte-exact from the RFCs' archives (see Messages/TestData/ATTRIBUTION.txt). -->
+    <None Include="Messages/TestData/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

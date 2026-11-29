@@ -29,6 +29,8 @@
     <Project Path="src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj" />
     <Project Path="src/HPD-Media.Sdp/HPD-Media.Sdp.csproj" />
     <Project Path="src/HPD-Media.Sdes/HPD-Media.Sdes.csproj" />
+    <Project Path="src/HPD-Media.Stun/HPD-Media.Stun.csproj" />
+    <Project Path="src/HPD-Media.Sip/HPD-Media.Sip.csproj" />
     <Project Path="src/HPD-Media.Transport/HPD-Media.Transport.csproj" />
     <Project Path="src/HPD-Media.Rtp/HPD-Media.Rtp.csproj" />
     <Project Path="src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj" />
@@ -79,6 +81,8 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Twcc.Tests.Vectors/HPD.Media.Rtcp.Twcc.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Sdp.Tests.Vectors/HPD.Media.Sdp.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Sdes.Tests.Vectors/HPD.Media.Sdes.Tests.Vectors.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Stun.Tests.Vectors/HPD.Media.Stun.Tests.Vectors.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Sip.Tests/HPD.Media.Sip.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Srtp.Tests.Vectors/HPD.Media.Srtp.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Transport.Tests.Datagrams/HPD.Media.Transport.Tests.Datagrams.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.WebRTC.Tests.AotSmoke/HPD.Media.WebRTC.Tests.AotSmoke.csproj" />

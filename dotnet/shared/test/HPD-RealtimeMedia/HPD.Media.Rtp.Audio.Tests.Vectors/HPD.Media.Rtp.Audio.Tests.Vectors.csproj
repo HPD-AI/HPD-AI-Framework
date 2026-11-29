@@ -17,6 +17,11 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="HPD.Media.Tests.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
   </ItemGroup>
 
   <ItemGroup>

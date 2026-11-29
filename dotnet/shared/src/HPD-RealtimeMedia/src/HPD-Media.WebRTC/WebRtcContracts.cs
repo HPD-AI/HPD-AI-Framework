@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using HPD.Media.Sdp;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC;
@@ -1928,332 +1929,7 @@ public sealed class TurnChannelDataDatagramPath : IDatagramPath
         return DatagramProtocolHint.Unknown;
     }
 
-    private static bool IsStunDatagram(ReadOnlySpan<byte> payload)
-    {
-        if (payload.Length < StunBindingMessage.HeaderLength ||
-            (payload[0] & 0xC0) != 0 ||
-            payload[4] != 0x21 ||
-            payload[5] != 0x12 ||
-            payload[6] != 0xA4 ||
-            payload[7] != 0x42)
-        {
-            return false;
-        }
-
-        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(payload[2..]);
-        return (messageLength & 3) == 0 &&
-            messageLength == payload.Length - StunBindingMessage.HeaderLength;
-    }
-}
-
-/// <summary>
-/// Reads and writes the STUN binding messages needed for ICE server-reflexive gathering.
-/// </summary>
-public static class StunBindingMessage
-{
-    /// <summary>Gets the STUN transaction identifier length in bytes.</summary>
-    public const int TransactionIdLength = 12;
-
-    /// <summary>Gets the length of a STUN message header in bytes.</summary>
-    public const int HeaderLength = 20;
-
-    private const ushort BindingRequest = 0x0001;
-    private const ushort BindingSuccessResponse = 0x0101;
-    private const ushort XorMappedAddress = 0x0020;
-    private const ushort MappedAddress = 0x0001;
-    private const uint MagicCookie = 0x2112A442;
-
-    /// <summary>Creates a random STUN transaction identifier.</summary>
-    public static void CreateTransactionId(Span<byte> transactionId)
-    {
-        if (transactionId.Length < TransactionIdLength)
-        {
-            throw new ArgumentException("The destination must hold a 12-byte STUN transaction identifier.", nameof(transactionId));
-        }
-
-        RandomNumberGenerator.Fill(transactionId[..TransactionIdLength]);
-    }
-
-    /// <summary>Writes one STUN binding request with no attributes.</summary>
-    public static bool TryWriteBindingRequest(
-        Span<byte> destination,
-        ReadOnlySpan<byte> transactionId,
-        out int bytesWritten)
-    {
-        bytesWritten = 0;
-        if (destination.Length < HeaderLength || transactionId.Length < TransactionIdLength)
-        {
-            return false;
-        }
-
-        BinaryPrimitives.WriteUInt16BigEndian(destination, BindingRequest);
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
-        BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..TransactionIdLength].CopyTo(destination[8..]);
-        bytesWritten = HeaderLength;
-        return true;
-    }
-
-    /// <summary>Attempts to parse one STUN binding request and copy its transaction identifier.</summary>
-    public static bool TryParseBindingRequest(
-        ReadOnlySpan<byte> packet,
-        Span<byte> transactionId)
-    {
-        if (packet.Length < HeaderLength ||
-            transactionId.Length < TransactionIdLength ||
-            BinaryPrimitives.ReadUInt16BigEndian(packet) != BindingRequest ||
-            BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie)
-        {
-            return false;
-        }
-
-        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - HeaderLength)
-        {
-            return false;
-        }
-
-        if (!HasWellFormedAttributes(packet.Slice(HeaderLength, messageLength)))
-        {
-            return false;
-        }
-
-        packet.Slice(8, TransactionIdLength).CopyTo(transactionId);
-        return true;
-    }
-
-    /// <summary>Attempts to write a STUN binding success response for a parsed request packet.</summary>
-    public static bool TryWriteBindingSuccessResponseForRequest(
-        Span<byte> destination,
-        ReadOnlySpan<byte> request,
-        IPEndPoint mappedEndPoint,
-        out int bytesWritten)
-    {
-        bytesWritten = 0;
-        Span<byte> transactionId = stackalloc byte[TransactionIdLength];
-        return TryParseBindingRequest(request, transactionId) &&
-            TryWriteBindingSuccessResponse(destination, transactionId, mappedEndPoint, out bytesWritten);
-    }
-
-    /// <summary>Attempts to parse a STUN binding success response and read the mapped endpoint.</summary>
-    public static bool TryParseBindingSuccessResponse(
-        ReadOnlySpan<byte> packet,
-        ReadOnlySpan<byte> transactionId,
-        out IPEndPoint mappedEndPoint)
-    {
-        mappedEndPoint = new IPEndPoint(IPAddress.None, 0);
-        if (packet.Length < HeaderLength ||
-            transactionId.Length < TransactionIdLength ||
-            BinaryPrimitives.ReadUInt16BigEndian(packet) != BindingSuccessResponse ||
-            BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
-            !packet.Slice(8, TransactionIdLength).SequenceEqual(transactionId[..TransactionIdLength]))
-        {
-            return false;
-        }
-
-        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - HeaderLength)
-        {
-            return false;
-        }
-
-        ReadOnlySpan<byte> attributes = packet.Slice(HeaderLength, messageLength);
-        IPEndPoint? fallbackMappedAddress = null;
-        while (attributes.Length >= 4)
-        {
-            ushort type = BinaryPrimitives.ReadUInt16BigEndian(attributes);
-            int length = BinaryPrimitives.ReadUInt16BigEndian(attributes[2..]);
-            if (length > attributes.Length - 4)
-            {
-                return false;
-            }
-
-            ReadOnlySpan<byte> value = attributes.Slice(4, length);
-            if (type == XorMappedAddress && TryParseMappedAddress(value, packet.Slice(8, TransactionIdLength), xor: true, out mappedEndPoint))
-            {
-                return true;
-            }
-
-            if (type == MappedAddress && TryParseMappedAddress(value, packet.Slice(8, TransactionIdLength), xor: false, out IPEndPoint mappedAddress))
-            {
-                fallbackMappedAddress = mappedAddress;
-            }
-
-            int paddedLength = (length + 3) & ~3;
-            if (paddedLength > attributes.Length - 4)
-            {
-                return false;
-            }
-
-            attributes = attributes[(4 + paddedLength)..];
-        }
-
-        if (fallbackMappedAddress is not null)
-        {
-            mappedEndPoint = fallbackMappedAddress;
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>Writes one STUN binding success response with an XOR-MAPPED-ADDRESS attribute.</summary>
-    public static bool TryWriteBindingSuccessResponse(
-        Span<byte> destination,
-        ReadOnlySpan<byte> transactionId,
-        IPEndPoint mappedEndPoint,
-        out int bytesWritten)
-    {
-        bytesWritten = 0;
-        if (transactionId.Length < TransactionIdLength)
-        {
-            return false;
-        }
-
-        int valueLength = mappedEndPoint.AddressFamily == AddressFamily.InterNetwork ? 8 : 20;
-        int attributeLength = 4 + valueLength;
-        if (destination.Length < HeaderLength + attributeLength)
-        {
-            return false;
-        }
-
-        BinaryPrimitives.WriteUInt16BigEndian(destination, BindingSuccessResponse);
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)attributeLength);
-        BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..TransactionIdLength].CopyTo(destination[8..]);
-
-        Span<byte> attribute = destination.Slice(HeaderLength, attributeLength);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, XorMappedAddress);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], (ushort)valueLength);
-        WriteXorMappedAddress(attribute[4..], transactionId, mappedEndPoint);
-
-        bytesWritten = HeaderLength + attributeLength;
-        return true;
-    }
-
-    private static bool HasWellFormedAttributes(ReadOnlySpan<byte> attributes)
-    {
-        while (attributes.Length > 0)
-        {
-            if (attributes.Length < 4)
-            {
-                return false;
-            }
-
-            int length = BinaryPrimitives.ReadUInt16BigEndian(attributes[2..]);
-            if (length > attributes.Length - 4)
-            {
-                return false;
-            }
-
-            int paddedLength = (length + 3) & ~3;
-            if (paddedLength > attributes.Length - 4)
-            {
-                return false;
-            }
-
-            attributes = attributes[(4 + paddedLength)..];
-        }
-
-        return true;
-    }
-
-    private static bool TryParseMappedAddress(
-        ReadOnlySpan<byte> value,
-        ReadOnlySpan<byte> transactionId,
-        bool xor,
-        out IPEndPoint mappedEndPoint)
-    {
-        mappedEndPoint = new IPEndPoint(IPAddress.None, 0);
-        if (value.Length < 4 || value[0] != 0)
-        {
-            return false;
-        }
-
-        int family = value[1];
-        int port = BinaryPrimitives.ReadUInt16BigEndian(value[2..]);
-        if (xor)
-        {
-            port ^= (int)(MagicCookie >> 16);
-        }
-
-        if (port is < IPEndPoint.MinPort or > IPEndPoint.MaxPort)
-        {
-            return false;
-        }
-
-        if (family == 0x01)
-        {
-            if (value.Length != 8)
-            {
-                return false;
-            }
-
-            uint address = BinaryPrimitives.ReadUInt32BigEndian(value[4..]);
-            if (xor)
-            {
-                address ^= MagicCookie;
-            }
-
-            Span<byte> addressBytes = stackalloc byte[4];
-            BinaryPrimitives.WriteUInt32BigEndian(addressBytes, address);
-            mappedEndPoint = new IPEndPoint(new IPAddress(addressBytes), port);
-            return true;
-        }
-
-        if (family == 0x02)
-        {
-            if (value.Length != 20 || transactionId.Length < TransactionIdLength)
-            {
-                return false;
-            }
-
-            Span<byte> addressBytes = stackalloc byte[16];
-            value.Slice(4, 16).CopyTo(addressBytes);
-            if (xor)
-            {
-                Span<byte> mask = stackalloc byte[16];
-                BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-                transactionId[..TransactionIdLength].CopyTo(mask[4..]);
-                for (int i = 0; i < addressBytes.Length; i++)
-                {
-                    addressBytes[i] ^= mask[i];
-                }
-            }
-
-            mappedEndPoint = new IPEndPoint(new IPAddress(addressBytes), port);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static void WriteXorMappedAddress(
-        Span<byte> destination,
-        ReadOnlySpan<byte> transactionId,
-        IPEndPoint mappedEndPoint)
-    {
-        destination.Clear();
-        destination[1] = mappedEndPoint.AddressFamily == AddressFamily.InterNetwork ? (byte)0x01 : (byte)0x02;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(mappedEndPoint.Port ^ (int)(MagicCookie >> 16)));
-
-        Span<byte> addressBytes = stackalloc byte[16];
-        _ = mappedEndPoint.Address.TryWriteBytes(addressBytes, out int bytesWritten);
-        if (bytesWritten == 4)
-        {
-            uint address = BinaryPrimitives.ReadUInt32BigEndian(addressBytes) ^ MagicCookie;
-            BinaryPrimitives.WriteUInt32BigEndian(destination[4..], address);
-            return;
-        }
-
-        Span<byte> mask = stackalloc byte[16];
-        BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-        transactionId[..TransactionIdLength].CopyTo(mask[4..]);
-        for (int i = 0; i < 16; i++)
-        {
-            destination[4 + i] = (byte)(addressBytes[i] ^ mask[i]);
-        }
-    }
+    private static bool IsStunDatagram(ReadOnlySpan<byte> payload) => StunMessage.IsStunMessage(payload);
 }
 
 /// <summary>
@@ -2310,19 +1986,19 @@ public static class TurnAllocationMessage
     private const ushort CreatePermissionSuccessResponse = 0x0108;
     private const ushort ChannelBindSuccessResponse = 0x0109;
     private const ushort ErrorResponseClass = 0x0110;
-    private const ushort Username = 0x0006;
-    private const ushort MessageIntegrity = 0x0008;
-    private const ushort ErrorCode = 0x0009;
+    private const ushort Username = StunAttributeType.Username;
+    private const ushort MessageIntegrity = StunAttributeType.MessageIntegrity;
+    private const ushort ErrorCode = StunAttributeType.ErrorCode;
     private const ushort ChannelNumber = 0x000C;
-    private const ushort Realm = 0x0014;
-    private const ushort Nonce = 0x0015;
+    private const ushort Realm = StunAttributeType.Realm;
+    private const ushort Nonce = StunAttributeType.Nonce;
     private const ushort RequestedTransport = 0x0019;
     private const ushort XorPeerAddress = 0x0012;
     private const ushort XorRelayedAddress = 0x0016;
     private const ushort Lifetime = 0x000D;
     private const byte UdpProtocolNumber = 17;
-    private const uint MagicCookie = 0x2112A442;
-    private const int MessageIntegrityValueLength = 20;
+    private const uint MagicCookie = StunMessage.MagicCookie;
+    private const int MessageIntegrityValueLength = StunMessage.MessageIntegrityLength;
     private const ushort MinimumChannelNumber = 0x4000;
     private const ushort MaximumChannelNumber = 0x7FFF;
 
@@ -2333,12 +2009,12 @@ public static class TurnAllocationMessage
         out int bytesWritten)
     {
         bytesWritten = 0;
-        if (destination.Length < StunBindingMessage.HeaderLength + 8)
+        if (destination.Length < StunMessage.HeaderLength + 8)
         {
             return TurnAllocationStatus.DestinationTooSmall;
         }
 
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength)
+        if (transactionId.Length < StunMessage.TransactionIdLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
@@ -2346,34 +2022,15 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, AllocateRequest);
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 8);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
 
-        Span<byte> attribute = destination.Slice(StunBindingMessage.HeaderLength, 8);
+        Span<byte> attribute = destination.Slice(StunMessage.HeaderLength, 8);
         BinaryPrimitives.WriteUInt16BigEndian(attribute, RequestedTransport);
         BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], 4);
         attribute[4] = UdpProtocolNumber;
         attribute.Slice(5, 3).Clear();
-        bytesWritten = StunBindingMessage.HeaderLength + 8;
+        bytesWritten = StunMessage.HeaderLength + 8;
         return TurnAllocationStatus.Success;
-    }
-
-    /// <summary>Creates the STUN long-term credential key for MESSAGE-INTEGRITY.</summary>
-    /// <remarks>
-    /// The key is MD5(username ":" realm ":" SASLprep(password)) (RFC 5389 section 15.4, which coturn
-    /// and RFC 5769 follow). A password that SASLprep refuses throws <see cref="ArgumentException"/>.
-    /// </remarks>
-    public static byte[] CreateLongTermCredentialKey(string username, string realm, string password)
-    {
-        ArgumentNullException.ThrowIfNull(username);
-        ArgumentNullException.ThrowIfNull(realm);
-        ArgumentNullException.ThrowIfNull(password);
-        if (!StunSaslPrep.TryPrepare(password, out string prepared))
-        {
-            throw new ArgumentException("The TURN password contains characters that SASLprep (RFC 4013) prohibits.", nameof(password));
-        }
-
-        byte[] input = Encoding.UTF8.GetBytes(string.Concat(username, ":", realm, ":", prepared));
-        return MD5.HashData(input);
     }
 
     /// <summary>
@@ -2385,9 +2042,14 @@ public static class TurnAllocationMessage
         ref int length,
         ReadOnlySpan<byte> longTermCredentialKey)
     {
-        if (length < StunBindingMessage.HeaderLength || longTermCredentialKey.Length == 0)
+        if (length < StunMessage.HeaderLength || (length & 3) != 0 || longTermCredentialKey.Length == 0)
         {
             return TurnAllocationStatus.InvalidPacket;
+        }
+
+        if (length > destination.Length)
+        {
+            return TurnAllocationStatus.DestinationTooSmall;
         }
 
         int offset = length;
@@ -2414,13 +2076,13 @@ public static class TurnAllocationMessage
         ArgumentNullException.ThrowIfNull(username);
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(nonce);
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (transactionId.Length < StunMessage.TransactionIdLength ||
             longTermCredentialKey.Length == 0)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
-        if (destination.Length < StunBindingMessage.HeaderLength)
+        if (destination.Length < StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.DestinationTooSmall;
         }
@@ -2428,9 +2090,9 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, AllocateRequest);
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
 
-        int offset = StunBindingMessage.HeaderLength;
+        int offset = StunMessage.HeaderLength;
         if (!TryWriteRequestedTransportAttribute(destination, ref offset) ||
             !TryWriteUtf8Attribute(destination, ref offset, Username, username) ||
             !TryWriteUtf8Attribute(destination, ref offset, Realm, realm) ||
@@ -2449,8 +2111,8 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> packet,
         Span<byte> transactionId)
     {
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (packet.Length < StunMessage.HeaderLength ||
+            transactionId.Length < StunMessage.TransactionIdLength ||
             BinaryPrimitives.ReadUInt16BigEndian(packet) != AllocateRequest ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie)
         {
@@ -2458,13 +2120,13 @@ public static class TurnAllocationMessage
         }
 
         int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
         bool requestedUdp = false;
-        ReadOnlySpan<byte> attributes = packet.Slice(StunBindingMessage.HeaderLength, messageLength);
+        ReadOnlySpan<byte> attributes = packet.Slice(StunMessage.HeaderLength, messageLength);
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -2488,73 +2150,18 @@ public static class TurnAllocationMessage
             return TurnAllocationStatus.UnsupportedTransport;
         }
 
-        packet.Slice(8, StunBindingMessage.TransactionIdLength).CopyTo(transactionId);
+        packet.Slice(8, StunMessage.TransactionIdLength).CopyTo(transactionId);
         return TurnAllocationStatus.Success;
     }
 
     /// <summary>Attempts to verify a STUN MESSAGE-INTEGRITY attribute using a precomputed key.</summary>
     public static bool TryVerifyMessageIntegrity(ReadOnlySpan<byte> packet, ReadOnlySpan<byte> longTermCredentialKey)
     {
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            longTermCredentialKey.Length == 0 ||
-            BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie)
-        {
-            return false;
-        }
-
-        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
-        {
-            return false;
-        }
-
-        int attributeOffset = StunBindingMessage.HeaderLength;
-        int integrityOffset = -1;
-        ReadOnlySpan<byte> attributes = packet.Slice(StunBindingMessage.HeaderLength, messageLength);
-        while (attributes.Length > 0)
-        {
-            int absoluteOffset = attributeOffset;
-            if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
-            {
-                return false;
-            }
-
-            if (type == MessageIntegrity)
-            {
-                if (value.Length != MessageIntegrityValueLength)
-                {
-                    return false;
-                }
-
-                integrityOffset = absoluteOffset;
-                break;
-            }
-
-            int attributeLength = 4 + ((value.Length + 3) & ~3);
-            attributeOffset += attributeLength;
-        }
-
-        if (integrityOffset < 0)
-        {
-            return false;
-        }
-
         // RFC 5389 section 15.4: the HMAC covers the message up to, not including, MESSAGE-INTEGRITY,
         // with the header length counting through the end of MESSAGE-INTEGRITY.
-        int integrityEnd = integrityOffset + 4 + MessageIntegrityValueLength;
-        byte[] copy = packet[..integrityOffset].ToArray();
-        BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(2), (ushort)(integrityEnd - StunBindingMessage.HeaderLength));
-
-        Span<byte> actual = stackalloc byte[MessageIntegrityValueLength];
-        if (!HMACSHA1.TryHashData(longTermCredentialKey, copy, actual, out int bytesWritten) ||
-            bytesWritten != MessageIntegrityValueLength)
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(
-            actual,
-            packet.Slice(integrityOffset + 4, MessageIntegrityValueLength));
+        return longTermCredentialKey.Length != 0 &&
+            StunMessage.TryFindMessageIntegrity(packet, out int integrityOffset) &&
+            StunMessage.VerifyMessageIntegrity(packet, integrityOffset, longTermCredentialKey);
     }
 
     /// <summary>Attempts to write a 401 or 438 challenge error response to a TURN request, for servers and tests.</summary>
@@ -2570,7 +2177,7 @@ public static class TurnAllocationMessage
         bytesWritten = 0;
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(nonce);
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength)
+        if (transactionId.Length < StunMessage.TransactionIdLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
@@ -2580,7 +2187,7 @@ public static class TurnAllocationMessage
             return TurnAllocationStatus.InvalidPacket;
         }
 
-        if (destination.Length < StunBindingMessage.HeaderLength)
+        if (destination.Length < StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.DestinationTooSmall;
         }
@@ -2588,9 +2195,9 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, (ushort)(GetRequestType(request) | ErrorResponseClass));
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
 
-        int offset = StunBindingMessage.HeaderLength;
+        int offset = StunMessage.HeaderLength;
         if (!TryWriteErrorCodeAttribute(destination, ref offset, errorCode) ||
             !TryWriteUtf8Attribute(destination, ref offset, Realm, realm) ||
             !TryWriteUtf8Attribute(destination, ref offset, Nonce, nonce))
@@ -2612,17 +2219,17 @@ public static class TurnAllocationMessage
         out TurnAllocationChallenge challenge)
     {
         challenge = default;
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (packet.Length < StunMessage.HeaderLength ||
+            transactionId.Length < StunMessage.TransactionIdLength ||
             (BinaryPrimitives.ReadUInt16BigEndian(packet) & ErrorResponseClass) != ErrorResponseClass ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
-            !packet.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId[..StunBindingMessage.TransactionIdLength]))
+            !packet.Slice(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId[..StunMessage.TransactionIdLength]))
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
         int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
@@ -2630,7 +2237,7 @@ public static class TurnAllocationMessage
         int parsedErrorCode = 0;
         string? realm = null;
         string? nonce = null;
-        ReadOnlySpan<byte> attributes = packet.Slice(StunBindingMessage.HeaderLength, messageLength);
+        ReadOnlySpan<byte> attributes = packet.Slice(StunMessage.HeaderLength, messageLength);
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -2683,7 +2290,7 @@ public static class TurnAllocationMessage
         out int bytesWritten)
     {
         bytesWritten = 0;
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength)
+        if (transactionId.Length < StunMessage.TransactionIdLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
@@ -2700,7 +2307,7 @@ public static class TurnAllocationMessage
 
         int addressValueLength = relayedEndPoint.AddressFamily == AddressFamily.InterNetwork ? 8 : 20;
         int messageLength = 4 + addressValueLength + 8;
-        if (destination.Length < StunBindingMessage.HeaderLength + messageLength)
+        if (destination.Length < StunMessage.HeaderLength + messageLength)
         {
             return TurnAllocationStatus.DestinationTooSmall;
         }
@@ -2708,19 +2315,19 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, AllocateSuccessResponse);
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)messageLength);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
 
-        Span<byte> relayedAddress = destination.Slice(StunBindingMessage.HeaderLength, 4 + addressValueLength);
+        Span<byte> relayedAddress = destination.Slice(StunMessage.HeaderLength, 4 + addressValueLength);
         BinaryPrimitives.WriteUInt16BigEndian(relayedAddress, XorRelayedAddress);
         BinaryPrimitives.WriteUInt16BigEndian(relayedAddress[2..], (ushort)addressValueLength);
         WriteXorAddress(relayedAddress[4..], transactionId, relayedEndPoint);
 
-        Span<byte> lifetimeAttribute = destination.Slice(StunBindingMessage.HeaderLength + 4 + addressValueLength, 8);
+        Span<byte> lifetimeAttribute = destination.Slice(StunMessage.HeaderLength + 4 + addressValueLength, 8);
         BinaryPrimitives.WriteUInt16BigEndian(lifetimeAttribute, Lifetime);
         BinaryPrimitives.WriteUInt16BigEndian(lifetimeAttribute[2..], 4);
         BinaryPrimitives.WriteUInt32BigEndian(lifetimeAttribute[4..], (uint)lifetime.TotalSeconds);
 
-        bytesWritten = StunBindingMessage.HeaderLength + messageLength;
+        bytesWritten = StunMessage.HeaderLength + messageLength;
         return TurnAllocationStatus.Success;
     }
 
@@ -2733,23 +2340,23 @@ public static class TurnAllocationMessage
     {
         relayedEndPoint = new IPEndPoint(IPAddress.None, 0);
         lifetime = TimeSpan.Zero;
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (packet.Length < StunMessage.HeaderLength ||
+            transactionId.Length < StunMessage.TransactionIdLength ||
             BinaryPrimitives.ReadUInt16BigEndian(packet) != AllocateSuccessResponse ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
-            !packet.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId[..StunBindingMessage.TransactionIdLength]))
+            !packet.Slice(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId[..StunMessage.TransactionIdLength]))
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
         int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
         bool hasRelayedAddress = false;
-        ReadOnlySpan<byte> attributes = packet.Slice(StunBindingMessage.HeaderLength, messageLength);
+        ReadOnlySpan<byte> attributes = packet.Slice(StunMessage.HeaderLength, messageLength);
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -2759,7 +2366,7 @@ public static class TurnAllocationMessage
 
             if (type == XorRelayedAddress)
             {
-                if (!TryParseXorAddress(value, packet.Slice(8, StunBindingMessage.TransactionIdLength), out relayedEndPoint))
+                if (!TryParseXorAddress(value, packet.Slice(8, StunMessage.TransactionIdLength), out relayedEndPoint))
                 {
                     return TurnAllocationStatus.InvalidPacket;
                 }
@@ -2803,7 +2410,7 @@ public static class TurnAllocationMessage
             longTermCredentialKey,
             out int offset))
         {
-            return destination.Length < StunBindingMessage.HeaderLength
+            return destination.Length < StunMessage.HeaderLength
                 ? TurnAllocationStatus.DestinationTooSmall
                 : TurnAllocationStatus.InvalidPacket;
         }
@@ -2831,7 +2438,7 @@ public static class TurnAllocationMessage
         }
 
         bool hasPeer = false;
-        ReadOnlySpan<byte> parsedTransactionId = packet.Slice(8, StunBindingMessage.TransactionIdLength);
+        ReadOnlySpan<byte> parsedTransactionId = packet.Slice(8, StunMessage.TransactionIdLength);
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -2880,7 +2487,7 @@ public static class TurnAllocationMessage
             longTermCredentialKey,
             out int offset))
         {
-            return destination.Length < StunBindingMessage.HeaderLength
+            return destination.Length < StunMessage.HeaderLength
                 ? TurnAllocationStatus.DestinationTooSmall
                 : TurnAllocationStatus.InvalidPacket;
         }
@@ -2959,7 +2566,7 @@ public static class TurnAllocationMessage
             longTermCredentialKey,
             out int offset))
         {
-            return destination.Length < StunBindingMessage.HeaderLength
+            return destination.Length < StunMessage.HeaderLength
                 ? TurnAllocationStatus.DestinationTooSmall
                 : TurnAllocationStatus.InvalidPacket;
         }
@@ -2991,7 +2598,7 @@ public static class TurnAllocationMessage
 
         bool hasChannelNumber = false;
         bool hasPeer = false;
-        ReadOnlySpan<byte> parsedTransactionId = packet.Slice(8, StunBindingMessage.TransactionIdLength);
+        ReadOnlySpan<byte> parsedTransactionId = packet.Slice(8, StunMessage.TransactionIdLength);
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -3085,7 +2692,7 @@ public static class TurnAllocationMessage
             return status;
         }
 
-        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
+        ReadOnlySpan<byte> attributes = packet[StunMessage.HeaderLength..];
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out ushort type, out ReadOnlySpan<byte> value))
@@ -3135,32 +2742,8 @@ public static class TurnAllocationMessage
     private static bool TryReadAttribute(
         ref ReadOnlySpan<byte> attributes,
         out ushort type,
-        out ReadOnlySpan<byte> value)
-    {
-        type = 0;
-        value = default;
-        if (attributes.Length < 4)
-        {
-            return false;
-        }
-
-        type = BinaryPrimitives.ReadUInt16BigEndian(attributes);
-        int length = BinaryPrimitives.ReadUInt16BigEndian(attributes[2..]);
-        if (length > attributes.Length - 4)
-        {
-            return false;
-        }
-
-        int paddedLength = (length + 3) & ~3;
-        if (paddedLength > attributes.Length - 4)
-        {
-            return false;
-        }
-
-        value = attributes.Slice(4, length);
-        attributes = attributes[(4 + paddedLength)..];
-        return true;
-    }
+        out ReadOnlySpan<byte> value) =>
+        StunMessage.TryReadAttribute(ref attributes, out type, out value);
 
     private static bool TryValidateRequestHeader(
         ReadOnlySpan<byte> packet,
@@ -3169,8 +2752,8 @@ public static class TurnAllocationMessage
         out ReadOnlySpan<byte> attributes)
     {
         attributes = default;
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (packet.Length < StunMessage.HeaderLength ||
+            transactionId.Length < StunMessage.TransactionIdLength ||
             BinaryPrimitives.ReadUInt16BigEndian(packet) != expectedMessageType ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie)
         {
@@ -3178,13 +2761,13 @@ public static class TurnAllocationMessage
         }
 
         int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunMessage.HeaderLength)
         {
             return false;
         }
 
-        packet.Slice(8, StunBindingMessage.TransactionIdLength).CopyTo(transactionId);
-        attributes = packet.Slice(StunBindingMessage.HeaderLength, messageLength);
+        packet.Slice(8, StunMessage.TransactionIdLength).CopyTo(transactionId);
+        attributes = packet.Slice(StunMessage.HeaderLength, messageLength);
         return true;
     }
 
@@ -3202,13 +2785,13 @@ public static class TurnAllocationMessage
         ArgumentNullException.ThrowIfNull(username);
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(nonce);
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (transactionId.Length < StunMessage.TransactionIdLength ||
             longTermCredentialKey.Length == 0)
         {
             return false;
         }
 
-        if (destination.Length < StunBindingMessage.HeaderLength)
+        if (destination.Length < StunMessage.HeaderLength)
         {
             return false;
         }
@@ -3216,8 +2799,8 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, messageType);
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
-        offset = StunBindingMessage.HeaderLength;
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
+        offset = StunMessage.HeaderLength;
         return true;
     }
 
@@ -3235,51 +2818,40 @@ public static class TurnAllocationMessage
 
     private static bool TryWriteRequestedTransportAttribute(Span<byte> destination, ref int offset)
     {
-        if (destination.Length < offset + 8)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryReserveAttribute(RequestedTransport, 4, out Span<byte> value))
         {
             return false;
         }
 
-        Span<byte> attribute = destination.Slice(offset, 8);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, RequestedTransport);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], 4);
-        attribute[4] = UdpProtocolNumber;
-        attribute.Slice(5, 3).Clear();
-        offset += 8;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        value[0] = UdpProtocolNumber;
+        offset = writer.Length;
         return true;
     }
 
     private static bool TryWriteLifetimeAttribute(Span<byte> destination, ref int offset, TimeSpan lifetime)
     {
-        if (destination.Length < offset + 8)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryWriteUInt32Attribute(Lifetime, (uint)lifetime.TotalSeconds))
         {
             return false;
         }
 
-        Span<byte> attribute = destination.Slice(offset, 8);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, Lifetime);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], 4);
-        BinaryPrimitives.WriteUInt32BigEndian(attribute[4..], (uint)lifetime.TotalSeconds);
-        offset += 8;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        offset = writer.Length;
         return true;
     }
 
     private static bool TryWriteChannelNumberAttribute(Span<byte> destination, ref int offset, ushort channelNumber)
     {
-        if (destination.Length < offset + 8)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryReserveAttribute(ChannelNumber, 4, out Span<byte> value))
         {
             return false;
         }
 
-        Span<byte> attribute = destination.Slice(offset, 8);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, ChannelNumber);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], 4);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[4..], channelNumber);
-        attribute.Slice(6, 2).Clear();
-        offset += 8;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        // RFC 8656 section 18.1: the channel number, then two reserved zero bytes.
+        BinaryPrimitives.WriteUInt16BigEndian(value, channelNumber);
+        offset = writer.Length;
         return true;
     }
 
@@ -3290,78 +2862,51 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> transactionId,
         IPEndPoint endPoint)
     {
-        if (endPoint.AddressFamily is not (AddressFamily.InterNetwork or AddressFamily.InterNetworkV6))
+        // The writer XORs with the transaction identifier already in the header.
+        _ = transactionId;
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryWriteAddressAttribute(type, endPoint, xor: true))
         {
             return false;
         }
 
-        int addressValueLength = endPoint.AddressFamily == AddressFamily.InterNetwork ? 8 : 20;
-        if (destination.Length < offset + 4 + addressValueLength)
-        {
-            return false;
-        }
-
-        Span<byte> attribute = destination.Slice(offset, 4 + addressValueLength);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, type);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], (ushort)addressValueLength);
-        WriteXorAddress(attribute[4..], transactionId, endPoint);
-        offset += 4 + addressValueLength;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        offset = writer.Length;
         return true;
     }
 
     private static bool TryWriteUtf8Attribute(Span<byte> destination, ref int offset, ushort type, string value)
     {
-        int valueLength = Encoding.UTF8.GetByteCount(value);
-        int paddedValueLength = (valueLength + 3) & ~3;
-        if (valueLength > ushort.MaxValue || destination.Length < offset + 4 + paddedValueLength)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryWriteUtf8Attribute(type, value))
         {
             return false;
         }
 
-        Span<byte> attribute = destination.Slice(offset, 4 + paddedValueLength);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, type);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], (ushort)valueLength);
-        int written = Encoding.UTF8.GetBytes(value, attribute[4..]);
-        attribute.Slice(4 + written, paddedValueLength - written).Clear();
-        offset += 4 + paddedValueLength;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        offset = writer.Length;
         return true;
     }
 
     private static bool TryWriteErrorCodeAttribute(Span<byte> destination, ref int offset, int errorCode)
     {
-        if (destination.Length < offset + 8)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryWriteErrorCodeAttribute(errorCode, string.Empty))
         {
             return false;
         }
 
-        Span<byte> attribute = destination.Slice(offset, 8);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, ErrorCode);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], 4);
-        attribute[4] = 0;
-        attribute[5] = 0;
-        attribute[6] = (byte)(errorCode / 100);
-        attribute[7] = (byte)(errorCode % 100);
-        offset += 8;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
+        offset = writer.Length;
         return true;
     }
 
     private static bool TryParseErrorCode(ReadOnlySpan<byte> value, out int errorCode)
     {
+        // TURN challenges are read strictly: the reserved bits must be zero.
         errorCode = 0;
-        if (value.Length < 4 ||
-            value[0] != 0 ||
-            value[1] != 0 ||
-            value[2] is < 3 or > 6 ||
-            value[3] > 99)
-        {
-            return false;
-        }
-
-        errorCode = value[2] * 100 + value[3];
-        return true;
+        return value.Length >= 4 &&
+            value[0] == 0 &&
+            value[1] == 0 &&
+            (value[2] & 0xF8) == 0 &&
+            StunMessage.TryReadErrorCode(value, out errorCode, out _);
     }
 
     private static bool TryWriteMessageIntegrityAttribute(
@@ -3369,28 +2914,13 @@ public static class TurnAllocationMessage
         ref int offset,
         ReadOnlySpan<byte> longTermCredentialKey)
     {
-        if (destination.Length < offset + 4 + MessageIntegrityValueLength)
+        var writer = new StunMessageWriter(destination, offset);
+        if (!writer.TryWriteMessageIntegrity(longTermCredentialKey))
         {
             return false;
         }
 
-        // RFC 5389 section 15.4: the header length already counts MESSAGE-INTEGRITY, but the HMAC
-        // covers only the bytes before it.
-        int integrityOffset = offset;
-        Span<byte> attribute = destination.Slice(offset, 4 + MessageIntegrityValueLength);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute, MessageIntegrity);
-        BinaryPrimitives.WriteUInt16BigEndian(attribute[2..], MessageIntegrityValueLength);
-        offset += 4 + MessageIntegrityValueLength;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(offset - StunBindingMessage.HeaderLength));
-
-        Span<byte> hash = stackalloc byte[MessageIntegrityValueLength];
-        if (!HMACSHA1.TryHashData(longTermCredentialKey, destination[..integrityOffset], hash, out int bytesWritten) ||
-            bytesWritten != MessageIntegrityValueLength)
-        {
-            return false;
-        }
-
-        hash.CopyTo(attribute[4..]);
+        offset = writer.Length;
         return true;
     }
 
@@ -3400,53 +2930,15 @@ public static class TurnAllocationMessage
         out IPEndPoint endPoint)
     {
         endPoint = new IPEndPoint(IPAddress.None, 0);
-        if (value.Length < 4 || value[0] != 0)
+        if (value.Length < 4 ||
+            value[0] != 0 ||
+            !StunMessage.TryReadAddress(value, transactionId, xor: true, out IPEndPoint? parsed))
         {
             return false;
         }
 
-        int port = BinaryPrimitives.ReadUInt16BigEndian(value[2..]) ^ (int)(MagicCookie >> 16);
-        if (port is < IPEndPoint.MinPort or > IPEndPoint.MaxPort)
-        {
-            return false;
-        }
-
-        if (value[1] == 0x01)
-        {
-            if (value.Length != 8)
-            {
-                return false;
-            }
-
-            uint address = BinaryPrimitives.ReadUInt32BigEndian(value[4..]) ^ MagicCookie;
-            Span<byte> bytes = stackalloc byte[4];
-            BinaryPrimitives.WriteUInt32BigEndian(bytes, address);
-            endPoint = new IPEndPoint(new IPAddress(bytes), port);
-            return true;
-        }
-
-        if (value[1] == 0x02)
-        {
-            if (value.Length != 20 || transactionId.Length < StunBindingMessage.TransactionIdLength)
-            {
-                return false;
-            }
-
-            Span<byte> bytes = stackalloc byte[16];
-            value.Slice(4, 16).CopyTo(bytes);
-            Span<byte> mask = stackalloc byte[16];
-            BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-            transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(mask[4..]);
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                bytes[i] ^= mask[i];
-            }
-
-            endPoint = new IPEndPoint(new IPAddress(bytes), port);
-            return true;
-        }
-
-        return false;
+        endPoint = parsed;
+        return true;
     }
 
     private static void WriteXorAddress(
@@ -3454,26 +2946,7 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> transactionId,
         IPEndPoint endPoint)
     {
-        destination.Clear();
-        destination[1] = endPoint.AddressFamily == AddressFamily.InterNetwork ? (byte)0x01 : (byte)0x02;
-        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(endPoint.Port ^ (int)(MagicCookie >> 16)));
-
-        Span<byte> addressBytes = stackalloc byte[16];
-        _ = endPoint.Address.TryWriteBytes(addressBytes, out int bytesWritten);
-        if (bytesWritten == 4)
-        {
-            uint address = BinaryPrimitives.ReadUInt32BigEndian(addressBytes) ^ MagicCookie;
-            BinaryPrimitives.WriteUInt32BigEndian(destination[4..], address);
-            return;
-        }
-
-        Span<byte> mask = stackalloc byte[16];
-        BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(mask[4..]);
-        for (int i = 0; i < 16; i++)
-        {
-            destination[4 + i] = (byte)(addressBytes[i] ^ mask[i]);
-        }
+        _ = StunMessage.TryWriteAddress(destination, transactionId, endPoint, xor: true, out _);
     }
 
     private static TurnAllocationStatus TryWriteEmptySuccessResponse(
@@ -3483,12 +2956,12 @@ public static class TurnAllocationMessage
         out int bytesWritten)
     {
         bytesWritten = 0;
-        if (transactionId.Length < StunBindingMessage.TransactionIdLength)
+        if (transactionId.Length < StunMessage.TransactionIdLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
-        if (destination.Length < StunBindingMessage.HeaderLength)
+        if (destination.Length < StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.DestinationTooSmall;
         }
@@ -3496,8 +2969,8 @@ public static class TurnAllocationMessage
         BinaryPrimitives.WriteUInt16BigEndian(destination, messageType);
         BinaryPrimitives.WriteUInt16BigEndian(destination[2..], 0);
         BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-        transactionId[..StunBindingMessage.TransactionIdLength].CopyTo(destination[8..]);
-        bytesWritten = StunBindingMessage.HeaderLength;
+        transactionId[..StunMessage.TransactionIdLength].CopyTo(destination[8..]);
+        bytesWritten = StunMessage.HeaderLength;
         return TurnAllocationStatus.Success;
     }
 
@@ -3511,22 +2984,22 @@ public static class TurnAllocationMessage
         ReadOnlySpan<byte> transactionId,
         ushort messageType)
     {
-        if (packet.Length < StunBindingMessage.HeaderLength ||
-            transactionId.Length < StunBindingMessage.TransactionIdLength ||
+        if (packet.Length < StunMessage.HeaderLength ||
+            transactionId.Length < StunMessage.TransactionIdLength ||
             BinaryPrimitives.ReadUInt16BigEndian(packet) != messageType ||
             BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie ||
-            !packet.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId[..StunBindingMessage.TransactionIdLength]))
+            !packet.Slice(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId[..StunMessage.TransactionIdLength]))
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
         int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunBindingMessage.HeaderLength)
+        if ((messageLength & 3) != 0 || messageLength != packet.Length - StunMessage.HeaderLength)
         {
             return TurnAllocationStatus.InvalidPacket;
         }
 
-        ReadOnlySpan<byte> attributes = packet[StunBindingMessage.HeaderLength..];
+        ReadOnlySpan<byte> attributes = packet[StunMessage.HeaderLength..];
         while (attributes.Length > 0)
         {
             if (!TryReadAttribute(ref attributes, out _, out _))
@@ -3714,13 +3187,13 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         Socket? owned = ownsSocket ? socket : null;
         try
         {
-            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
             byte[] request = new byte[576];
             byte[] response = new byte[576];
             string? realm = server.Realm;
             string? nonce = server.Nonce;
             byte[]? key = !string.IsNullOrEmpty(realm) && !string.IsNullOrEmpty(nonce)
-                ? TurnAllocationMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential)
+                ? StunMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential)
                 : null;
 
             StunBindingMessage.CreateTransactionId(transactionId);
@@ -3777,7 +3250,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 
                 realm = challenge.Realm;
                 nonce = challenge.Nonce;
-                key = TurnAllocationMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential);
+                key = StunMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential);
                 StunBindingMessage.CreateTransactionId(transactionId);
                 writeStatus = TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
                     request,
@@ -4173,7 +3646,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         await controlGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
             byte[] request = new byte[576];
             byte[] response = new byte[576];
 
@@ -4227,7 +3700,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                     if (!string.Equals(realm, challenge.Realm, StringComparison.Ordinal))
                     {
                         realm = challenge.Realm;
-                        longTermCredentialKey = TurnAllocationMessage.CreateLongTermCredentialKey(username, realm, password);
+                        longTermCredentialKey = StunMessage.CreateLongTermCredentialKey(username, realm, password);
                     }
 
                     nonce = challenge.Nonce;
@@ -4371,9 +3844,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 
         public bool TryComplete(ReadOnlySpan<byte> datagram)
         {
-            if (datagram.Length < StunBindingMessage.HeaderLength ||
+            if (datagram.Length < StunMessage.HeaderLength ||
                 datagram.Length > response.Length ||
-                !datagram.Slice(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId) ||
+                !datagram.Slice(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId) ||
                 Completion.Task.IsCompleted)
             {
                 return false;
@@ -4399,7 +3872,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 
         // On a shared ICE socket other datagrams can arrive first, such as a late answer to a STUN
         // Binding request from server-reflexive gathering; only the answer to this request counts.
-        ReadOnlyMemory<byte> transactionId = request.Slice(8, StunBindingMessage.TransactionIdLength);
+        ReadOnlyMemory<byte> transactionId = request.Slice(8, StunMessage.TransactionIdLength);
         EndPoint remote = new IPEndPoint(
             serverEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
             0);
@@ -4423,8 +3896,8 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             if (result.RemoteEndPoint is IPEndPoint responseEndPoint &&
                 responseEndPoint.Address.Equals(serverEndPoint.Address) &&
                 responseEndPoint.Port == serverEndPoint.Port &&
-                result.ReceivedBytes >= StunBindingMessage.HeaderLength &&
-                response.AsSpan(8, StunBindingMessage.TransactionIdLength).SequenceEqual(transactionId.Span))
+                result.ReceivedBytes >= StunMessage.HeaderLength &&
+                response.AsSpan(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId.Span))
             {
                 return result.ReceivedBytes;
             }
@@ -5651,9 +5124,9 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 continue;
             }
 
-            byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
             StunBindingMessage.CreateTransactionId(transactionId);
-            byte[] request = new byte[StunBindingMessage.HeaderLength];
+            byte[] request = new byte[StunMessage.HeaderLength];
             _ = StunBindingMessage.TryWriteBindingRequest(request, transactionId, out _);
             pending.Add(new StunBindingTransaction(new IPEndPoint(address, serverPort), transactionId, request, i));
         }

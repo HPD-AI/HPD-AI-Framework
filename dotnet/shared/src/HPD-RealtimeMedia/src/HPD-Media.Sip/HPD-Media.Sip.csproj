@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Sip</RootNamespace>
+    <AssemblyName>HPD.Media.Sip</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.Sip</PackageId>
+    <Description>SIP signaling core (RFC 3261 and extensions) for HPD realtime media: messages, UDP/TCP/TLS transports, DNS (RFC 3263), transactions, dialogs, INVITE sessions with offer/answer over opaque bodies, digest authentication, registration, and OPTIONS.</Description>
+    <PackageTags>hpd;media;sip;voip;telephony;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Buffers\HPD-Buffers.csproj" />
+    <ProjectReference Include="..\HPD-Media.Diagnostics\HPD-Media.Diagnostics.csproj" />
+    <ProjectReference Include="..\HPD-Media.Stun\HPD-Media.Stun.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.Sip.Tests" />
+  </ItemGroup>
+
+</Project>

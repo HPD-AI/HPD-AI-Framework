@@ -1,0 +1,24 @@
+; Zone of the HPD interop tests. The A records are the address the host reaches the published ports on.
+$ORIGIN hpd.test.
+$TTL 30
+@                       IN SOA   ns.hpd.test. hostmaster.hpd.test. 2026112901 3600 600 86400 10
+@                       IN NS    ns.hpd.test.
+ns                      IN A     127.0.0.1
+
+; RFC 3263 section 4.1: NAPTR selects the transport (UDP preferred, then TCP), SRV the servers.
+pbx                     IN NAPTR 10 50 "s" "SIP+D2U" "" _sip._udp.pbx.hpd.test.
+pbx                     IN NAPTR 20 50 "s" "SIP+D2T" "" _sip._tcp.pbx.hpd.test.
+
+; RFC 2782: Asterisk first (priority 10), FreeSWITCH when Asterisk fails (priority 20).
+_sip._udp.pbx           IN SRV   10 10 5060 asterisk.pbx.hpd.test.
+_sip._udp.pbx           IN SRV   20 10 5080 freeswitch.pbx.hpd.test.
+_sip._tcp.pbx           IN SRV   10 10 5060 asterisk.pbx.hpd.test.
+_sip._tcp.pbx           IN SRV   20 10 5080 freeswitch.pbx.hpd.test.
+
+; SRV only (no NAPTR): RFC 3263 section 4.1 falls back to SRV per transport.
+_sip._udp.srv           IN SRV   10 10 5060 asterisk.pbx.hpd.test.
+_sip._udp.srv           IN SRV   20 10 5080 freeswitch.pbx.hpd.test.
+
+asterisk.pbx            IN A     127.0.0.1
+freeswitch.pbx          IN A     127.0.0.1
+kamailio                IN A     127.0.0.1

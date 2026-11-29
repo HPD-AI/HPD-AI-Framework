@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC;
@@ -108,8 +109,8 @@ internal static class IceStunResponder
     {
         responseLength = 0;
         var ignored = new IceInboundRequest { Outcome = IceInboundRequestOutcome.Ignored };
-        if (message.Class != IceStunMessageClass.Request ||
-            message.Method != IceStunMessage.BindingMethod ||
+        if (message.Class != StunMessageClass.Request ||
+            message.Method != StunMessage.BindingMethod ||
             !message.HasFingerprint ||
             !string.Equals(message.Username, state.InboundUsername, StringComparison.Ordinal) ||
             !IceStunMessage.VerifyIntegrity(packet, message, state.LocalKey))
@@ -751,9 +752,9 @@ internal sealed class IceConnectivityAgent
             {
                 bool handled = message.Class switch
                 {
-                    IceStunMessageClass.Request =>
+                    StunMessageClass.Request =>
                         await HandleRequestAsync(datagram, message, peer, relayed, response, cancellationToken).ConfigureAwait(false),
-                    IceStunMessageClass.SuccessResponse or IceStunMessageClass.ErrorResponse =>
+                    StunMessageClass.SuccessResponse or StunMessageClass.ErrorResponse =>
                         HandleResponse(datagram.Span, message, peer, relayed),
                     _ => false
                 };
@@ -893,7 +894,7 @@ internal sealed class IceConnectivityAgent
             return true;
         }
 
-        CheckOutcome outcome = message.Class == IceStunMessageClass.SuccessResponse
+        CheckOutcome outcome = message.Class == StunMessageClass.SuccessResponse
             ? CheckOutcome.Succeeded
             : message.ErrorCode == IceStunMessage.RoleConflictErrorCode
                 ? CheckOutcome.RoleConflict
@@ -1186,7 +1187,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                 continue;
             }
 
-            if (message.Class == IceStunMessageClass.Request)
+            if (message.Class == StunMessageClass.Request)
             {
                 IceInboundRequest request = IceStunResponder.Handle(
                     state,
@@ -1206,7 +1207,7 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
                     RefreshConsent();
                 }
             }
-            else if (message.Class == IceStunMessageClass.SuccessResponse &&
+            else if (message.Class == StunMessageClass.SuccessResponse &&
                 IsOutstandingConsentCheck(message.TransactionId) &&
                 message.HasFingerprint &&
                 IceStunMessage.VerifyIntegrity(packet.Span, message, state.RemoteKey))

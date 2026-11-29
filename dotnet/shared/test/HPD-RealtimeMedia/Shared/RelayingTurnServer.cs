@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using HPD.Media.Stun;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.Tests.Shared;
@@ -22,7 +23,7 @@ internal sealed class RelayingTurnServer : IAsyncDisposable
     private const string Nonce = "relay-nonce";
 
     private readonly Socket socket;
-    private readonly byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(Username, Realm, Password);
+    private readonly byte[] key = StunMessage.CreateLongTermCredentialKey(Username, Realm, Password);
     private readonly ConcurrentDictionary<IPEndPoint, Allocation> allocations = new();
     private readonly ConcurrentQueue<IPEndPoint> peerSources = new();
     private readonly ConcurrentQueue<IPEndPoint> relayedEver = new();

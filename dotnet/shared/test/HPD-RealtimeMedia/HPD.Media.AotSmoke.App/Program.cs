@@ -26,6 +26,7 @@ using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdes;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
@@ -78,6 +79,7 @@ SmokeJitterBufferAndPacingRtpAudioSessions();
 SmokeSdesRtpAudioSessions();
 SmokeLatchingRtpAudioSession();
 SmokeSipOfferAnswerAndHold();
+SipSignalingSmoke.Run();
 SmokeDtmfTones();
 SmokeComfortNoise();
 SmokeResampler();
@@ -317,16 +319,16 @@ static void SmokeIceStunAndConnectivityAgent()
 
 static void SmokeStunBinding()
 {
-    Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+    Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
     for (int i = 0; i < transactionId.Length; i++)
     {
         transactionId[i] = (byte)(i + 1);
     }
 
-    Span<byte> request = stackalloc byte[StunBindingMessage.HeaderLength];
+    Span<byte> request = stackalloc byte[StunMessage.HeaderLength];
     Require(
         StunBindingMessage.TryWriteBindingRequest(request, transactionId, out int requestBytes) &&
-        requestBytes == StunBindingMessage.HeaderLength,
+        requestBytes == StunMessage.HeaderLength,
         "STUN binding request write failed.");
 
     Span<byte> response = stackalloc byte[64];
@@ -357,16 +359,16 @@ static void SmokeTurnChannelData()
 
 static void SmokeTurnAllocationControl()
 {
-    Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+    Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
     for (int i = 0; i < transactionId.Length; i++)
     {
         transactionId[i] = (byte)(0x30 + i);
     }
 
-    byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
+    byte[] key = StunMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
     Span<byte> request = stackalloc byte[256];
     Span<byte> response = stackalloc byte[128];
-    Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+    Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
     var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.80"), 61237);
     var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.80"), 51347);
 

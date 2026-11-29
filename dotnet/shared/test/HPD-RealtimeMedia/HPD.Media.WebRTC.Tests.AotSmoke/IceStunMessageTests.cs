@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Net;
+using HPD.Media.Stun;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
 
@@ -44,8 +45,8 @@ public sealed class IceStunMessageTests
     {
         Assert.True(IceStunMessage.TryParse(Rfc5769Request, out IceStunMessageView message));
 
-        Assert.Equal(IceStunMessageClass.Request, message.Class);
-        Assert.Equal(IceStunMessage.BindingMethod, message.Method);
+        Assert.Equal(StunMessageClass.Request, message.Class);
+        Assert.Equal(StunMessage.BindingMethod, message.Method);
         Assert.Equal("evtj:h6vY", message.Username);
         Assert.Equal(0x6e0001ffu, message.Priority);
         Assert.Equal(0x932ff9b151263b36UL, message.IceControlled);
@@ -61,7 +62,7 @@ public sealed class IceStunMessageTests
     {
         Assert.True(IceStunMessage.TryParse(Rfc5769Ipv4Response, out IceStunMessageView message));
 
-        Assert.Equal(IceStunMessageClass.SuccessResponse, message.Class);
+        Assert.Equal(StunMessageClass.SuccessResponse, message.Class);
         Assert.Equal(new IPEndPoint(IPAddress.Parse("192.0.2.1"), 32853), message.MappedEndPoint);
         Assert.True(message.HasFingerprint);
         Assert.True(IceStunMessage.VerifyIntegrity(Rfc5769Ipv4Response, message, IceStunMessage.CreateShortTermKey(Rfc5769Password)));
@@ -124,7 +125,7 @@ public sealed class IceStunMessageTests
             out int length));
 
         Assert.True(IceStunMessage.TryParse(buffer.AsSpan(0, length), out IceStunMessageView message));
-        Assert.Equal(IceStunMessageClass.Request, message.Class);
+        Assert.Equal(StunMessageClass.Request, message.Class);
         Assert.Equal(transactionId, message.TransactionId);
         Assert.Equal("remote:local", message.Username);
         Assert.Equal(1_862_270_975u, message.Priority);
@@ -148,7 +149,7 @@ public sealed class IceStunMessageTests
         Assert.True(IceStunMessage.TryWriteBindingSuccessResponse(buffer, transactionId, mapped, key, out int length));
 
         Assert.True(IceStunMessage.TryParse(buffer.AsSpan(0, length), out IceStunMessageView message));
-        Assert.Equal(IceStunMessageClass.SuccessResponse, message.Class);
+        Assert.Equal(StunMessageClass.SuccessResponse, message.Class);
         Assert.Equal(transactionId, message.TransactionId);
         Assert.Equal(mapped, message.MappedEndPoint);
         Assert.True(IceStunMessage.VerifyIntegrity(buffer.AsSpan(0, length), message, key));
@@ -170,7 +171,7 @@ public sealed class IceStunMessageTests
             out int length));
 
         Assert.True(IceStunMessage.TryParse(buffer.AsSpan(0, length), out IceStunMessageView message));
-        Assert.Equal(IceStunMessageClass.ErrorResponse, message.Class);
+        Assert.Equal(StunMessageClass.ErrorResponse, message.Class);
         Assert.Equal(487, message.ErrorCode);
         Assert.True(IceStunMessage.VerifyIntegrity(buffer.AsSpan(0, length), message, key));
     }

@@ -1,0 +1,7 @@
+# Authoritative DNS for the interop zone hpd.test (RFC 3263 tests): NAPTR and SRV records for pbx.hpd.test point at
+# Asterisk (preferred) and FreeSWITCH on their published ports. Published on 127.0.0.1:15353 (UDP and TCP).
+hpd.test:53 {
+    file /etc/coredns/hpd.test.db
+    log
+    errors
+}

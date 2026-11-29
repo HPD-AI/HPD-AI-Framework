@@ -21,7 +21,9 @@ HPD.Media.Rtcp.Tests.Vectors
 HPD.Media.Rtcp.Feedback.Tests.Vectors
 HPD.Media.Rtcp.Twcc.Tests.Vectors
 HPD.Media.Sdp.Tests.Vectors
+HPD.Media.Sip.Tests                   the SIP signaling core (HPD.Media.Sip)
 HPD.Media.Srtp.Tests.Vectors
+HPD.Media.Stun.Tests.Vectors          the STUN codec against RFC 5769
 HPD.Media.Transport.Tests.Datagrams
 HPD.Media.WebRTC.Tests.AotSmoke
 HPD.Media.AotSmoke.App
@@ -29,6 +31,11 @@ HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mapping (POST, PATCH, DELETE) and
 HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance (19 fixtures)
 HPD.Media.WebRTC.BrowserHarness       manual interop with a real browser
 ```
+
+`Shared/` holds sources compiled into several test projects as links: `RelayingTurnServer.cs` (a
+relaying TURN server), `ManualTimeProvider.cs` (a clock whose timers fire only when advanced), and
+`Sip/` (`ScriptedSipPeer` and `SipWireMessage`, the independent SIP oracle, which never references
+`HPD.Media.Sip`).
 
 The committed signaling contract is `dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json`
 (version 2.2.0: `SendOffer`, `SendCandidates`, and `HangUp` on one path). The conformance

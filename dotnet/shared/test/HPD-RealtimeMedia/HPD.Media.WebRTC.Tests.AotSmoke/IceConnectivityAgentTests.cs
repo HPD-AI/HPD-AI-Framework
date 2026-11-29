@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
@@ -204,7 +205,7 @@ public sealed class IceConnectivityAgentTests
         await factory.SetRemoteCredentialsAsync(remote);
         Task<IDatagramPath> connect = factory.ConnectAsync().AsTask();
 
-        byte[] plain = new byte[StunBindingMessage.HeaderLength];
+        byte[] plain = new byte[StunMessage.HeaderLength];
         Assert.True(StunBindingMessage.TryWriteBindingRequest(plain, new byte[12], out int plainLength));
         _ = await attacker.SendToAsync(plain.AsMemory(0, plainLength), SocketFlags.None, local.EndPoint!);
         byte[] wrongUsername = RawIcePeer.WriteNomination(
@@ -262,7 +263,7 @@ public sealed class IceConnectivityAgentTests
 
         byte[] media = new byte[1500];
         ValueTask<DatagramReceiveResult> pendingMedia = path.ReceiveAsync(media);
-        byte[] plain = new byte[StunBindingMessage.HeaderLength];
+        byte[] plain = new byte[StunMessage.HeaderLength];
         Assert.True(StunBindingMessage.TryWriteBindingRequest(plain, new byte[12], out int plainLength));
         _ = await peerSocket.SendToAsync(plain.AsMemory(0, plainLength), SocketFlags.None, local.EndPoint!);
         byte[] check = RawIcePeer.WriteNomination(
@@ -278,7 +279,7 @@ public sealed class IceConnectivityAgentTests
             new IPEndPoint(IPAddress.Any, 0),
             timeout.Token);
         Assert.True(IceStunMessage.TryParse(responseBuffer.AsSpan(0, response.ReceivedBytes), out IceStunMessageView answer));
-        Assert.Equal(IceStunMessageClass.SuccessResponse, answer.Class);
+        Assert.Equal(StunMessageClass.SuccessResponse, answer.Class);
         Assert.Equal(peerSocket.LocalEndPoint, answer.MappedEndPoint);
         Assert.True(IceStunMessage.VerifyIntegrity(
             responseBuffer.AsSpan(0, response.ReceivedBytes),
@@ -736,7 +737,7 @@ public sealed class IceConnectivityAgentTests
 
                         if (Answering &&
                             IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message) &&
-                            message.Class == IceStunMessageClass.Request &&
+                            message.Class == StunMessageClass.Request &&
                             message.Username == inboundUsername &&
                             IceStunMessage.VerifyIntegrity(datagram.Span, message, localKey) &&
                             IceStunMessage.TryWriteBindingSuccessResponse(

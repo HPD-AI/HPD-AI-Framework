@@ -1,13 +1,24 @@
-# Local PBXs for the HPD.Audio.Sip interop tests (see ../README.md).
+# Local PBXs, proxy, and DNS for the HPD.Audio.Sip interop tests (see ../README.md).
 #
-#   docker compose up -d            # both PBXs
-#   docker compose up -d asterisk   # one of them
+#   ./make-certs.sh                 # once: TLS material into ./certs (git-ignored)
+#   docker compose up -d            # everything
+#   docker compose up -d asterisk   # one service
 #
-# Both PBXs accept unauthenticated calls, so every port is published on HPD_PBX_BIND (default 127.0.0.1) only.
+# Some endpoints accept unauthenticated calls, so every port is published on HPD_PBX_BIND (default 127.0.0.1) only.
+# The services share a fixed network (172.29.250.0/24) because Asterisk and Kamailio trust each other by address.
 # Images are pinned to exact tags:
-#   andrius/asterisk:22.11.0_debian-trixie   Asterisk 22.11.0 LTS (pjsip, res_srtp with libsrtp2), amd64 + arm64
-#   safarov/freeswitch:1.11.3                FreeSWITCH 1.11.3 (mod_sofia, SDES-SRTP), amd64 only (emulated on Apple silicon)
+#   andrius/asterisk:22.11.0_debian-trixie     Asterisk 22.11.0 LTS (pjsip, res_srtp with libsrtp2), amd64 + arm64
+#   safarov/freeswitch:1.11.3                  FreeSWITCH 1.11.3 (mod_sofia, SDES-SRTP), amd64 only (emulated on Apple silicon)
+#   ghcr.io/kamailio/kamailio-ci:6.1.6-alpine  Kamailio 6.1.6, amd64 + arm64 (the Docker Hub kamailio/kamailio-ci tags
+#                                              stop at 5.5 and are amd64 only; the project publishes on ghcr.io)
+#   coredns/coredns:1.12.2                     CoreDNS 1.12.2, amd64 + arm64
 name: hpd-sip-interop
+
+networks:
+  hpd:
+    ipam:
+      config:
+        - subnet: 172.29.250.0/24
 
 services:
   asterisk:
@@ -15,17 +26,23 @@ services:
     container_name: hpd-interop-asterisk
     environment:
       # The address the host reaches the published ports on; Asterisk advertises it in SDP and Contact for the
-      # default transport (5060). The latching transport (5062) advertises the container's own address.
+      # host-facing transports. The latching transport (5062) advertises the container's own address.
       HPD_PBX_EXTERNAL_IP: ${HPD_PBX_EXTERNAL_IP:-127.0.0.1}
       ASTERISK_TERMINAL_OPTS: "-n"
     volumes:
       - ./asterisk:/etc/hpd-asterisk:ro
+      - ./certs:/etc/hpd-certs:ro
     entrypoint: ["/bin/bash", "/etc/hpd-asterisk/start.sh"]
+    networks:
+      hpd:
+        ipv4_address: 172.29.250.10
     ports:
       - "${HPD_PBX_BIND:-127.0.0.1}:5060:5060/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5060:5060/tcp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5061:5061/tcp"
       - "${HPD_PBX_BIND:-127.0.0.1}:5062:5062/udp"
       - "${HPD_PBX_BIND:-127.0.0.1}:5038:5038/tcp"
-      - "${HPD_PBX_BIND:-127.0.0.1}:10000-10019:10000-10019/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:10000-10039:10000-10039/udp"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -39,10 +56,77 @@ services:
     volumes:
       # A complete minimal configuration: the image's entrypoint uses it because freeswitch.xml exists.
       - ./freeswitch:/etc/freeswitch:ro
+      - ./certs:/etc/hpd-certs:ro
+    networks:
+      hpd:
+        ipv4_address: 172.29.250.11
     ports:
       - "${HPD_PBX_BIND:-127.0.0.1}:5080:5080/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5080:5080/tcp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5081:5081/tcp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5090:5090/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5090:5090/tcp"
       - "${HPD_PBX_BIND:-127.0.0.1}:8022:8021/tcp"   # macOS launchd holds host port 8021
-      - "${HPD_PBX_BIND:-127.0.0.1}:10100-10119:10100-10119/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:10100-10139:10100-10139/udp"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  kamailio:
+    image: ghcr.io/kamailio/kamailio-ci:6.1.6-alpine
+    container_name: hpd-interop-kamailio
+    environment:
+      HPD_PBX_EXTERNAL_IP: ${HPD_PBX_EXTERNAL_IP:-127.0.0.1}
+      KAM_IP: 172.29.250.12
+      KAM_PORT: "5066"
+      KAM_ALGORITHM: MD5
+    volumes:
+      - ./kamailio:/etc/hpd-kamailio:ro
+      - ./kamailio/db:/etc/kamailio/db:ro
+      - ./certs:/etc/hpd-certs:ro
+    entrypoint: ["/bin/sh", "/etc/hpd-kamailio/start.sh"]
+    networks:
+      hpd:
+        ipv4_address: 172.29.250.12
+    ports:
+      - "${HPD_PBX_BIND:-127.0.0.1}:5066:5066/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5066:5066/tcp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5069:5069/tcp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:8090:8090/tcp"
+    restart: unless-stopped
+
+  # The same Kamailio challenging with SHA-512-256 (RFC 8760): registration only.
+  kamailio-sha512:
+    image: ghcr.io/kamailio/kamailio-ci:6.1.6-alpine
+    container_name: hpd-interop-kamailio-sha512
+    environment:
+      HPD_PBX_EXTERNAL_IP: ${HPD_PBX_EXTERNAL_IP:-127.0.0.1}
+      KAM_IP: 172.29.250.14
+      KAM_PORT: "5067"
+      KAM_ALGORITHM: SHA-512-256
+    volumes:
+      - ./kamailio:/etc/hpd-kamailio:ro
+      - ./kamailio/db:/etc/kamailio/db:ro
+      - ./certs:/etc/hpd-certs:ro
+    entrypoint: ["/bin/sh", "/etc/hpd-kamailio/start.sh"]
+    networks:
+      hpd:
+        ipv4_address: 172.29.250.14
+    ports:
+      - "${HPD_PBX_BIND:-127.0.0.1}:5067:5067/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:5067:5067/tcp"
+    restart: unless-stopped
+
+  coredns:
+    image: coredns/coredns:1.12.2
+    container_name: hpd-interop-coredns
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./coredns:/etc/coredns:ro
+    networks:
+      hpd:
+        ipv4_address: 172.29.250.13
+    ports:
+      - "${HPD_PBX_BIND:-127.0.0.1}:15353:53/udp"
+      - "${HPD_PBX_BIND:-127.0.0.1}:15353:53/tcp"
     restart: unless-stopped

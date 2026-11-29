@@ -16,6 +16,7 @@
     <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Stun\HPD-Media.Stun.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
   </ItemGroup>
 

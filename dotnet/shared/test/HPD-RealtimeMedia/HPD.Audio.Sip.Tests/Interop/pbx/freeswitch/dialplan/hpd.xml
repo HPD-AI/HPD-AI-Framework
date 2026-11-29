@@ -42,5 +42,40 @@
         <action application="echo"/>
       </condition>
     </extension>
+
+    <!-- Rings without answering (180, then nothing): the CANCEL tests cancel it. -->
+    <extension name="ring">
+      <condition field="destination_number" expression="^ring$">
+        <action application="ring_ready"/>
+        <action application="sleep" data="60000"/>
+        <action application="hangup"/>
+      </condition>
+    </extension>
+
+    <!-- Answers and echoes for 6 s, then hangs up: the PBX sends BYE. -->
+    <extension name="hangup">
+      <condition field="destination_number" expression="^hangup$">
+        <action application="answer"/>
+        <action application="sched_hangup" data="+6"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
+
+    <!-- Bridges the caller to a loopback echo, so a REFER from the caller blind-transfers the other side of the bridge. -->
+    <extension name="bridge">
+      <condition field="destination_number" expression="^bridge$">
+        <action application="answer"/>
+        <action application="bridge" data="loopback/echo/hpd"/>
+      </condition>
+    </extension>
+    <!-- Rings for 200 ms, then answers and echoes: the CANCEL race sends its CANCEL around the moment of the answer. -->
+    <extension name="race">
+      <condition field="destination_number" expression="^race$">
+        <action application="ring_ready"/>
+        <action application="sleep" data="200"/>
+        <action application="answer"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
   </context>
 </include>

@@ -8,6 +8,7 @@
     <load module="mod_dialplan_xml"/>
     <load module="mod_tone_stream"/>
     <load module="mod_sndfile"/>
+    <load module="mod_loopback"/>
     <!-- PCMU and PCMA are built into the core. -->
   </modules>
 </configuration>

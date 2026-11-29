@@ -2,6 +2,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using HPD.Media.Stun;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 
@@ -177,21 +178,21 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void AllocationRequest_RoundTripsUdpRequestedTransport()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x42);
-        Span<byte> request = stackalloc byte[StunBindingMessage.HeaderLength + 8];
+        Span<byte> request = stackalloc byte[StunMessage.HeaderLength + 8];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteUdpAllocateRequest(
             request,
             transactionId,
             out int bytesWritten);
-        Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
         TurnAllocationStatus parseStatus = TurnAllocationMessage.TryParseUdpAllocateRequest(
             request[..bytesWritten],
             parsedTransactionId);
 
         Assert.Equal(TurnAllocationStatus.Success, writeStatus);
-        Assert.Equal(StunBindingMessage.HeaderLength + 8, bytesWritten);
+        Assert.Equal(StunMessage.HeaderLength + 8, bytesWritten);
         Assert.Equal(TurnAllocationStatus.Success, parseStatus);
         Assert.True(parsedTransactionId.SequenceEqual(transactionId));
     }
@@ -199,7 +200,7 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void LongTermCredentialKey_MatchesRfc5389Example()
     {
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "realm", "pass");
 
         Assert.Equal(Convert.FromHexString("8493FBC53BA582FB4C044C456BDC40EB"), key);
     }
@@ -207,9 +208,9 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void AuthenticatedAllocationRequest_WritesAndVerifiesMessageIntegrity()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x24);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "realm", "pass");
         Span<byte> request = stackalloc byte[256];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
@@ -220,7 +221,7 @@ public sealed class TurnChannelDataTests
             "nonce-value",
             key,
             out int bytesWritten);
-        Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
         TurnAllocationStatus parseStatus = TurnAllocationMessage.TryParseUdpAllocateRequest(
             request[..bytesWritten],
             parsedTransactionId);
@@ -238,7 +239,7 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void AllocationChallengeResponse_RoundTripsRealmNonceAndErrorCode()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x32);
         Span<byte> unauthorized = stackalloc byte[128];
         Span<byte> staleNonce = stackalloc byte[128];
@@ -283,7 +284,7 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void AllocationSuccessResponse_RoundTripsRelayedAddressAndLifetime()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x33);
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.44"), 62000);
         Span<byte> response = stackalloc byte[64];
@@ -309,13 +310,13 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void CreatePermissionRequest_RoundTripsPeerAddressAndSuccessResponse()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x44);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.10"), 51345);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "realm", "pass");
         Span<byte> request = stackalloc byte[256];
-        Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
-        Span<byte> response = stackalloc byte[StunBindingMessage.HeaderLength];
+        Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
+        Span<byte> response = stackalloc byte[StunMessage.HeaderLength];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteAuthenticatedCreatePermissionRequest(
             request,
@@ -350,12 +351,12 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void RefreshRequest_RoundTripsLifetimeAndSuccessResponse()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x45);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "realm", "pass");
         Span<byte> request = stackalloc byte[256];
-        Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
-        Span<byte> response = stackalloc byte[StunBindingMessage.HeaderLength + 8];
+        Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
+        Span<byte> response = stackalloc byte[StunMessage.HeaderLength + 8];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteAuthenticatedRefreshRequest(
             request,
@@ -393,13 +394,13 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void ChannelBindRequest_RoundTripsChannelPeerAndSuccessResponse()
     {
-        Span<byte> transactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
+        Span<byte> transactionId = stackalloc byte[StunMessage.TransactionIdLength];
         transactionId.Fill(0x46);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.11"), 51346);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "realm", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "realm", "pass");
         Span<byte> request = stackalloc byte[256];
-        Span<byte> parsedTransactionId = stackalloc byte[StunBindingMessage.TransactionIdLength];
-        Span<byte> response = stackalloc byte[StunBindingMessage.HeaderLength];
+        Span<byte> parsedTransactionId = stackalloc byte[StunMessage.TransactionIdLength];
+        Span<byte> response = stackalloc byte[StunMessage.HeaderLength];
 
         TurnAllocationStatus writeStatus = TurnAllocationMessage.TryWriteAuthenticatedChannelBindRequest(
             request,
@@ -437,10 +438,10 @@ public sealed class TurnChannelDataTests
     [Fact]
     public void AllocationMessages_RequestParseAndWritesDoNotAllocate()
     {
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Array.Fill<byte>(transactionId, 0x55);
-        byte[] request = new byte[StunBindingMessage.HeaderLength + 8];
-        byte[] parsedTransactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] request = new byte[StunMessage.HeaderLength + 8];
+        byte[] parsedTransactionId = new byte[StunMessage.TransactionIdLength];
         byte[] response = new byte[64];
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.50"), 50123);
 
@@ -467,9 +468,9 @@ public sealed class TurnChannelDataTests
                 out _));
         }
 
-        byte[] requestDestination = new byte[StunBindingMessage.HeaderLength + 8];
+        byte[] requestDestination = new byte[StunMessage.HeaderLength + 8];
         byte[] responseDestination = new byte[64];
-        byte[] parsed = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] parsed = new byte[StunMessage.TransactionIdLength];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
@@ -493,7 +494,7 @@ public sealed class TurnChannelDataTests
         var serverEndPoint = (IPEndPoint)server.LocalEndPoint!;
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.80"), 61237);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.80"), 51347);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
         Task serverTask = RunTurnRelayAllocationLifecycleServerAsync(server, relayedEndPoint, peerEndPoint, key);
         var iceServer = new IceServerOptions
         {
@@ -527,7 +528,7 @@ public sealed class TurnChannelDataTests
         var serverEndPoint = (IPEndPoint)server.LocalEndPoint!;
         var relayedEndPoint = new IPEndPoint(IPAddress.Parse("203.0.113.81"), 61238);
         var peerEndPoint = new IPEndPoint(IPAddress.Parse("198.51.100.81"), 51348);
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
+        byte[] key = StunMessage.CreateLongTermCredentialKey("user", "example.org", "pass");
         Task serverTask = RunTurnRelayChannelDataPathServerAsync(server, relayedEndPoint, peerEndPoint, 0x400A, key);
         var iceServer = new IceServerOptions
         {
@@ -567,7 +568,7 @@ public sealed class TurnChannelDataTests
         EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
 
         SocketReceiveFromResult firstResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] firstTransactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] firstTransactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseUdpAllocateRequest(
             request.AsSpan(0, firstResult.ReceivedBytes),
             firstTransactionId));
@@ -584,7 +585,7 @@ public sealed class TurnChannelDataTests
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, firstResult.RemoteEndPoint);
 
         SocketReceiveFromResult allocateResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseUdpAllocateRequest(
             request.AsSpan(0, allocateResult.ReceivedBytes),
             transactionId));
@@ -718,7 +719,7 @@ public sealed class TurnChannelDataTests
     {
         SocketReceiveFromResult firstResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
         var clientEndPoint = (IPEndPoint)firstResult.RemoteEndPoint;
-        byte[] firstTransactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] firstTransactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseUdpAllocateRequest(
             request.AsSpan(0, firstResult.ReceivedBytes),
             firstTransactionId));
@@ -735,7 +736,7 @@ public sealed class TurnChannelDataTests
         _ = await server.SendToAsync(response.AsMemory(0, responseLength), SocketFlags.None, firstResult.RemoteEndPoint);
 
         SocketReceiveFromResult allocateResult = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseUdpAllocateRequest(
             request.AsSpan(0, allocateResult.ReceivedBytes),
             transactionId));
@@ -761,7 +762,7 @@ public sealed class TurnChannelDataTests
         byte[] longTermCredentialKey)
     {
         SocketReceiveFromResult result = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseCreatePermissionRequest(
             request.AsSpan(0, result.ReceivedBytes),
             transactionId,
@@ -789,7 +790,7 @@ public sealed class TurnChannelDataTests
         byte[] longTermCredentialKey)
     {
         SocketReceiveFromResult result = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseChannelBindRequest(
             request.AsSpan(0, result.ReceivedBytes),
             transactionId,
@@ -818,7 +819,7 @@ public sealed class TurnChannelDataTests
         byte[] longTermCredentialKey)
     {
         SocketReceiveFromResult result = await server.ReceiveFromAsync(request, SocketFlags.None, remote);
-        byte[] transactionId = new byte[StunBindingMessage.TransactionIdLength];
+        byte[] transactionId = new byte[StunMessage.TransactionIdLength];
         Assert.Equal(TurnAllocationStatus.Success, TurnAllocationMessage.TryParseRefreshRequest(
             request.AsSpan(0, result.ReceivedBytes),
             transactionId,

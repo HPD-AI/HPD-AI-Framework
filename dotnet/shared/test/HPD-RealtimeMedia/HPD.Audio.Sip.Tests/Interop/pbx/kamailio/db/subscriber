@@ -1,0 +1,3 @@
+id(int,auto) username(string) domain(string) password(string) ha1(string) ha1b(string)
+1:hpd-fork:hpd.test:hpd-fork-interop:unused:unused
+2:hpd-kam:hpd.test:hpd-kam-interop:unused:unused

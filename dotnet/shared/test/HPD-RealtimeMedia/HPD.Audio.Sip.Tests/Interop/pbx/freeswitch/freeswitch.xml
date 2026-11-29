@@ -1,12 +1,14 @@
 <?xml version="1.0"?>
 <!--
-  Minimal FreeSWITCH configuration for the HPD.Audio.Sip interop tests: mod_sofia with two unauthenticated profiles,
-  the XML dialplan, and the event socket the tests originate calls through.
+  Minimal FreeSWITCH configuration for the HPD.Audio.Sip interop tests: mod_sofia with the profiles of
+  autoload_configs/sofia.conf.xml, the XML dialplan, a directory with one user (1000, local test password), and the
+  event socket the tests control calls through.
 -->
 <document type="freeswitch/xml">
   <!-- The host-reachable address of the published ports; HPD_PBX_EXTERNAL_IP overrides the default. -->
   <X-PRE-PROCESS cmd="set" data="hpd_external_ip=127.0.0.1"/>
   <X-PRE-PROCESS cmd="env-set" data="hpd_external_ip=$HPD_PBX_EXTERNAL_IP"/>
+  <X-PRE-PROCESS cmd="set" data="domain=hpd.test"/>
 
   <section name="configuration" description="Various Configuration">
     <X-PRE-PROCESS cmd="include" data="autoload_configs/*.xml"/>
@@ -17,5 +19,21 @@
   </section>
 
   <section name="directory" description="User Directory">
+    <domain name="hpd.test">
+      <params>
+        <!-- user/1000@hpd.test dials every registered contact of the user (over the connection it registered on). -->
+        <param name="dial-string" value="{^^:sip_invite_domain=${dialed_domain}:presence_id=${dialed_user}@${dialed_domain}}${sofia_contact(*/${dialed_user}@${dialed_domain})}"/>
+      </params>
+      <users>
+        <user id="1000">
+          <params>
+            <param name="password" value="hpd-1000-interop"/>
+          </params>
+          <variables>
+            <variable name="user_context" value="hpd"/>
+          </variables>
+        </user>
+      </users>
+    </domain>
   </section>
 </document>

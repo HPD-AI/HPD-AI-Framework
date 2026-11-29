@@ -2,9 +2,8 @@
 
 using System.Buffers.Binary;
 using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
+using HPD.Media.Stun;
 
 namespace HPD.Media.WebRTC;
 
@@ -21,53 +20,13 @@ public enum IceRole
 }
 
 /// <summary>
-/// Identifies the class of a STUN message.
-/// </summary>
-public enum IceStunMessageClass
-{
-    Request = 0,
-    Indication = 1,
-    SuccessResponse = 2,
-    ErrorResponse = 3
-}
-
-/// <summary>
-/// A 96-bit STUN transaction identifier stored without allocation.
-/// </summary>
-public readonly record struct StunTransactionId(ulong High, uint Low)
-{
-    /// <summary>Creates a cryptographically random transaction identifier.</summary>
-    public static StunTransactionId CreateRandom()
-    {
-        Span<byte> bytes = stackalloc byte[12];
-        RandomNumberGenerator.Fill(bytes);
-        return Read(bytes);
-    }
-
-    /// <summary>Reads a transaction identifier from 12 bytes.</summary>
-    public static StunTransactionId Read(ReadOnlySpan<byte> bytes)
-    {
-        return new StunTransactionId(
-            BinaryPrimitives.ReadUInt64BigEndian(bytes),
-            BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]));
-    }
-
-    /// <summary>Writes the transaction identifier into 12 bytes.</summary>
-    public void Write(Span<byte> destination)
-    {
-        BinaryPrimitives.WriteUInt64BigEndian(destination, High);
-        BinaryPrimitives.WriteUInt32BigEndian(destination[8..], Low);
-    }
-}
-
-/// <summary>
 /// A parsed ICE STUN message. Integrity is not verified by parsing; call
 /// <see cref="IceStunMessage.VerifyIntegrity"/> with the short-term key.
 /// </summary>
 public readonly struct IceStunMessageView
 {
     /// <summary>Gets the message class.</summary>
-    public required IceStunMessageClass Class { get; init; }
+    public required StunMessageClass Class { get; init; }
 
     /// <summary>Gets the STUN method. Binding is 0x001.</summary>
     public required ushort Method { get; init; }
@@ -137,32 +96,24 @@ public readonly struct IceBindingRequest
 /// </remarks>
 public static class IceStunMessage
 {
-    /// <summary>The STUN Binding method.</summary>
-    public const ushort BindingMethod = 0x001;
-
     /// <summary>The ERROR-CODE value for a role conflict (RFC 8445 section 7.3.1.1).</summary>
     public const int RoleConflictErrorCode = 487;
 
     /// <summary>The largest message this type writes; it fits any path MTU WebRTC uses.</summary>
     public const int MaxMessageLength = 548;
 
-    private const int HeaderLength = 20;
-    private const uint MagicCookie = 0x2112A442;
-    private const uint FingerprintXor = 0x5354554E;
-    private const ushort MappedAddressType = 0x0001;
-    private const ushort UsernameType = 0x0006;
-    private const ushort MessageIntegrityType = 0x0008;
-    private const ushort ErrorCodeType = 0x0009;
-    private const ushort XorMappedAddressType = 0x0020;
+    // ICE attributes (RFC 8445 section 16.1).
     private const ushort PriorityType = 0x0024;
     private const ushort UseCandidateType = 0x0025;
-    private const ushort FingerprintType = 0x8028;
     private const ushort IceControlledType = 0x8029;
     private const ushort IceControllingType = 0x802A;
-    private const int IntegrityAttributeLength = 24;
-    private const int FingerprintAttributeLength = 8;
 
-    private static readonly uint[] Crc32Table = CreateCrc32Table();
+    // RFC 5389 section 15.3 bounds USERNAME at 513 bytes.
+    private const int MaxUsernameBytes = 513;
+
+    private static readonly ushort BindingRequestType = StunMessage.GetMessageType(StunMessage.BindingMethod, StunMessageClass.Request);
+    private static readonly ushort BindingSuccessType = StunMessage.GetMessageType(StunMessage.BindingMethod, StunMessageClass.SuccessResponse);
+    private static readonly ushort BindingErrorType = StunMessage.GetMessageType(StunMessage.BindingMethod, StunMessageClass.ErrorResponse);
 
     /// <summary>
     /// Creates the short-term credential key for a password (RFC 5389 section 15.4). ICE
@@ -182,24 +133,12 @@ public static class IceStunMessage
     public static bool TryParse(ReadOnlySpan<byte> packet, out IceStunMessageView message)
     {
         message = default;
-        if (packet.Length < HeaderLength ||
-            (packet[0] & 0xC0) != 0 ||
-            BinaryPrimitives.ReadUInt32BigEndian(packet[4..]) != MagicCookie)
+        if (!StunMessage.TryReadHeader(packet, out StunMessageHeader header))
         {
             return false;
         }
 
-        int messageLength = BinaryPrimitives.ReadUInt16BigEndian(packet[2..]);
-        if ((messageLength & 3) != 0 || messageLength != packet.Length - HeaderLength)
-        {
-            return false;
-        }
-
-        ushort type = BinaryPrimitives.ReadUInt16BigEndian(packet);
-        ushort method = (ushort)((type & 0x000F) | ((type & 0x00E0) >> 1) | ((type & 0x3E00) >> 2));
-        var messageClass = (IceStunMessageClass)(((type >> 4) & 0x1) | ((type >> 7) & 0x2));
-        ReadOnlySpan<byte> transactionBytes = packet.Slice(8, 12);
-
+        ReadOnlySpan<byte> transactionBytes = packet.Slice(8, StunMessage.TransactionIdLength);
         string? username = null;
         uint? priority = null;
         bool useCandidate = false;
@@ -211,32 +150,24 @@ public static class IceStunMessage
         int integrityOffset = -1;
         bool hasFingerprint = false;
 
-        int offset = HeaderLength;
-        while (offset < packet.Length)
+        ReadOnlySpan<byte> attributes = packet[StunMessage.HeaderLength..];
+        while (attributes.Length > 0)
         {
-            if (packet.Length - offset < 4)
+            int offset = packet.Length - attributes.Length;
+            if (!StunMessage.TryReadAttribute(ref attributes, out ushort attributeType, out ReadOnlySpan<byte> value))
             {
                 return false;
             }
 
-            ushort attributeType = BinaryPrimitives.ReadUInt16BigEndian(packet[offset..]);
-            int length = BinaryPrimitives.ReadUInt16BigEndian(packet[(offset + 2)..]);
-            int paddedLength = (length + 3) & ~3;
-            if (paddedLength > packet.Length - offset - 4)
+            int length = value.Length;
+            if (attributeType == StunAttributeType.Fingerprint)
             {
-                return false;
-            }
-
-            ReadOnlySpan<byte> value = packet.Slice(offset + 4, length);
-            if (attributeType == FingerprintType)
-            {
-                if (length != 4 || offset + 8 != packet.Length)
+                if (length != 4 || offset + StunMessage.FingerprintAttributeLength != packet.Length)
                 {
                     return false;
                 }
 
-                uint expected = ComputeCrc32(packet[..offset]) ^ FingerprintXor;
-                if (BinaryPrimitives.ReadUInt32BigEndian(value) != expected)
+                if (BinaryPrimitives.ReadUInt32BigEndian(value) != StunMessage.ComputeFingerprint(packet[..offset]))
                 {
                     return false;
                 }
@@ -251,7 +182,7 @@ public static class IceStunMessage
             {
                 switch (attributeType)
                 {
-                    case UsernameType:
+                    case StunAttributeType.Username:
                         username = Encoding.UTF8.GetString(value);
                         break;
                     case PriorityType when length == 4:
@@ -266,25 +197,29 @@ public static class IceStunMessage
                     case IceControlledType when length == 8:
                         controlled = BinaryPrimitives.ReadUInt64BigEndian(value);
                         break;
-                    case ErrorCodeType when length >= 4:
-                        errorCode = ((value[2] & 0x7) * 100) + value[3];
+                    case StunAttributeType.ErrorCode:
+                        if (StunMessage.TryReadErrorCode(value, out int code, out _))
+                        {
+                            errorCode = code;
+                        }
+
                         break;
-                    case XorMappedAddressType:
-                        if (TryReadAddress(value, transactionBytes, xor: true, out IPEndPoint? xorMapped))
+                    case StunAttributeType.XorMappedAddress:
+                        if (StunMessage.TryReadAddress(value, transactionBytes, xor: true, out IPEndPoint? xorMapped))
                         {
                             mapped = xorMapped;
                         }
 
                         break;
-                    case MappedAddressType:
-                        if (TryReadAddress(value, transactionBytes, xor: false, out IPEndPoint? plainMapped))
+                    case StunAttributeType.MappedAddress:
+                        if (StunMessage.TryReadAddress(value, transactionBytes, xor: false, out IPEndPoint? plainMapped))
                         {
                             fallbackMapped = plainMapped;
                         }
 
                         break;
-                    case MessageIntegrityType:
-                        if (length != 20)
+                    case StunAttributeType.MessageIntegrity:
+                        if (length != StunMessage.MessageIntegrityLength)
                         {
                             return false;
                         }
@@ -293,15 +228,13 @@ public static class IceStunMessage
                         break;
                 }
             }
-
-            offset += 4 + paddedLength;
         }
 
         message = new IceStunMessageView
         {
-            Class = messageClass,
-            Method = method,
-            TransactionId = StunTransactionId.Read(transactionBytes),
+            Class = header.Class,
+            Method = header.Method,
+            TransactionId = header.TransactionId,
             Username = username,
             Priority = priority,
             UseCandidate = useCandidate,
@@ -321,15 +254,7 @@ public static class IceStunMessage
     /// </summary>
     public static bool VerifyIntegrity(ReadOnlySpan<byte> packet, in IceStunMessageView message, ReadOnlySpan<byte> key)
     {
-        int integrityOffset = message.IntegrityOffset;
-        if (integrityOffset < HeaderLength || integrityOffset + IntegrityAttributeLength > packet.Length)
-        {
-            return false;
-        }
-
-        Span<byte> mac = stackalloc byte[20];
-        ComputeIntegrity(packet[..integrityOffset], key, mac);
-        return CryptographicOperations.FixedTimeEquals(mac, packet.Slice(integrityOffset + 4, 20));
+        return StunMessage.VerifyMessageIntegrity(packet, message.IntegrityOffset, key);
     }
 
     /// <summary>Writes a signed connectivity-check Binding Request with FINGERPRINT.</summary>
@@ -341,15 +266,17 @@ public static class IceStunMessage
         out int bytesWritten)
     {
         bytesWritten = 0;
-        var writer = new Writer(destination);
-        if (!writer.TryWriteHeader(0x0001, transactionId) ||
-            !writer.TryWriteText(UsernameType, request.Username) ||
-            !writer.TryWriteUInt32(PriorityType, request.Priority) ||
-            !writer.TryWriteUInt64(
+        var writer = new StunMessageWriter(destination);
+        if (request.Username is null ||
+            Encoding.UTF8.GetByteCount(request.Username) > MaxUsernameBytes ||
+            !writer.TryWriteHeader(BindingRequestType, transactionId) ||
+            !writer.TryWriteUtf8Attribute(StunAttributeType.Username, request.Username) ||
+            !writer.TryWriteUInt32Attribute(PriorityType, request.Priority) ||
+            !writer.TryWriteUInt64Attribute(
                 request.Role == IceRole.Controlling ? IceControllingType : IceControlledType,
                 request.TieBreaker) ||
-            (request.UseCandidate && !writer.TryWriteEmpty(UseCandidateType)) ||
-            !writer.TryFinish(key, out bytesWritten))
+            (request.UseCandidate && !writer.TryWriteEmptyAttribute(UseCandidateType)) ||
+            !TryFinish(ref writer, key, out bytesWritten))
         {
             bytesWritten = 0;
             return false;
@@ -368,10 +295,10 @@ public static class IceStunMessage
     {
         ArgumentNullException.ThrowIfNull(mappedEndPoint);
         bytesWritten = 0;
-        var writer = new Writer(destination);
-        if (!writer.TryWriteHeader(0x0101, transactionId) ||
-            !writer.TryWriteXorMappedAddress(mappedEndPoint, transactionId) ||
-            !writer.TryFinish(key, out bytesWritten))
+        var writer = new StunMessageWriter(destination);
+        if (!writer.TryWriteHeader(BindingSuccessType, transactionId) ||
+            !writer.TryWriteAddressAttribute(StunAttributeType.XorMappedAddress, mappedEndPoint, xor: true) ||
+            !TryFinish(ref writer, key, out bytesWritten))
         {
             bytesWritten = 0;
             return false;
@@ -391,15 +318,10 @@ public static class IceStunMessage
     {
         ArgumentNullException.ThrowIfNull(reason);
         bytesWritten = 0;
-        if (errorCode is < 300 or > 699)
-        {
-            return false;
-        }
-
-        var writer = new Writer(destination);
-        if (!writer.TryWriteHeader(0x0111, transactionId) ||
-            !writer.TryWriteErrorCode(errorCode, reason) ||
-            !writer.TryFinish(key, out bytesWritten))
+        var writer = new StunMessageWriter(destination);
+        if (!writer.TryWriteHeader(BindingErrorType, transactionId) ||
+            !writer.TryWriteErrorCodeAttribute(errorCode, reason) ||
+            !TryFinish(ref writer, key, out bytesWritten))
         {
             bytesWritten = 0;
             return false;
@@ -408,244 +330,15 @@ public static class IceStunMessage
         return true;
     }
 
-    private static void ComputeIntegrity(ReadOnlySpan<byte> beforeIntegrity, ReadOnlySpan<byte> key, Span<byte> mac)
+    private static bool TryFinish(ref StunMessageWriter writer, ReadOnlySpan<byte> key, out int bytesWritten)
     {
-        // The header length must cover MESSAGE-INTEGRITY itself but not what follows it.
-        Span<byte> header = stackalloc byte[HeaderLength];
-        beforeIntegrity[..HeaderLength].CopyTo(header);
-        BinaryPrimitives.WriteUInt16BigEndian(header[2..], (ushort)(beforeIntegrity.Length - HeaderLength + IntegrityAttributeLength));
-
-        using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA1, key);
-        hmac.AppendData(header);
-        hmac.AppendData(beforeIntegrity[HeaderLength..]);
-        _ = hmac.GetHashAndReset(mac);
-    }
-
-    private static uint ComputeCrc32(ReadOnlySpan<byte> data)
-    {
-        uint crc = 0xFFFFFFFF;
-        foreach (byte value in data)
-        {
-            crc = Crc32Table[(crc ^ value) & 0xFF] ^ (crc >> 8);
-        }
-
-        return ~crc;
-    }
-
-    private static uint[] CreateCrc32Table()
-    {
-        var table = new uint[256];
-        for (uint i = 0; i < table.Length; i++)
-        {
-            uint value = i;
-            for (int bit = 0; bit < 8; bit++)
-            {
-                value = (value & 1) != 0 ? 0xEDB88320 ^ (value >> 1) : value >> 1;
-            }
-
-            table[i] = value;
-        }
-
-        return table;
-    }
-
-    private static bool TryReadAddress(
-        ReadOnlySpan<byte> value,
-        ReadOnlySpan<byte> transactionId,
-        bool xor,
-        out IPEndPoint? endPoint)
-    {
-        endPoint = null;
-        if (value.Length < 4)
+        bytesWritten = 0;
+        if (!writer.TryWriteMessageIntegrity(key) || !writer.TryWriteFingerprint())
         {
             return false;
         }
 
-        int port = BinaryPrimitives.ReadUInt16BigEndian(value[2..]);
-        if (xor)
-        {
-            port ^= (int)(MagicCookie >> 16);
-        }
-
-        Span<byte> address = stackalloc byte[16];
-        int addressLength = value[1] switch
-        {
-            0x01 => 4,
-            0x02 => 16,
-            _ => 0
-        };
-
-        if (addressLength == 0 || value.Length != 4 + addressLength)
-        {
-            return false;
-        }
-
-        value.Slice(4, addressLength).CopyTo(address);
-        if (xor)
-        {
-            Span<byte> mask = stackalloc byte[16];
-            BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-            transactionId.CopyTo(mask[4..]);
-            for (int i = 0; i < addressLength; i++)
-            {
-                address[i] ^= mask[i];
-            }
-        }
-
-        endPoint = new IPEndPoint(new IPAddress(address[..addressLength]), port);
+        bytesWritten = writer.Length;
         return true;
-    }
-
-    private ref struct Writer
-    {
-        private readonly Span<byte> destination;
-        private int length;
-
-        public Writer(Span<byte> destination)
-        {
-            this.destination = destination;
-            length = 0;
-        }
-
-        public bool TryWriteHeader(ushort type, StunTransactionId transactionId)
-        {
-            if (destination.Length < HeaderLength)
-            {
-                return false;
-            }
-
-            BinaryPrimitives.WriteUInt16BigEndian(destination, type);
-            BinaryPrimitives.WriteUInt32BigEndian(destination[4..], MagicCookie);
-            transactionId.Write(destination[8..]);
-            length = HeaderLength;
-            return true;
-        }
-
-        public bool TryWriteText(ushort type, string text)
-        {
-            int byteCount = Encoding.UTF8.GetByteCount(text);
-            if (byteCount > 513 || !TryReserve(type, byteCount, out Span<byte> value))
-            {
-                return false;
-            }
-
-            _ = Encoding.UTF8.GetBytes(text, value);
-            return true;
-        }
-
-        public bool TryWriteUInt32(ushort type, uint value)
-        {
-            if (!TryReserve(type, 4, out Span<byte> span))
-            {
-                return false;
-            }
-
-            BinaryPrimitives.WriteUInt32BigEndian(span, value);
-            return true;
-        }
-
-        public bool TryWriteUInt64(ushort type, ulong value)
-        {
-            if (!TryReserve(type, 8, out Span<byte> span))
-            {
-                return false;
-            }
-
-            BinaryPrimitives.WriteUInt64BigEndian(span, value);
-            return true;
-        }
-
-        public bool TryWriteEmpty(ushort type)
-        {
-            return TryReserve(type, 0, out _);
-        }
-
-        public bool TryWriteErrorCode(int errorCode, string reason)
-        {
-            int reasonLength = Encoding.UTF8.GetByteCount(reason);
-            if (reasonLength > 763 || !TryReserve(ErrorCodeType, 4 + reasonLength, out Span<byte> value))
-            {
-                return false;
-            }
-
-            value[0] = 0;
-            value[1] = 0;
-            value[2] = (byte)(errorCode / 100);
-            value[3] = (byte)(errorCode % 100);
-            _ = Encoding.UTF8.GetBytes(reason, value[4..]);
-            return true;
-        }
-
-        public bool TryWriteXorMappedAddress(IPEndPoint endPoint, StunTransactionId transactionId)
-        {
-            bool ipv4 = endPoint.AddressFamily == AddressFamily.InterNetwork;
-            if (!ipv4 && endPoint.AddressFamily != AddressFamily.InterNetworkV6)
-            {
-                return false;
-            }
-
-            int addressLength = ipv4 ? 4 : 16;
-            if (!TryReserve(XorMappedAddressType, 4 + addressLength, out Span<byte> value))
-            {
-                return false;
-            }
-
-            value[0] = 0;
-            value[1] = ipv4 ? (byte)0x01 : (byte)0x02;
-            BinaryPrimitives.WriteUInt16BigEndian(value[2..], (ushort)(endPoint.Port ^ (int)(MagicCookie >> 16)));
-            Span<byte> mask = stackalloc byte[16];
-            BinaryPrimitives.WriteUInt32BigEndian(mask, MagicCookie);
-            transactionId.Write(mask[4..]);
-            _ = endPoint.Address.TryWriteBytes(value[4..], out _);
-            for (int i = 0; i < addressLength; i++)
-            {
-                value[4 + i] ^= mask[i];
-            }
-
-            return true;
-        }
-
-        public bool TryFinish(ReadOnlySpan<byte> key, out int bytesWritten)
-        {
-            bytesWritten = 0;
-            if (destination.Length < length + IntegrityAttributeLength + FingerprintAttributeLength)
-            {
-                return false;
-            }
-
-            int integrityOffset = length;
-            BinaryPrimitives.WriteUInt16BigEndian(destination[integrityOffset..], MessageIntegrityType);
-            BinaryPrimitives.WriteUInt16BigEndian(destination[(integrityOffset + 2)..], 20);
-            ComputeIntegrity(destination[..integrityOffset], key, destination.Slice(integrityOffset + 4, 20));
-            length += IntegrityAttributeLength;
-
-            int fingerprintOffset = length;
-            BinaryPrimitives.WriteUInt16BigEndian(destination[2..], (ushort)(fingerprintOffset + FingerprintAttributeLength - HeaderLength));
-            BinaryPrimitives.WriteUInt16BigEndian(destination[fingerprintOffset..], FingerprintType);
-            BinaryPrimitives.WriteUInt16BigEndian(destination[(fingerprintOffset + 2)..], 4);
-            uint crc = ComputeCrc32(destination[..fingerprintOffset]) ^ FingerprintXor;
-            BinaryPrimitives.WriteUInt32BigEndian(destination[(fingerprintOffset + 4)..], crc);
-            length += FingerprintAttributeLength;
-
-            bytesWritten = length;
-            return true;
-        }
-
-        private bool TryReserve(ushort type, int valueLength, out Span<byte> value)
-        {
-            int paddedLength = (valueLength + 3) & ~3;
-            if (destination.Length < length + 4 + paddedLength)
-            {
-                value = default;
-                return false;
-            }
-
-            BinaryPrimitives.WriteUInt16BigEndian(destination[length..], type);
-            BinaryPrimitives.WriteUInt16BigEndian(destination[(length + 2)..], (ushort)valueLength);
-            value = destination.Slice(length + 4, valueLength);
-            destination.Slice(length + 4, paddedLength).Clear();
-            length += 4 + paddedLength;
-            return true;
-        }
     }
 }

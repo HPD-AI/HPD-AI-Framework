@@ -5,9 +5,9 @@
     <param name="max-sessions" value="100"/>
     <param name="sessions-per-second" value="30"/>
     <param name="dump-cores" value="no"/>
-    <!-- 20 ports (10 calls with RTCP on port + 1), all published by compose. -->
+    <!-- 40 ports (20 calls with RTCP on port + 1), all published by compose. -->
     <param name="rtp-start-port" value="10100"/>
-    <param name="rtp-end-port" value="10119"/>
+    <param name="rtp-end-port" value="10139"/>
     <param name="rtp-enable-zrtp" value="false"/>
   </settings>
 </configuration>

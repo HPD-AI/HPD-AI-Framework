@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using HPD.Media.Stun;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;

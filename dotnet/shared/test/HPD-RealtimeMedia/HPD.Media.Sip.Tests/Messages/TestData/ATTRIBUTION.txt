@@ -1,0 +1,12 @@
+Rfc4475/*.dat are the test messages of RFC 4475, "Session Initiation Protocol (SIP) Torture Test
+Messages" (R. Sparks, Ed., A. Hawrylyshen, A. Johnston, J. Rosenberg, H. Schulzrinne; May 2006),
+decoded from the bit-exact archive in its Appendix A. test.dat ships in that archive but is not
+described in the RFC text.
+
+Rfc5118/*.dat are the test messages of RFC 5118, "Session Initiation Protocol (SIP) Torture Test
+Messages for Internet Protocol Version 6 (IPv6)" (V. Gurbani, C. Boulton, R. Sparks; February 2008),
+decoded from the bit-exact archive in its Appendix A. The archive uses LF line endings; the files
+keep them, and ".dat" was added to each name.
+
+Copyright (C) The IETF Trust (2006, 2008). These messages are reproduced from the RFCs for testing,
+as the RFCs intend. https://www.rfc-editor.org/rfc/rfc4475.txt, https://www.rfc-editor.org/rfc/rfc5118.txt

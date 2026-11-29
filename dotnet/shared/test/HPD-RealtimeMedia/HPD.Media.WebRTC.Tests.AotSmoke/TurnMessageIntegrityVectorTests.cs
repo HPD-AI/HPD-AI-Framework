@@ -2,6 +2,7 @@
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using HPD.Media.Stun;
 using Xunit;
 
 namespace HPD.Media.WebRTC.Tests.AotSmoke;
@@ -23,7 +24,7 @@ public sealed class TurnMessageIntegrityVectorTests
 
     // The password "The­MªtrⅨ" after SASLprep, as the RFC gives it.
     private static readonly byte[] Rfc5769Key =
-        TurnAllocationMessage.CreateLongTermCredentialKey("マトリックス", "example.org", "TheMatrIX");
+        StunMessage.CreateLongTermCredentialKey("マトリックス", "example.org", "TheMatrIX");
 
     [Fact]
     public void ChannelData_WithoutPaddingOverUdp_Parses()
@@ -48,7 +49,7 @@ public sealed class TurnMessageIntegrityVectorTests
     public void Verify_AcceptsTheRfc5769RequestWithThePasswordBeforeSaslPrep()
     {
         // The RFC gives the password before SASLprep; the key derivation must prepare it.
-        byte[] key = TurnAllocationMessage.CreateLongTermCredentialKey(
+        byte[] key = StunMessage.CreateLongTermCredentialKey(
             "\u30DE\u30C8\u30EA\u30C3\u30AF\u30B9",
             "example.org",
             "The\u00ADM\u00AAtr\u2168");

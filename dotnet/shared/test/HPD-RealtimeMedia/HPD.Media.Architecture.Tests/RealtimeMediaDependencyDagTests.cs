@@ -39,7 +39,9 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Sdp"] = [],
             ["HPD.Media.Sdes"] = ["HPD.Media.Sdp", "HPD.Media.Transport"],
             ["HPD.Media.Srtp"] = ["HPD.Media.Diagnostics", "HPD.Media.Transport"],
-            ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtp", "HPD.Media.Sdp", "HPD.Media.Transport"],
+            ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
+            ["HPD.Media.Stun"] = [],
+            ["HPD.Media.Sip"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Stun"],
             ["HPD.Media.Dtls.BouncyCastle"] = ["HPD.Media.Transport"],
             ["HPD.Media.Diagnostics"] = ["HPD.Events"]
         };
@@ -69,6 +71,14 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Media.Sdes", name => name is "HPD.Media.Srtp" or "HPD.Media.WebRTC" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.Srtp", name => name is "HPD.Media.WebRTC" or "HPD.Media.Sdp" or "HPD.Media.Rtp" || name.StartsWith("HPD.Audio.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Media.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Media.Rtp.Audio" or "HPD.Events");
+        // The STUN codec is shared by WebRTC and SIP and stands alone.
+        AssertNoTransitiveReference(projects, "HPD.Media.Stun", name => name != "HPD.Buffers");
+        // The SIP core knows nothing above signaling: no audio, SDP, RTP/RTCP, SRTP, media transport, or WebRTC.
+        AssertNoTransitiveReference(projects, "HPD.Media.Sip", name =>
+            name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Media.Rtp", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Media.Rtcp", StringComparison.Ordinal) ||
+            name is "HPD.Media.Sdp" or "HPD.Media.Sdes" or "HPD.Media.Srtp" or "HPD.Media.Transport" or "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle");
         AssertNoTransitiveReference(projects, "HPD.Audio.Codecs.Opus", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal));
         AssertNoTransitiveReference(projects, "HPD.Audio.Resampling", name => name is not ("HPD.Audio.Primitives" or "HPD.Buffers"));
         AssertNoTransitiveReference(projects, "HPD.Audio.Calls", name => name.StartsWith("HPD.Media.", StringComparison.Ordinal) || name.StartsWith("HPD.Audio.Codecs", StringComparison.Ordinal));
