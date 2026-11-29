@@ -108,6 +108,58 @@ public class ToolHarnessReference
     public JsonElement? Metadata { get; set; }
 
     /// <summary>
+    /// Gets or sets a code-supplied harness instance used instead of activating the harness from
+    /// <see cref="Config"/>. Its functions are created through the harness's generated registration.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public object? Instance { get; set; }
+
+    /// <summary>
+    /// Gets or sets a code-supplied metadata object for dynamic descriptions and conditional functions,
+    /// used when the metadata has no JSON contract and so cannot be written to <see cref="Metadata"/>.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public IToolMetadata? Context { get; set; }
+
+    /// <summary>Gets or sets borrowed dependencies supplied to this harness's generated activation.</summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public IReadOnlyDictionary<Type, object>? Dependencies { get; set; }
+
+    /// <summary>
+    /// Gets or sets exact-type activation overrides for middleware this harness declares, keyed by the
+    /// declared middleware type.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public IReadOnlyDictionary<Type, ToolHarnessMiddlewareFactory>? MiddlewareOverrides { get; set; }
+
+    /// <summary>
+    /// Gets or sets selectors of managed skills this harness loads from the runtime's content-backed skill
+    /// store. Each selector is one attachment; a selector with no filter loads every stored skill.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// { "name": "SupportHarness", "storedSkills": [ { "idPrefix": "support." }, { "tags": { "team": "billing" } } ] }
+    /// </code>
+    /// </remarks>
+    public List<SkillQuery>? StoredSkills { get; set; }
+
+    /// <summary>Gets or sets code-supplied runtime skill sources owned by this harness.</summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public IReadOnlyList<ISkillSource>? SkillSources { get; set; }
+
+    /// <summary>
+    /// Gets or sets managed skills this harness loads from explicit content-backed skill stores supplied in code.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public IReadOnlyList<ToolHarnessSkillStoreSource>? SkillStores { get; set; }
+
+    /// <summary>
     /// Implicit conversion from string for simple syntax support.
     /// </summary>
     /// <param name="name">The toolharness name.</param>
@@ -175,6 +227,9 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
                     case "metadata":
                         reference.Metadata = JsonElement.ParseValue(ref reader);
                         break;
+                    case "storedSkills":
+                        reference.StoredSkills = ReadSkillQueries(ref reader);
+                        break;
                     default:
                         throw new JsonException($"Unknown harness reference property '{propertyName}'.");
                 }
@@ -193,7 +248,7 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
     public override void Write(Utf8JsonWriter writer, ToolHarnessReference value, JsonSerializerOptions options)
     {
         // Use simple syntax if only name is set
-        if (value.Functions == null && !value.Config.HasValue && !value.Metadata.HasValue)
+        if (value.Functions == null && !value.Config.HasValue && !value.Metadata.HasValue && value.StoredSkills == null)
         {
             writer.WriteStringValue(value.Name);
             return;
@@ -221,6 +276,15 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
             value.Metadata.Value.WriteTo(writer);
         }
 
+        if (value.StoredSkills != null)
+        {
+            writer.WritePropertyName("storedSkills");
+            writer.WriteStartArray();
+            foreach (var query in value.StoredSkills)
+                WriteSkillQuery(writer, query);
+            writer.WriteEndArray();
+        }
+
         writer.WriteEndObject();
     }
 
@@ -244,6 +308,97 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
         throw new JsonException("Unexpected end of JSON while reading function names.");
     }
 
+    private static List<SkillQuery> ReadSkillQueries(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+            throw new JsonException("Expected an array of stored-skill selectors.");
+        var queries = new List<SkillQuery>();
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndArray)
+                return queries;
+            queries.Add(ReadSkillQuery(ref reader));
+        }
+        throw new JsonException("Unexpected end of JSON while reading stored-skill selectors.");
+    }
+
+    private static SkillQuery ReadSkillQuery(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+            throw new JsonException("A stored-skill selector must be an object.");
+        string? idPrefix = null;
+        HashSet<string>? ids = null;
+        Dictionary<string, string>? tags = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+                return new SkillQuery(idPrefix, ids, tags);
+            if (reader.TokenType != JsonTokenType.PropertyName)
+                throw new JsonException("Expected a stored-skill selector property.");
+            var name = reader.GetString()!;
+            if (!seen.Add(name)) throw new JsonException("Duplicate stored-skill selector property.");
+            reader.Read();
+            switch (name)
+            {
+                case "idPrefix":
+                    idPrefix = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();
+                    break;
+                case "ids":
+                    ids = reader.TokenType == JsonTokenType.Null
+                        ? null
+                        : ReadStringList(ref reader).ToHashSet(StringComparer.Ordinal);
+                    break;
+                case "tags":
+                    tags = reader.TokenType == JsonTokenType.Null ? null : ReadStringMap(ref reader);
+                    break;
+                default:
+                    throw new JsonException($"Unknown stored-skill selector property '{name}'.");
+            }
+        }
+        throw new JsonException("Unexpected end of JSON while reading a stored-skill selector.");
+    }
+
+    private static Dictionary<string, string> ReadStringMap(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+            throw new JsonException("Expected an object of string tags.");
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject)
+                return values;
+            var key = reader.GetString()!;
+            reader.Read();
+            if (reader.TokenType != JsonTokenType.String)
+                throw new JsonException("Tag values must be strings.");
+            if (!values.TryAdd(key, reader.GetString()!))
+                throw new JsonException($"Duplicate tag '{key}'.");
+        }
+        throw new JsonException("Unexpected end of JSON while reading tags.");
+    }
+
+    private static void WriteSkillQuery(Utf8JsonWriter writer, SkillQuery query)
+    {
+        writer.WriteStartObject();
+        if (query.IdPrefix is not null)
+            writer.WriteString("idPrefix", query.IdPrefix);
+        if (query.Ids is not null)
+        {
+            writer.WritePropertyName("ids");
+            WriteStringList(writer, query.Ids.Order(StringComparer.Ordinal));
+        }
+        if (query.Tags is not null)
+        {
+            writer.WritePropertyName("tags");
+            writer.WriteStartObject();
+            foreach (var tag in query.Tags.OrderBy(static tag => tag.Key, StringComparer.Ordinal))
+                writer.WriteString(tag.Key, tag.Value);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
+    }
+
     private static void WriteStringList(Utf8JsonWriter writer, IEnumerable<string> values)
     {
         writer.WriteStartArray();
@@ -253,3 +408,8 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
     }
 
 }
+
+/// <summary>Managed skills a harness loads from one explicit content-backed skill store supplied in code.</summary>
+/// <param name="Store">The store the skills are read from.</param>
+/// <param name="Query">Which stored skills the harness loads.</param>
+public sealed record ToolHarnessSkillStoreSource(IContentBackedSkillStore Store, SkillQuery Query);

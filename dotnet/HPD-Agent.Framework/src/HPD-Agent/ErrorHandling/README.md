@@ -125,32 +125,21 @@ emit `FunctionRetryEvent`; model retries emit `ModelCallRetryEvent`. A model ret
 follow partially streamed text, so streaming UIs should clear or mark the failed
 partial response before rendering the retry.
 
-Executable strategies use a stable name in portable configuration and an
-explicit host registration:
+Executable strategies are process-local parts of the agent definition. They apply
+when retry is enabled:
 
 ```csharp
-var config = new AgentConfig
-{
-    Resilience = new ResilienceConfig
-    {
-        Retry = new RetryPolicySection
-        {
-            FunctionCustomRetryStrategy = "productionRetry"
-        }
-    }
-};
-
 var builder = new AgentBuilder(config)
+    .WithRetry()
     .WithFunctionRetryStrategy(
-        "productionRetry",
         async (error, attempt, cancellationToken) =>
             await policy.GetRetryDelayAsync(error, attempt, cancellationToken));
 ```
 
-Model retry strategies, total-error detectors, and external PII detectors use
-the equivalent `WithModelRetryStrategy`, `WithErrorDetector`, and
-`WithExternalPIIDetector` registrations. An unregistered or invalid name fails
-agent construction at its configuration path.
+`WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` set the
+model retry strategy, the total-error detector, and the external PII detector on
+`ResilienceConfig` and `PrivacyConfig`. A definition carrying them cannot be stored or
+serialized.
 
 ## Function timeout
 

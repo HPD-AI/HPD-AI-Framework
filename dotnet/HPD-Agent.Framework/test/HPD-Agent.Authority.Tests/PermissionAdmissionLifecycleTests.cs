@@ -369,7 +369,7 @@ public sealed class PermissionAdmissionLifecycleTests
         using var onePointZero = JsonDocument.Parse("1.0");
         var arguments = new Dictionary<string, object?> { ["value"] = one.RootElement.Clone() };
         var context = fixture.Context.AsBeforeFunction(fixture.Function, "mode-call", arguments, config);
-        var resolved = fixture.Middleware.ResolveFunction(fixture.Function, mode, config);
+        var resolved = fixture.Middleware.ResolveFunction(fixture.Function, mode, config, agentConfig: null);
         var admission = Assert.IsType<Invoke>(await fixture.Middleware.AuthorizeCallAsync(
             context, resolved, "mode-call", arguments, mode, config, CancellationToken.None));
         var stamp = admission.Grant!.Authority;
@@ -447,7 +447,7 @@ public sealed class PermissionAdmissionLifecycleTests
         internal Task<CallDisposition> Admit(string call, CancellationToken token, AgentRunConfig? config = null,
             ResolvedFunctionInvocation? invocation = null) =>
             Middleware.AuthorizeCallAsync(Context.AsBeforeFunction(Function, call, new Dictionary<string, object?>(), config ?? new(), invocationMode: invocation),
-                Middleware.ResolveFunction(Function, invocation, config ?? new()), call, new Dictionary<string, object?>(), invocation, config ?? new(), token).AsTask();
+                Middleware.ResolveFunction(Function, invocation, config ?? new(), agentConfig: null), call, new Dictionary<string, object?>(), invocation, config ?? new(), token).AsTask();
         internal AgentContext NewContext() => new("coding", Session.Id,
             AgentLoopState.Initial([], Guid.NewGuid().ToString(), Session.Id, "coding"), Events, Session, Thread,
             CancellationToken.None, Publisher);

@@ -126,10 +126,10 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
                     {
                         Provider = TestProviderSelections.Anonymous(),
                         ModelName = "gpt-test",
+                        Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(chatClient),
                     },
                 },
             },
-            chatClient,
             options,
             providerRegistry: new EchoProviderRegistry(chatClient),
             runtimeOptions: new AgentRuntimeOptions

@@ -124,6 +124,8 @@ public static class ProviderClientConfigSnapshot
                 copy.RuntimeResponseFormat = value.RuntimeResponseFormat;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
+                copy.ConfigureOptions = value.ConfigureOptions;
                 break;
             case (RealtimeClientConfig value, RealtimeClientConfig copy):
                 copy.OutputAudioFormat = value.OutputAudioFormat;
@@ -133,6 +135,7 @@ public static class ProviderClientConfigSnapshot
                 copy.Transcription = value.Transcription;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
             case (ImageGenerationClientConfig value, ImageGenerationClientConfig copy):
                 copy.Count = value.Count;
@@ -141,11 +144,13 @@ public static class ProviderClientConfigSnapshot
                 copy.StreamingCount = value.StreamingCount;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
             case (EmbeddingsClientConfig value, EmbeddingsClientConfig copy):
                 copy.Dimensions = value.Dimensions;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
             case (TextToSpeechClientConfig value, TextToSpeechClientConfig copy):
                 copy.VoiceId = value.VoiceId;
@@ -156,6 +161,7 @@ public static class ProviderClientConfigSnapshot
                 copy.Volume = value.Volume;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
             case (SpeechToTextClientConfig value, SpeechToTextClientConfig copy):
                 copy.SpeechLanguage = value.SpeechLanguage;
@@ -163,6 +169,7 @@ public static class ProviderClientConfigSnapshot
                 copy.TextLanguage = value.TextLanguage;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
             case (HostedFilesClientConfig value, HostedFilesClientConfig copy):
                 copy.Scope = value.Scope;
@@ -170,6 +177,7 @@ public static class ProviderClientConfigSnapshot
                 copy.Limit = value.Limit;
                 copy.ProviderOptions = value.ProviderOptions;
                 copy.Override = value.Override;
+                copy.Middleware = [.. value.Middleware ?? []];
                 break;
         }
     }

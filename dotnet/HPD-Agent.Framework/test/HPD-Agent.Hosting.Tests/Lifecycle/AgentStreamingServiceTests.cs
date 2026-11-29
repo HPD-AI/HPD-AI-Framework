@@ -28,7 +28,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
     private Agent CreateExecutionAgent(string agentId) => new(
         new AgentConfig { Name = agentId },
-        baseClient: null,
         mergedOptions: null,
         runtimeOptions: new AgentRuntimeOptions
         {
@@ -228,7 +227,6 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
             {
                 Name = "child-agent"
             },
-            baseClient: null,
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions
             {

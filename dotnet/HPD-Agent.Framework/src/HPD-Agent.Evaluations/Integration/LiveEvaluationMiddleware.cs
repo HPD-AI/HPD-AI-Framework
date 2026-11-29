@@ -159,8 +159,8 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             ?? throw new InvalidOperationException("Evaluation judge resolution requires the invocation Chat resolver.");
         var runConfigSnapshot = AgentRunConfigSnapshot.Capture(context.RunConfig, resolver.Composition)
             ?? throw new InvalidOperationException("Evaluation run configuration snapshot failed.");
-        var agentConfigSnapshot = AgentConfigSnapshot.Create(
-            context.AgentConfig ?? throw new InvalidOperationException("Evaluation judge resolution requires the agent configuration."));
+        var agentConfigSnapshot = (context.AgentConfig
+            ?? throw new InvalidOperationException("Evaluation judge resolution requires the agent configuration.")).Clone();
         var runtime = new LiveEvaluationExecutionSnapshot(
             runConfigSnapshot,
             new EvaluationJudgeClientFactory(

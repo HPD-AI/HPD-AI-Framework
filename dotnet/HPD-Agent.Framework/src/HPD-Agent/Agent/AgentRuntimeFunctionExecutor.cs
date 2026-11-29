@@ -6,7 +6,6 @@ namespace HPD.Agent;
 internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
 {
     private readonly string _agentName;
-    private readonly IChatClient? _baseClient;
     private readonly IServiceProvider? _serviceProvider;
     private readonly AgentConfig? _config;
     private readonly AgentChatClientResolver _chatClientResolver;
@@ -18,7 +17,6 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
 
     public AgentRuntimeFunctionExecutor(
         string agentName,
-        IChatClient? baseClient,
         IServiceProvider? serviceProvider,
         AgentConfig? config,
         AgentChatClientResolver chatClientResolver,
@@ -29,7 +27,6 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
         HPD.Events.IEventCoordinator eventCoordinator)
     {
         _agentName = agentName ?? throw new ArgumentNullException(nameof(agentName));
-        _baseClient = baseClient;
         _serviceProvider = serviceProvider;
         _config = config;
         _chatClientResolver = chatClientResolver;
@@ -134,6 +131,7 @@ internal sealed class AgentRuntimeFunctionExecutor : IRuntimeFunctionExecutor
     private bool HasChatResolutionSource(AgentRunConfig runConfig)
         => runConfig.Clients.Chat?.Override is not null ||
            runConfig.Clients.Chat is not null ||
+           _config?.Clients.Chat?.Override is not null ||
            _defaultChatClient is not null;
 
     private static RuntimeFunctionExecutionResult ToRuntimeResult(FunctionExecutionOutcome outcome)

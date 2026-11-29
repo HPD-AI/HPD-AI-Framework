@@ -37,8 +37,8 @@ public sealed partial class Agent : IAsyncDisposable
     internal void SetSubAgentDeclarationCatalog(SubAgentDeclarationCatalog? catalog) =>
         _subAgentDeclarationCatalog = catalog;
 
-    private readonly IChatClient? _baseClient;
     private readonly AgentChatClientHandle? _defaultChatClientHandle;
+    private readonly IList<AITool> _serverFunctions;
     private readonly AgentChatClientResolver _chatClientResolver;
     private readonly AgentProviderProfileIndex? _providerProfileIndex;
     private readonly ProviderClientManager<ITextToSpeechClient> _textToSpeechClientManager = new();
@@ -274,12 +274,12 @@ public sealed partial class Agent : IAsyncDisposable
         Config ?? throw new InvalidOperationException("Agent configuration is not available.");
 
     /// <summary>
-    /// Gets the base chat client used by this agent.
-    /// This can be used by SubAgents to inherit the parent's client when no provider is specified.
+    /// Gets the chat client the agent's definition supplies in code (<see cref="ChatClientConfig.Override"/>).
+    /// A provider-selected client is resolved per run; a run's turn exposes the resolved client to subagents.
     /// </summary>
-    public IChatClient BaseClient => _baseClient
+    public IChatClient BaseClient => _defaultChatClientHandle?.Client
         ?? throw new InvalidOperationException(
-            "This agent does not have a default chat client. Configure a provider/model on the agent or pass one in AgentRunConfig.");
+            "This agent's definition does not supply a chat client. Its provider-selected client is resolved per run.");
 
     /// <summary>
     /// Gets the middleware state factories registered for this agent.
@@ -380,7 +380,6 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     internal Agent(
         AgentConfig config,
-        IChatClient? baseClient,
         ChatOptions? mergedOptions,
         IReadOnlyDictionary<string, string>? functionToToolHarnessMap = null,
         IReadOnlyDictionary<string, string>? functionToSkillMap = null,
@@ -396,7 +395,8 @@ public sealed partial class Agent : IAsyncDisposable
         bool ownsSessionStore = false,
         bool ownsContentStore = false,
         IAsyncDisposable? agentResourceOwner = null,
-        AgentRuntimeOptions? runtimeOptions = null)
+        AgentRuntimeOptions? runtimeOptions = null,
+        IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? derivedChatClientMiddleware = null)
     {
         _providerRegistry = providerRegistry;
         _contentStore = contentStore;
@@ -430,15 +430,13 @@ public sealed partial class Agent : IAsyncDisposable
         _clientSet = clientSet;
         _providerRuntimeOwner = providerRuntimeOwner;
         _agentResources = agentResourceOwner as AgentResourceRegistry ?? new AgentResourceRegistry([]);
-        _baseClient = clientSet?.Chat ?? baseClient;
-        _defaultChatClientHandle = _baseClient is null
-            ? null
-            : AgentChatClientHandle.Borrowed(
-                _baseClient,
-                AgentChatClientSource.BuilderDefault,
-                clientSet?.GetResolvedConfig(Providers.ProviderClientFamily.Chat),
-                clientSet?.GetExecutionIdentity(Providers.ProviderClientFamily.Chat));
-        _chatClientResolver = new AgentChatClientResolver(providerRegistry, serviceProvider);
+        _chatClientResolver = new AgentChatClientResolver(
+            providerRegistry,
+            serviceProvider,
+            Runtime.ClientOverrides,
+            ownsOverrideRoots: false);
+        _defaultChatClientHandle = _chatClientResolver.InstallDefinitionDefault(config);
+        _serverFunctions = (config.Functions ?? []).Cast<AITool>().ToList();
         _providerProfileIndex = _chatClientResolver.Composition is null
             ? null
             : AgentProviderProfileIndex.Create(config, _chatClientResolver.Composition);
@@ -484,7 +482,7 @@ public sealed partial class Agent : IAsyncDisposable
         _functionExecutionCore = new FunctionExecutionCore(
             _middlewarePipeline,
             config.ErrorHandling,
-            Runtime.ServerConfiguredTools,
+            _serverFunctions,
             config.AgenticLoop);
         _functionCallProcessor = new FunctionCallProcessor(
             _eventCoordinator, // Pass IEventCoordinator for decoupled event emission
@@ -492,14 +490,13 @@ public sealed partial class Agent : IAsyncDisposable
             _functionExecutionCore,
             config.MaxAgenticIterations,
             config.ErrorHandling,
-            Runtime.ServerConfiguredTools,
+            _serverFunctions,
             config.AgenticLoop,  // Pass agentic loop config for TerminateOnUnknownCalls
             _name,
             _stateFactories);
         _agentTurn = new AgentTurn(
-            _baseClient,
-            Runtime.ConfigureOptions,
-            Runtime.ClientMiddleware?.Chat,
+            config.Clients.Chat?.ConfigureOptions,
+            [.. config.Clients.Chat?.Middleware ?? [], .. derivedChatClientMiddleware ?? []],
             serviceProvider);
         _chatModelTurnExecutor = new ChatModelTurnExecutor(_agentTurn);
         _realtimeProviderProtocolParticipant = new RealtimeProviderProtocolParticipantV1();
@@ -959,7 +956,7 @@ public sealed partial class Agent : IAsyncDisposable
             : new FunctionExecutionCore(
                 pipeline,
                 Config?.ErrorHandling,
-                Runtime.ServerConfiguredTools,
+                _serverFunctions,
                 Config?.AgenticLoop);
 
         return new FunctionCallProcessor(
@@ -968,7 +965,7 @@ public sealed partial class Agent : IAsyncDisposable
             functionExecutionCore,
             Config?.MaxAgenticIterations ?? 10,
             Config?.ErrorHandling,
-            Runtime.ServerConfiguredTools,
+            _serverFunctions,
             Config?.AgenticLoop,
             _name,
             _stateFactories);
@@ -5371,9 +5368,11 @@ public sealed partial class Agent : IAsyncDisposable
             await AttemptAsync(_providerRuntimeOwner.DisposeAsync).ConfigureAwait(false);
         if (_clientSet != null)
             await AttemptAsync(_clientSet.DisposeAsync).ConfigureAwait(false);
-        else
-            try { _baseClient?.Dispose(); } catch (Exception ex) { failures.Add(ex); }
         await AttemptAsync(_chatClientResolver.DisposeAsync).ConfigureAwait(false);
+        // The runtime's default agent owns the transferred clients every agent of the runtime installed;
+        // the agents it built were disposed with its catalog above.
+        if (OwnsRuntimeCatalog || RuntimeCatalog is null)
+            await AttemptAsync(Runtime.ClientOverrides.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_textToSpeechClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_speechToTextClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_realtimeClientManager.DisposeAsync).ConfigureAwait(false);
@@ -10431,25 +10430,21 @@ internal class MessageProcessor
 /// </summary>
 internal class AgentTurn
 {
-    private readonly IChatClient? _baseClient;
     private readonly Action<ChatOptions>? _configureOptions;
-    private readonly List<Func<IChatClient, IServiceProvider?, IChatClient>>? _middleware;
+    private readonly IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? _middleware;
     private readonly IServiceProvider? _serviceProvider;
 
     /// <summary>
     /// Initializes a new instance of AgentTurn
     /// </summary>
-    /// <param name="baseClient">The underlying chat client to use for LLM calls</param>
     /// <param name="configureOptions">Optional callback to configure options before each LLM call</param>
     /// <param name="middleware">Optional middleware to wrap the client dynamically on each request</param>
     /// <param name="serviceProvider">Optional service provider for middleware dependency injection</param>
     public AgentTurn(
-        IChatClient? baseClient,
         Action<ChatOptions>? configureOptions = null,
-        List<Func<IChatClient, IServiceProvider?, IChatClient>>? middleware = null,
+        IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? middleware = null,
         IServiceProvider? serviceProvider = null)
     {
-        _baseClient = baseClient;
         _configureOptions = configureOptions;
         _middleware = middleware;
         _serviceProvider = serviceProvider;
@@ -10507,8 +10502,7 @@ internal class AgentTurn
 
         // Apply middleware dynamically (if any)
         // This allows runtime provider switching - new providers automatically get wrapped
-        // Use override client if provided (from AgentRunConfig), otherwise use base client
-        var effectiveClient = overrideClient ?? _baseClient;
+        var effectiveClient = overrideClient;
         if (effectiveClient == null)
         {
             throw new InvalidOperationException(

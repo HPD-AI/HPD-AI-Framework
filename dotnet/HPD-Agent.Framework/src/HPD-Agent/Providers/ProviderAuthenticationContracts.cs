@@ -88,6 +88,7 @@ public sealed record AnonymousProviderAuthentication : ProviderAuthentication;
 public sealed record ExplicitApiKeyProviderAuthentication : ProviderAuthentication
 {
     /// <summary>Gets the opaque process-local registration name; it is never serialized.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public required string RuntimeRegistrationName { get; init; }
 }

@@ -1,11 +1,13 @@
 using HPD.Agent;
 using HPD.Agent.ErrorHandling;
+using HPD.Agent.Middleware.Function;
+using HPD.Agent.Tests.Infrastructure;
 using Xunit;
 
 namespace HPD.Agent.Tests.Middleware;
 
 /// <summary>
-/// Quick test to verify the new WithErrorHandling() convenience method works correctly.
+/// The error-handling builder methods write the definition; the build derives each agent's middleware from it.
 /// </summary>
 public class ErrorHandlingConvenienceMethodTest
 {
@@ -19,74 +21,64 @@ public class ErrorHandlingConvenienceMethodTest
     }
 
     [Fact]
-    public void WithErrorHandling_SimpleUsage_RegistersAllMiddleware()
+    public void WithErrorHandling_WritesEveryPolicyAndAddsNoSharedMiddleware()
     {
-        // Arrange
-        var config = new AgentConfig
-        {
-            Name = "Test Agent",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
-                Provider = new HPD.Agent.Providers.ProviderReference { Key = "openai" },
-                ModelName = "gpt-4"
-            } }
-        };
+        var config = new AgentConfig { Name = "Test Agent" };
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithErrorHandling(); // One call, all middleware registered
+        var builder = new AgentBuilder(config).WithErrorHandling();
 
-        // Assert
-        Assert.NotNull(builder);
-        Assert.Equal(6, builder.Middlewares.Count); // CB + ErrorTracking + TotalThreshold + Retry + Timeout + ErrorFormatting
+        Assert.Empty(builder.Middlewares);
+        Assert.Equal(5, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
+        Assert.Equal(3, config.Resilience.ConsecutiveErrors!.MaxConsecutiveErrors);
+        Assert.Equal(10, config.Resilience.TotalErrors!.MaxTotalErrors);
+        Assert.NotNull(config.Resilience.Retry);
+        Assert.Equal(TimeSpan.FromSeconds(30), config.Resilience.FunctionTimeout);
+        Assert.NotNull(config.ErrorHandling);
     }
 
     [Fact]
     public void WithErrorHandling_CustomThresholds_UsesProvidedValues()
     {
-        // Arrange
         var config = new AgentConfig();
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithErrorHandling(
-                maxConsecutiveCalls: 3,
-                maxConsecutiveErrors: 5,
-                maxTotalErrors: 15);
+        new AgentBuilder(config).WithErrorHandling(
+            maxConsecutiveCalls: 3,
+            maxConsecutiveErrors: 5,
+            maxTotalErrors: 15);
 
-        // Assert
-        Assert.Equal(6, builder.Middlewares.Count);
-        // Middleware are registered in order: CB, ErrorTracking, TotalThreshold, Retry, Timeout, ErrorFormatting
+        Assert.Equal(3, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
+        Assert.Equal(5, config.Resilience.ConsecutiveErrors!.MaxConsecutiveErrors);
+        Assert.Equal(15, config.Resilience.TotalErrors!.MaxTotalErrors);
     }
 
     [Fact]
     public void WithErrorHandling_AdvancedConfiguration_AllowsFineTuning()
     {
-        // Arrange
         var config = new AgentConfig();
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithErrorHandling(
-                configureCircuitBreaker: cb =>
-                {
-                    cb.MaxConsecutiveCalls = 2;
-                    cb.TerminationMessageTemplate = "Custom loop message";
-                },
-                configureRetry: retry =>
-                {
-                    retry.FunctionRetries.MaxRetries = 10;
-                    retry.FunctionRetries.RetryDelay = TimeSpan.FromSeconds(5);
-                },
-                configureFunctionTimeout: TimeSpan.FromMinutes(3));
+        new AgentBuilder(config).WithErrorHandling(
+            configureCircuitBreaker: cb =>
+            {
+                cb.MaxConsecutiveCalls = 2;
+                cb.TerminationMessageTemplate = "Custom loop message";
+            },
+            configureRetry: retry =>
+            {
+                retry.FunctionRetries.MaxRetries = 10;
+                retry.FunctionRetries.RetryDelay = TimeSpan.FromSeconds(5);
+            },
+            configureFunctionTimeout: TimeSpan.FromMinutes(3));
 
-        // Assert
-        Assert.Equal(6, builder.Middlewares.Count);
+        Assert.Equal(2, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
+        Assert.Equal("Custom loop message", config.Resilience.CircuitBreaker.TerminationMessageTemplate);
+        Assert.Equal(10, config.Resilience.Retry!.FunctionRetries.MaxRetries);
+        Assert.Equal(TimeSpan.FromSeconds(5), config.Resilience.Retry.FunctionRetries.RetryDelay);
+        Assert.Equal(TimeSpan.FromMinutes(3), config.Resilience.FunctionTimeout);
     }
 
     [Fact]
-    public void WithRetry_Standalone_RegistersRetryMiddleware()
+    public async Task WithRetry_Standalone_DerivesRetryMiddlewareFromTheDefinition()
     {
-        // Arrange
         var config = new AgentConfig
         {
             Resilience = new ResilienceConfig
@@ -102,13 +94,15 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithRetry();
+        var builder = new AgentBuilder(config).WithRetry();
+        Assert.Empty(builder.Middlewares);
 
-        // Assert
-        Assert.Single(builder.Middlewares);
-        Assert.IsType<HPD.Agent.Middleware.Function.RetryMiddleware>(builder.Middlewares[0]);
+        await using var agent = await builder
+            .WithChatClient(new FakeChatClient())
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync();
+
+        Assert.Single(agent.Middlewares.OfType<RetryMiddleware>());
     }
 
     [Fact]
@@ -137,19 +131,23 @@ public class ErrorHandlingConvenienceMethodTest
     }
 
     [Fact]
-    public void WithRetry_CalledTwice_RejectsDuplicateMiddleware()
+    public async Task WithRetry_CalledTwice_ConfiguresOneRetryPolicy()
     {
-        var builder = new AgentBuilder().WithRetry();
+        var builder = new AgentBuilder()
+            .WithRetry()
+            .WithRetry(retry => retry.ModelRetries.MaxRetries = 1);
 
-        var error = Assert.Throws<InvalidOperationException>(() => builder.WithRetry());
-
-        Assert.Contains("already registered", error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, builder.Config.Resilience!.Retry!.ModelRetries.MaxRetries);
+        await using var agent = await builder
+            .WithChatClient(new FakeChatClient())
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync();
+        Assert.Single(agent.Middlewares.OfType<RetryMiddleware>());
     }
 
     [Fact]
-    public void WithFunctionTimeout_Standalone_RegistersTimeoutMiddleware()
+    public void WithFunctionTimeout_Standalone_UsesTheConfiguredTimeout()
     {
-        // Arrange
         var config = new AgentConfig
         {
             Resilience = new ResilienceConfig
@@ -158,51 +156,45 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithFunctionTimeout();
+        var builder = new AgentBuilder(config).WithFunctionTimeout();
 
-        // Assert
-        Assert.Single(builder.Middlewares);
-        Assert.IsType<HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware>(builder.Middlewares[0]);
+        Assert.Empty(builder.Middlewares);
+        Assert.Equal(TimeSpan.FromMinutes(2), config.Resilience.FunctionTimeout);
     }
 
     [Fact]
     public void WithFunctionTimeout_CustomTimeout_UsesProvidedValue()
     {
-        // Arrange
         var config = new AgentConfig();
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithFunctionTimeout(TimeSpan.FromMinutes(5));
+        var builder = new AgentBuilder(config).WithFunctionTimeout(TimeSpan.FromMinutes(5));
 
-        // Assert
-        Assert.Single(builder.Middlewares);
-        Assert.IsType<HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware>(builder.Middlewares[0]);
+        Assert.Empty(builder.Middlewares);
+        Assert.Equal(TimeSpan.FromMinutes(5), config.Resilience!.FunctionTimeout);
     }
 
     [Fact]
-    public void MiddlewareOrder_IsCorrect()
+    public async Task DerivedMiddlewareOrder_IsCorrect()
     {
-        // Arrange
-        var config = new AgentConfig();
+        await using var agent = await new AgentBuilder(new AgentConfig())
+            .WithErrorHandling()
+            .WithPIIProtection()
+            .WithChatClient(new FakeChatClient())
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync();
 
-        // Act
-        var builder = new AgentBuilder(config)
-            .WithErrorHandling();
+        var middlewares = agent.Middlewares;
 
-        // Assert
-        Assert.Equal(6, builder.Middlewares.Count);
+        // PII protection first, then the iteration limits, then retry wrapping the timeout.
+        Assert.IsType<PIIMiddleware>(middlewares[0]);
+        Assert.IsType<CircuitBreakerMiddleware>(middlewares[1]);
+        Assert.IsType<ErrorTrackingMiddleware>(middlewares[2]);
+        Assert.IsType<TotalErrorThresholdMiddleware>(middlewares[3]);
+        Assert.IsType<RetryMiddleware>(middlewares[4]);
+        Assert.IsType<FunctionTimeoutMiddleware>(middlewares[5]);
 
-        // Iteration-level middleware (first 3)
-        Assert.IsType<CircuitBreakerMiddleware>(builder.Middlewares[0]);
-        Assert.IsType<ErrorTrackingMiddleware>(builder.Middlewares[1]);
-        Assert.IsType<TotalErrorThresholdMiddleware>(builder.Middlewares[2]);
-
-        // Function-level middleware (last 3 - onion pattern)
-        Assert.IsType<HPD.Agent.Middleware.Function.RetryMiddleware>(builder.Middlewares[3]);
-        Assert.IsType<HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware>(builder.Middlewares[4]);
-        Assert.IsType<HPD.Agent.Middleware.Function.ErrorFormattingMiddleware>(builder.Middlewares[5]);
+        // Error formatting stays innermost of the function-level policies.
+        var formatting = Assert.Single(middlewares.OfType<ErrorFormattingMiddleware>());
+        Assert.True(middlewares.ToList().IndexOf(formatting) > 5);
     }
 }

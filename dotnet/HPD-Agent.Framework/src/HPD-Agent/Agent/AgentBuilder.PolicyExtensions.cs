@@ -5,114 +5,63 @@ namespace HPD.Agent;
 public partial class AgentBuilder
 {
     /// <summary>
-    /// Registers a stable, host-owned function retry strategy.
+    /// Sets the strategy that chooses the delay before retrying a failed function call.
     /// </summary>
     /// <remarks>
-    /// Registration supplies executable code. Activate it by setting
-    /// <see cref="RetryPolicySection.FunctionCustomRetryStrategy"/> to the same name.
+    /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.FunctionRetryStrategy"/>).
+    /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>); returning <see langword="null"/>
+    /// defers to provider-aware handling.
     /// </remarks>
     public AgentBuilder WithFunctionRetryStrategy(
-        string name,
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
     {
-        _runtimeOptions.PolicyExtensions.AddFunctionRetryStrategy(name, strategy);
+        ArgumentNullException.ThrowIfNull(strategy);
+        (_config.Resilience ??= new ResilienceConfig()).FunctionRetryStrategy = strategy;
         return this;
     }
 
     /// <summary>
-    /// Registers a stable, host-owned model retry strategy.
+    /// Sets the strategy that chooses the delay before retrying a failed model call.
     /// </summary>
     /// <remarks>
-    /// Registration supplies executable code. Activate it by setting
-    /// <see cref="RetryPolicySection.ModelCustomRetryStrategy"/> to the same name.
+    /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.ModelRetryStrategy"/>).
+    /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>); returning <see langword="null"/>
+    /// defers to provider-aware handling.
     /// </remarks>
     public AgentBuilder WithModelRetryStrategy(
-        string name,
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
     {
-        _runtimeOptions.PolicyExtensions.AddModelRetryStrategy(name, strategy);
+        ArgumentNullException.ThrowIfNull(strategy);
+        (_config.Resilience ??= new ResilienceConfig()).ModelRetryStrategy = strategy;
         return this;
     }
 
     /// <summary>
-    /// Registers a stable, host-owned function error detector.
+    /// Sets the detector that decides whether a function result counts toward the total-error threshold.
     /// </summary>
     /// <remarks>
-    /// Registration supplies executable code. Activate it by setting
-    /// <see cref="TotalErrorPolicy.CustomErrorDetector"/> to the same name.
+    /// The detector is a process-local part of the definition (<see cref="ResilienceConfig.ErrorDetector"/>).
+    /// It applies when the total-error threshold is enabled (<see cref="ResilienceConfig.TotalErrors"/>).
     /// </remarks>
-    public AgentBuilder WithErrorDetector(
-        string name,
-        Func<FunctionResultContent, bool> detector)
+    public AgentBuilder WithErrorDetector(Func<FunctionResultContent, bool> detector)
     {
-        _runtimeOptions.PolicyExtensions.AddErrorDetector(name, detector);
+        ArgumentNullException.ThrowIfNull(detector);
+        (_config.Resilience ??= new ResilienceConfig()).ErrorDetector = detector;
         return this;
     }
 
     /// <summary>
-    /// Registers a stable, host-owned external PII detector.
+    /// Sets a PII detector run in addition to the built-in and declarative detectors.
     /// </summary>
     /// <remarks>
-    /// Registration supplies executable code. Activate it by setting
-    /// <see cref="PIIProtectionPolicy.ExternalDetector"/> to the same name.
+    /// The detector is a process-local part of the definition (<see cref="PrivacyConfig.ExternalPIIDetector"/>).
+    /// It applies when PII protection is enabled (<see cref="PrivacyConfig.PII"/>).
     /// </remarks>
     public AgentBuilder WithExternalPIIDetector(
-        string name,
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> detector)
     {
-        _runtimeOptions.PolicyExtensions.AddExternalPIIDetector(name, detector);
+        ArgumentNullException.ThrowIfNull(detector);
+        (_config.Privacy ??= new PrivacyConfig()).ExternalPIIDetector = detector;
         return this;
     }
-
-    private Func<Exception, int, CancellationToken, Task<TimeSpan?>> ResolveFunctionRetryStrategy(
-        string name,
-        string path)
-    {
-        if (_runtimeOptions.PolicyExtensions.TryGetFunctionRetryStrategy(name, out var strategy))
-            return strategy!;
-        throw MissingPolicyExtension(
-            "function_retry_strategy_not_found",
-            path,
-            $"Function retry strategy '{name}' is not registered. Register it with WithFunctionRetryStrategy before building the agent.");
-    }
-
-    private Func<Exception, int, CancellationToken, Task<TimeSpan?>> ResolveModelRetryStrategy(
-        string name,
-        string path)
-    {
-        if (_runtimeOptions.PolicyExtensions.TryGetModelRetryStrategy(name, out var strategy))
-            return strategy!;
-        throw MissingPolicyExtension(
-            "model_retry_strategy_not_found",
-            path,
-            $"Model retry strategy '{name}' is not registered. Register it with WithModelRetryStrategy before building the agent.");
-    }
-
-    private Func<FunctionResultContent, bool> ResolveErrorDetector(string name, string path)
-    {
-        if (_runtimeOptions.PolicyExtensions.TryGetErrorDetector(name, out var detector))
-            return detector!;
-        throw MissingPolicyExtension(
-            "error_detector_not_found",
-            path,
-            $"Error detector '{name}' is not registered. Register it with WithErrorDetector before building the agent.");
-    }
-
-    private Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> ResolveExternalPIIDetector(
-        string name,
-        string path)
-    {
-        if (_runtimeOptions.PolicyExtensions.TryGetExternalPIIDetector(name, out var detector))
-            return detector!;
-        throw MissingPolicyExtension(
-            "pii_detector_not_found",
-            path,
-            $"External PII detector '{name}' is not registered. Register it with WithExternalPIIDetector before building the agent.");
-    }
-
-    private static AgentRunConfigurationException MissingPolicyExtension(
-        string code,
-        string path,
-        string message)
-        => new(code, path, message);
 }

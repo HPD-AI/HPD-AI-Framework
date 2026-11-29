@@ -306,8 +306,10 @@ public sealed class SkillCapabilityContractTests
         var factory = Assert.Single(
             builder._selectedToolHarnessFactories,
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
+        var reference = Assert.Single(builder.Config.ToolHarnesses);
 
-        Assert.Same(source, Assert.Single(builder._skillSources[factory.ActivationIdentity]));
+        Assert.Equal(factory.ActivationIdentity, reference.Name);
+        Assert.Same(source, Assert.Single(reference.SkillSources!));
     }
 
     private sealed class DelegateRunner(

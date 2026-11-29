@@ -77,7 +77,6 @@ public sealed class SubAgentControlRaceTests
             {
                 Name = "worker-agent"
             },
-            baseClient: null,
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions
             {

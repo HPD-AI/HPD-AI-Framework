@@ -25,10 +25,18 @@ public class WebSearchContext : IToolMetadata
         
         var connectorList = connectors.ToList();
         _connectors = connectorList.ToDictionary(c => c.ProviderName.ToLowerInvariant(), c => c);
+        Connectors = connectorList;
+        RequestedDefaultProvider = defaultProvider;
         
         // Initialize all properties
         InitializeProperties(defaultProvider);
     }
+
+    /// <summary>The configured connectors, in the order they were added.</summary>
+    internal IReadOnlyList<IWebSearchConnector> Connectors { get; }
+
+    /// <summary>The default provider chosen explicitly, or null when the first connector is the default.</summary>
+    internal string? RequestedDefaultProvider { get; }
 
     private void InitializeProperties(string? defaultProvider)
     {

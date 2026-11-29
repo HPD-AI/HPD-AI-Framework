@@ -344,7 +344,7 @@ public sealed class ExecuteCommandTests : IDisposable
             invocationMode: CreateResolvedInvocation(arguments));
 
         var permissionMiddleware = new PermissionMiddleware();
-        beforeContext.ResolvedFunction = permissionMiddleware.ResolveFunction(function, null, runConfig);
+        beforeContext.ResolvedFunction = permissionMiddleware.ResolveFunction(function, null, runConfig, agentConfig: null);
         await permissionMiddleware
             .BeforeFunctionAsync(beforeContext, CancellationToken.None)
             .ConfigureAwait(false);
@@ -1132,7 +1132,7 @@ public sealed class ExecuteCommandTests : IDisposable
             invocationMode: CreateResolvedInvocation(arguments));
         var permissionMiddleware = new PermissionMiddleware();
         beforeContext.ResolvedFunction = permissionMiddleware.ResolveFunction(
-            function, beforeContext.InvocationMode, runConfig);
+            function, beforeContext.InvocationMode, runConfig, agentConfig: null);
         await permissionMiddleware
             .BeforeFunctionAsync(beforeContext, CancellationToken.None)
             .ConfigureAwait(false);
@@ -1556,7 +1556,7 @@ public sealed class ExecuteCommandTests : IDisposable
             invocationMode: CreateResolvedInvocation(arguments));
         var permissionMiddleware = new PermissionMiddleware();
         beforeContext.ResolvedFunction = permissionMiddleware.ResolveFunction(
-            function, beforeContext.InvocationMode, runConfig);
+            function, beforeContext.InvocationMode, runConfig, agentConfig: null);
         await permissionMiddleware
             .BeforeFunctionAsync(beforeContext, CancellationToken.None)
             .ConfigureAwait(false);

@@ -121,8 +121,18 @@ public sealed class RedTeamRunnerTests
         public FixedResponseAgent(string responseText)
         {
             _agent = new HPD.Agent.Agent(
-                new AgentConfig { Name = nameof(FixedResponseAgent) },
-                new FixedResponseChatClient(responseText),
+                new AgentConfig
+                {
+                    Name = nameof(FixedResponseAgent),
+                    Clients = new AgentClientsConfig
+                    {
+                        Chat = new ChatClientConfig
+                        {
+                            Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+                                new FixedResponseChatClient(responseText))
+                        }
+                    }
+                },
                 null,
                 middlewares: [new RecordingMiddleware(this)],
                 runtimeOptions: new AgentRuntimeOptions

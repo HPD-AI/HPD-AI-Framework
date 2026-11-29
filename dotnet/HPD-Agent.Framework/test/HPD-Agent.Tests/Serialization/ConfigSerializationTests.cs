@@ -43,7 +43,7 @@ public class ConfigSerializationTests
     }
 
     [Fact]
-    public void AgentConfigSnapshot_PreservesCollapsingConfiguration()
+    public void Clone_PreservesCollapsingConfiguration()
     {
         var source = new AgentConfig
         {
@@ -58,7 +58,7 @@ public class ConfigSerializationTests
             }
         };
 
-        var snapshot = AgentConfigSnapshot.Create(source);
+        var snapshot = source.Clone();
 
         Assert.NotSame(source.Collapsing, snapshot.Collapsing);
         Assert.False(snapshot.Collapsing.Enabled);

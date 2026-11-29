@@ -273,7 +273,7 @@ public sealed class SubAgentCreationCrashRecoveryTests
         public FixedResolver(ISessionStore store) => _agent = new Agent(new AgentConfig
         {
             Name = "worker-agent"
-        }, baseClient: null, mergedOptions: null, runtimeOptions: new AgentRuntimeOptions
+        }, mergedOptions: null, runtimeOptions: new AgentRuntimeOptions
         {
             SessionStore = store,
             EventComposition = CoreAgentEventComposition.Instance

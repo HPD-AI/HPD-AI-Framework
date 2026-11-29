@@ -71,9 +71,18 @@ public sealed class RealtimeClientConfig : ProviderClientConfig
     [JsonIgnore]
     public IRealtimeSessionProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed Realtime client override.</summary>
+    /// <summary>Gets or sets a code-supplied Realtime client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<IRealtimeClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every Realtime client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IRealtimeClient, IServiceProvider?, IRealtimeClient>> Middleware { get; set; } = [];
 }
 
 /// <summary>Serializable image dimensions.</summary>
@@ -105,9 +114,18 @@ public sealed class ImageGenerationClientConfig : ProviderClientConfig
     [JsonIgnore]
     public IImageGenerationProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed image-generator override.</summary>
+    /// <summary>Gets or sets a code-supplied image-generation client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<IImageGenerator>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every image-generation client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IImageGenerator, IServiceProvider?, IImageGenerator>> Middleware { get; set; } = [];
 }
 
 /// <summary>Provider selection and portable embedding defaults.</summary>
@@ -120,9 +138,18 @@ public sealed class EmbeddingsClientConfig : ProviderClientConfig
     [JsonIgnore]
     public IEmbeddingGenerationProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed embedding-generator override.</summary>
+    /// <summary>Gets or sets a code-supplied embedding client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<IEmbeddingGenerator>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every embedding client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator>> Middleware { get; set; } = [];
 }
 
 /// <summary>Provider selection and portable text-to-speech defaults.</summary>
@@ -150,9 +177,18 @@ public sealed class TextToSpeechClientConfig : ProviderClientConfig
     [JsonIgnore]
     public ITextToSpeechProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed text-to-speech client override.</summary>
+    /// <summary>Gets or sets a code-supplied text-to-speech client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<ITextToSpeechClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every text-to-speech client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient>> Middleware { get; set; } = [];
 }
 
 /// <summary>Provider selection and portable speech-to-text defaults.</summary>
@@ -171,9 +207,18 @@ public sealed class SpeechToTextClientConfig : ProviderClientConfig
     [JsonIgnore]
     public ISpeechToTextProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed speech-to-text client override.</summary>
+    /// <summary>Gets or sets a code-supplied speech-to-text client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<ISpeechToTextClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every speech-to-text client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient>> Middleware { get; set; } = [];
 }
 
 /// <summary>Provider selection and portable hosted-file defaults.</summary>
@@ -192,9 +237,18 @@ public sealed class HostedFilesClientConfig : ProviderClientConfig
     [JsonIgnore]
     public IHostedFileProviderOptions? ProviderOptions { get; set; }
 
-    /// <summary>Gets or sets a borrowed hosted-file client override.</summary>
+    /// <summary>Gets or sets a code-supplied hosted-file client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<IHostedFileClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every hosted-file client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IHostedFileClient, IServiceProvider?, IHostedFileClient>> Middleware { get; set; } = [];
 }
 
 /// <summary>Common provider-family selection consumed by the leaf-owned voice-activity source contract.</summary>

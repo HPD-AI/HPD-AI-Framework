@@ -799,9 +799,9 @@ public sealed class RunEvalsTests
                     Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
                         Provider = TestProviderSelections.Anonymous("openai"),
                         ModelName = "gpt-test",
+                        Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(_chatClient),
                     } },
                 },
-                _chatClient,
                 options,
                 middlewares: [new RecordingMiddleware(this)],
                 providerRegistry: new CapturingProviderRegistry(_chatClient),

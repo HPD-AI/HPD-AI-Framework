@@ -26,7 +26,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
         var config = DefaultConfig();
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat");
         var builder = new AgentBuilder(config, new TestProviderRegistry(parentClient));
-        builder.RuntimeOptions.ServerConfiguredTools = [subAgentFunction, multiAgentFunction];
+        builder.Config.Functions = [(AIFunction)subAgentFunction, (AIFunction)multiAgentFunction];
         var agent = await builder
             .WithHostAutoApproval()
             .BuildAsync(CancellationToken.None);

@@ -17,6 +17,30 @@ public sealed class ResilienceConfig
 
     /// <summary>Requests a per-function execution timeout.</summary>
     public TimeSpan? FunctionTimeout { get; set; }
+
+    /// <summary>
+    /// Gets or sets the code-supplied strategy that chooses the delay before retrying a failed function call.
+    /// Returning <see langword="null"/> defers to provider-aware handling. Used when <see cref="Retry"/> is set.
+    /// </summary>
+    [ProcessLocal]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? FunctionRetryStrategy { get; set; }
+
+    /// <summary>
+    /// Gets or sets the code-supplied strategy that chooses the delay before retrying a failed model call.
+    /// Returning <see langword="null"/> defers to provider-aware handling. Used when <see cref="Retry"/> is set.
+    /// </summary>
+    [ProcessLocal]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<Exception, int, CancellationToken, Task<TimeSpan?>>? ModelRetryStrategy { get; set; }
+
+    /// <summary>
+    /// Gets or sets the code-supplied detector that decides whether a function result counts as an error
+    /// for <see cref="TotalErrors"/>.
+    /// </summary>
+    [ProcessLocal]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<Microsoft.Extensions.AI.FunctionResultContent, bool>? ErrorDetector { get; set; }
 }
 
 /// <summary>Portable retry scopes.</summary>
@@ -27,12 +51,6 @@ public sealed class RetryPolicySection
 
     /// <summary>Gets or sets function-call retry behavior.</summary>
     public FunctionRetryConfig FunctionRetries { get; set; } = new();
-
-    /// <summary>Gets or sets the host-registered model retry strategy name.</summary>
-    public string? ModelCustomRetryStrategy { get; set; }
-
-    /// <summary>Gets or sets the host-registered function retry strategy name.</summary>
-    public string? FunctionCustomRetryStrategy { get; set; }
 }
 
 /// <summary>Portable repeated-call circuit-breaker policy.</summary>
@@ -63,9 +81,6 @@ public sealed class TotalErrorPolicy
     public string TerminationMessageTemplate { get; set; } =
         "Total error threshold ({totalErrors}/{maxErrors}) exceeded. " +
         "Encountered too many errors of varying types. Stopping execution.";
-
-    /// <summary>Gets or sets the host-registered function error detector name.</summary>
-    public string? CustomErrorDetector { get; set; }
 }
 
 /// <summary>Portable privacy policy.</summary>
@@ -73,6 +88,14 @@ public sealed class PrivacyConfig
 {
     /// <summary>Requests built-in and declarative-regex PII protection.</summary>
     public PIIProtectionPolicy? PII { get; set; }
+
+    /// <summary>
+    /// Gets or sets a code-supplied PII detector run in addition to the built-in and declarative detectors.
+    /// Used when <see cref="PII"/> is set.
+    /// </summary>
+    [ProcessLocal]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>>? ExternalPIIDetector { get; set; }
 }
 
 /// <summary>Portable built-in PII detection policy.</summary>
@@ -87,9 +110,6 @@ public sealed class PIIProtectionPolicy
     public bool ApplyToOutput { get; set; }
     public bool ApplyToToolResults { get; set; }
     public List<DeclarativePIIDetector> CustomDetectors { get; set; } = [];
-
-    /// <summary>Gets or sets the host-registered external PII detector name.</summary>
-    public string? ExternalDetector { get; set; }
 }
 
 /// <summary>Portable bounded regular-expression PII detector.</summary>

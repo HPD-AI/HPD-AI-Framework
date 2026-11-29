@@ -29,7 +29,7 @@ public class PermissionMiddlewareRunConfigTests
                 }
             });
 
-        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig);
+        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             middleware.BeforeFunctionAsync(context, CancellationToken.None));
 
@@ -48,7 +48,7 @@ public class PermissionMiddlewareRunConfigTests
                     [new(new("SensitiveTool"), RequiresPermission: false)] }
             });
 
-        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig);
+        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
         context.BlockExecution.Should().BeFalse();
@@ -56,11 +56,11 @@ public class PermissionMiddlewareRunConfigTests
     }
 
     [Fact]
-    public async Task BeforeFunction_RunConfigOverride_WinsOverBuilderOverride()
+    public async Task BeforeFunction_RunConfigOverride_WinsOverDefinitionOverride()
     {
-        var registry = new PermissionOverrideRegistry();
-        registry.RequirePermission("NormallyRequiredByBuilder");
-        var middleware = new PermissionMiddleware(overrideRegistry: registry);
+        var definition = new AgentConfig { Permissions = new AgentPermissionsConfig() };
+        definition.Permissions.Set(new PermissionOverrideSelector("NormallyRequiredByBuilder"), requiresPermission: true);
+        var middleware = new PermissionMiddleware();
         var function = CreateFunction("NormallyRequiredByBuilder", requiresPermission: false);
         var context = CreateBeforeFunctionContext(
             function,
@@ -70,7 +70,7 @@ public class PermissionMiddlewareRunConfigTests
                     [new(new("NormallyRequiredByBuilder"), RequiresPermission: false)] }
             });
 
-        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig);
+        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: definition);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
         context.BlockExecution.Should().BeFalse();
@@ -90,7 +90,7 @@ public class PermissionMiddlewareRunConfigTests
                     [new(new("MissingTool"), RequiresPermission: true)] }
             });
 
-        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig);
+        context.ResolvedFunction = middleware.ResolveFunction(function, null, context.RunConfig, agentConfig: null);
         await middleware.BeforeFunctionAsync(context, CancellationToken.None);
 
         context.BlockExecution.Should().BeFalse();

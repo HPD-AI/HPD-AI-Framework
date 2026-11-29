@@ -10,7 +10,6 @@ namespace HPD.Agent.Permissions;
 public sealed class PermissionMiddleware : IAgentMiddleware
 {
     internal const string DefaultPolicyId = "hpd.permission.default.v1";
-    private readonly PermissionOverrideRegistry? _overrides;
     private readonly IPermissionDescriptorCatalog _catalog;
     private readonly string _source;
     private readonly string? _stableAgentId;
@@ -19,7 +18,7 @@ public sealed class PermissionMiddleware : IAgentMiddleware
     private readonly ConditionalWeakTable<AgentContext, ConcurrentDictionary<string, PreparedAdmission>> _batches = new();
 
     internal PermissionMiddleware(string? agentId = null, string? agentName = null, string? middlewareName = null,
-        PermissionOverrideRegistry? overrideRegistry = null, IPermissionDescriptorCatalog? descriptorCatalog = null,
+        IPermissionDescriptorCatalog? descriptorCatalog = null,
         AuthorizationMode authorizationMode = AuthorizationMode.Enforce)
     {
         if (!Enum.IsDefined(authorizationMode)) throw new ArgumentOutOfRangeException(nameof(authorizationMode));
@@ -27,7 +26,6 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         _agentId = _stableAgentId ?? agentName ?? "Agent";
         _source = middlewareName ?? "PermissionMiddleware";
         PermissionValidation.Text(_source, 256, "PermissionRequestInvalid", required: true);
-        _overrides = overrideRegistry;
         _catalog = descriptorCatalog ?? PermissionDescriptorComposition.CreateCatalog();
         _mode = authorizationMode;
     }
@@ -295,8 +293,16 @@ public sealed class PermissionMiddleware : IAgentMiddleware
         }
     }
 
-    internal ResolvedFunction ResolveFunction(AIFunction function, ResolvedFunctionInvocation? invocation, AgentRunConfig config) =>
-        PermissionBindingResolver.Resolve(function, invocation, config, _overrides);
+    /// <summary>
+    /// Resolves the permission binding of one call. One shared instance serves every agent in the runtime, so
+    /// the definition overrides come from the calling agent's definition.
+    /// </summary>
+    internal ResolvedFunction ResolveFunction(
+        AIFunction function,
+        ResolvedFunctionInvocation? invocation,
+        AgentRunConfig config,
+        AgentConfig? agentConfig) =>
+        PermissionBindingResolver.Resolve(function, invocation, config, agentConfig?.Permissions?.Overrides);
 
     private static AIFunctionPermissionDeclaration? ResolveDeclaration(AIFunction function, string? action) =>
         PermissionBindingResolver.ResolveDeclaration(function, action);

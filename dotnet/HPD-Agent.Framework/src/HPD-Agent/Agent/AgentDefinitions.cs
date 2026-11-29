@@ -107,7 +107,7 @@ public sealed class AgentDefinitions
         var created = new StoredAgent
         {
             Id = id,
-            Config = AgentConfigSnapshot.Create(config),
+            Config = config.ToPortable(),
             CreatedAt = now,
             UpdatedAt = now,
             Metadata = metadata is null ? null : new Dictionary<string, object>(metadata)
@@ -149,7 +149,7 @@ public sealed class AgentDefinitions
         var updated = new StoredAgent
         {
             Id = id,
-            Config = AgentConfigSnapshot.Create(config),
+            Config = config.ToPortable(),
             CreatedAt = existing.CreatedAt,
             UpdatedAt = DateTime.UtcNow,
             Metadata = replaceMetadata || metadata is not null
@@ -191,7 +191,7 @@ public sealed class AgentDefinitions
     }
 
     private static AgentDefinitionInfo Stored(StoredAgent agent) =>
-        new(agent.Id, AgentDefinitionSource.Stored, AgentConfigSnapshot.Create(agent.Config))
+        new(agent.Id, AgentDefinitionSource.Stored, agent.Config.ToPortable())
         {
             CreatedAt = agent.CreatedAt,
             UpdatedAt = agent.UpdatedAt,
@@ -201,14 +201,14 @@ public sealed class AgentDefinitions
     private IEnumerable<AgentDefinitionInfo> CodeDefinitions()
     {
         if (_catalog.DefaultAgent is { Config: { } defaultConfig } && _catalog.DefaultAgentId is { } defaultId)
-            yield return new AgentDefinitionInfo(defaultId, AgentDefinitionSource.Code, AgentConfigSnapshot.Create(defaultConfig), "default")
+            yield return new AgentDefinitionInfo(defaultId, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(defaultConfig), "default")
             {
                 IsDefault = true
             };
         foreach (var (id, config, owner) in _catalog.CodeDefinitions)
         {
             if (id != _catalog.DefaultAgentId)
-                yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigSnapshot.Create(config), owner);
+                yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner);
         }
     }
 

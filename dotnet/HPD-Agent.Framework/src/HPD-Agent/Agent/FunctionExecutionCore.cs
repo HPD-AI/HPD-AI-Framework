@@ -538,7 +538,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
         var resolvedFunction = function is null ||
             PermissionBindingResolver.IsPermissionExemptContainer(function)
             ? null
-            : permissionMiddleware?.ResolveFunction(function, resolvedInvocation, runConfig);
+            : permissionMiddleware?.ResolveFunction(function, resolvedInvocation, runConfig, agentContext.AgentConfig);
         if (resolvedFunction?.Permission is not null && permissionMiddleware is null)
             throw new InvalidOperationException("PermissionMiddlewareMissing: governed call has no framework gate.");
         if (resolvedFunction is not null)

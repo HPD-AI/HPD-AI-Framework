@@ -23,7 +23,6 @@ public sealed class ThreadExecutionControlTests
             {
                 Name = "child-agent"
             },
-            baseClient: null,
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions
             {

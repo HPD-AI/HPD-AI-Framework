@@ -99,6 +99,8 @@ internal sealed class AgentChatClientHandle
             return ProviderClientExecutionIdentity.CreateSafe(
                 declared.ProviderKey, declared.BackendKey, ProviderClientFamily.Chat,
                 declared.ModelName, declared.OperationAdapterKey, declared.UsageSemanticsKey);
+        if (value.HostOwnedIdentity)
+            return CreateHostOwnedExecutionIdentity(config);
         var provider = value.ProviderKey ?? config?.Provider?.Key;
         var backend = value.BackendKey ?? config?.Provider?.Backend;
         var usage = client.GetService(typeof(ProviderStreamingUsageSemanticsDeclaration))
@@ -109,6 +111,23 @@ internal sealed class AgentChatClientHandle
         return ProviderClientExecutionIdentity.CreateSafe(
             provider, backend, ProviderClientFamily.Chat, config?.ModelName,
             adapter, usage?.AdapterId ?? provider);
+    }
+
+    /// <summary>
+    /// The identity of a host-supplied client: the configured provider and backend when both are selected,
+    /// otherwise <c>host/custom</c>.
+    /// </summary>
+    private static ProviderClientExecutionIdentity CreateHostOwnedExecutionIdentity(ProviderClientConfig? config)
+    {
+        var configured = !string.IsNullOrWhiteSpace(config?.Provider?.Key) &&
+            !string.IsNullOrWhiteSpace(config.Provider.Backend);
+        return ProviderClientExecutionIdentity.CreateSafe(
+            configured ? config!.Provider!.Key : "host",
+            configured ? config!.Provider!.Backend! : "custom",
+            ProviderClientFamily.Chat,
+            config?.ModelName,
+            "host/custom/chat",
+            "host/custom");
     }
 
     public AgentChatClientLease AcquireLease()
@@ -169,19 +188,55 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
     private readonly ProviderComposition? _composition;
     private readonly IServiceProvider? _services;
     private readonly ProviderClientManager<IChatClient> _clients = new();
-    private readonly object _overrideGate = new();
-    private readonly Dictionary<ClientOverride<IChatClient>.Transferred, AgentChatClientLease> _agentOverrideRoots =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly AgentChatOverrideRoots _overrideRoots;
+    private readonly bool _ownsOverrideRoots;
     private int _disposed;
 
     internal ProviderComposition? Composition => _composition;
     internal IProviderRegistry? ProviderRegistry => _providers;
 
+    /// <summary>Creates a resolver that owns its agent-lifetime override roots.</summary>
     public AgentChatClientResolver(IProviderRegistry? providerRegistry, IServiceProvider? services)
+        : this(providerRegistry, services, new AgentChatOverrideRoots(), ownsOverrideRoots: true)
+    {
+    }
+
+    /// <summary>
+    /// Creates a resolver that installs agent-lifetime overrides into <paramref name="overrideRoots"/>, which a
+    /// runtime shares among the agents it builds.
+    /// </summary>
+    public AgentChatClientResolver(
+        IProviderRegistry? providerRegistry,
+        IServiceProvider? services,
+        AgentChatOverrideRoots overrideRoots,
+        bool ownsOverrideRoots)
     {
         _providers = providerRegistry;
         _composition = (providerRegistry as ProviderRegistry)?.Composition;
         _services = services;
+        _overrideRoots = overrideRoots ?? throw new ArgumentNullException(nameof(overrideRoots));
+        _ownsOverrideRoots = ownsOverrideRoots;
+    }
+
+    /// <summary>
+    /// Returns the long-lived handle of the definition's own Chat client override, installing it when it is
+    /// an agent-lifetime transfer. Null when the definition has no override or its override is installed per
+    /// run.
+    /// </summary>
+    public AgentChatClientHandle? InstallDefinitionDefault(AgentConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (config.Clients.Chat?.Override is not { } value)
+            return null;
+        var identity = AgentChatClientHandle.CreateOverrideExecutionIdentity(value.Client, value, config.Clients.Chat);
+        return value switch
+        {
+            ClientOverride<IChatClient>.Transferred { Lifetime: RuntimeOverrideLifetime.Agent } transfer =>
+                _overrideRoots.Install(transfer, AgentChatClientSource.InjectedOverride, config.Clients.Chat, identity),
+            ClientOverride<IChatClient>.Borrowed =>
+                AgentChatClientHandle.Borrowed(value.Client, AgentChatClientSource.InjectedOverride, config.Clients.Chat, identity),
+            _ => null
+        };
     }
 
     public async ValueTask<AgentChatClientLease> ResolveAsync(
@@ -263,14 +318,8 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
 
     private async ValueTask DisposeCoreAsync()
     {
-        AgentChatClientLease[] roots;
-        lock (_overrideGate)
-        {
-            roots = _agentOverrideRoots.Values.ToArray();
-            _agentOverrideRoots.Clear();
-        }
-        foreach (var root in roots)
-            await root.DisposeAsync().ConfigureAwait(false);
+        if (_ownsOverrideRoots)
+            await _overrideRoots.DisposeAsync().ConfigureAwait(false);
         await _clients.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -281,20 +330,7 @@ internal sealed class AgentChatClientResolver : IAsyncDisposable
     {
         var identity = AgentChatClientHandle.CreateOverrideExecutionIdentity(value.Client, value, config);
         if (value is ClientOverride<IChatClient>.Transferred { Lifetime: RuntimeOverrideLifetime.Agent } agentTransfer)
-        {
-            lock (_overrideGate)
-            {
-                if (_agentOverrideRoots.TryGetValue(agentTransfer, out var existing))
-                    return existing.Handle.AcquireLease();
-                if (!agentTransfer.TryConsume())
-                    throw new InvalidOperationException("A transferred client override can be installed exactly once.");
-                var handle = AgentChatClientHandle.Owned(
-                    value.Client, agentTransfer.Owner, source, config, executionIdentity: identity);
-                var root = handle.AcquireLease();
-                _agentOverrideRoots.Add(agentTransfer, root);
-                return handle.AcquireLease();
-            }
-        }
+            return _overrideRoots.Install(agentTransfer, source, config, identity).AcquireLease();
 
         return value switch
         {
@@ -580,5 +616,60 @@ internal sealed class AggregateAsyncOwner(params IAsyncDisposable[] owners) : IA
             catch (Exception exception) { (failures ??= []).Add(exception); }
         }
         if (failures is not null) throw new AggregateException(failures);
+    }
+}
+
+/// <summary>
+/// The installed agent-lifetime Chat client transfers of one runtime. A transfer is consumed once, the first
+/// time any agent installs it; every later install by any agent of the runtime leases the same handle. Disposal
+/// releases each root lease, which disposes the transferred owner once its last lease is released.
+/// </summary>
+internal sealed class AgentChatOverrideRoots : IAsyncDisposable
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<ClientOverride<IChatClient>.Transferred, AgentChatClientLease> _roots =
+        new(ReferenceEqualityComparer.Instance);
+    private bool _disposed;
+
+    /// <summary>Installs <paramref name="transfer"/> on first use and returns its handle.</summary>
+    internal AgentChatClientHandle Install(
+        ClientOverride<IChatClient>.Transferred transfer,
+        AgentChatClientSource source,
+        ProviderClientConfig? config,
+        ProviderClientExecutionIdentity? identity)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_roots.TryGetValue(transfer, out var existing))
+                return existing.Handle;
+            if (!transfer.TryConsume())
+                throw new InvalidOperationException("A transferred client override can be installed exactly once.");
+            var handle = AgentChatClientHandle.Owned(
+                transfer.Client, transfer.Owner, source, config, executionIdentity: identity);
+            _roots.Add(transfer, handle.AcquireLease());
+            return handle;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        AgentChatClientLease[] roots;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            roots = _roots.Values.ToArray();
+            _roots.Clear();
+        }
+        List<Exception>? failures = null;
+        foreach (var root in roots)
+        {
+            try { await root.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception exception) { (failures ??= []).Add(exception); }
+        }
+        if (failures is not null)
+            throw new AggregateException(failures);
     }
 }

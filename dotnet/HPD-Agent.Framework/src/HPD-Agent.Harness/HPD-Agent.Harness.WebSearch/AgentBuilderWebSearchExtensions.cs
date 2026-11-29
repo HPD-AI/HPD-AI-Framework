@@ -7,15 +7,16 @@ using HPD.Agent;
 namespace HPD.Agent.ToolHarness.WebSearch;
 
 /// <summary>
-/// Extension methods for AgentBuilder to configure web search providers with type-safe fluent builders
+/// Extension methods for AgentBuilder to configure web search providers with type-safe fluent builders.
 /// </summary>
+/// <remarks>
+/// The configured connectors live on the definition: the web search harness reference holds a
+/// <see cref="WebSearchTools"/> instance and its <see cref="WebSearchContext"/> as process-local parts
+/// (<see cref="ToolHarnessReference.Instance"/> and <see cref="ToolHarnessReference.Context"/>), so every agent
+/// built from the definition searches with the same connectors.
+/// </remarks>
 public static class AgentBuilderWebSearchExtensions
 {
-    // Store connectors and default provider preferences
-    private static readonly Dictionary<AgentBuilder, List<IWebSearchConnector>> _pendingConnectors = new();
-    private static readonly Dictionary<AgentBuilder, List<Func<IConfiguration?, IWebSearchConnector>>> _pendingBuilders = new();
-    private static readonly Dictionary<AgentBuilder, string?> _defaultProviders = new();
-    
     /// <summary>
     /// Configures Tavily web search provider with fluent builder pattern
     /// </summary>
@@ -31,16 +32,12 @@ public static class AgentBuilderWebSearchExtensions
         var tavilyBuilder = new TavilyWebSearchBuilder(builder.Configuration);
         var configuredBuilder = configure(tavilyBuilder);
         var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)configuredBuilder).Build();
-
-        AddWebSearchConnector(builder, connector);
-
-        // Auto-finalize to register the ToolHarness immediately
-        return FinalizeWebSearch(builder);
+        return AddWebSearchConnector(builder, connector);
     }
 
     /// <summary>
     /// Configures Tavily web search provider with default settings.
-    /// The API key will be automatically resolved from configuration when the agent is built.
+    /// The API key is resolved from the builder's configuration (<c>Tavily:ApiKey</c>).
     /// </summary>
     /// <param name="builder">The agent builder</param>
     /// <returns>The agent builder for chaining</returns>
@@ -48,134 +45,71 @@ public static class AgentBuilderWebSearchExtensions
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
 
-        // Defer building until FinalizeWebSearch() when configuration is available
-        AddWebSearchBuilder(builder, (config) =>
-        {
-            var tavilyBuilder = new TavilyWebSearchBuilder(config);
-            return ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)tavilyBuilder).Build();
-        });
-
-        // Auto-finalize to register the ToolHarness immediately
-        return FinalizeWebSearch(builder);
-    }
-    
-    /// <summary>
-    /// Adds a web search connector to the agent's capabilities
-    /// The WebSearchTools will be automatically created when all providers are configured
-    /// </summary>
-    /// <param name="builder">The agent builder</param>
-    /// <param name="connector">The configured web search connector</param>
-    /// <returns>The agent builder for chaining</returns>
-    private static AgentBuilder AddWebSearchConnector(AgentBuilder builder, IWebSearchConnector connector)
-    {
-        // Store the connector for later collection
-        if (!_pendingConnectors.ContainsKey(builder))
-        {
-            _pendingConnectors[builder] = new List<IWebSearchConnector>();
-        }
-
-        _pendingConnectors[builder].Add(connector);
-        return builder;
+        var tavilyBuilder = new TavilyWebSearchBuilder(builder.Configuration);
+        var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)tavilyBuilder).Build();
+        return AddWebSearchConnector(builder, connector);
     }
 
     /// <summary>
-    /// Adds a deferred web search builder that will be built when configuration is available
+    /// Sets the default web search provider to use when no provider is specified.
     /// </summary>
     /// <param name="builder">The agent builder</param>
-    /// <param name="builderFunc">Function that creates the connector when given configuration</param>
+    /// <param name="providerName">Name of a provider already configured on this builder.</param>
     /// <returns>The agent builder for chaining</returns>
-    private static AgentBuilder AddWebSearchBuilder(AgentBuilder builder, Func<IConfiguration?, IWebSearchConnector> builderFunc)
-    {
-        // Store the builder function for later execution
-        if (!_pendingBuilders.ContainsKey(builder))
-        {
-            _pendingBuilders[builder] = new List<Func<IConfiguration?, IWebSearchConnector>>();
-        }
-
-        _pendingBuilders[builder].Add(builderFunc);
-        return builder;
-    }
-    
-    /// <summary>
-    /// Sets the default web search provider to use when no provider is specified
-    /// </summary>
-    /// <param name="builder">The agent builder</param>
-    /// <param name="providerName">Name of a configured provider to use as default.</param>
-    /// <returns>The agent builder for chaining</returns>
+    /// <exception cref="InvalidOperationException">No web search provider is configured yet.</exception>
+    /// <exception cref="ArgumentException">The provider is not configured.</exception>
     public static AgentBuilder WithDefaultWebSearchProvider(this AgentBuilder builder, string providerName)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
         if (string.IsNullOrWhiteSpace(providerName)) throw new ArgumentException("Provider name cannot be empty", nameof(providerName));
-        
-        // Store the default provider preference
-        _defaultProviders[builder] = providerName.ToLowerInvariant();
-        
-        // Note: ToolHarness will be created when FinalizeWebSearch() is called
-        
+
+        var reference = FindWebSearchReference(builder)
+            ?? throw new InvalidOperationException(
+                "Configure a web search provider (for example WithTavilyWebSearch) before choosing the default provider.");
+        var current = (WebSearchContext)reference.Context!;
+        if (!current.HasProvider(providerName))
+            throw new ArgumentException(
+                $"Web search provider '{providerName}' is not configured. Configured providers: {current.ConfiguredProviders}.",
+                nameof(providerName));
+        SetContext(reference, new WebSearchContext(current.Connectors, providerName));
         return builder;
     }
 
     /// <summary>
-    /// Finalizes web search configuration and creates the WebSearchTools with all configured providers.
-    /// This is called automatically by the With*WebSearch() extension methods.
+    /// Adds a connector to the web search harness of the builder's definition, registering the harness on
+    /// first use.
     /// </summary>
-    /// <param name="builder">The agent builder</param>
-    /// <returns>The agent builder for chaining</returns>
-    public static AgentBuilder FinalizeWebSearch(this AgentBuilder builder)
+    private static AgentBuilder AddWebSearchConnector(AgentBuilder builder, IWebSearchConnector connector)
     {
-        if (builder == null) throw new ArgumentNullException(nameof(builder));
-
-        var connectors = new List<IWebSearchConnector>();
-
-        // Build any deferred builders with the current configuration
-        if (_pendingBuilders.TryGetValue(builder, out var builders))
+        if (FindWebSearchReference(builder) is { } reference)
         {
-            foreach (var builderFunc in builders)
-            {
-                var connector = builderFunc(builder.Configuration);
-                connectors.Add(connector);
-            }
-        }
-
-        // Add any already-built connectors
-        if (_pendingConnectors.TryGetValue(builder, out var existingConnectors))
-        {
-            connectors.AddRange(existingConnectors);
-        }
-
-        // If no connectors at all, return silently
-        if (!connectors.Any())
-        {
+            var current = (WebSearchContext)reference.Context!;
+            if (current.HasProvider(connector.ProviderName))
+                throw new InvalidOperationException(
+                    $"Web search provider '{connector.ProviderName}' is already configured.");
+            SetContext(reference, new WebSearchContext(
+                current.Connectors.Append(connector),
+                current.RequestedDefaultProvider));
             return builder;
         }
 
-        // Get the default provider preference (if set)
-        _defaultProviders.TryGetValue(builder, out var defaultProvider);
-
-        // Create the WebSearchContext with all connectors
-        var context = new WebSearchContext(connectors, defaultProvider);
-
-        // Register the WebSearchTools with the context
-        var toolHarness = new WebSearchTools(context);
-        builder.WithToolHarness(toolHarness, context);
-
-        // Clean up the temporary storage
-        _pendingConnectors.Remove(builder);
-        _pendingBuilders.Remove(builder);
-        _defaultProviders.Remove(builder);
-
+        var context = new WebSearchContext([connector]);
+        builder.WithToolHarness(new WebSearchTools(context), context);
+        // The context's provider flags drive conditional functions; it stays live on the reference.
+        var registered = FindWebSearchReference(builder)
+            ?? throw new InvalidOperationException("The web search harness was not registered.");
+        registered.Context = context;
         return builder;
     }
 
-    /// <summary>
-    /// Cleanup method to remove temporary storage when agent is built.
-    /// Called automatically by FinalizeWebSearch().
-    /// </summary>
-    public static void CleanupWebSearchStorage(AgentBuilder builder)
+    private static ToolHarnessReference? FindWebSearchReference(AgentBuilder builder) =>
+        builder.Config.ToolHarnesses.FirstOrDefault(static reference => reference.Instance is WebSearchTools);
+
+    private static void SetContext(ToolHarnessReference reference, WebSearchContext context)
     {
-        _pendingConnectors.Remove(builder);
-        _pendingBuilders.Remove(builder);
-        _defaultProviders.Remove(builder);
+        reference.Instance = new WebSearchTools(context);
+        reference.Context = context;
+        reference.Metadata = null;
     }
 }
 

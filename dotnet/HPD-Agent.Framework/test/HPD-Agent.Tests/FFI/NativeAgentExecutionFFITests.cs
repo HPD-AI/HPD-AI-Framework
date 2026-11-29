@@ -49,7 +49,7 @@ public sealed class NativeAgentExecutionFFITests
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(fakeClient, "test", "local", "test.adapter");
 
         var builder = new AgentBuilder(config, new TestProviderRegistry(fakeClient));
-        builder.RuntimeOptions.ServerConfiguredTools = [tool];
+        builder.Config.Functions = [(Microsoft.Extensions.AI.AIFunction)tool];
         var agent = await builder
             .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
             .WithPermissions()

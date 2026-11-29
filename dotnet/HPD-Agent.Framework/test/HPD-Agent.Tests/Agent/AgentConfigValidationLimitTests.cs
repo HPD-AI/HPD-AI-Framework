@@ -25,7 +25,6 @@ public sealed class AgentConfigValidationLimitTests
                 MaximumConsecutiveCalls = 100,
                 MaximumConsecutiveErrors = 100,
                 MaximumTotalErrors = 1_000,
-                MaximumExtensionNameLength = 128,
                 MaximumAudioComponentInstanceLength = 128,
                 MaximumAudioSchemaLength = 256
             });
@@ -36,7 +35,6 @@ public sealed class AgentConfigValidationLimitTests
         Assert.Contains(errors, error => error.Contains("circuitBreaker.maxConsecutiveCalls exceeds host limit of 100", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("consecutiveErrors.maxConsecutiveErrors exceeds host limit of 100", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("totalErrors.maxTotalErrors exceeds host limit of 1000", StringComparison.Ordinal));
-        Assert.Contains(errors, error => error.Contains("externalDetector exceeds host limit of 128", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("ComponentInstance exceeds host limit of 128", StringComparison.Ordinal));
         Assert.Contains(errors, error => error.Contains("Schema exceeds host limit of 256", StringComparison.Ordinal));
     }
@@ -109,24 +107,18 @@ public sealed class AgentConfigValidationLimitTests
             Retry = new RetryPolicySection
             {
                 ModelRetries = new() { MaxRetries = 50 },
-                FunctionRetries = new() { MaxRetries = 50 },
-                ModelCustomRetryStrategy = new string('M', 200),
-                FunctionCustomRetryStrategy = new string('F', 200)
+                FunctionRetries = new() { MaxRetries = 50 }
             },
             CircuitBreaker = new() { MaxConsecutiveCalls = 500 },
             ConsecutiveErrors = new() { MaxConsecutiveErrors = 500 },
             TotalErrors = new()
             {
-                MaxTotalErrors = 5_000,
-                CustomErrorDetector = new string('D', 200)
+                MaxTotalErrors = 5_000
             }
         },
         Privacy = new PrivacyConfig
         {
-            PII = new PIIProtectionPolicy
-            {
-                ExternalDetector = new string('P', 200)
-            }
+            PII = new PIIProtectionPolicy()
         },
         Audio = new AudioConfig
         {

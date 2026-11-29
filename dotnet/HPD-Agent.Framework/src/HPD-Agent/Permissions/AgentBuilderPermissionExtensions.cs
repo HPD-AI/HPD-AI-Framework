@@ -33,7 +33,6 @@ public static class AgentBuilderPermissionExtensions
         var middleware = new HPD.Agent.Permissions.PermissionMiddleware(
             agentId: builder.RuntimeOptions.AgentId,
             agentName: builder.Config.Name,
-            overrideRegistry: builder._permissionOverrides,
             descriptorCatalog: builder.PermissionDescriptorCatalog,
             authorizationMode: authorizationMode);
         builder._middlewares.Add(middleware);
@@ -43,7 +42,8 @@ public static class AgentBuilderPermissionExtensions
 
 
     /// <summary>
-    /// Forces a specific function to require permission, overriding the [RequiresPermission] attribute.
+    /// Forces a specific function to require permission for this agent, overriding the [RequiresPermission] attribute.
+    /// The decision is definition data (<see cref="AgentConfig.Permissions"/>) and applies to this agent only.
     /// Useful when using third-party ToolHarnesses that don't have permission checks on sensitive functions.
     /// </summary>
     /// <param name="builder">The agent builder</param>
@@ -57,12 +57,14 @@ public static class AgentBuilderPermissionExtensions
     /// </example>
     public static AgentBuilder RequirePermissionFor(this AgentBuilder builder, string functionName)
     {
-        builder._permissionOverrides.RequirePermission(functionName);
+        (builder.Config.Permissions ??= new AgentPermissionsConfig())
+            .Set(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName), requiresPermission: true);
         return builder;
     }
 
     /// <summary>
-    /// Disables permission requirement for a specific function, overriding the [RequiresPermission] attribute.
+    /// Disables permission requirement for a specific function for this agent, overriding the [RequiresPermission] attribute.
+    /// The decision is definition data (<see cref="AgentConfig.Permissions"/>) and applies to this agent only.
     /// Useful when you trust a function and don't want to be prompted.
     /// </summary>
     /// <param name="builder">The agent builder</param>
@@ -76,7 +78,8 @@ public static class AgentBuilderPermissionExtensions
     /// </example>
     public static AgentBuilder DisablePermissionFor(this AgentBuilder builder, string functionName)
     {
-        builder._permissionOverrides.DisablePermission(functionName);
+        (builder.Config.Permissions ??= new AgentPermissionsConfig())
+            .Set(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName), requiresPermission: false);
         return builder;
     }
 
@@ -88,7 +91,7 @@ public static class AgentBuilderPermissionExtensions
     /// <returns>The agent builder for chaining</returns>
     public static AgentBuilder ClearPermissionOverride(this AgentBuilder builder, string functionName)
     {
-        builder._permissionOverrides.ClearOverride(functionName);
+        builder.Config.Permissions?.Clear(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName));
         return builder;
     }
 }

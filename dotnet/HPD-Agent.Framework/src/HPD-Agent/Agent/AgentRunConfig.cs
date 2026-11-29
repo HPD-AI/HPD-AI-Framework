@@ -387,9 +387,27 @@ public sealed class AudioRunConfig
 /// </summary>
 public sealed class ChatClientConfig : ProviderClientConfig
 {
-    /// <summary>Gets or sets a borrowed Chat client used only for this configuration scope.</summary>
+    /// <summary>Gets or sets a code-supplied Chat client used instead of one the provider creates.</summary>
+    [ProcessLocal]
     [JsonIgnore]
     public ClientOverride<IChatClient>? Override { get; set; }
+
+    /// <summary>
+    /// Gets the code-supplied wrappers applied, in order, to every Chat client the agent resolves.
+    /// The first wrapper is outermost. Read from the agent definition.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<Func<IChatClient, IServiceProvider?, IChatClient>> Middleware { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a code-supplied callback that adjusts the final <see cref="ChatOptions"/> before each
+    /// model call. Read from the agent definition. Typed provider options remain the serializable way to
+    /// set chat options.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public Action<ChatOptions>? ConfigureOptions { get; set; }
     /// <summary>
     /// Creates a new instance of ChatClientConfig.
     /// </summary>

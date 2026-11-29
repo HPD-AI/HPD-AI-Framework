@@ -1497,7 +1497,7 @@ internal static class SubAgentRuntime
             };
             if (config is not null)
             {
-                var snapshot = AgentConfigSnapshot.Create(config);
+                var snapshot = config.Clone();
                 snapshot.EnableParentCommunication ??= true;
                 runtime.Catalog.RegisterCode(subAgent.AgentId, snapshot, "invocation");
             }

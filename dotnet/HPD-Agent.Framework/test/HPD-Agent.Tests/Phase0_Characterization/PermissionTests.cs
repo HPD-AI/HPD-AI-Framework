@@ -25,9 +25,7 @@ public class PermissionTests : AgentTestBase
         config.EnsureChatClientConfig().ModelName = "test-model";
         config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
         var builder = new AgentBuilder(config, new TestProviderRegistry(client));
-        builder.RuntimeOptions.ServerConfiguredTools ??= new List<AITool>();
-        foreach (var tool in tools)
-            builder.RuntimeOptions.ServerConfiguredTools.Add(tool);
+        builder.Config.Functions.AddRange(tools);
         builder.WithEventComposition(TestEventApplication.Composition)
             .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))
             .WithPermissions();

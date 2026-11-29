@@ -35,6 +35,13 @@ public abstract class ClientOverride<TClient> where TClient : class
     /// <summary>Gets the optional generated operation-adapter identity.</summary>
     public string? OperationAdapterKey { get; }
 
+    /// <summary>
+    /// Whether the client is a host-supplied client without a provider identity of its own. Its execution
+    /// identity comes from the family configuration's provider when one is selected, otherwise from the
+    /// <c>host/custom</c> identity.
+    /// </summary>
+    internal bool HostOwnedIdentity { get; private init; }
+
     /// <summary>A client whose lifetime remains owned by the caller.</summary>
     public sealed class Borrowed : ClientOverride<TClient>
     {
@@ -70,6 +77,15 @@ public abstract class ClientOverride<TClient> where TClient : class
         string? backendKey = null,
         string? operationAdapterKey = null) =>
         new Borrowed(client, providerKey, backendKey, operationAdapterKey);
+
+    /// <summary>
+    /// Creates a single-transfer override for a host-supplied client that declares no provider identity.
+    /// </summary>
+    internal static ClientOverride<TClient> TransferHostOwned(
+        TClient client,
+        IAsyncDisposable owner,
+        RuntimeOverrideLifetime lifetime) =>
+        new Transferred(client, owner, lifetime, null, null, null) { HostOwnedIdentity = true };
 
     /// <summary>Creates an unconsumed single-transfer runtime override.</summary>
     public static ClientOverride<TClient> Transfer(

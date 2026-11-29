@@ -19,11 +19,45 @@ namespace HPD.Agent;
 public class AgentConfig
 {
     /// <summary>
-    /// Returns an independent copy of this definition. Members marked
-    /// <see cref="System.Text.Json.Serialization.JsonIgnoreAttribute"/> hold runtime objects rather
-    /// than definition data and are not copied.
+    /// Returns an independent copy of this definition. Definition data is copied deeply; members marked
+    /// <see cref="ProcessLocalAttribute"/> are kept by reference, so the copy runs with the same live
+    /// clients, wrappers, delegates, functions, and harness instances.
     /// </summary>
-    public AgentConfig Clone() => AgentConfigSnapshot.Create(this);
+    public AgentConfig Clone() => AgentConfigCopies.Clone(this);
+
+    internal AgentConfig MemberwiseCopy() => (AgentConfig)MemberwiseClone();
+
+    /// <summary>
+    /// Returns an independent copy of this definition that can leave the process: be written to an agent
+    /// store, a file, or an HTTP response.
+    /// </summary>
+    /// <exception cref="AgentRunConfigurationException">
+    /// A member marked <see cref="ProcessLocalAttribute"/> is set. The exception's code is
+    /// <c>RuntimeOnlyProviderConfiguration</c> and its path names the member.
+    /// </exception>
+    public AgentConfig ToPortable()
+    {
+        AgentConfigCopies.ThrowIfProcessLocal(this);
+        return AgentConfigCopies.Clone(this);
+    }
+
+    /// <summary>
+    /// Code-supplied functions the agent exposes to the model in addition to its harnesses' functions.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<AIFunction> Functions { get; set; } = [];
+
+    /// <summary>
+    /// Code-supplied capability sources (for example MCP manifests and OpenAPI specifications registered in code).
+    /// Every agent built from the definition creates its own source from each factory.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    public List<AgentCapabilitySourceRegistration> CapabilitySources { get; set; } = [];
+
+    /// <summary>Permission decisions that belong to this agent.</summary>
+    public AgentPermissionsConfig? Permissions { get; set; }
 
     public string Name { get; set; } = "HPD-Agent";
     public string SystemInstructions { get; set; } = "You are a helpful assistant.";

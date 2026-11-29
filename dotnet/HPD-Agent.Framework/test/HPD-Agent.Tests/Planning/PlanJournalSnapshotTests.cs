@@ -74,7 +74,6 @@ public class PlanJournalSnapshotTests
             ThreadMessageEventConverter.ToThreadEvents("session", "main", message), ThreadAppendCondition.Any);
         await using var agent = new Agent(
             new AgentConfig { Name = "agent" },
-            baseClient: null,
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions
             {

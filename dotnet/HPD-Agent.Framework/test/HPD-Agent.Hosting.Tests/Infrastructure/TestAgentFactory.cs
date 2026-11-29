@@ -35,9 +35,7 @@ public static class TestAgentFactory
         // Add tools to config if provided
         if (tools.Length > 0)
         {
-            builder.RuntimeOptions.ServerConfiguredTools ??= new List<Microsoft.Extensions.AI.AITool>();
-            foreach (var tool in tools)
-                builder.RuntimeOptions.ServerConfiguredTools.Add(tool);
+            builder.Config.Functions.AddRange(tools);
         }
 
         builder.WithEventComposition(TestEventApplication.Composition);

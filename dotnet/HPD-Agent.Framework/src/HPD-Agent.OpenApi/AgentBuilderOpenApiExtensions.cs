@@ -27,7 +27,7 @@ public static class AgentBuilderOpenApiExtensions
     {
         var config = new OpenApiConfig { SpecPath = specPath };
         configure?.Invoke(config);
-        builder.AddOpenApiSource(new OpenApiSourceRegistration(
+        builder.AddOpenApiCapabilitySource(new OpenApiSourceRegistration(
             Name: name,
             ParentContainer: null,
             CollapseWithinToolHarness: false,
@@ -51,7 +51,7 @@ public static class AgentBuilderOpenApiExtensions
     {
         var config = new OpenApiConfig { SpecUri = specUri };
         configure?.Invoke(config);
-        builder.AddOpenApiSource(new OpenApiSourceRegistration(
+        builder.AddOpenApiCapabilitySource(new OpenApiSourceRegistration(
             Name: name,
             ParentContainer: null,
             CollapseWithinToolHarness: false,
@@ -70,7 +70,7 @@ public static class AgentBuilderOpenApiExtensions
         string name,
         OpenApiConfig config)
     {
-        builder.AddOpenApiSource(new OpenApiSourceRegistration(
+        builder.AddOpenApiCapabilitySource(new OpenApiSourceRegistration(
             Name: name,
             ParentContainer: null,
             CollapseWithinToolHarness: false,

@@ -187,7 +187,7 @@ public class SubAgentRuntimeTests
         var parentConfig = MinimalConfig();
         parentConfig.Name = "ParentAgent";
         var parentBuilder = new AgentBuilder(parentConfig, TestChatProviderComposition.Create(client));
-        parentBuilder.RuntimeOptions.ServerConfiguredTools = [invoke];
+        parentBuilder.Config.Functions = [(AIFunction)invoke];
         await using var parent = await parentBuilder
             .WithEventComposition(TestEventApplication.Composition)
             .WithSessionStore(store)
@@ -256,7 +256,7 @@ public class SubAgentRuntimeTests
         var config = MinimalConfig();
         config.Name = "ParentAgent";
         var builder = new AgentBuilder(config, TestChatProviderComposition.Create(client));
-        builder.RuntimeOptions.ServerConfiguredTools = [invoke];
+        builder.Config.Functions = [(AIFunction)invoke];
         await using var parent = await builder
             .WithEventComposition(TestEventApplication.Composition)
             .WithSessionStore(store)

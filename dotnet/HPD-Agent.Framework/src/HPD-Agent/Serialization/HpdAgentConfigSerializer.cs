@@ -237,11 +237,10 @@ public static class HpdAgentConfigSerializer
 
     private static void EnsureProviderCompositionNotRequired(AgentConfig config)
     {
-        ValidatePortableClients("clients", config.Clients);
+        ValidatePortableDefinition(config);
         EnsureProviderCompositionNotRequired("clients", config.Clients.GetFamilyConfig);
         for (var index = 0; index < config.ProviderProfiles.Count; index++)
         {
-            ValidatePortableClients($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
             EnsureProviderCompositionNotRequired(
                 $"providerProfiles[{index}].clients",
                 config.ProviderProfiles[index].Clients.GetFamilyConfig);
@@ -388,9 +387,7 @@ public static class HpdAgentConfigSerializer
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(providerComposition);
-        ValidatePortableClients("clients", config.Clients);
-        for (var index = 0; index < config.ProviderProfiles.Count; index++)
-            ValidatePortableClients($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
+        ValidatePortableDefinition(config);
         var root = JsonSerializer.SerializeToNode(config, HPDJsonContext.Default.AgentConfig) as JsonObject
             ?? throw new JsonException("Agent configuration did not serialize to a JSON object.");
 
@@ -487,39 +484,29 @@ public static class HpdAgentConfigSerializer
         return root;
     }
 
+    // A definition with a process-local member set cannot be serialized; every member marked
+    // [ProcessLocal] is checked, with the path that names it.
+    private static void ValidatePortableDefinition(AgentConfig config)
+    {
+        AgentConfigCopies.ThrowIfProcessLocal(config);
+        ValidateNoRuntimeResponseFormat("clients", config.Clients);
+        for (var index = 0; index < config.ProviderProfiles.Count; index++)
+            ValidateNoRuntimeResponseFormat($"providerProfiles[{index}].clients", config.ProviderProfiles[index].Clients);
+    }
+
     private static void ValidatePortableClients(string path, AgentClientsConfig clients)
     {
         ArgumentNullException.ThrowIfNull(clients);
-        foreach (var (_, family) in FamilyNames)
-        {
-            var config = clients.GetFamilyConfig(family);
-            if (config is null)
-                continue;
-            if (config.Provider?.Authentication is ExplicitApiKeyProviderAuthentication)
-                ThrowRuntimeOnly($"{path}.{family}.provider.authentication", "explicit literal credential registration");
-            var hasOverride = config switch
-            {
-                ChatClientConfig value => value.Override is not null,
-                RealtimeClientConfig value => value.Override is not null,
-                ImageGenerationClientConfig value => value.Override is not null,
-                EmbeddingsClientConfig value => value.Override is not null,
-                TextToSpeechClientConfig value => value.Override is not null,
-                SpeechToTextClientConfig value => value.Override is not null,
-                HostedFilesClientConfig value => value.Override is not null,
-                _ => false
-            };
-            if (hasOverride)
-                ThrowRuntimeOnly($"{path}.{family}.override", "client override");
-            if (config is ChatClientConfig { RuntimeResponseFormat: not null })
-                ThrowRuntimeOnly($"{path}.{family}.responseFormat", "runtime response format");
-        }
+        AgentConfigCopies.ThrowIfProcessLocal(path, clients);
+        ValidateNoRuntimeResponseFormat(path, clients);
     }
 
-    private static void ThrowRuntimeOnly(string path, string kind) =>
-        throw new AgentRunConfigurationException(
-            "RuntimeOnlyProviderConfiguration",
-            path,
-            $"The {kind} at '{path}' is process-local and cannot be serialized.");
+    private static void ValidateNoRuntimeResponseFormat(string path, AgentClientsConfig clients)
+    {
+        if (clients.Chat is { RuntimeResponseFormat: not null })
+            throw AgentConfigCopies.RuntimeOnly(new ProcessLocalMember(
+                $"{path}.{ProviderClientFamily.Chat}.responseFormat", "runtime response format"));
+    }
 
     private static string WriteObject(JsonObject root, HpdConfigFormat format) => format switch
     {

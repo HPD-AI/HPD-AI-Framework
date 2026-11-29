@@ -132,33 +132,30 @@ definition.Observability = new ObservabilityConfig
 
 `WithRetry`, `WithCircuitBreaker`, `WithErrorTracking`,
 `WithTotalErrorThreshold`, `WithFunctionTimeout`, `WithPIIProtection`, and
-`WithLogging` write these sections while also installing their middleware.
-Loading the persisted `AgentConfig` installs equivalent middleware without
-repeating the fluent calls.
+`WithLogging` write these sections of the definition. The middleware they imply is
+derived from each agent's definition when the agent is built, so a persisted
+`AgentConfig` gets the same middleware, and one agent's policies never run for
+another agent of the same runtime.
 
-Executable policy extensions use stable names in the definition and explicit
-host registrations on the builder:
+Executable policies are process-local parts of the definition: delegates that
+only code can supply. They apply when the matching policy section is enabled:
 
 ```csharp
-definition.Resilience = new ResilienceConfig
-{
-    Retry = new RetryPolicySection
-    {
-        FunctionCustomRetryStrategy = "productionRetry"
-    }
-};
-
 await using var agent = await new AgentBuilder(definition)
+    .WithRetry()
     .WithFunctionRetryStrategy(
-        "productionRetry",
         (exception, attempt, cancellationToken) =>
             productionPolicy.GetDelayAsync(exception, attempt, cancellationToken))
     .BuildAsync();
 ```
 
-The same pattern applies to model retry strategies, total-error detectors, and
-external PII detectors. Unknown names fail construction with the portable
-configuration path.
+`WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` set
+the model retry strategy, the total-error detector, and the external PII detector.
+They live on `ResilienceConfig` and `PrivacyConfig` as members marked
+`[ProcessLocal]`. A copy of the definition (`AgentConfig.Clone()`) keeps them, so
+an agent the runtime builds from a code definition uses them; a definition that
+carries them cannot be stored or serialized (`AgentConfig.ToPortable()` throws
+`RuntimeOnlyProviderConfiguration` naming the member's path).
 
 Stored definitions use `PATCH /agents/{agentId}` with `config` and `metadata`
 as independently optional sections. Omitted fields remain unchanged. Supplied

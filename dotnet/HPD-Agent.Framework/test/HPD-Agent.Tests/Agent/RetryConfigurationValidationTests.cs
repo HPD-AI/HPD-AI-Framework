@@ -84,43 +84,28 @@ public sealed class RetryConfigurationValidationTests
     }
 
     [Fact]
-    public void Validate_RejectsInvalidPortableExtensionNames()
+    public void Validate_RejectsInvalidPermissionOverrides()
     {
         var config = new AgentConfig
         {
-            Name = "Extension Validation",
-            Resilience = new ResilienceConfig
+            Name = "Permission Validation",
+            Permissions = new AgentPermissionsConfig
             {
-                Retry = new RetryPolicySection
-                {
-                    ModelCustomRetryStrategy = " ",
-                    FunctionCustomRetryStrategy = "retry\nstrategy"
-                },
-                TotalErrors = new TotalErrorPolicy
-                {
-                    CustomErrorDetector = "detector\nname"
-                }
-            },
-            Privacy = new PrivacyConfig
-            {
-                PII = new PIIProtectionPolicy
-                {
-                    ExternalDetector = ""
-                }
+                Overrides =
+                [
+                    new(new HPD.Agent.Permissions.PermissionOverrideSelector(), true),
+                    new(new HPD.Agent.Permissions.PermissionOverrideSelector("Delete"), true),
+                    new(new HPD.Agent.Permissions.PermissionOverrideSelector("Delete"), false)
+                ]
             }
         };
 
         var errors = AgentConfigValidator.Validate(config);
 
+        Assert.Contains(errors, error => error.StartsWith("permissions.overrides[0].selector", StringComparison.Ordinal));
         Assert.Contains(errors, error =>
-            error.Contains("resilience.retry.modelCustomRetryStrategy", StringComparison.Ordinal));
-        Assert.Contains(errors, error =>
-            error.Contains("resilience.retry.functionCustomRetryStrategy", StringComparison.Ordinal) &&
-            error.Contains("control characters", StringComparison.Ordinal));
-        Assert.Contains(errors, error =>
-            error.Contains("resilience.totalErrors.customErrorDetector", StringComparison.Ordinal) &&
-            error.Contains("control characters", StringComparison.Ordinal));
-        Assert.Contains(errors, error =>
-            error.Contains("privacy.pii.externalDetector", StringComparison.Ordinal));
+            error.StartsWith("permissions.overrides[2].selector", StringComparison.Ordinal) &&
+            error.Contains("duplicates", StringComparison.Ordinal));
+        Assert.DoesNotContain(errors, error => error.StartsWith("permissions.overrides[1]", StringComparison.Ordinal));
     }
 }

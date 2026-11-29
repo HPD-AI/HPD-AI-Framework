@@ -52,6 +52,7 @@ public static class AgentConfigValidator
         ValidateMaxAgenticIterations(config, hostLimits, errors);
         ValidateResilience(config, hostLimits, errors);
         ValidatePrivacy(config, hostLimits, errors);
+        ValidatePermissions(config, errors);
         ValidateObservability(config, errors);
         ValidateCompaction(config, errors);
         if (config.Goals is { } goals) errors.AddRange(goals.Validate());
@@ -82,8 +83,6 @@ public static class AgentConfigValidator
             errors.Add("ValidationLimits.MaximumConsecutiveErrors must be positive.");
         if (limits.MaximumTotalErrors is < 1)
             errors.Add("ValidationLimits.MaximumTotalErrors must be positive.");
-        if (limits.MaximumExtensionNameLength is < 1)
-            errors.Add("ValidationLimits.MaximumExtensionNameLength must be positive.");
         if (limits.MaximumAudioComponentInstanceLength is < 1)
             errors.Add("ValidationLimits.MaximumAudioComponentInstanceLength must be positive.");
         if (limits.MaximumAudioSchemaLength is < 1)
@@ -206,16 +205,6 @@ public static class AgentConfigValidator
                 errors);
             ValidateRetryExclusions(retry.FunctionRetries.Exclude,
                 "resilience.retry.functionRetries.exclude", errors);
-            ValidateExtensionName(
-                retry.ModelCustomRetryStrategy,
-                "resilience.retry.modelCustomRetryStrategy",
-                hostLimits?.MaximumExtensionNameLength,
-                errors);
-            ValidateExtensionName(
-                retry.FunctionCustomRetryStrategy,
-                "resilience.retry.functionCustomRetryStrategy",
-                hostLimits?.MaximumExtensionNameLength,
-                errors);
         }
         if (resilience.CircuitBreaker is { } circuitBreaker)
         {
@@ -240,11 +229,6 @@ public static class AgentConfigValidator
             else if (hostLimits?.MaximumTotalErrors is { } totalLimit &&
                      total.MaxTotalErrors > totalLimit)
                 errors.Add($"resilience.totalErrors.maxTotalErrors exceeds host limit of {totalLimit}.");
-            ValidateExtensionName(
-                total.CustomErrorDetector,
-                "resilience.totalErrors.customErrorDetector",
-                hostLimits?.MaximumExtensionNameLength,
-                errors);
         }
         if (resilience.FunctionTimeout is { } timeout && timeout <= TimeSpan.Zero)
             errors.Add("resilience.functionTimeout must be positive.");
@@ -280,11 +264,33 @@ public static class AgentConfigValidator
                 errors.Add($"{path}.pattern is not a valid regular expression.");
             }
         }
-        ValidateExtensionName(
-            pii.ExternalDetector,
-            "privacy.pii.externalDetector",
-            hostLimits?.MaximumExtensionNameLength,
-            errors);
+    }
+
+    private static void ValidatePermissions(AgentConfig config, List<string> errors)
+    {
+        if (config.Permissions is not { } permissions)
+            return;
+        var seen = new HashSet<Permissions.PermissionOverrideSelector>();
+        for (var index = 0; index < permissions.Overrides.Count; index++)
+        {
+            var path = $"permissions.overrides[{index}]";
+            if (permissions.Overrides[index]?.Selector is not { } selector)
+            {
+                errors.Add($"{path}.selector is required.");
+                continue;
+            }
+            try
+            {
+                selector.Validate();
+            }
+            catch (ArgumentException exception)
+            {
+                errors.Add($"{path}.selector: {exception.Message}");
+                continue;
+            }
+            if (!seen.Add(selector))
+                errors.Add($"{path}.selector duplicates an earlier override.");
+        }
     }
 
     private static void ValidateObservability(AgentConfig config, List<string> errors)
@@ -364,25 +370,6 @@ public static class AgentConfigValidator
             else if (!seen.Add(selector))
                 errors.Add($"{path} contains duplicate selector '{selector}'.");
         }
-    }
-
-    private static void ValidateExtensionName(
-        string? name,
-        string path,
-        int? maximumLength,
-        List<string> errors)
-    {
-        if (name is null)
-            return;
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            errors.Add($"{path} must not be empty.");
-            return;
-        }
-        if (maximumLength is { } limit && name.Length > limit)
-            errors.Add($"{path} exceeds host limit of {limit} characters.");
-        if (name.Any(char.IsControl))
-            errors.Add($"{path} must not contain control characters.");
     }
 
     private static void ValidateCompaction(AgentConfig config, List<string> errors)

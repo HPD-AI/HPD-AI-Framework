@@ -313,7 +313,7 @@ public class SpanIdWiringTests : AgentTestBase
         fakeLLM.EnqueueStreamingResponse("Done.");
 
         var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.RuntimeOptions.ServerConfiguredTools = [guardedTool];
+        builder.Config.Functions = [(AIFunction)guardedTool];
         builder.WithPermissions();
         var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 

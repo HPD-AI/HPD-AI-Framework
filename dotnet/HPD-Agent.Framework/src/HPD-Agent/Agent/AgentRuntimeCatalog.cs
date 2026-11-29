@@ -52,7 +52,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ArgumentNullException.ThrowIfNull(config);
-        _code.TryAdd(agentId, new CodeDefinition(AgentConfigSnapshot.Create(config), owner));
+        _code.TryAdd(agentId, new CodeDefinition(config.Clone(), owner));
     }
 
     internal bool IsCodeOwned(string agentId, out string owner)
@@ -128,13 +128,13 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
         AgentConfig config;
         if (_code.TryGetValue(agentId, out var code))
         {
-            config = AgentConfigSnapshot.Create(code.Config);
+            config = code.Config.Clone();
         }
         else
         {
             var stored = await _store.LoadAsync(agentId, CancellationToken.None).ConfigureAwait(false)
                 ?? throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
-            config = AgentConfigSnapshot.Create(stored.Config);
+            config = stored.Config.Clone();
         }
         var agent = await _build(config, agentId, CancellationToken.None).ConfigureAwait(false);
         if (_defaultAgent is { } root)

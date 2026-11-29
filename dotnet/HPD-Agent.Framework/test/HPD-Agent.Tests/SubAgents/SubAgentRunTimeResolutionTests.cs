@@ -206,7 +206,7 @@ public sealed class SubAgentRunTimeResolutionTests
                 },
                 ModelName = "runtime-model"
             };
-            builder.RuntimeOptions.ServerConfiguredTools = [invoke, resume];
+            builder.Config.Functions = [(AIFunction)invoke, (AIFunction)resume];
             var parent = await builder
                 .WithEventComposition(TestEventApplication.Composition)
                 .WithSessionStore(store)

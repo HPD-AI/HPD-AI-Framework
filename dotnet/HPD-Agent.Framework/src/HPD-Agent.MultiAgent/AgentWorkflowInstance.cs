@@ -121,7 +121,7 @@ internal sealed class ConfigAgentFactory : AgentFactory
         bool requireWorkflowSessionStore,
         CancellationToken cancellationToken)
     {
-        var definition = AgentConfigSnapshot.Create(_config);
+        var definition = _config.Clone();
         definition.Clients = AgentRunConfigSnapshot.Capture(new AgentRunConfig { Clients = _config.Clients }, _host?.Providers)!.Clients;
         for (var index = 0; index < _config.ProviderProfiles.Count; index++)
         {

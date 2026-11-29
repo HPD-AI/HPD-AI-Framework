@@ -23,7 +23,7 @@ internal static class PermissionBindingResolver
             value is true;
     }
 
-    internal static ResolvedFunction Resolve(AIFunction function, ResolvedFunctionInvocation? invocation, AgentRunConfig runConfig, PermissionOverrideRegistry? overrides)
+    internal static ResolvedFunction Resolve(AIFunction function, ResolvedFunctionInvocation? invocation, AgentRunConfig runConfig, IEnumerable<PermissionOverride>? definitionOverrides)
     {
         if (function is not HPDAIFunctionFactory.HPDAIFunction hpd)
             throw new InvalidOperationException("UnsupportedFunctionPermissionStatus: register a normalized function.");
@@ -31,7 +31,7 @@ internal static class PermissionBindingResolver
         var authority = declaration?.Authority ?? $"function/{Uri.EscapeDataString(hpd.Name)}";
         var selector = new PermissionOverrideSelector(hpd.Name, invocation?.Action, authority);
         var runOverride = PermissionOverrideRegistry.Resolve(runConfig.Security.PermissionOverrides, selector);
-        var builderOverride = overrides?.Resolve(selector);
+        var builderOverride = PermissionOverrideRegistry.Resolve(definitionOverrides, selector);
         var required = runOverride ?? builderOverride ?? declaration?.RequiresPermission == true;
         var source = runOverride is not null ? PermissionBindingSource.RunOverride : builderOverride is not null
             ? PermissionBindingSource.Builder : invocation?.Action is null ? PermissionBindingSource.Function : PermissionBindingSource.Action;

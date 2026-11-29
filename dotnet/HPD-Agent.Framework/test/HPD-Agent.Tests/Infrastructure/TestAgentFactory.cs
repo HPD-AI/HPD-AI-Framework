@@ -69,13 +69,12 @@ public static class TestAgentFactory
         var builder = new AgentBuilder(config, new TestProviderRegistry(chatClient))
             .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition);
 
-        builder.RuntimeOptions.ServerConfiguredTools ??= new List<Microsoft.Extensions.AI.AITool>();
         builder.RuntimeOptions.SessionStore = sessionStore;
-        var configuredTools = builder.RuntimeOptions.ServerConfiguredTools;
+        var configuredTools = builder.Config.Functions;
         for (var index = 0; index < configuredTools.Count; index++)
-            configuredTools[index] = NormalizeTool(configuredTools[index]);
+            configuredTools[index] = (AIFunction)NormalizeTool(configuredTools[index]);
         foreach (var tool in tools)
-            configuredTools.Add(NormalizeTool(tool));
+            configuredTools.Add((AIFunction)NormalizeTool(tool));
 
         // Register standard iteration middlewares for loop protection
         // These are essential for preventing infinite loops in tests

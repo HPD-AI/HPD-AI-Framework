@@ -100,7 +100,6 @@ public sealed partial class Agent
             runtimeContext.RuntimeCapabilities.Set<IRuntimeFunctionExecutor>(
                 new AgentRuntimeFunctionExecutor(
                     _name,
-                    _baseClient,
                     _serviceProvider,
                     Config,
                     _chatClientResolver,

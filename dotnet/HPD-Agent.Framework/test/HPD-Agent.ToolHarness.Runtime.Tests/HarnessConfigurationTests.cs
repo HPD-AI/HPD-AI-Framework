@@ -114,8 +114,11 @@ public sealed class HarnessConfigurationTests
             Assert.Equal("roundtrip", json.RootElement.GetProperty("nested").GetProperty("label").GetString());
         }
 
+        // The chat client supplied in code is process-local; the harness settings are portable.
+        var portable = builder.Config.Clone();
+        portable.Clients.Chat!.Override = null;
         var document = HpdAgentConfigSerializer.Serialize(
-            builder.Config,
+            portable,
             HpdConfigFormat.Json);
         var restored = HpdAgentConfigSerializer.Deserialize(document) ??
             throw new InvalidOperationException("Agent configuration did not round-trip.");
