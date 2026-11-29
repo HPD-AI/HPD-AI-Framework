@@ -17,9 +17,9 @@ internal static class SkillCodeGenerator
             return string.Empty;
 
         var allReferencedToolHarnesses = ToolHarness.SkillCapabilities
-            .SelectMany(s => s.ResolvedToolHarnessTypes)
-            .Distinct()
-            .OrderBy(p => p)
+            .SelectMany(s => s.ResolvedToolHarnessIdentities)
+            .Distinct(System.StringComparer.Ordinal)
+            .OrderBy(p => p, System.StringComparer.Ordinal)
             .ToList();
 
         var sb = new StringBuilder();
@@ -41,7 +41,7 @@ internal static class SkillCodeGenerator
         for (int i = 0; i < allReferencedToolHarnesses.Count; i++)
         {
             var comma = i < allReferencedToolHarnesses.Count - 1 ? "," : "";
-            sb.AppendLine($"                \"{allReferencedToolHarnesses[i]}\"{comma}");
+            sb.AppendLine($"                @\"{allReferencedToolHarnesses[i].Replace("\"", "\"\"")}\"{comma}");
         }
 
         sb.AppendLine("            };");
@@ -59,25 +59,17 @@ internal static class SkillCodeGenerator
         if (!ToolHarness.SkillCapabilities.Any())
             return string.Empty;
 
-        // Build dictionary: ToolHarnessName -> HashSet<FunctionName>
-        var toolFunctions = new Dictionary<string, HashSet<string>>();
+        // Build dictionary: exact harness identity -> HashSet<FunctionName>
+        var toolFunctions = new Dictionary<string, HashSet<string>>(System.StringComparer.Ordinal);
 
         foreach (var skill in ToolHarness.SkillCapabilities)
         {
-            foreach (var funcRef in skill.ResolvedFunctionReferences)
+            foreach (var (harnessIdentity, functionName) in skill.ResolvedHarnessFunctions)
             {
-                // "FileSystemToolHarness.ReadFile" -> ("FileSystemToolHarness", "ReadFile")
-                var parts = funcRef.Split('.');
-                if (parts.Length == 2)
-                {
-                    var toolName = parts[0];
-                    var functionName = parts[1];
+                if (!toolFunctions.ContainsKey(harnessIdentity))
+                    toolFunctions[harnessIdentity] = new HashSet<string>(System.StringComparer.Ordinal);
 
-                    if (!toolFunctions.ContainsKey(toolName))
-                        toolFunctions[toolName] = new HashSet<string>();
-
-                    toolFunctions[toolName].Add(functionName);
-                }
+                toolFunctions[harnessIdentity].Add(functionName);
             }
         }
 

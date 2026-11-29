@@ -387,8 +387,8 @@ public static class AgentConfigExtensions
     }
 
     /// <summary>
-    /// Adds a harness reference, or replaces the reference to the same harness (matched by name or by generated
-    /// identity).
+    /// Adds a harness reference, or replaces the reference with the same exact activation identity
+    /// (<see cref="ToolHarnessReference.Name"/>).
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="reference">The harness reference.</param>
@@ -398,13 +398,8 @@ public static class AgentConfigExtensions
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentException.ThrowIfNullOrWhiteSpace(reference.Name);
-        var harnesses = GeneratedAgentCatalog.Harnesses();
-        _ = harnesses.TryGetValue(reference.Name, out var replacementFactory);
         var existingIndex = config.ToolHarnesses.FindIndex(candidate =>
-            string.Equals(candidate.Name, reference.Name, StringComparison.OrdinalIgnoreCase) ||
-            replacementFactory is not null &&
-            harnesses.TryGetValue(candidate.Name, out var existingFactory) &&
-            existingFactory.ActivationIdentity == replacementFactory.ActivationIdentity);
+            string.Equals(candidate.Name, reference.Name, StringComparison.Ordinal));
         if (existingIndex >= 0)
             config.ToolHarnesses[existingIndex] = reference;
         else

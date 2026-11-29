@@ -75,14 +75,14 @@ public sealed class ConfiguredMiddlewareTests
     public async Task MiddlewareIdentity_IsCaseSensitive()
     {
         var config = new AgentConfig { Middlewares = ["testconfiguredfirst"] };
-        var exception = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
+        var exception = await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
             new AgentRuntimeBuilder()
                 .AddAgent(config.Name, config
                     .WithChatClient(new FakeChatClient()))
                 .BuildWithDefaultAgentAsync());
-        var aggregate = Assert.IsType<AggregateException>(exception.InnerException);
-        var failure = Assert.IsType<AgentRunConfigurationException>(Assert.Single(aggregate.InnerExceptions));
-        Assert.Equal("middleware_not_found", failure.Code);
+        Assert.Equal(
+            "agent_middleware_unknown: 'middlewares[0].name' names middleware 'testconfiguredfirst', which the runtime's composition does not have. Did you mean 'TestConfiguredFirst'?",
+            Assert.Single(exception.Errors));
     }
 
     [Fact]
@@ -94,18 +94,15 @@ public sealed class ConfiguredMiddlewareTests
             Middlewares = ["TestMiddlewareThatDoesNotExist"]
         };
 
-        var exception = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
+        var exception = await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
             new AgentRuntimeBuilder()
                 .AddAgent(config.Name, config
                     .WithChatClient(new FakeChatClient()))
                 .BuildWithDefaultAgentAsync());
 
-        Assert.Equal("middleware_configuration_invalid", exception.Code);
-        Assert.Equal("middlewares", exception.Path);
-        var aggregate = Assert.IsType<AggregateException>(exception.InnerException);
-        var failure = Assert.IsType<AgentRunConfigurationException>(Assert.Single(aggregate.InnerExceptions));
-        Assert.Equal("middleware_not_found", failure.Code);
-        Assert.Equal("middlewares[0]", failure.Path);
+        Assert.StartsWith(
+            AgentCompositionErrorCodes.MiddlewareUnknown + ": 'middlewares[0].name' names middleware 'TestMiddlewareThatDoesNotExist'",
+            Assert.Single(exception.Errors));
     }
 
     [Fact]

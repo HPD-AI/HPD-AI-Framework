@@ -30,7 +30,7 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task GET_capabilities_Groups_Functions_Under_Their_ToolHarness()
     {
-        await CreateAgentAsync("capability-agent", ["ContentToolHarness"]);
+        await CreateAgentAsync("capability-agent", [ContentHarness]);
 
         var response = await _client.GetAsync("/agents/capability-agent/capabilities");
 
@@ -55,7 +55,7 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task GET_capabilities_Serializes_Kind_As_String()
     {
-        await CreateAgentAsync("capability-kind-agent", ["ContentToolHarness"]);
+        await CreateAgentAsync("capability-kind-agent", [ContentHarness]);
 
         using var document = JsonDocument.Parse(
             await _client.GetStringAsync("/agents/capability-kind-agent/capabilities"));
@@ -69,9 +69,23 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task GET_capabilities_Returns500_WithStableCode_WhenAgentCannotBeBuilt()
     {
-        await CreateAgentAsync("unbuildable-agent", ["NoSuchHarnessForCapabilityTests"]);
+        // A definition saved before the runtime's composition lost its harness is refused when the agent is built.
+        var store = new InMemoryAgentStore();
+        await store.SaveAsync(new StoredAgent
+        {
+            Id = "unbuildable-agent",
+            Config = new AgentConfig
+            {
+                Name = "unbuildable-agent",
+                ToolHarnesses = [new ToolHarnessReference { Name = "NoSuchHarnessForCapabilityTests" }]
+            },
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        using var factory = new TestWebApplicationFactory(runtime => runtime.WithAgentStore(store));
+        var client = factory.CreateClient();
 
-        var response = await _client.GetAsync("/agents/unbuildable-agent/capabilities");
+        var response = await client.GetAsync("/agents/unbuildable-agent/capabilities");
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         var body = await response.Content.ReadAsStringAsync();
@@ -79,6 +93,34 @@ public class CapabilityEndpointsTests : IClassFixture<TestWebApplicationFactory>
         problem.RootElement.GetProperty("code").GetString().Should().Be("agent_build_failed");
         body.Should().NotContain("NoSuchHarnessForCapabilityTests");
     }
+
+    [Fact]
+    public async Task POST_agents_Refuses_A_Harness_Outside_The_Composition()
+    {
+        var config = new AgentConfig
+        {
+            Name = "short-name-agent",
+            Clients = new AgentClientsConfig
+            {
+                Chat = new ChatClientConfig
+                {
+                    Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" },
+                    ModelName = "test-model"
+                }
+            },
+            ToolHarnesses = [new ToolHarnessReference { Name = "ContentToolHarness" }]
+        };
+
+        var response = await _client.PostAsJsonAsync("/agents", new CreateAgentRequest("short-name-agent", config));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().Contain(AgentCompositionErrorCodes.HarnessUnknown);
+        body.Should().Contain(ContentHarness);
+    }
+
+    private static string ContentHarness =>
+        new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
 
     private async Task CreateAgentAsync(string agentId, IReadOnlyList<string> harnesses)
     {

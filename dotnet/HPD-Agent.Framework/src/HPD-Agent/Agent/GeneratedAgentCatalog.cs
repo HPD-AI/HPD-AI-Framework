@@ -50,18 +50,6 @@ internal static class GeneratedAgentCatalog
             $"ToolHarness '{harnessType.Name}' not found in ToolHarnessRegistry.All. Ensure the toolharness class has [AIFunction], [Skill], or [SubAgent] attributes and the source generator ran successfully.");
     }
 
-    /// <summary>Gets the generated registration named <paramref name="harnessName"/> (an exact identity or an unambiguous short name).</summary>
-    /// <exception cref="InvalidOperationException">No registration has the name, or the short name is ambiguous.</exception>
-    internal static ToolHarnessFactory GetHarness(string harnessName)
-    {
-        if (Harnesses().TryGetValue(harnessName, out var factory))
-            return factory;
-
-        throw new InvalidOperationException(
-            $"ToolHarness '{harnessName}' not found in ToolHarnessRegistry.All. " +
-            $"Ensure the toolharness class has [AIFunction], [Skill], or [SubAgent] attributes and the source generator ran successfully.");
-    }
-
     /// <summary>Gets the generated registration of <paramref name="middlewareType"/>, or <see langword="null"/>.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "The middleware registry of the type's assembly is generated and rooted by its module initializer.")]

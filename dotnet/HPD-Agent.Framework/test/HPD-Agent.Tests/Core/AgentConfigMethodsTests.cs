@@ -148,11 +148,11 @@ public sealed class AgentConfigMethodsTests
         var instance = new NamedWeatherToolHarness();
         var builder = new AgentConfig()
             .WithTool<NamedWeatherToolHarness>("get_weather")
-            .WithTool("NamedWeatherToolHarness.get_forecast")
+            .WithTool<NamedWeatherToolHarness>("get_forecast")
             .WithToolHarness(instance);
         var config = new AgentConfig()
             .WithTool<NamedWeatherToolHarness>("get_weather")
-            .WithTool("NamedWeatherToolHarness.get_forecast")
+            .WithTool<NamedWeatherToolHarness>("get_forecast")
             .WithToolHarness(instance);
 
         AssertSamePortablePart(builder, config);
@@ -168,11 +168,14 @@ public sealed class AgentConfigMethodsTests
         var config = new AgentConfig().WithToolHarness<NamedWeatherToolHarness>();
         var identity = Assert.Single(config.ToolHarnesses).Name;
 
-        config.WithToolHarnessOverride(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness), Functions = ["get_weather"] });
+        var replacement = new ToolHarnessReference { Name = identity, Functions = ["get_weather"] };
+        config.WithToolHarnessOverride(replacement);
 
-        var reference = Assert.Single(config.ToolHarnesses);
-        Assert.NotEqual(identity, reference.Name);
-        Assert.Equal(["get_weather"], reference.Functions);
+        Assert.Same(replacement, Assert.Single(config.ToolHarnesses));
+
+        // References match by exact activation identity only; a short name is another reference.
+        config.WithToolHarnessOverride(new ToolHarnessReference { Name = nameof(NamedWeatherToolHarness) });
+        Assert.Equal([identity, nameof(NamedWeatherToolHarness)], config.ToolHarnesses.Select(static reference => reference.Name));
     }
 
     [Fact]

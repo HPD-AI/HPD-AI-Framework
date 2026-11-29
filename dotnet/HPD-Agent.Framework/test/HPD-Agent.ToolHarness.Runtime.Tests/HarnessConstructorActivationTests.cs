@@ -107,7 +107,7 @@ public sealed class HarnessConstructorActivationTests
             [
                 new ToolHarnessReference
                 {
-                    Name = nameof(ConfigurableExplicitHarness),
+                    Name = new AgentConfig().WithToolHarness<ConfigurableExplicitHarness>().ToolHarnesses[0].Name,
                     Config = JsonDocument.Parse("""{"value":9}""").RootElement.Clone()
                 }
             ]

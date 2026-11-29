@@ -10,12 +10,17 @@ namespace HPD.Agent;
 /// </summary>
 /// <remarks>
 /// <para>
+/// A reference names its harness by the exact activation identity the source generator gives it
+/// (<c>Assembly:Namespace:ClassName</c>), as <c>runtime.Composition.ToolHarnesses</c> lists it. Definitions are checked
+/// against the runtime's composition when they are registered or saved.
+/// </para>
+/// <para>
 /// ToolHarnessReference enables flexible JSON configuration syntax:
 /// </para>
 /// <para>
 /// <b>Simple syntax (just name):</b>
 /// <code>
-/// { "toolHarnesses": ["MathToolHarness", "SearchToolHarness"] }
+/// { "toolHarnesses": ["MyApp:MyApp.Tools:MathToolHarness", "MyApp:MyApp.Tools:SearchToolHarness"] }
 /// </code>
 /// </para>
 /// <para>
@@ -23,10 +28,10 @@ namespace HPD.Agent;
 /// <code>
 /// {
 ///   "toolHarnesses": [
-///     "MathToolHarness",
-///     { "name": "FileToolHarness", "functions": ["ReadFile", "WriteFile"] },
-///     { "name": "ApiToolHarness", "config": { "apiKey": "${API_KEY}" } },
-///     { "name": "SearchToolHarness", "metadata": { "providerName": "Tavily" } }
+///     "MyApp:MyApp.Tools:MathToolHarness",
+///     { "name": "MyApp:MyApp.Tools:FileToolHarness", "functions": ["ReadFile", "WriteFile"] },
+///     { "name": "MyApp:MyApp.Tools:ApiToolHarness", "config": { "apiKey": "${API_KEY}" } },
+///     { "name": "MyApp:MyApp.Tools:SearchToolHarness", "metadata": { "providerName": "Tavily" } }
 ///   ]
 /// }
 /// </code>
@@ -39,9 +44,7 @@ public class ToolHarnessReference
     internal IReadOnlyDictionary<string, HPD.Serialization.HpdConfigSourceLocation>? SourceLocations { get; set; }
 
     /// <summary>
-    /// Stable generated owner identity used for exact activation lookup.
-    /// Hand-authored documents may use the class name when that alias is
-    /// unambiguous; builder-authored documents persist the exact identity.
+    /// The harness's exact generated activation identity (<c>Assembly:Namespace:ClassName</c>), matched ordinally.
     /// </summary>
     public string Name { get; set; } = "";
 
@@ -57,7 +60,7 @@ public class ToolHarnessReference
     /// <para>
     /// <b>Example:</b>
     /// <code>
-    /// { "name": "FileToolHarness", "functions": ["ReadFile", "ListFiles"] }
+    /// { "name": "MyApp:MyApp.Tools:FileToolHarness", "functions": ["ReadFile", "ListFiles"] }
     /// </code>
     /// This exposes only ReadFile and ListFiles, hiding WriteFile and DeleteFile.
     /// </para>
@@ -76,7 +79,7 @@ public class ToolHarnessReference
     /// <para>
     /// <b>Example:</b>
     /// <code>
-    /// { "name": "SearchToolHarness", "config": { "apiKey": "${SEARCH_API_KEY}", "maxResults": 10 } }
+    /// { "name": "MyApp:MyApp.Tools:SearchToolHarness", "config": { "apiKey": "${SEARCH_API_KEY}", "maxResults": 10 } }
     /// </code>
     /// </para>
     /// </remarks>
@@ -96,7 +99,7 @@ public class ToolHarnessReference
     /// <b>Example:</b>
     /// <code>
     /// {
-    ///   "name": "SearchToolHarness",
+    ///   "name": "MyApp:MyApp.Tools:SearchToolHarness",
     ///   "metadata": {
     ///     "hasTavilyProvider": true,
     ///     "defaultProvider": "tavily"
@@ -142,7 +145,7 @@ public class ToolHarnessReference
     /// </summary>
     /// <remarks>
     /// <code>
-    /// { "name": "SupportHarness", "storedSkills": [ { "idPrefix": "support." }, { "tags": { "team": "billing" } } ] }
+    /// { "name": "MyApp:MyApp.Tools:SupportHarness", "storedSkills": [ { "idPrefix": "support." }, { "tags": { "team": "billing" } } ] }
     /// </code>
     /// </remarks>
     public List<SkillQuery>? StoredSkills { get; set; }
@@ -162,11 +165,11 @@ public class ToolHarnessReference
     /// <summary>
     /// Implicit conversion from string for simple syntax support.
     /// </summary>
-    /// <param name="name">The toolharness name.</param>
+    /// <param name="name">The harness's exact activation identity.</param>
     public static implicit operator ToolHarnessReference(string name) => new() { Name = name };
 
     /// <summary>
-    /// Returns the toolharness name for debugging.
+    /// Returns the harness identity for debugging.
     /// </summary>
     public override string ToString() => Name;
 }
@@ -177,7 +180,7 @@ public class ToolHarnessReference
 /// <remarks>
 /// <para>
 /// Enables polymorphic JSON deserialization:
-/// - String value: "MathToolHarness" -> ToolHarnessReference { Name = "MathToolHarness" }
+/// - String value: "MyApp:MyApp.Tools:MathToolHarness" -> ToolHarnessReference { Name = "MyApp:MyApp.Tools:MathToolHarness" }
 /// - Object value: { "name": "...", "config": {...} } -> Full ToolHarnessReference
 /// </para>
 /// </remarks>
@@ -190,7 +193,7 @@ public class ToolHarnessReferenceConverter : JsonConverter<ToolHarnessReference>
     {
         if (reader.TokenType == JsonTokenType.String)
         {
-            // Simple syntax: "MathToolHarness"
+            // Simple syntax: "MyApp:MyApp.Tools:MathToolHarness"
             var name = reader.GetString();
             return new ToolHarnessReference { Name = name ?? "" };
         }

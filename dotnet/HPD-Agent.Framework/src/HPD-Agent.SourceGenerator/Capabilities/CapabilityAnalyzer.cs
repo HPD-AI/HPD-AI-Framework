@@ -2007,10 +2007,23 @@ internal static class CapabilityAnalyzer
         {
             ReferenceType = ReferenceType.Function,
             ToolHarnessType = toolName,
+            ToolHarnessIdentity = HarnessIdentity(toolType),
+            FunctionName = modelName,
             MethodName = memberName!,
             FullName = fullName,
             Location = invocation.GetLocation()
         };
+    }
+
+    /// <summary>
+    /// The exact activation identity the generated registry gives a harness type: <c>Assembly:Namespace:Name</c>.
+    /// </summary>
+    internal static string HarnessIdentity(ITypeSymbol harnessType)
+    {
+        var ns = harnessType.ContainingNamespace is { IsGlobalNamespace: false } containing
+            ? containing.ToDisplayString()
+            : string.Empty;
+        return $"{harnessType.ContainingAssembly?.Name}:{ns}:{harnessType.Name}";
     }
 
     /// <summary>

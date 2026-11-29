@@ -188,18 +188,20 @@ public class AgentEndpointsTests : IClassFixture<TestWebApplicationFactory>
     public async Task PATCH_agents_agentId_Replaces_And_Clears_Arrays()
     {
         var config = MakeConfig("Array Agent");
-        config.ToolHarnesses = ["FirstHarness", "SecondHarness"];
+        var content = new AgentConfig().WithToolHarness<ContentToolHarness>().ToolHarnesses[0].Name;
+        var question = new AgentConfig().WithToolHarness<QuestionToolHarness>().ToolHarnesses[0].Name;
+        config.ToolHarnesses = [content, question];
         var created = await CreateAgentAsync($"array-{Guid.NewGuid():N}", config);
 
         var replaced = await _client.PatchAsJsonAsync(
             $"/agents/{created.Id}",
             new UpdateAgentRequest(new AgentConfigUpdate
             {
-                ToolHarnesses = ["ReplacementHarness"]
+                ToolHarnesses = [question]
             }));
         var replacedDto = await replaced.Content.ReadFromJsonAsync<StoredAgentDto>();
         replacedDto!.Config.ToolHarnesses.Should().ContainSingle()
-            .Which.Name.Should().Be("ReplacementHarness");
+            .Which.Name.Should().Be(question);
 
         var cleared = await _client.PatchAsJsonAsync(
             $"/agents/{created.Id}",

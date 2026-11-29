@@ -256,4 +256,8 @@ public sealed record ToolHarnessFunctionDeclarationDescriptor
     public required string DeclarationMemberName { get; init; }
     /// <summary>Gets the declared closed-union action discriminators.</summary>
     public IReadOnlyList<string> ActionNames { get; init; } = [];
+    /// <summary>Gets the declared static description, or <see langword="null"/> when it has none or depends on harness metadata.</summary>
+    public string? Description { get; init; }
+    /// <summary>Gets whether calling the function requires permission (<c>[RequiresPermission]</c>).</summary>
+    public bool RequiresPermission { get; init; }
 }

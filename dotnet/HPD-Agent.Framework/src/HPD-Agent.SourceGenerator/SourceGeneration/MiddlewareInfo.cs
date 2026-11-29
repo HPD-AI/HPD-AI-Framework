@@ -57,6 +57,11 @@ public class MiddlewareInfo
     public bool RequiresDI => !HasParameterlessConstructor && !HasConfigConstructor;
 
     /// <summary>
+    /// Fully qualified names of the <c>[MiddlewareState]</c> types the middleware's code uses, in ordinal order.
+    /// </summary>
+    public List<string> StateTypes { get; set; } = new();
+
+    /// <summary>
     /// Diagnostics collected during analysis.
     /// </summary>
     public List<Diagnostic> Diagnostics { get; set; } = new();

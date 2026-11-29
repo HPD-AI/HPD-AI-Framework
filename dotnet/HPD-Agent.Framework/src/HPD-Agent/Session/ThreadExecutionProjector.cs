@@ -25,6 +25,10 @@ public static class ThreadExecutionStatus
 /// <param name="FinishedAt">When the execution finished, or null while it is live or was interrupted.</param>
 /// <param name="Error">The failure, when the execution failed.</param>
 /// <param name="Operations">The operations the execution registered, oldest first.</param>
+/// <param name="Models">
+/// The models the execution called: the distinct provider and model pairs of its model calls and provider operations,
+/// in the order it first used them.
+/// </param>
 public sealed record ThreadExecution(
     string ThreadExecutionId,
     string AgentId,
@@ -34,11 +38,17 @@ public sealed record ThreadExecution(
     DateTimeOffset StartedAt,
     DateTimeOffset? FinishedAt,
     ThreadExecutionError? Error,
-    IReadOnlyList<AgentOperationSnapshot> Operations)
+    IReadOnlyList<AgentOperationSnapshot> Operations,
+    IReadOnlyList<ThreadExecutionModel> Models)
 {
     /// <summary>Whether the execution has ended: it finished, or it was interrupted with no live owner.</summary>
     public bool IsTerminal => Status != ThreadExecutionStatus.Active;
 }
+
+/// <summary>One model an execution called.</summary>
+/// <param name="ProviderKey">The provider that served the call, or null when the client did not report one.</param>
+/// <param name="ModelId">The model that answered, or null when the client did not report one.</param>
+public sealed record ThreadExecutionModel(string? ProviderKey, string? ModelId);
 
 /// <summary>Folds canonical execution and operation journal facts.</summary>
 internal static class ThreadExecutionProjector
@@ -47,7 +57,8 @@ internal static class ThreadExecutionProjector
     public static bool IsProjectionEvent(AgentEvent evt) => evt is
         ThreadExecutionStartedEvent or ThreadExecutionFinishedEvent or
         AgentOperationRegisteredEvent or AgentOperationTransitionedEvent or
-        AgentOperationTombstonedEvent;
+        AgentOperationTombstonedEvent or
+        AgentTurnFinishedEvent or ProviderOperationUsageEvent;
 
     /// <summary>Projects ordered journal facts for one agent thread.</summary>
     public static IReadOnlyList<ThreadExecution> Project(
@@ -82,6 +93,13 @@ internal static class ThreadExecutionProjector
                     FindRun(runs, tombstoned.ThreadExecutionId, agentId)
                         ?.RemoveOperation(tombstoned.Tombstone.OperationId);
                     break;
+                // Model calls (chat and realtime) finish as agent turns; every other provider operation reports usage.
+                case AgentTurnFinishedEvent turn:
+                    FindRun(runs, turn.ThreadExecutionId, agentId)?.UseModel(turn.ProviderKey, turn.ModelId);
+                    break;
+                case ProviderOperationUsageEvent usage:
+                    FindRun(runs, usage.ThreadExecutionId, agentId)?.UseModel(usage.ProviderKey, usage.ModelId);
+                    break;
             }
         }
         foreach (var run in runs)
@@ -99,6 +117,7 @@ internal static class ThreadExecutionProjector
         private readonly string _sessionId;
         private readonly string _threadId;
         private readonly Dictionary<string, AgentOperationSnapshot> _operations = new(StringComparer.Ordinal);
+        private readonly List<ThreadExecutionModel> _models = [];
         internal Builder(ThreadExecutionStartedEvent started, string sessionId, string threadId)
         {
             ThreadExecutionId = started.ThreadExecutionId;
@@ -130,6 +149,16 @@ internal static class ThreadExecutionProjector
                 _operations[operation.OperationId] = operation;
         }
         internal void RemoveOperation(string operationId) => _operations.Remove(operationId);
+        internal void UseModel(string? providerKey, string? modelId)
+        {
+            if (string.IsNullOrWhiteSpace(providerKey) && string.IsNullOrWhiteSpace(modelId))
+                return;
+            var model = new ThreadExecutionModel(
+                string.IsNullOrWhiteSpace(providerKey) ? null : providerKey,
+                string.IsNullOrWhiteSpace(modelId) ? null : modelId);
+            if (!_models.Contains(model))
+                _models.Add(model);
+        }
         internal void MarkInterruptedIfNotLive(string? activeExecutionId)
         {
             if (Status == ThreadExecutionStatus.Active && ThreadExecutionId != activeExecutionId)
@@ -138,6 +167,7 @@ internal static class ThreadExecutionProjector
         internal ThreadExecution Build() => new(
             ThreadExecutionId, AgentId, _sessionId, _threadId, Status, StartedAt, FinishedAt, Error,
             _operations.Values.OrderBy(static operation => operation.RegisteredAt)
-                .ThenBy(static operation => operation.OperationId, StringComparer.Ordinal).ToArray());
+                .ThenBy(static operation => operation.OperationId, StringComparer.Ordinal).ToArray(),
+            _models.ToArray());
     }
 }

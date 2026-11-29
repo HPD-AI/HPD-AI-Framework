@@ -75,20 +75,15 @@ public partial class CodingToolHarness
         IReadOnlyList<string> functions,
         int maxIterations)
     {
-        return new AgentConfig
+        var config = new AgentConfig
         {
             Name = name,
             SystemInstructions = instructions,
-            MaxAgenticIterations = maxIterations,
-            ToolHarnesses =
-            [
-                new ToolHarnessReference
-                {
-                    Name = nameof(CodingToolHarness),
-                    Functions = [.. functions]
-                }
-            ]
+            MaxAgenticIterations = maxIterations
         };
+        foreach (var function in functions)
+            config.WithTool<CodingToolHarness>(function);
+        return config;
     }
 }
 

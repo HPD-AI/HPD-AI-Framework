@@ -152,14 +152,16 @@ public sealed class ProcessLocalDefinitionTests
     [Fact]
     public async Task ACodeDefinitionsProcessLocalParts_WorkForAnAgentTheRuntimeBuilds()
     {
+        // The definition is written first: the runtime's composition is captured when it is built, so the harnesses
+        // the definition's methods load are part of it.
+        var parts = new Parts();
+        var definition = parts.CreateDefinition(chatOverride: null)
+            .WithChatClient(parts.Client);
         var rootClient = new FakeChatClient();
         await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(rootClient))
             .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
-        var parts = new Parts();
-        var definition = parts.CreateDefinition(chatOverride: null)
-            .WithChatClient(parts.Client);
         root.Catalog.RegisterCode("worker", definition, "test");
 
         var result = await root.RunAsync("use the tools", agentId: "worker");

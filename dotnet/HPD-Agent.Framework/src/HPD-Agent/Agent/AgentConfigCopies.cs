@@ -315,6 +315,19 @@ internal static class AgentConfigCopies
                 $"{path}.skillStores[{index}]", reference.Name, skillStores[index]);
     }
 
+    /// <summary>Whether a family configuration carries a code-supplied client used instead of a provider client.</summary>
+    internal static bool HasClientOverride(ProviderClientConfig config) => config switch
+    {
+        ChatClientConfig value => value.Override is not null,
+        RealtimeClientConfig value => value.Override is not null,
+        ImageGenerationClientConfig value => value.Override is not null,
+        EmbeddingsClientConfig value => value.Override is not null,
+        TextToSpeechClientConfig value => value.Override is not null,
+        SpeechToTextClientConfig value => value.Override is not null,
+        HostedFilesClientConfig value => value.Override is not null,
+        _ => false
+    };
+
     private static IReadOnlyList<Delegate> Middleware(ProviderClientConfig config) => config switch
     {
         ChatClientConfig value => value.Middleware ?? [],

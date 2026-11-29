@@ -139,6 +139,54 @@ public sealed class HpdBaseSessionStoreTests
         }
     }
 
+    [Fact]
+    public async Task SessionStore_KeepsTheModelsOfAnExecutionAcrossARestart()
+    {
+        string database = TemporaryDatabase();
+        var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        ThreadKey thread = new("session-models", "main");
+        try
+        {
+            await using (ServiceProvider first = await CreateProviderAsync(database))
+            {
+                ISessionStore store = first.GetRequiredService<ISessionStore>();
+                await store.SaveSessionAsync(new Session(thread.SessionId));
+                await StartAsync(store, thread, "run-1", "writer", t0);
+                await store.AppendThreadEventsAsync(thread,
+                [
+                    ModelCall("openai", "gpt-a"),
+                    ModelCall("anthropic", "claude"),
+                    ModelCall("openai", "gpt-a"),
+                    new ThreadExecutionFinishedEvent("run-1", "writer", ThreadExecutionOutcome.Succeeded, t0.AddMinutes(1))
+                        { SessionId = thread.SessionId, ThreadId = thread.ThreadId }
+                ]);
+            }
+
+            await using ServiceProvider restarted = await CreateProviderAsync(database);
+            await using AgentRuntime runtime = await new AgentRuntimeBuilder()
+                .WithEventComposition(EventComposition.Value)
+                .WithSessionStore(restarted.GetRequiredService<ISessionStore>())
+                .BuildAsync();
+            IReadOnlyList<ThreadExecution> executions = (await runtime.Executions.ListAsync(thread))!;
+
+            executions.Should().ContainSingle().Which.Models.Should().Equal(
+                new ThreadExecutionModel("openai", "gpt-a"), new ThreadExecutionModel("anthropic", "claude"));
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+
+        AgentEvent ModelCall(string provider, string model) => new AgentTurnFinishedEvent(
+            "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, null, provider, model, null)
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
+            ThreadExecutionId = "run-1"
+        };
+    }
+
     private static async Task StartAsync(
         ISessionStore store, ThreadKey thread, string executionId, string agentId, DateTimeOffset startedAt)
     {
@@ -301,16 +349,13 @@ public sealed class HpdBaseSessionStoreTests
         return events;
     }
 
-    private static AgentEventCodec CreateCodec()
-    {
-        if (!AgentEventCompositionHost.TryComposeRegisteredModules(
-                out AgentEventComposition composition))
-        {
-            throw new InvalidOperationException(
-                "The HPD Agent generated event modules were not registered.");
-        }
-        return composition.Codec;
-    }
+    private static AgentEventCodec CreateCodec() => EventComposition.Value.Codec;
+
+    /// <summary>One event composition for every store of the tests, so a runtime can run over any of them.</summary>
+    private static readonly Lazy<AgentEventComposition> EventComposition = new(static () =>
+        AgentEventCompositionHost.TryComposeRegisteredModules(out AgentEventComposition composition)
+            ? composition
+            : throw new InvalidOperationException("The HPD Agent generated event modules were not registered."));
 
     private static async Task<ServiceProvider> CreateProviderAsync(string database)
     {

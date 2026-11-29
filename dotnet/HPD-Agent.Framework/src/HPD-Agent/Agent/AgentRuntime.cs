@@ -64,14 +64,13 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ToolSerializerOptions = composition.ToolSerializerOptions;
         RuntimeRunConfig = composition.RuntimeRunConfig;
         SharedMiddlewares = composition.SharedMiddlewares;
-        StateFactories = composition.StateFactories;
-        CatalogAssemblies = composition.CatalogAssemblies;
+        Composition = composition.AgentComposition;
         ChatClientMiddleware = composition.ChatClientMiddleware;
         Logging = composition.Logging;
         SensitiveLogging = composition.SensitiveLogging;
         _logger = LoggerFactory?.CreateLogger<AgentRuntime>();
 
-        Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits);
+        Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits, Composition);
         foreach (var registration in composition.Agents)
             Catalog.RegisterCode(registration.Id, registration.Config, AgentRuntimeCatalog.RuntimeOwner, registration.SourceDirectory);
         Catalog.DefaultAgentId = composition.DefaultAgentId;
@@ -103,6 +102,12 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     /// read-only) and the agent store (editable).
     /// </summary>
     public AgentDefinitions Agents { get; }
+
+    /// <summary>
+    /// What the runtime can run agents with: its providers, tool harnesses, middleware, events, and inputs, captured
+    /// when it was built. Reading it builds no agent and reads no storage.
+    /// </summary>
+    public AgentRuntimeComposition Composition { get; }
 
     /// <summary>
     /// The executions of the runtime's threads: the live execution, its activity, and recovery of
@@ -156,12 +161,6 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     /// <summary>Middleware instances shared by every agent the runtime builds, in order.</summary>
     internal IReadOnlyList<IAgentMiddleware> SharedMiddlewares { get; }
-
-    /// <summary>Middleware state types registered explicitly on the runtime builder; every agent persists them.</summary>
-    internal IReadOnlyDictionary<string, MiddlewareStateFactory> StateFactories { get; }
-
-    /// <summary>Assemblies whose generated harness, middleware, and state catalogs the runtime builder loaded.</summary>
-    internal IReadOnlyList<Assembly> CatalogAssemblies { get; }
 
     /// <summary>Chat client wrappers the runtime applies to every agent's chat client (for example telemetry).</summary>
     internal IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>> ChatClientMiddleware { get; }

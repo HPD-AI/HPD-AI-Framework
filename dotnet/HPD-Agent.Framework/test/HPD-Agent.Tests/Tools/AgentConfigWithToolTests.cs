@@ -78,7 +78,7 @@ public class AgentConfigWithToolTests
             [
                 new ToolHarnessReference
                 {
-                    Name = nameof(NamedWeatherToolHarness),
+                    Name = new AgentConfig().WithToolHarness<NamedWeatherToolHarness>().ToolHarnesses[0].Name,
                     Functions = ["get_forecast"]
                 }
             ]
@@ -102,26 +102,6 @@ public class AgentConfigWithToolTests
         var filters = Assert.Single(builder.ToolHarnesses).Functions;
         Assert.Equal(new[] { "get_weather" }, filters);
         Assert.Contains(SelectedHarnesses(builder), f => f.Name == nameof(NamedWeatherToolHarness));
-    }
-
-    [Fact]
-    public void WithTool_Generic_AcceptsQualifiedReferenceForSameToolHarness()
-    {
-        var builder = new AgentConfig()
-            .WithTool<NamedWeatherToolHarness>("NamedWeatherToolHarness.get_weather");
-
-        var filters = Assert.Single(builder.ToolHarnesses).Functions;
-        Assert.Equal(new[] { "get_weather" }, filters);
-    }
-
-    [Fact]
-    public void WithTool_QualifiedReference_RegistersSingleGeneratedFunction()
-    {
-        var builder = new AgentConfig()
-            .WithTool("NamedWeatherToolHarness.get_weather");
-
-        var filters = Assert.Single(builder.ToolHarnesses).Functions;
-        Assert.Equal(new[] { "get_weather" }, filters);
     }
 
     [Fact]
@@ -190,18 +170,9 @@ public class AgentConfigWithToolTests
         var ex = Assert.Throws<InvalidOperationException>(() =>
             new AgentConfig().WithTool<NamedWeatherToolHarness>("missing_tool"));
 
-        Assert.Contains("Function 'missing_tool' was not found on toolharness 'NamedWeatherToolHarness'", ex.Message);
+        Assert.Contains("Function 'missing_tool' was not found on toolharness 'HPD-Agent.Tests:", ex.Message);
         Assert.Contains("get_weather", ex.Message);
         Assert.Contains("get_forecast", ex.Message);
-    }
-
-    [Fact]
-    public void WithTool_GenericQualifiedReferenceForDifferentToolHarness_Throws()
-    {
-        var ex = Assert.Throws<ArgumentException>(() =>
-            new AgentConfig().WithTool<NamedWeatherToolHarness>("OtherToolHarness.get_weather"));
-
-        Assert.Contains("targets toolharness 'OtherToolHarness'", ex.Message);
     }
 
     [Fact]
@@ -373,8 +344,9 @@ public class AgentConfigWithToolTests
                     }
                 }
             });
-        var childClient = new FakeChatClient();
-        childClient.EnqueueToolCall("Parent", "report-1", new Dictionary<string, object?>
+        // The child the runtime builds from the harness's subagent definition selects provider "test" too, so it
+        // answers from the same scripted client between the parent's two model calls.
+        client.EnqueueToolCall("Parent", "report-1", new Dictionary<string, object?>
         {
             ["request"] = new Dictionary<string, object?>
             {
@@ -402,24 +374,12 @@ public class AgentConfigWithToolTests
         };
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter");
 
-        await using var child = TestAgentFactory.CreateWithSessionStore(new AgentConfig
-        {
-            Name = "Support Escalation",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig
-            {
-                Provider = new ProviderReference { Key = "test" }, ModelName = "test-model"
-            }}
-        }, store, childClient);
-        var childAgent = await child.GetAgentAsync(null);
-        using var services = new ServiceCollection()
-            .AddSingleton<IAgentRuntimeResolver>(new RunningChildResolver(childAgent)).BuildServiceProvider();
         using var cancellation = new CancellationTokenSource();
         var builder = new AgentRuntimeBuilder()
             .WithProviderRegistry(new TestProviderRegistry(client))
             .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
             .WithAgentStore(new InMemoryAgentStore())
             .WithSessionStore(store)
-            .WithServiceProvider(services)
             .WithHostAutoApproval();
         if (cancelAfterFunction)
             builder.WithMiddleware(new CancelAfterSubAgentMiddleware(cancellation));
@@ -547,17 +507,6 @@ public class AgentConfigWithToolTests
         var built = await agent.GetAgentAsync(null);
         Assert.Contains(built.Middlewares, middleware => middleware is ToolHarnessExecutionMiddleware);
         Assert.Contains(built.DefaultOptions!.Tools!, tool => tool.Name == "EagerPing");
-    }
-
-    private sealed class RunningChildResolver(Agent child) : IAgentRuntimeResolver
-    {
-        public Task<IAgentRuntimeLease> GetOrBuildAsync(string agentId, string sessionId, string threadId,
-            CancellationToken cancellationToken = default) => Task.FromResult<IAgentRuntimeLease>(new Lease(child));
-        private sealed class Lease(Agent child) : IAgentRuntimeLease
-        {
-            public Agent Agent => child;
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
     }
 
     private static ToolHarnessFactory GetAdvancedFactory()

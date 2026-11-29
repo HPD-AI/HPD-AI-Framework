@@ -188,6 +188,40 @@ A stored agent has no process-local parts. `Agents.CreateAsync` and
 `agent_definition_process_local`, naming each path), and `Agents.Validate`
 reports the same errors; store a code agent's `Config` to copy its portable part.
 
+`runtime.Composition` is what the runtime can run agents with, captured when
+`BuildAsync` builds it: `Providers` (key, display name, aliases, families,
+documentation link, the secrets each reads, and its models when the runtime has a
+model catalog such as `WithModelsDev` from `HPD-Agent.ModelsDev`), `ToolHarnesses`
+(activation identity, name, description, inherited harnesses, declared functions
+with whether each needs approval, settings type), `Middleware` (identity, name,
+settings type, whether it keeps session or thread state), `Events`, and `Inputs`.
+Reading it builds no agent and reads no storage.
+
+```csharp
+foreach (var harness in runtime.Composition.ToolHarnesses)
+    Console.WriteLine($"{harness.Identity}: {harness.Functions.Count} functions");
+```
+
+Every definition is checked against the composition: code agents at `BuildAsync`,
+stored agents by `Agents.CreateAsync` and `Agents.UpdateAsync`, and any agent when
+it is built. `Agents.Validate` returns the same errors without reading storage.
+A definition names harnesses by exact activation identity
+(`Assembly:Namespace:ClassName`); there is no short-name matching.
+
+| Path | Rule | Error code |
+| --- | --- | --- |
+| `clients.{family}.provider.key` | a provider of the composition (key or alias) that implements the family, unless the family has a process-local client | `agent_provider_unknown`, `agent_provider_family_unsupported` |
+| `toolHarnesses[].name` | an exact activation identity in the composition | `agent_harness_unknown` |
+| `toolHarnesses[].functions[]` | something the harness declares | `agent_harness_function_unknown` |
+| `middlewares[].name` | a middleware of the composition | `agent_middleware_unknown` |
+
+Each error starts with its code, names the path, and suggests the closest valid
+name when there is one. The codes are constants on `AgentCompositionErrorCodes`.
+
+Each `ThreadExecution` lists the `Models` it called: the distinct provider and
+model pairs of its model calls and provider operations, in first-use order, read
+from the run's journaled usage events.
+
 Stored definitions use `PATCH /agents/{agentId}` with `config` and `metadata`
 as independently optional sections. Omitted fields remain unchanged. Supplied
 arrays replace the previous array, and an empty array clears it. Nullable
@@ -229,9 +263,10 @@ run in reverse order. For wrapper hooks such as `WrapFunctionCallAsync`, the fir
 registered middleware is outermost. Function middleware scopes also apply to function
 wrappers, not only the before/after function hooks.
 
-Middleware referenced from `AgentConfig.Middlewares` is required. A missing registry
-entry, unresolved dependency, or constructor failure stops the build with a structured
-`AgentRunConfigurationException`.
+Middleware referenced from `AgentConfig.Middlewares` is required. A middleware the
+runtime's composition does not have refuses the definition when it is registered or
+saved (`agent_middleware_unknown`); an unresolved dependency or constructor failure
+stops the agent's build with a structured `AgentRunConfigurationException`.
 
 See the [middleware overview](https://hpd-ai.github.io/HPD-Agent/guides/middleware/overview),
 [custom middleware guide](https://hpd-ai.github.io/HPD-Agent/guides/middleware/custom-middleware),

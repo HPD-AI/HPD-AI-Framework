@@ -78,26 +78,34 @@ public sealed class DeferredClientSelectionTests
     }
 
     [Fact]
-    public async Task UnknownProvider_ReturnsStableRegistrationDiagnostic()
+    public async Task UnknownProvider_IsRefusedAtBuild_AndARunSelectingItReturnsTheRegistrationDiagnostic()
     {
+        var unknown = new ChatClientConfig
+        {
+            Provider = new ProviderReference { Key = "not-installed" },
+            ModelName = "test-model"
+        };
         var definition = new AgentConfig
         {
             Name = "unknown-provider",
-            Clients = new AgentClientsConfig
-            {
-                Chat = new ChatClientConfig
-                {
-                    Provider = new ProviderReference { Key = "not-installed" },
-                    ModelName = "test-model"
-                }
-            }
+            Clients = new AgentClientsConfig { Chat = unknown }
         };
+
+        // A definition is checked against the runtime's composition when it is registered.
+        var refused = await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventApplication.Composition)
+                .AddAgent(definition.Name, definition)
+                .BuildAsync());
+        Assert.StartsWith(AgentCompositionErrorCodes.ProviderUnknown + ": 'clients.Chat.provider.key'", Assert.Single(refused.Errors));
+
+        // A run's client selection is resolved when the run asks for the client.
         await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
-            .AddAgent(definition.Name, definition)
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
-
-        var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
+        var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync(
+            "hello", runConfig: new AgentRunConfig { Clients = new AgentClientsConfig { Chat = unknown } }));
 
         Assert.Equal("provider.not_registered", exception.Diagnostic.Code);
         Assert.Equal("not-installed", exception.Diagnostic.ProviderKey);

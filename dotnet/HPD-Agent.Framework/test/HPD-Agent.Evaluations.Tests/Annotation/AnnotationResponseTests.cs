@@ -122,11 +122,9 @@ public sealed class AnnotationResponseTests
         {
             Name = "AnnotationResponseTestAgent",
             SystemInstructions = "You are a test agent.",
-            Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
-        };
+        }.WithChatClient(new StubChatClient());
 
         return await new AgentRuntimeBuilder()
-            .WithProviderRegistry(new StubProviderRegistry(new StubChatClient()))
             .WithEventComposition(AgentEventComposition.Create([
                 CoreAgentEventModule.Fragment,
                 HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment

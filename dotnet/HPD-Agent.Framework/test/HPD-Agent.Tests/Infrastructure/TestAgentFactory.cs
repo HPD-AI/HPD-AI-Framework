@@ -152,50 +152,20 @@ public static class TestAgentFactory
 }
 
 /// <summary>
-/// Test implementation of IProviderRegistry that returns a test provider.
+/// A provider registry over the generated-style composition of the "test" provider, whose chat client is the one
+/// supplied, so definitions that select provider "test" are part of the runtime's composition.
 /// </summary>
-internal class TestProviderRegistry : IProviderRegistry
+internal sealed class TestProviderRegistry : ProviderRegistry
 {
-    private readonly IChatClient? _chatClient;
-
     public TestProviderRegistry(IChatClient? chatClient = null)
+        : this(new[] { chatClient ?? new FakeChatClient() })
     {
-        _chatClient = chatClient;
     }
 
-    public IProvider? GetProvider(string providerKey)
+    private TestProviderRegistry(IChatClient[] chatClient)
+        : base(TestChatProviderComposition.Create(chatClient[0]))
     {
-        if (providerKey == "test")
-        {
-            return new TestChatClientProvider(_chatClient ?? new FakeChatClient());
-        }
-        return null;
-    }
-
-    public IReadOnlyCollection<string> GetRegisteredProviders()
-    {
-        return new[] { "test" };
-    }
-
-    public TProvider? GetProvider<TProvider>(string providerKey)
-        where TProvider : class
-    {
-        return GetProvider(providerKey) as TProvider;
-    }
-
-    public void Register(IProvider provider)
-    {
-        // No-op for tests
-    }
-
-    public bool IsRegistered(string providerKey)
-    {
-        return providerKey == "test";
-    }
-
-    public void Clear()
-    {
-        // No-op for tests
+        Register(new TestChatClientProvider(chatClient[0]));
     }
 }
 

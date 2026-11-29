@@ -87,7 +87,7 @@ public sealed class HarnessConfigurationTests
     public async Task ConstructionJsonAndTypedSettings_UseSameOwnerResolver()
     {
         var config = HpdAgentConfigSerializer.Deserialize("""
-            {"toolHarnesses":[{"name":"ConfiguredHarness","config":{"maxItems":15}}]}
+            {"toolHarnesses":[{"name":"HPD-Agent.ToolHarness.Runtime.Tests:HPD.Agent.Tests:ConfiguredHarness","config":{"maxItems":15}}]}
             """)!;
         await using var agent = await Builder(config).WithToolHarness<ConfiguredHarness>().BuildAgentAsync();
         Assert.Equal("15:library", await Invoke(agent, agent.CaptureRunConfig(null)));
@@ -133,7 +133,7 @@ public sealed class HarnessConfigurationTests
     {
         var config = HpdAgentConfigSerializer.Deserialize(
             """
-            {"toolHarnesses":[{"name":"ConfiguredHarness","config":{"maxItems":"three"}}]}
+            {"toolHarnesses":[{"name":"HPD-Agent.ToolHarness.Runtime.Tests:HPD.Agent.Tests:ConfiguredHarness","config":{"maxItems":"three"}}]}
             """)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
             Builder(config).WithToolHarness<ConfiguredHarness>().BuildAgentAsync());

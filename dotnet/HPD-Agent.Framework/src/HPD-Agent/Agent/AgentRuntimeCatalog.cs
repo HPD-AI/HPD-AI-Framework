@@ -23,16 +23,21 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     internal AgentRuntimeCatalog(
         IAgentStore store,
         Func<AgentConfig, string, string?, CancellationToken, Task<Agent>> build,
-        Validation.AgentConfigValidationLimits? validationLimits)
+        Validation.AgentConfigValidationLimits? validationLimits,
+        AgentRuntimeComposition composition)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _build = build ?? throw new ArgumentNullException(nameof(build));
         ValidationLimits = validationLimits;
+        Composition = composition ?? throw new ArgumentNullException(nameof(composition));
         Resolver = new CatalogResolver(this);
     }
 
     /// <summary>The limits every definition the runtime builds or writes is validated against.</summary>
     internal Validation.AgentConfigValidationLimits? ValidationLimits { get; }
+
+    /// <summary>The composition every definition the runtime builds or writes is checked against.</summary>
+    internal AgentRuntimeComposition Composition { get; }
 
     /// <summary>The resolver published to function contexts so subagents acquire through this runtime.</summary>
     internal IAgentRuntimeResolver Resolver { get; }

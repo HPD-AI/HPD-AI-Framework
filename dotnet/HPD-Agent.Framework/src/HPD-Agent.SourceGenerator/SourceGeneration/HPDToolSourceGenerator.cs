@@ -810,6 +810,10 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 sb.AppendLine("                    {");
                 sb.AppendLine($"                        FunctionName = \"{EscapeForVerbatim(function.FunctionName)}\",");
                 sb.AppendLine($"                        DeclarationMemberName = \"{EscapeForVerbatim(function.Name)}\",");
+                sb.AppendLine(string.IsNullOrEmpty(function.Description) || function.HasDynamicDescription
+                    ? "                        Description = null,"
+                    : $"                        Description = @\"{EscapeForVerbatim(function.Description)}\",");
+                sb.AppendLine($"                        RequiresPermission = {function.RequiresPermission.ToString().ToLowerInvariant()},");
                 sb.AppendLine($"                        ActionNames = new string[] {{ {string.Join(", ", actionNames.Select(name => "\"" + EscapeForVerbatim(name) + "\""))} }}");
                 sb.AppendLine("                    },");
             }
@@ -1117,7 +1121,8 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             CustomName = customName,
             Namespace = namespaceName,
             HasParameterlessConstructor = constructors.Any(c => c.Parameters.IsEmpty),
-            IsPubliclyAccessible = IsClassPubliclyAccessible(classDecl)
+            IsPubliclyAccessible = IsClassPubliclyAccessible(classDecl),
+            StateTypes = GetMiddlewareStateTypes(symbol, semanticModel, ct)
         };
         if (string.IsNullOrWhiteSpace(customName))
             info.Diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDMW005", "Missing middleware identity",
@@ -1149,6 +1154,50 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             }
         }
         return info;
+    }
+
+    /// <summary>
+    /// Finds the <c>[MiddlewareState]</c> types a middleware's declarations use (type arguments such as
+    /// <c>UpdateMiddlewareState&lt;TState&gt;</c> and expressions such as generated state accessors).
+    /// </summary>
+    private static List<string> GetMiddlewareStateTypes(INamedTypeSymbol middleware, SemanticModel semanticModel, CancellationToken ct)
+    {
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var reference in middleware.DeclaringSyntaxReferences)
+        {
+            var declaration = reference.GetSyntax(ct);
+            var model = declaration.SyntaxTree == semanticModel.SyntaxTree
+                ? semanticModel
+                : semanticModel.Compilation.GetSemanticModel(declaration.SyntaxTree);
+            foreach (var expression in declaration.DescendantNodes().OfType<ExpressionSyntax>())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (model.GetTypeInfo(expression, ct).Type is INamedTypeSymbol { IsUnboundGenericType: false } type &&
+                    IsReachableFromRegistry(type, middleware.ContainingAssembly) &&
+                    type.GetAttributes().Any(static attribute =>
+                        attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.MiddlewareStateAttribute"))
+                    found.Add(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            }
+        }
+        return found.ToList();
+    }
+
+    /// <summary>Whether generated registry code in <paramref name="assembly"/> can name <paramref name="type"/>.</summary>
+    private static bool IsReachableFromRegistry(INamedTypeSymbol type, IAssemblySymbol assembly)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+        {
+            var reachable = current.DeclaredAccessibility switch
+            {
+                Accessibility.Public => true,
+                Accessibility.Internal or Accessibility.ProtectedOrInternal =>
+                    SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, assembly),
+                _ => false
+            };
+            if (!reachable)
+                return false;
+        }
+        return true;
     }
 
     /// <summary>Gets <c>T</c> when the parameter is <c>IConfig&lt;T&gt;</c>.</summary>
@@ -1252,16 +1301,19 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             if (m.ConfigSymbol is null)
             {
                 sb.AppendLine("                Config: null,");
-                sb.AppendLine("                CreateWithConfig: null");
+                sb.AppendLine("                CreateWithConfig: null,");
             }
             else
             {
                 var configType = m.ConfigSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 sb.AppendLine($"                Config: global::HPD.Agent.Generated.{HarnessConfigurationEmitter.MiddlewareDefinitionName(m.FullTypeName)}.Definition,");
                 sb.AppendLine(m.HasConfigConstructor
-                    ? $"                CreateWithConfig: handle => new {fullTypeName}((global::HPD.Agent.IConfig<{configType}>)handle)"
-                    : "                CreateWithConfig: null");
+                    ? $"                CreateWithConfig: handle => new {fullTypeName}((global::HPD.Agent.IConfig<{configType}>)handle),"
+                    : "                CreateWithConfig: null,");
             }
+            sb.AppendLine(m.StateTypes.Count == 0
+                ? "                StateTypes: global::System.Array.Empty<global::System.Type>()"
+                : $"                StateTypes: new global::System.Type[] {{ {string.Join(", ", m.StateTypes.Select(static type => $"typeof({type})"))} }}");
             sb.AppendLine($"            ),");
         }
 
@@ -2960,7 +3012,8 @@ $@"    /// <summary>
         visited.Add(skill.FullQualifiedName);
 
         var functionRefs = new List<string>();
-        var toolTypes = new HashSet<string>();
+        var harnessIdentities = new HashSet<string>(StringComparer.Ordinal);
+        var harnessFunctions = new List<(string HarnessIdentity, string FunctionName)>();
 
         foreach (var reference in skill.UnresolvedReferences)
         {
@@ -2975,23 +3028,24 @@ $@"    /// <summary>
 
                     // Add all its function references to our list
                     functionRefs.AddRange(referencedSkill.ResolvedFunctionReferences);
-                    foreach (var pt in referencedSkill.ResolvedToolHarnessTypes)
-                    {
-                        toolTypes.Add(pt);
-                    }
+                    harnessFunctions.AddRange(referencedSkill.ResolvedHarnessFunctions);
+                    foreach (var identity in referencedSkill.ResolvedToolHarnessIdentities)
+                        harnessIdentities.Add(identity);
                 }
             }
             else
             {
                 // It's a function reference - add directly
                 functionRefs.Add(reference.FullName);
-                toolTypes.Add(reference.ToolHarnessType);
+                harnessIdentities.Add(reference.ToolHarnessIdentity);
+                harnessFunctions.Add((reference.ToolHarnessIdentity, reference.FunctionName));
             }
         }
 
         // Update the skill with resolved references
         skill.ResolvedFunctionReferences = functionRefs.Distinct().OrderBy(f => f).ToList();
-        skill.ResolvedToolHarnessTypes = toolTypes.OrderBy(p => p).ToList();
+        skill.ResolvedToolHarnessIdentities = harnessIdentities.OrderBy(p => p, StringComparer.Ordinal).ToList();
+        skill.ResolvedHarnessFunctions = harnessFunctions.Distinct().ToList();
 
         stack.Pop();
     }

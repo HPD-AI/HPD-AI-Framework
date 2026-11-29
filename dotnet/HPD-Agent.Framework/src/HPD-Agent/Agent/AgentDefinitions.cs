@@ -93,8 +93,9 @@ public sealed class AgentDefinitions
     /// <summary>
     /// Returns the errors that keep a definition from being stored: one
     /// <see cref="AgentDefinitionProcessLocalException.ErrorCode"/> error per process-local part, then the errors under
-    /// the runtime's validation limits. <see cref="CreateAsync"/> and <see cref="UpdateAsync"/> store only definitions
-    /// with no errors.
+    /// the runtime's validation limits, then the mistakes against the runtime's composition
+    /// (<see cref="AgentCompositionErrorCodes"/>). <see cref="CreateAsync"/> and <see cref="UpdateAsync"/> store only
+    /// definitions with no errors. Validating reads no storage.
     /// </summary>
     public IReadOnlyList<string> Validate(AgentConfig config)
     {
@@ -102,13 +103,17 @@ public sealed class AgentDefinitions
         var errors = AgentConfigCopies.ProcessLocalParts(config)
             .Select(AgentDefinitionProcessLocalException.Error)
             .ToList();
-        errors.AddRange(AgentConfigValidator.Validate(config, _catalog.ValidationLimits));
+        errors.AddRange(AgentConfigValidator.Validate(config, _catalog.ValidationLimits, _catalog.Composition));
         return errors;
     }
 
     /// <summary>Saves a new stored definition.</summary>
     /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
     /// <exception cref="AgentDefinitionProcessLocalException">The definition has process-local members.</exception>
+    /// <exception cref="ValidationException">
+    /// The definition is invalid under the runtime's limits or names a provider, harness, function, or middleware the
+    /// runtime's composition does not have (<see cref="AgentCompositionErrorCodes"/>).
+    /// </exception>
     /// <exception cref="AgentDefinitionExistsException">The store already has the id.</exception>
     public async Task<AgentDefinition> CreateAsync(
         string id,
@@ -148,7 +153,10 @@ public sealed class AgentDefinitions
     /// <param name="cancellationToken">Cancels the update.</param>
     /// <exception cref="AgentDefinitionReadOnlyException">Code owns the id.</exception>
     /// <exception cref="AgentDefinitionProcessLocalException">The definition has process-local members.</exception>
-    /// <exception cref="ValidationException">The definition is invalid under the runtime's limits.</exception>
+    /// <exception cref="ValidationException">
+    /// The definition is invalid under the runtime's limits or names a provider, harness, function, or middleware the
+    /// runtime's composition does not have (<see cref="AgentCompositionErrorCodes"/>).
+    /// </exception>
     /// <exception cref="KeyNotFoundException">The store has no definition with this id.</exception>
     public async Task<AgentDefinition> UpdateAsync(
         string id,
@@ -244,7 +252,7 @@ public sealed class AgentDefinitions
         var parts = AgentConfigCopies.ProcessLocalParts(config).ToList();
         if (parts.Count > 0)
             throw new AgentDefinitionProcessLocalException(parts);
-        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits);
+        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits, _catalog.Composition);
     }
 
     private void ThrowIfReserved(string id)

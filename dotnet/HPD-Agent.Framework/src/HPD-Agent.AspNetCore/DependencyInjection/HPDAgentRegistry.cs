@@ -58,6 +58,7 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
 
         var builder = new AgentRuntimeBuilder(composition.Providers)
             .WithEventComposition(composition.Events)
+            .WithInputComposition(composition.Inputs)
             .WithServiceProvider(_serviceProvider)
             .AddAgent(agentId, definition, isDefault: true);
         registration.Configure?.Invoke(builder);

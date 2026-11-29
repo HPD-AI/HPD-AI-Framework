@@ -123,12 +123,11 @@ internal sealed partial class AgentInstanceBuilder
     {
         if (_harnessInstances.TryGetValue(factory.ActivationIdentity, out var existing)) return existing;
         var supplied = _instanceRegistrations.Where(registration =>
-            registration.ToolTypeName == factory.ActivationIdentity || registration.ToolTypeName == factory.Name).ToArray();
+            registration.ToolTypeName == factory.ActivationIdentity).ToArray();
         if (supplied.Length > 1)
             throw new InvalidOperationException($"Harness '{factory.ActivationIdentity}' has duplicate instance registrations.");
         _harnessDependencies.TryGetValue(factory.ActivationIdentity, out var dependencies);
-        JsonElement? config = _toolharnessConfigs.TryGetValue(factory.ActivationIdentity, out var exact) ? exact
-            : _toolharnessConfigs.TryGetValue(factory.Name, out var alias) ? alias : null;
+        JsonElement? config = _toolharnessConfigs.TryGetValue(factory.ActivationIdentity, out var exact) ? exact : null;
         if (config is not null && factory.Configuration is null)
             throw new InvalidOperationException($"Harness '{factory.ActivationIdentity}' has no typed settings contract.");
         _harnessConfigurationSources.TryGetValue(factory.ActivationIdentity, out var configurationSource);
@@ -163,13 +162,8 @@ internal sealed partial class AgentInstanceBuilder
     private readonly Dictionary<string, IReadOnlyList<AIFunction>> _dependencyFunctions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (ToolHarnessFactory Factory, IReadOnlyList<GeneratedSkillDefinition> Definitions)> _nativeSkills = new(StringComparer.Ordinal);
 
-    internal readonly ToolHarnessCatalog _availableToolHarnesses = new();
-
-    /// <summary>
-    /// Tracks which assemblies have already been scanned for ToolHarness registries.
-    /// Used to avoid repeated reflection calls for the same assembly.
-    /// </summary>
-    internal readonly HashSet<Assembly> _loadedAssemblies = new();
+    /// <summary>The runtime's harness registrations, by exact activation identity (the runtime's composition).</summary>
+    private readonly ToolHarnessCatalog _availableToolHarnesses;
 
     // Secret resolution
     private ISecretResolver? _secretResolver;
@@ -187,7 +181,7 @@ internal sealed partial class AgentInstanceBuilder
     /// Substituted into the immutable generated descriptor position at execution activation time.
     /// </summary>
     internal readonly Dictionary<string, Dictionary<Type, ToolHarnessMiddlewareFactory>> _toolHarnessMiddlewareOverrides
-        = new(StringComparer.OrdinalIgnoreCase);
+        = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Runtime skill sources of this build, grouped by their owning harness, read from the definition's harness
@@ -195,7 +189,7 @@ internal sealed partial class AgentInstanceBuilder
     /// and <see cref="ToolHarnessReference.SkillStores"/>).
     /// </summary>
     internal readonly Dictionary<string, List<ISkillSource>> _skillSources
-        = new(StringComparer.OrdinalIgnoreCase);
+        = new(StringComparer.Ordinal);
     private AgentCapabilityCatalog? _capabilityCatalog;
 
 
@@ -210,44 +204,19 @@ internal sealed partial class AgentInstanceBuilder
     /// Maps ToolHarness name -> array of function names to include.
     /// When a ToolHarness is auto-registered as a skill dependency, only these functions are included.
     /// </summary>
-    internal readonly Dictionary<string, string[]> _toolFunctionFilters = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string, string[]> _toolFunctionFilters = new(StringComparer.Ordinal);
 
-    //
-    // AOT-COMPATIBLE MIDDLEWARE REGISTRY (Phase: Config Serialization)
-    //
-    // These fields enable reflection-free middleware instantiation in hot paths.
-    // The source generator creates a MiddlewareRegistry.All array with direct delegates.
+    /// <summary>The runtime's middleware registrations, by identity (the runtime's composition).</summary>
+    private readonly IReadOnlyDictionary<string, Middleware.MiddlewareFactory> _availableMiddlewares;
 
-    /// <summary>
-    /// Middleware catalog loaded from generated MiddlewareRegistry.All.
-    /// Starts with the calling assembly's registry and lazily loads additional assemblies.
-    /// </summary>
-    internal readonly Dictionary<string, Middleware.MiddlewareFactory> _availableMiddlewares = new(StringComparer.Ordinal);
-
-    //
-    // AOT-COMPATIBLE MIDDLEWARE STATE REGISTRY (Phase: Cross-Assembly State Discovery)
-    //
-    // These fields enable cross-assembly middleware state discovery following the ToolHarnessRegistry pattern.
-    // Each assembly generates a MiddlewareStateRegistry.All array with factories for [MiddlewareState] types.
-
-    /// <summary>
-    /// Middleware state catalog loaded from generated MiddlewareStateRegistry.All.
-    /// Starts with the calling assembly's registry and lazily loads additional assemblies
-    /// when toolharnesses from other assemblies are registered via WithToolHarness&lt;T&gt;().
-    /// </summary>
-    internal readonly Dictionary<string, MiddlewareStateFactory> _stateFactories = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Tracks which assemblies have already been scanned for state registries.
-    /// Used to avoid repeated reflection calls for the same assembly.
-    /// </summary>
-    internal readonly HashSet<Assembly> _loadedStateAssemblies = new();
+    /// <summary>The middleware state types every agent of the runtime persists, by fully qualified name.</summary>
+    internal readonly Dictionary<string, MiddlewareStateFactory> _stateFactories;
 
     /// <summary>
     /// ToolHarness configs from config ToolHarnesses list.
     /// Maps exact owner identity to the portable construction configuration.
     /// </summary>
-    internal readonly Dictionary<string, System.Text.Json.JsonElement> _toolharnessConfigs = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string, System.Text.Json.JsonElement> _toolharnessConfigs = new(StringComparer.Ordinal);
 
     // ==========  OpenAPI Support  ==========
 
@@ -325,219 +294,12 @@ internal sealed partial class AgentInstanceBuilder
         if (_config.Name == new AgentConfig().Name)
             _config.Name = agentId;
 
-        LoadGeneratedRegistries();
-        foreach (var assembly in runtime.CatalogAssemblies)
-            LoadCatalogAssembly(assembly);
-        // State types the runtime registered explicitly (WithStateAssembly) persist for every agent.
-        foreach (var (name, factory) in runtime.StateFactories)
-            _stateFactories.TryAdd(name, factory);
+        // Harnesses, middleware, and state types come from the runtime's composition, captured when it was built.
+        var components = runtime.Composition.Components;
+        _availableToolHarnesses = components.Harnesses;
+        _availableMiddlewares = components.Middlewares;
+        _stateFactories = new Dictionary<string, MiddlewareStateFactory>(components.States, StringComparer.Ordinal);
         _derivedChatClientMiddleware.AddRange(runtime.ChatClientMiddleware);
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026",
-        Justification = "WithToolHarnessCatalogFrom<T> loaded the assembly with RequiresUnreferencedCode at its call site.")]
-    private void LoadCatalogAssembly(Assembly assembly) => LoadToolRegistryFromAssembly(assembly);
-
-    internal void LoadGeneratedRegistries()
-    {
-        var (toolharnesses, middlewares, states) = AgentGeneratedRegistry.Snapshot();
-
-        foreach (var factory in toolharnesses)
-            _availableToolHarnesses.Register(factory);
-
-        foreach (var factory in middlewares)
-            RegisterMiddlewareFactory(factory);
-
-        foreach (var factory in states)
-            _stateFactories.TryAdd(factory.FullyQualifiedName, factory);
-    }
-
-    /// <summary>
-    /// Loads ToolHarnesses, Middlewares, and Middleware States from the generated registries in the specified assembly
-    /// and merges them into the _availableToolHarnesses, _availableMiddlewares, and _stateFactories dictionaries.
-    /// Uses minimal reflection (GetType calls per assembly) to discover the catalogs.
-    /// Thread-safe: tracks loaded assemblies to avoid duplicate processing.
-    /// WARNING: Requires source-generated registry types to be preserved in AOT.
-    /// </summary>
-    /// <param name="assembly">The assembly to search for the generated registries</param>
-    [RequiresUnreferencedCode("Registry lookup via Assembly.GetType requires ToolHarnessRegistry, MiddlewareRegistry, and MiddlewareStateRegistry types to be preserved during AOT compilation.")]
-    internal void LoadToolRegistryFromAssembly(Assembly assembly)
-    {
-        // Skip if already loaded
-        if (!_loadedAssemblies.Add(assembly))
-        {
-            return;
-        }
-
-        // Load ToolHarness registry
-        LoadToolHarnessRegistryFromAssembly(assembly);
-
-        // Load Middleware registry
-        LoadMiddlewareRegistryFromAssembly(assembly);
-
-        // Load Middleware State registry (cross-assembly state discovery)
-        LoadStateRegistryFromAssembly(assembly);
-    }
-
-    /// <summary>
-    /// Loads ToolHarnesses from the generated ToolHarnessRegistry.All in the specified assembly.
-    /// </summary>
-    [RequiresUnreferencedCode("ToolHarness registry lookup via Assembly.GetType requires ToolHarnessRegistry type to be preserved during AOT compilation.")]
-    private void LoadToolHarnessRegistryFromAssembly(Assembly assembly)
-    {
-        try
-        {
-            // ONE reflection call: Look for generated registry in the specified assembly
-            // This type name is a constant known at compile time, making it AOT-safe
-            var registryType = assembly.GetType("HPD.Agent.Generated.ToolHarnessRegistry");
-
-            if (registryType == null)
-            {
-                // No registry found - no ToolHarnesses available from this assembly
-                return;
-            }
-
-            // Get the All field (static readonly array - NOT a property!)
-            var allField = registryType.GetField("All", BindingFlags.Public | BindingFlags.Static);
-            if (allField == null)
-            {
-                return;
-            }
-
-            // Get the ToolHarnessFactory array
-            var factories = allField.GetValue(null) as ToolHarnessFactory[];
-            if (factories == null || factories.Length == 0)
-            {
-                return;
-            }
-
-            // Add to dictionary (new ToolHarnesses from this assembly)
-            foreach (var factory in factories)
-            {
-                // Use TryAdd to avoid overwriting if ToolHarness with same name already exists
-                _availableToolHarnesses.Register(factory);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log warning but don't crash - no ToolHarnesses from this assembly
-            _logger?.CreateLogger<AgentInstanceBuilder>()
-                .LogWarning(ex, "Failed to load ToolHarnessRegistry.All from assembly {Assembly}", assembly.FullName);
-        }
-    }
-
-    /// <summary>
-    /// Loads Middlewares from the generated MiddlewareRegistry.All in the specified assembly.
-    /// </summary>
-    [RequiresUnreferencedCode("Middleware registry lookup via Assembly.GetType requires MiddlewareRegistry type to be preserved during AOT compilation.")]
-    internal void LoadMiddlewareRegistryFromAssembly(Assembly assembly)
-    {
-        try
-        {
-            // Look for generated middleware registry in the specified assembly
-            var registryType = assembly.GetType("HPD.Agent.Generated.MiddlewareRegistry");
-
-            if (registryType == null)
-            {
-                // No middleware registry found - no middlewares available from this assembly
-                return;
-            }
-
-            // Get the All field (static readonly array)
-            var allField = registryType.GetField("All", BindingFlags.Public | BindingFlags.Static);
-            if (allField == null)
-            {
-                return;
-            }
-
-            // Get the MiddlewareFactory array
-            var factories = allField.GetValue(null) as Middleware.MiddlewareFactory[];
-            if (factories == null || factories.Length == 0)
-            {
-                return;
-            }
-
-            // Add to dictionary (new middlewares from this assembly)
-            foreach (var factory in factories)
-            {
-                RegisterMiddlewareFactory(factory);
-            }
-        }
-        catch (AgentRunConfigurationException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Log warning but don't crash - no middlewares from this assembly
-            _logger?.CreateLogger<AgentInstanceBuilder>()
-                .LogWarning(ex, "Failed to load MiddlewareRegistry.All from assembly {Assembly}", assembly.FullName);
-        }
-    }
-
-    private void RegisterMiddlewareFactory(Middleware.MiddlewareFactory factory)
-    {
-        if (_availableMiddlewares.TryGetValue(factory.Name, out var existing))
-        {
-            if (existing.MiddlewareType != factory.MiddlewareType)
-                throw new AgentRunConfigurationException("middleware_identity_conflict", "middlewares",
-                    $"Middleware identity '{factory.Name}' is declared by both '{existing.MiddlewareType.FullName}' and '{factory.MiddlewareType.FullName}'.");
-            return;
-        }
-        _availableMiddlewares.Add(factory.Name, factory);
-    }
-
-    /// <summary>
-    /// Loads middleware state factories from the generated MiddlewareStateRegistry.All in the specified assembly.
-    /// This enables cross-assembly state discovery following the ToolHarnessRegistry pattern.
-    /// </summary>
-    [RequiresUnreferencedCode("State registry lookup via Assembly.GetType requires MiddlewareStateRegistry type to be preserved during AOT compilation.")]
-    internal void LoadStateRegistryFromAssembly(Assembly assembly)
-    {
-        // Skip if already loaded for this builder instance
-        if (!_loadedStateAssemblies.Add(assembly))
-            return;
-
-        try
-        {
-            // Look for generated state registry in the specified assembly
-            var registryType = assembly.GetType("HPD.Agent.Generated.MiddlewareStateRegistry");
-
-            if (registryType == null)
-            {
-                // No state registry found - no middleware states in this assembly
-                return;
-            }
-
-            // Get the internal All field (static readonly array)
-            var allField = registryType.GetField(
-                "All",
-                BindingFlags.NonPublic | BindingFlags.Static);
-            if (allField == null)
-            {
-                return;
-            }
-
-            // Get the MiddlewareStateFactory array
-            var factories = allField.GetValue(null) as MiddlewareStateFactory[];
-            if (factories == null || factories.Length == 0)
-            {
-                return;
-            }
-
-            // Add to dictionary (new state factories from this assembly)
-            foreach (var factory in factories)
-            {
-                // Use TryAdd to avoid overwriting if state with same key already exists
-                _stateFactories.TryAdd(factory.FullyQualifiedName, factory);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log warning but don't crash - no states from this assembly
-            _logger?.CreateLogger<AgentInstanceBuilder>()
-                .LogWarning(ex, "Failed to load MiddlewareStateRegistry.All from assembly {Assembly}", assembly.FullName);
-        }
     }
 
     /// <summary>
@@ -659,8 +421,7 @@ internal sealed partial class AgentInstanceBuilder
     }
 
     internal bool TryGetHarnessFilter(ToolHarnessFactory factory, out string[] filter) =>
-        _toolFunctionFilters.TryGetValue(factory.ActivationIdentity, out filter!) ||
-        _toolFunctionFilters.TryGetValue(factory.Name, out filter!);
+        _toolFunctionFilters.TryGetValue(factory.ActivationIdentity, out filter!);
 
     private bool ShouldAdmitSource(ToolHarnessFactory factory, string sourceName)
     {
@@ -760,9 +521,7 @@ internal sealed partial class AgentInstanceBuilder
     }
 
     private IToolMetadata? GetToolHarnessContext(ToolHarnessFactory factory) =>
-        _toolharnessContexts.TryGetValue(factory.ActivationIdentity, out var context)
-            ? context
-            : _toolharnessContexts.GetValueOrDefault(factory.Name);
+        _toolharnessContexts.GetValueOrDefault(factory.ActivationIdentity);
 
     private HPDToolSerializationOptions? CreateToolSerializationOptions()
     {
@@ -780,7 +539,6 @@ internal sealed partial class AgentInstanceBuilder
     /// </summary>
     internal void ResolveConfigToolHarnesses()
     {
-        LoadGeneratedRegistries();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < (_config.ToolHarnesses?.Count ?? 0); index++)
         {
@@ -815,6 +573,7 @@ internal sealed partial class AgentInstanceBuilder
                 _harnessDependencies[identity] = dependencies;
             if (reference.MiddlewareOverrides is { Count: > 0 } middlewareOverrides)
                 _toolHarnessMiddlewareOverrides[identity] = new Dictionary<Type, ToolHarnessMiddlewareFactory>(middlewareOverrides);
+            // Visibility reads the harness names generated function metadata carries.
             _explicitlyRegisteredToolHarnesses.Add(factory.Name);
             if (reference.Functions is not null) _toolFunctionFilters[identity] = reference.Functions.ToArray();
             if (reference.Config is { } config)
@@ -875,7 +634,6 @@ internal sealed partial class AgentInstanceBuilder
     /// </summary>
     private IReadOnlyList<ToolHarnessFactory> GetDefinitionHarnessFactories()
     {
-        LoadGeneratedRegistries();
         var factories = new List<ToolHarnessFactory>();
         void Add(ToolHarnessFactory factory)
         {
@@ -894,18 +652,8 @@ internal sealed partial class AgentInstanceBuilder
         return factories;
     }
 
-    private bool TryGetAvailableHarness(string name, out ToolHarnessFactory factory)
-    {
-        try
-        {
-            return _availableToolHarnesses.TryGetValue(name, out factory);
-        }
-        catch (InvalidOperationException)
-        {
-            factory = null!;
-            return false;
-        }
-    }
+    private bool TryGetAvailableHarness(string name, out ToolHarnessFactory factory) =>
+        _availableToolHarnesses.TryGetValue(name, out factory);
 
     private void ResolveConfiguredMcpSources()
     {
@@ -1293,9 +1041,9 @@ internal sealed partial class AgentInstanceBuilder
             // definitions automatically; standalone agents only get it when explicitly requested. AskUser is always
             // an explicit opt-in of the definition.
             if (_config.EnableParentCommunication == true)
-                _config.WithToolHarness<ParentToolHarness>();
+                AddImpliedHarness<ParentToolHarness>();
             if (_config.AllowUserQuestions)
-                _config.WithToolHarness<QuestionToolHarness>();
+                AddImpliedHarness<QuestionToolHarness>();
 
             // The runtime's shared middleware reaches every agent it builds. A middleware the definition declares
             // supersedes the shared instance of the same type.
@@ -1311,17 +1059,17 @@ internal sealed partial class AgentInstanceBuilder
             if (_config.Goals is { Enabled: true } goals)
             {
                 _goalMiddleware = new Goals.GoalMiddleware(goals, _runtime.HostServices);
-                _config.WithToolHarness<Goals.AgentGoalToolHarness>();
+                AddImpliedHarness<Goals.AgentGoalToolHarness>();
             }
             if (_config.PlanMode is { Enabled: true } planMode)
             {
-                _config.WithToolHarness<Planning.AgentPlanToolHarness>();
+                AddImpliedHarness<Planning.AgentPlanToolHarness>();
                 _middlewares.Add(new Planning.AgentPlanAgentMiddleware(
                     planMode,
                     _logger?.CreateLogger<Planning.AgentPlanAgentMiddleware>()));
             }
             if (_config.ToolOutputs.ContentRetrievalEnabled)
-                _config.WithToolHarness<ContentToolHarness>();
+                AddImpliedHarness<ContentToolHarness>();
             ResolveDefinitionSkillSources();
 
             var buildData = await BuildDependenciesAsync(cancellationToken).ConfigureAwait(false);
@@ -1649,7 +1397,6 @@ internal sealed partial class AgentInstanceBuilder
     /// </summary>
     private void ResolveDefinitionSkillSources()
     {
-        LoadGeneratedRegistries();
         var stored = new List<(string Owner, IContentBackedSkillStore? Store, SkillQuery Query)>();
         foreach (var reference in _config.ToolHarnesses)
         {
@@ -2441,10 +2188,10 @@ internal sealed partial class AgentInstanceBuilder
     {
         if (reference.ToolHarnessType is null)
             return _availableToolHarnesses[owner];
-        RuntimeHelpers.RunModuleConstructor(reference.ToolHarnessType.Assembly.ManifestModule.ModuleHandle);
-        LoadGeneratedRegistries();
         return _availableToolHarnesses.TryGetByType(reference.ToolHarnessType, out var factory)
-            ? factory : throw new InvalidOperationException($"Skill references unavailable harness type '{reference.ToolHarnessType}'.");
+            ? factory
+            : throw new InvalidOperationException(
+                $"Skill references harness type '{reference.ToolHarnessType}', which is not in the runtime's composition.");
     }
 
     private AIFunction ResolveMaterializedSkillReference(ISkillFunctionReference reference, string owner,
@@ -2672,7 +2419,7 @@ internal sealed partial class AgentInstanceBuilder
         foreach (var registration in _config.CapabilitySources ?? [])
             AddBuildCapabilitySource(registration);
         ResolveConfiguredMcpSources();
-        AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits);
+        AgentConfigValidator.ValidateAndThrow(_config, _runtimeOptions.DefinitionValidationLimits, _runtime.Composition);
         var runtimeToolBuild = await BuildToolOptionsAsync(cancellationToken).ConfigureAwait(false);
         return new AgentBuildDependencies(
             CreateAuxiliaryClientSet(),
@@ -2746,6 +2493,20 @@ internal sealed partial class AgentInstanceBuilder
             "Auto" => ChatToolMode.Auto,
             _ => throw new InvalidOperationException($"Unknown ToolMode: '{toolSelection.ToolMode}'. Valid values: 'Auto', 'None', 'RequireAny', 'RequireSpecific'.")
         };
+    }
+
+    /// <summary>
+    /// Adds a reference to a harness the definition implies (for example the plan harness of plan mode), named by its
+    /// activation identity in the runtime's composition. A reference the definition already has is kept.
+    /// </summary>
+    private void AddImpliedHarness<T>() where T : class
+    {
+        if (!_availableToolHarnesses.TryGetByType(typeof(T), out var factory))
+            throw new InvalidOperationException(
+                $"Harness '{typeof(T).FullName}' is not in the runtime's composition.");
+        if (!_config.ToolHarnesses.Any(reference =>
+                string.Equals(reference.Name, factory.ActivationIdentity, StringComparison.Ordinal)))
+            _config.ToolHarnesses.Add(new ToolHarnessReference { Name = factory.ActivationIdentity });
     }
 
     /// <summary>The definition being built (a copy the build owns).</summary>

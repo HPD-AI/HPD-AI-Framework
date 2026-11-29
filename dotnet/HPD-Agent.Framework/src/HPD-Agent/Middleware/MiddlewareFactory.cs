@@ -50,5 +50,8 @@ public record MiddlewareFactory(
     ConfigDefinition? Config = null,
 
     /// <summary>Creates the middleware with its framework-owned configuration handle.</summary>
-    Func<object, IAgentMiddleware>? CreateWithConfig = null
+    Func<object, IAgentMiddleware>? CreateWithConfig = null,
+
+    /// <summary>The <c>[MiddlewareState]</c> types the middleware's code uses.</summary>
+    IReadOnlyList<Type>? StateTypes = null
 );

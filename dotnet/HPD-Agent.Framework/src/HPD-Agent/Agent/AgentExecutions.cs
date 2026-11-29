@@ -66,7 +66,8 @@ public sealed class AgentExecutions
                 live.StartedAt ?? DateTimeOffset.UtcNow,
                 FinishedAt: null,
                 Error: null,
-                Operations: []));
+                Operations: [],
+                Models: []));
         }
 
         return executions.OrderBy(static execution => execution.StartedAt).ToArray();

@@ -12,41 +12,26 @@ public static class AgentConfigToolHarnessExtensions
     /// <summary>Adds one generated function of <typeparamref name="T"/>.</summary>
     /// <typeparam name="T">The harness type.</typeparam>
     /// <param name="config">The definition.</param>
-    /// <param name="functionName">The function name, or a qualified <c>HarnessName.FunctionName</c> reference to the same harness.</param>
+    /// <param name="functionName">The function name, exactly as the harness declares it.</param>
     /// <param name="context">Optional harness metadata.</param>
     /// <returns>The same definition.</returns>
-    /// <exception cref="ArgumentException">The function name is empty or the qualified harness name does not match <typeparamref name="T"/>.</exception>
+    /// <exception cref="ArgumentException">The function name is empty.</exception>
     /// <exception cref="InvalidOperationException">The harness or generated function is not found.</exception>
     public static AgentConfig WithTool<T>(this AgentConfig config, string functionName, IToolMetadata? context = null) where T : class
-        => AddTool(config, typeof(T), functionName, context, typeof(T).Name);
+        => AddTool(config, typeof(T), functionName, context);
 
     /// <summary>Adds one generated function of the harness type <paramref name="toolharnessType"/>.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="toolharnessType">The harness type.</param>
-    /// <param name="functionName">The function name, or a qualified <c>HarnessName.FunctionName</c> reference to the same harness.</param>
+    /// <param name="functionName">The function name, exactly as the harness declares it.</param>
     /// <param name="context">Optional harness metadata.</param>
     /// <returns>The same definition.</returns>
-    /// <exception cref="ArgumentException">The function name is empty or the qualified harness name does not match <paramref name="toolharnessType"/>.</exception>
+    /// <exception cref="ArgumentException">The function name is empty.</exception>
     /// <exception cref="InvalidOperationException">The harness or generated function is not found.</exception>
     public static AgentConfig WithTool(this AgentConfig config, Type toolharnessType, string functionName, IToolMetadata? context = null)
     {
         ArgumentNullException.ThrowIfNull(toolharnessType);
-        return AddTool(config, toolharnessType, functionName, context, null);
-    }
-
-    /// <summary>Adds one generated function using a qualified <c>HarnessName.FunctionName</c> reference.</summary>
-    /// <param name="config">The definition.</param>
-    /// <param name="toolReference">The qualified function reference.</param>
-    /// <param name="context">Optional harness metadata.</param>
-    /// <returns>The same definition.</returns>
-    /// <exception cref="ArgumentException">The reference is not in <c>HarnessName.FunctionName</c> format.</exception>
-    /// <exception cref="InvalidOperationException">The harness or generated function is not found.</exception>
-    public static AgentConfig WithTool(this AgentConfig config, string toolReference, IToolMetadata? context = null)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        var (toolharnessName, toolName) = ParseQualifiedToolReference(toolReference);
-        AddGeneratedTool(config, GeneratedAgentCatalog.GetHarness(toolharnessName), toolName, context);
-        return config;
+        return AddTool(config, toolharnessType, functionName, context);
     }
 
     /// <summary>Adds the harness <typeparamref name="T"/>, activated through its generated registration.</summary>
@@ -181,8 +166,7 @@ public static class AgentConfigToolHarnessExtensions
 
         if (config.ToolHarnesses.Any(reference =>
                 reference.Instance is not null &&
-                (string.Equals(reference.Name, factory.ActivationIdentity, StringComparison.Ordinal) ||
-                 string.Equals(reference.Name, factory.Name, StringComparison.OrdinalIgnoreCase))))
+                string.Equals(reference.Name, factory.ActivationIdentity, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException(
                 $"Harness '{factory.ActivationIdentity}' is already registered by instance.");
@@ -208,22 +192,11 @@ public static class AgentConfigToolHarnessExtensions
         return config;
     }
 
-    private static AgentConfig AddTool(AgentConfig config, Type toolharnessType, string functionName,
-        IToolMetadata? context, string? genericName)
+    private static AgentConfig AddTool(AgentConfig config, Type toolharnessType, string functionName, IToolMetadata? context)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var toolharnessName = toolharnessType.Name;
-        var (qualifiedToolHarnessName, toolName) = ParseToolReference(functionName, toolharnessName);
-
-        if (!string.Equals(qualifiedToolHarnessName, toolharnessName, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException(genericName is null
-                    ? $"Tool reference '{functionName}' targets toolharness '{qualifiedToolHarnessName}', but the toolharness type is '{toolharnessName}'."
-                    : $"Tool reference '{functionName}' targets toolharness '{qualifiedToolHarnessName}', but the generic type is '{toolharnessName}'.",
-                nameof(functionName));
-        }
-
-        AddGeneratedTool(config, GeneratedAgentCatalog.GetHarness(toolharnessType), toolName, context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
+        AddGeneratedTool(config, GeneratedAgentCatalog.GetHarness(toolharnessType), functionName, context);
         return config;
     }
 
@@ -237,7 +210,7 @@ public static class AgentConfigToolHarnessExtensions
                 : string.Join(", ", availableFunctions);
 
             throw new InvalidOperationException(
-                $"Function '{functionName}' was not found on toolharness '{factory.Name}'. " +
+                $"Function '{functionName}' was not found on toolharness '{factory.ActivationIdentity}'. " +
                 $"Available generated functions: {availableList}.");
         }
 
@@ -284,7 +257,6 @@ public static class AgentConfigToolHarnessExtensions
     private static ToolHarnessReference AddReference(AgentConfig config, ToolHarnessFactory factory, IToolMetadata? context)
     {
         var reference = config.ToolHarnesses.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, factory.Name, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(candidate.Name, factory.ActivationIdentity, StringComparison.Ordinal));
         if (reference is null)
         {
@@ -312,37 +284,11 @@ public static class AgentConfigToolHarnessExtensions
                 throw new AgentRunConfigurationException(
                     "HarnessMetadataSerializationFailed",
                     $"toolHarnesses[{reference.Name}].metadata",
-                    $"Metadata for harness '{factory.Name}' does not match its generated metadata contract.",
+                    $"Metadata for harness '{factory.ActivationIdentity}' does not match its generated metadata contract.",
                     innerException: exception);
             }
         }
 
         return reference;
-    }
-
-    private static (string ToolHarnessName, string FunctionName) ParseToolReference(string functionName, string defaultToolHarnessName)
-    {
-        if (string.IsNullOrWhiteSpace(functionName))
-            throw new ArgumentException("Function name cannot be empty.", nameof(functionName));
-
-        return functionName.Contains('.')
-            ? ParseQualifiedToolReference(functionName)
-            : (defaultToolHarnessName, functionName);
-    }
-
-    private static (string ToolHarnessName, string FunctionName) ParseQualifiedToolReference(string toolReference)
-    {
-        if (string.IsNullOrWhiteSpace(toolReference))
-            throw new ArgumentException("Tool reference cannot be empty.", nameof(toolReference));
-
-        var parts = toolReference.Split('.');
-        if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
-        {
-            throw new ArgumentException(
-                $"Tool reference '{toolReference}' must use 'ToolHarnessName.FunctionName' format.",
-                nameof(toolReference));
-        }
-
-        return (parts[0], parts[1]);
     }
 }

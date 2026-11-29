@@ -447,7 +447,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    AddUnresolvedConfiguration(catalog, stored, summary.Id,
+                    AddConfigurationDiagnostic(catalog, stored, summary.Id,
                         $"Agent runtime construction failed: {BoundDiagnostic(exception.Message)}");
                 }
             }
@@ -455,8 +455,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             AgentConfig config = stored.Config;
             foreach (ToolHarnessReference reference in config.ToolHarnesses)
             {
-                HarnessProjection projection = ResolveOrAddConfiguredHarness(
-                    catalog, factories, reference.Name);
+                // Definitions name harnesses by exact activation identity, checked against the runtime's composition.
+                if (!catalog.TryGetValue(reference.Name, out HarnessProjection? projection)) continue;
                 projection.Agents.Add(summary.Id);
                 if (reference.Functions is not null)
                     foreach (string function in reference.Functions)
@@ -486,7 +486,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                AddUnresolvedConfiguration(catalog, stored, summary.Id,
+                AddConfigurationDiagnostic(catalog, stored, summary.Id,
                     $"Capability inspection failed: {BoundDiagnostic(exception.Message)}");
             }
         }
@@ -494,31 +494,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         return catalog;
     }
 
-    private static HarnessProjection ResolveOrAddConfiguredHarness(
-        Dictionary<string, HarnessProjection> catalog,
-        IReadOnlyList<ToolHarnessFactory> factories,
-        string name)
-    {
-        HarnessProjection? exact = ResolveHarness(catalog, name);
-        if (exact is not null) return exact;
-
-        ToolHarnessFactory[] matches = factories.Where(factory =>
-                StringComparer.Ordinal.Equals(factory.ActivationIdentity, name) ||
-                StringComparer.OrdinalIgnoreCase.Equals(factory.Name, name))
-            .ToArray();
-        if (matches.Length == 1)
-            return catalog[matches[0].ActivationIdentity];
-
-        string id = "unresolved:" + name;
-        var unresolved = new HarnessProjection(id, null) { Name = name };
-        unresolved.Diagnostics.Add(matches.Length > 1
-            ? "The configured short name is ambiguous; use the exact generated activation identity."
-            : "No generated ToolHarness owner matches this configured reference.");
-        catalog[id] = unresolved;
-        return unresolved;
-    }
-
-    private static void AddUnresolvedConfiguration(
+    private static void AddConfigurationDiagnostic(
         Dictionary<string, HarnessProjection> catalog,
         StoredAgentDto stored,
         string agentId,
@@ -526,8 +502,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     {
         foreach (ToolHarnessReference reference in stored.Config.ToolHarnesses)
         {
-            HarnessProjection projection = ResolveOrAddConfiguredHarness(
-                catalog, AgentGeneratedRegistry.GetToolHarnesses().ToArray(), reference.Name);
+            if (!catalog.TryGetValue(reference.Name, out HarnessProjection? projection)) continue;
             projection.Agents.Add(agentId);
             projection.Diagnostics.Add(diagnostic);
             if (reference.Functions is not null)
@@ -537,14 +512,8 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     }
 
     private static HarnessProjection? ResolveHarness(
-        Dictionary<string, HarnessProjection> catalog, string identity)
-    {
-        if (catalog.TryGetValue(identity, out HarnessProjection? exact)) return exact;
-        HarnessProjection[] aliases = catalog.Values.Where(value =>
-                StringComparer.OrdinalIgnoreCase.Equals(value.Name, identity))
-            .ToArray();
-        return aliases.Length == 1 ? aliases[0] : null;
-    }
+        Dictionary<string, HarnessProjection> catalog, string identity) =>
+        catalog.TryGetValue(identity, out HarnessProjection? exact) ? exact : null;
 
     private async ValueTask<StudioFrameworkSurfaceResponse?> ObservabilityAsync(
         string applicationId, CancellationToken cancellationToken)

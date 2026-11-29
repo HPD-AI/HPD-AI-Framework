@@ -444,7 +444,8 @@ public sealed class AgentDefinitionReadTests
             });
             config.ToolHarnesses.Add(new ToolHarnessReference
             {
-                Name = "SupportHarness",
+                // A second harness of the composition, named by its activation identity.
+                Name = new AgentConfig().WithToolHarness<HPD.Agent.Tests.TestToolHarnesses.NamedWeatherToolHarness>().ToolHarnesses[0].Name,
                 Context = context,
                 Dependencies = new Dictionary<Type, object> { [typeof(TimeProvider)] = TimeProvider.System },
                 MiddlewareOverrides = new Dictionary<Type, ToolHarnessMiddlewareFactory>

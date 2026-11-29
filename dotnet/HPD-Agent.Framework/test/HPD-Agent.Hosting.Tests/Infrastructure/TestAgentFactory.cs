@@ -78,50 +78,57 @@ public static class TestAgentFactory
 }
 
 /// <summary>
-/// Test implementation of IProviderRegistry that returns a test provider.
+/// A provider registry over a composition with the "test" provider (backend "platform", anonymous authentication),
+/// whose chat client is the one supplied, so definitions that select it are part of the runtime's composition.
 /// </summary>
-internal class TestProviderRegistry : IProviderRegistry
+internal sealed class TestProviderRegistry : ProviderRegistry
 {
-    private readonly IChatClient? _chatClient;
-
     public TestProviderRegistry(IChatClient? chatClient = null)
+        : this(new[] { chatClient ?? new FakeChatClient() })
     {
-        _chatClient = chatClient;
     }
 
-    public IProvider? GetProvider(string providerKey)
+    private TestProviderRegistry(IChatClient[] chatClient)
+        : base(ProviderComposition.Create([
+            new ProviderManifestFragment(
+                [new Descriptor()],
+                [new ProviderRuntimeFactoryRegistration("test", ["platform"], [ProviderClientFamily.Chat],
+                    () => new TestChatClientProvider(chatClient[0]))],
+                [],
+                [])
+        ]))
     {
-        if (providerKey == "test")
-        {
-            return new TestChatClientProvider(_chatClient ?? new FakeChatClient());
-        }
-        return null;
+        Register(new TestChatClientProvider(chatClient[0]));
     }
 
-    public TProvider? GetProvider<TProvider>(string providerKey)
-        where TProvider : class
+    private sealed class Descriptor : IProviderDescriptor
     {
-        return GetProvider(providerKey) as TProvider;
-    }
-
-    public IReadOnlyCollection<string> GetRegisteredProviders()
-    {
-        return new[] { "test" };
-    }
-
-    public void Register(IProvider provider)
-    {
-        // No-op for tests
-    }
-
-    public bool IsRegistered(string providerKey)
-    {
-        return providerKey == "test";
-    }
-
-    public void Clear()
-    {
-        // No-op for tests
+        private static readonly ProviderFamilyDescriptor Family = new() { Family = ProviderClientFamily.Chat };
+        public string ProviderKey => "test";
+        public string DisplayName => "Test";
+        public Uri? DocumentationUri => null;
+        public IReadOnlyDictionary<ProviderClientFamily, ProviderFamilyDescriptor> Families { get; } =
+            new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor> { [ProviderClientFamily.Chat] = Family };
+        public IReadOnlyDictionary<string, ProviderBackendDescriptor> Backends { get; } =
+            new Dictionary<string, ProviderBackendDescriptor>
+            {
+                ["platform"] = new()
+                {
+                    BackendKey = "platform",
+                    IsDefault = true,
+                    Families = new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor> { [ProviderClientFamily.Chat] = Family },
+                    Authentication =
+                    [
+                        new ProviderAuthenticationDescriptor
+                        {
+                            Kind = ProviderAuthenticationKind.Anonymous,
+                            IsDefault = true,
+                            SupportedFamilies = new HashSet<ProviderClientFamily> { ProviderClientFamily.Chat }
+                        }
+                    ]
+                }
+            };
+        public IReadOnlyList<string> Aliases => [];
     }
 }
 

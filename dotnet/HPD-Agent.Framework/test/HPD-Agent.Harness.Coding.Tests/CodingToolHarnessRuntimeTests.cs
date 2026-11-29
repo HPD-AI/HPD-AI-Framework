@@ -441,7 +441,7 @@ public class CodingToolHarnessRuntimeTests
     private static IReadOnlyList<string> GetCodingFunctions(SubAgent subAgent)
     {
         var reference = GetConfig(subAgent).ToolHarnesses.Should().ContainSingle().Subject;
-        reference.Name.Should().Be(nameof(CodingToolHarness));
+        reference.Name.Should().Be(new AgentConfig().WithToolHarness<CodingToolHarness>().ToolHarnesses[0].Name);
         return reference.Functions!;
     }
 

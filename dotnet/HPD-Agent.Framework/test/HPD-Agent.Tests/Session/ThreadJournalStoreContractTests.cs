@@ -405,6 +405,51 @@ public sealed class ThreadJournalStoreContractTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecutionModels_RoundTripThroughTheStore_InFirstUseOrder(bool fileStore)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-journal-{Guid.NewGuid():N}");
+        try
+        {
+            var key = new ThreadKey("session-1", "main");
+            var at = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            ISessionStore store = fileStore
+                ? new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec)
+                : new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+            await store.AppendThreadEventsAsync(key,
+            [
+                Scoped(key, new ThreadExecutionStartedEvent("run-1", "writer", at)),
+                Scoped(key, ModelCall("openai", "gpt-a")),
+                Scoped(key, new ProviderOperationUsageEvent(
+                    "turn-1", "embed-1", null, 1, ProviderOperationKind.Embeddings, HPD.Agent.Providers.ProviderClientFamily.Embeddings,
+                    ProviderOperationOutcome.Succeeded, null, "openai", "text-embedding", null) { ThreadExecutionId = "run-1" }),
+                Scoped(key, ModelCall("anthropic", "claude")),
+                Scoped(key, ModelCall("openai", "gpt-a")),
+                Scoped(key, new ThreadExecutionFinishedEvent("run-1", "writer", ThreadExecutionOutcome.Succeeded, at.AddMinutes(1)))
+            ]);
+
+            // The file store is read back from disk by a new instance; the in-memory store from the same instance.
+            var reader = fileStore ? new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec) : store;
+            var events = await ThreadExecutionJournal.For(reader).ReadAsync(key, CancellationToken.None);
+            var execution = Assert.Single(ThreadExecutionProjector.Project("writer", key.SessionId, key.ThreadId, events!));
+
+            Assert.Equal(
+                [new ThreadExecutionModel("openai", "gpt-a"), new ThreadExecutionModel("openai", "text-embedding"), new ThreadExecutionModel("anthropic", "claude")],
+                execution.Models);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+
+        static AgentEvent ModelCall(string provider, string model) => new AgentTurnFinishedEvent(
+            "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, null, provider, model, null) { ThreadExecutionId = "run-1" };
+    }
+
     private static async Task StartAsync(ISessionStore store, ThreadKey key, string executionId, string agentId, DateTimeOffset at)
         => await store.AppendThreadEventsAsync(key, [Scoped(key, new ThreadExecutionStartedEvent(executionId, agentId, at))]);
 

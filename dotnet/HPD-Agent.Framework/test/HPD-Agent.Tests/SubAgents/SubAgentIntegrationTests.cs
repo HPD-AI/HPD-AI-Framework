@@ -48,32 +48,21 @@ public class SubAgentIntegrationTests
     // ===== P0: ToolHarness Registration =====
 
     [Fact]
-    public void CrossAssemblyToolHarnessLoading_LoadsRegistryFromToolHarnessAssembly()
+    public async Task CatalogAssembly_HarnessesAreInTheRuntimesComposition()
     {
-        // This test verifies that the cross-assembly ToolHarness loading mechanism works.
-        // When WithToolHarness<T>() is called, it should load the ToolRegistry from T's assembly
-        // if not already loaded.
-
-        // Arrange - An agent build against a throwaway runtime
-        var runtime = new AgentRuntimeBuilder()
+        // A runtime that loads an assembly's generated catalog lists every harness of that assembly in its composition.
+        await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
-            .BuildAsync().GetAwaiter().GetResult();
-        try
-        {
-            var builder = new AgentInstanceBuilder(new AgentConfig(), runtime, "loader", sourceDirectory: null);
+            .WithToolHarnessCatalogFrom<TestIntegrationSubAgents>()
+            .BuildAsync();
 
-            // Act - Attempt to load a ToolHarness registry from the test assembly
-            // Even though there's no ToolHarness, it should not throw - just find nothing
-            builder.LoadToolRegistryFromAssembly(typeof(TestIntegrationSubAgents).Assembly);
-
-            // Assert - The assembly was tracked as loaded (even if no ToolHarnesses found)
-            // This verifies the cross-assembly loading mechanism is working
-            Assert.Contains(typeof(TestIntegrationSubAgents).Assembly, builder._loadedAssemblies);
-        }
-        finally
-        {
-            runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
+        var generated = (ToolHarnessFactory[])typeof(TestIntegrationSubAgents).Assembly
+            .GetType("HPD.Agent.Generated.ToolHarnessRegistry")!
+            .GetField("All")!
+            .GetValue(null)!;
+        Assert.NotEmpty(generated);
+        var identities = runtime.Composition.ToolHarnesses.Select(static harness => harness.Identity).ToHashSet();
+        Assert.All(generated, factory => Assert.Contains(factory.ActivationIdentity, identities));
     }
 
     [Fact]

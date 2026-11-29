@@ -438,8 +438,7 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
         if (declared is not { Count: > 0 }) return null;
 
         if (_middlewareOverrides is null ||
-            !(_middlewareOverrides.TryGetValue(factory.ActivationIdentity, out var overrides) ||
-              _middlewareOverrides.TryGetValue(factory.Name, out overrides)) ||
+            !_middlewareOverrides.TryGetValue(factory.ActivationIdentity, out var overrides) ||
             overrides.Count == 0)
         {
             return factory with { Middleware = declared };
@@ -454,11 +453,21 @@ public sealed class ToolHarnessExecutionMiddleware : IAgentMiddleware
         };
     }
 
+    /// <summary>
+    /// Finds the selected harness a function belongs to: by its activation identity, or by the harness name generated
+    /// function metadata carries (<c>ToolHarnessName</c>, <c>ParentToolHarness</c>) when exactly one selected harness has it.
+    /// </summary>
     private ToolHarnessFactory? GetFactory(string name)
     {
         if (_factories.TryGetValue(name, out var factory)) return factory;
-        return _factories.Values.FirstOrDefault(candidate =>
-            candidate.ActivationIdentity.Equals(name, StringComparison.Ordinal));
+        if (_factories.Values.FirstOrDefault(candidate =>
+                candidate.ActivationIdentity.Equals(name, StringComparison.Ordinal)) is { } exact)
+            return exact;
+        var named = _factories.Values
+            .Where(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))
+            .Take(2)
+            .ToArray();
+        return named.Length == 1 ? named[0] : null;
     }
 
     private ToolHarnessActivationContext CreateActivationContext(

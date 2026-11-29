@@ -167,7 +167,7 @@ public class SubAgentRuntimeTests
         var childConfig = MinimalConfig();
         childConfig.ToolHarnesses.Add(new ToolHarnessReference
         {
-            Name = nameof(SubAgentConfiguredHarness),
+            Name = new AgentConfig().WithToolHarness<SubAgentConfiguredHarness>().ToolHarnesses[0].Name,
             Config = System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["maxItems"] = 20 })
         });
 

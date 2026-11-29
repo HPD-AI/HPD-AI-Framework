@@ -26,20 +26,20 @@ public sealed class ToolHarnessCatalogTests
         Assert.True(catalog.TryGetByType(typeof(First.CatalogCollisionHarness), out var exact));
         Assert.Same(first, exact);
         Assert.Same(second, catalog[second.ActivationIdentity]);
-        var error = Assert.Throws<InvalidOperationException>(() => catalog[first.Name]);
-        Assert.Contains(first.ActivationIdentity, error.Message);
-        Assert.Contains(second.ActivationIdentity, error.Message);
+        Assert.False(catalog.TryGetValue(first.Name, out _));
     }
 
     [Fact]
-    public void UniqueAliasIsCaseInsensitiveButIdentityIsExact()
+    public void OnlyTheExactIdentityFindsAHarness()
     {
         var factory = Factory<First.CatalogCollisionHarness>();
         var catalog = new ToolHarnessCatalog();
         catalog.Register(factory);
-        Assert.Same(factory, catalog[factory.Name.ToLowerInvariant()]);
         Assert.Same(factory, catalog[factory.ActivationIdentity]);
+        Assert.False(catalog.TryGetValue(factory.Name, out _));
+        Assert.False(catalog.TryGetValue(factory.Name.ToLowerInvariant(), out _));
         Assert.False(catalog.TryGetValue(factory.ActivationIdentity.ToUpperInvariant(), out _));
+        Assert.Throws<KeyNotFoundException>(() => catalog[factory.Name]);
     }
 
     [Fact]

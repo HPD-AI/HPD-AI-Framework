@@ -244,14 +244,15 @@ public class AgentConfig
     public ToolOutputConfig ToolOutputs { get; set; } = new();
 
     /// <summary>
-    /// ToolHarnesses to include. Supports both simple string names and rich references.
-    /// Resolved via source-generated registry at Build() time.
+    /// ToolHarnesses to include, each named by its exact activation identity (<c>Assembly:Namespace:ClassName</c>).
+    /// Supports both simple identity strings and rich references. Checked against the runtime's composition
+    /// (<c>runtime.Composition.ToolHarnesses</c>) when the definition is registered or saved.
     /// </summary>
     /// <remarks>
     /// <para>
     /// <b>Simple syntax:</b>
     /// <code>
-    /// { "toolHarnesses": ["MathToolHarness", "SearchToolHarness"] }
+    /// { "toolHarnesses": ["MyApp:MyApp.Tools:MathToolHarness", "MyApp:MyApp.Tools:SearchToolHarness"] }
     /// </code>
     /// </para>
     /// <para>
@@ -259,9 +260,9 @@ public class AgentConfig
     /// <code>
     /// {
     ///   "toolHarnesses": [
-    ///     "MathToolHarness",
-    ///     { "name": "FileToolHarness", "functions": ["ReadFile", "WriteFile"] },
-    ///     { "name": "ApiToolHarness", "config": { "apiKey": "${API_KEY}" } }
+    ///     "MyApp:MyApp.Tools:MathToolHarness",
+    ///     { "name": "MyApp:MyApp.Tools:FileToolHarness", "functions": ["ReadFile", "WriteFile"] },
+    ///     { "name": "MyApp:MyApp.Tools:ApiToolHarness", "config": { "apiKey": "${API_KEY}" } }
     ///   ]
     /// }
     /// </code>

@@ -11,7 +11,7 @@ namespace HPD.Agent.Tests;
 public sealed class ComposedMiddlewareConfigTests
 {
     private const string Serialized = """
-        {"toolHarnesses":[{"name":"ComposedSettingsHarness","config":{
+        {"toolHarnesses":[{"name":"HPD-Agent.ToolHarness.Runtime.Tests:HPD.Agent.Tests:ComposedSettingsHarness","config":{
           "maxItems":15,
           "middlewares":[{"name":"composedLimit","config":{"limit":7}}]}}]}
         """;

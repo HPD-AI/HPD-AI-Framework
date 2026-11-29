@@ -50,6 +50,8 @@ public sealed partial class AgentRuntimeBuilder
     private AgentEventComposition? _eventComposition;
     private string? _eventApplicationIdentity;
     private AgentEventDurabilityPolicy _eventDurabilityPolicy = AgentEventDurabilityPolicy.Empty;
+    private AgentInputComposition? _inputComposition;
+    private IProviderModelCatalog? _modelCatalog;
     private ISessionStore? _sessionStore;
     private SessionStoreOptions? _sessionStoreOptions;
     internal Func<AgentEventComposition, ISessionStore>? _sessionStoreFactory;
@@ -429,6 +431,29 @@ public sealed partial class AgentRuntimeBuilder
         return this;
     }
 
+    // ── Inputs and models ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Selects the input composition the runtime's agents accept (<see cref="AgentRuntimeComposition.Inputs"/>).
+    /// Without one the runtime uses the application's generated input composition.
+    /// </summary>
+    public AgentRuntimeBuilder WithInputComposition(AgentInputComposition composition)
+    {
+        _inputComposition = composition ?? throw new ArgumentNullException(nameof(composition));
+        return this;
+    }
+
+    /// <summary>
+    /// Supplies the models of the runtime's providers. <see cref="BuildAsync"/> reads the catalog once and the
+    /// runtime's composition keeps what it returned (<see cref="ProviderDescriptor.Models"/>). Without a catalog
+    /// every provider lists no models. When the catalog fails, the providers list no models and the failure is logged.
+    /// </summary>
+    public AgentRuntimeBuilder WithProviderModelCatalog(IProviderModelCatalog catalog)
+    {
+        _modelCatalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        return this;
+    }
+
     // ── Shared middleware ────────────────────────────────────────────────────
 
     /// <summary>
@@ -549,8 +574,8 @@ public sealed partial class AgentRuntimeBuilder
     }
 
     /// <summary>
-    /// Sets the limits every definition the runtime builds or writes is validated against: code agents at
-    /// <see cref="BuildAsync"/>, harness subagents and stored agents when built, and
+    /// Sets the limits every definition the runtime builds or writes is validated against, together with the runtime's
+    /// composition: code agents at <see cref="BuildAsync"/>, harness subagents and stored agents when built, and
     /// <see cref="AgentDefinitions.CreateAsync"/> and <see cref="AgentDefinitions.UpdateAsync"/>.
     /// </summary>
     public AgentRuntimeBuilder WithDefinitionValidationLimits(AgentConfigValidationLimits limits)
@@ -561,7 +586,8 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Loads generated harness, middleware, and middleware-state catalogs from the assembly containing
-    /// <typeparamref name="T"/>, so definitions can name its harnesses without referencing them in code.
+    /// <typeparamref name="T"/> into the runtime's composition, so definitions can name its harnesses without
+    /// referencing them in code.
     /// </summary>
     [RequiresUnreferencedCode("Loading generated catalogs from an arbitrary assembly requires the generated registry types to be preserved.")]
     public AgentRuntimeBuilder WithToolHarnessCatalogFrom<T>()
@@ -600,17 +626,24 @@ public sealed partial class AgentRuntimeBuilder
     // ── Build ────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Builds and starts the runtime: fixes the composition, registers every code agent, validates each definition,
-    /// and runs the shared middleware's start hooks once. No agent is built; each is built the first time it runs or
-    /// is inspected. When building fails, everything the runtime created is disposed.
+    /// Builds and starts the runtime: captures its composition (<see cref="AgentRuntime.Composition"/>), registers
+    /// every code agent, validates each definition against its limits and the composition, and runs the shared
+    /// middleware's start hooks once. No agent is built; each is built the first time it runs or is inspected. When
+    /// building fails, everything the runtime created is disposed.
     /// </summary>
     /// <param name="cancellationToken">Cancels the build and the runtime start.</param>
-    /// <exception cref="ValidationException">A code agent's definition is invalid.</exception>
+    /// <exception cref="ValidationException">
+    /// A code agent's definition is invalid; a mistake against the composition starts with an
+    /// <see cref="AgentCompositionErrorCodes"/> code.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The composition is inconsistent, or the default agent is ambiguous.</exception>
     public async Task<AgentRuntime> BuildAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var runtime = Compose();
+        if (Interlocked.Exchange(ref _buildState, 1) != 0)
+            throw new InvalidOperationException("An AgentRuntimeBuilder instance can build only one runtime.");
+        var models = await LoadProviderModelsAsync(cancellationToken).ConfigureAwait(false);
+        var runtime = Compose(models);
         try
         {
             await runtime.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -623,19 +656,22 @@ public sealed partial class AgentRuntimeBuilder
         return runtime;
     }
 
-    private AgentRuntime Compose()
+    private AgentRuntime Compose(IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>> models)
     {
-        if (Interlocked.Exchange(ref _buildState, 1) != 0)
-            throw new InvalidOperationException("An AgentRuntimeBuilder instance can build only one runtime.");
         var defaultAgentId = ResolveDefaultAgent();
+        var eventComposition = ResolveEventComposition().WithDurabilityPolicy(_eventDurabilityPolicy);
+        var agentComposition = new AgentRuntimeComposition(
+            ProviderDescriptors(models),
+            AgentComponentCatalog.Capture(_catalogAssemblies, _stateFactories, _loggerFactory?.CreateLogger<AgentRuntimeBuilder>()),
+            eventComposition.Catalog,
+            (_inputComposition ?? AgentInputCompositionHost.ResolveDefault()).Catalog);
         foreach (var agent in _agents)
         {
             // MCP declarations are checked first so their mistakes carry their codes and source locations.
             AgentInstanceBuilder.ResolveMcpDeclarations(agent.Config, agent.Id, agent.SourceDirectory);
-            AgentConfigValidator.ValidateAndThrow(agent.Config, _validationLimits);
+            AgentConfigValidator.ValidateAndThrow(agent.Config, _validationLimits, agentComposition);
         }
 
-        var eventComposition = ResolveEventComposition().WithDurabilityPolicy(_eventDurabilityPolicy);
         var ownsSessionStore = false;
         var ownsContentStore = false;
         ISessionStore? sessionStore = null;
@@ -701,8 +737,7 @@ public sealed partial class AgentRuntimeBuilder
                 ToolSerializerOptions = _toolSerializerOptions,
                 RuntimeRunConfig = _runtimeRunConfig,
                 SharedMiddlewares = _middlewares.ToArray(),
-                StateFactories = new Dictionary<string, MiddlewareStateFactory>(_stateFactories, StringComparer.Ordinal),
-                CatalogAssemblies = _catalogAssemblies.ToArray(),
+                AgentComposition = agentComposition,
                 ChatClientMiddleware = _chatClientMiddleware.ToArray(),
                 EventSubscriptionFactories = _eventSubscriptionFactories.ToArray(),
                 Logging = _logging,
@@ -718,6 +753,40 @@ public sealed partial class AgentRuntimeBuilder
             if (ownsSessionStore)
                 (sessionStore as IDisposable)?.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>The providers of the runtime's generated provider composition, with the models the catalog supplied.</summary>
+    private IReadOnlyList<ProviderDescriptor> ProviderDescriptors(
+        IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>> models) =>
+        ((_providerRegistry as ProviderRegistry)?.Composition?.Descriptors.Providers ?? [])
+            .OrderBy(static provider => provider.ProviderKey, StringComparer.Ordinal)
+            .Select(provider => ProviderDescriptor.From(
+                provider, models.TryGetValue(provider.ProviderKey, out var providerModels) ? providerModels : []))
+            .ToArray();
+
+    /// <summary>Reads the model catalog once for every provider of the composition.</summary>
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<ProviderModelDescriptor>>> LoadProviderModelsAsync(
+        CancellationToken cancellationToken)
+    {
+        var empty = new Dictionary<string, IReadOnlyList<ProviderModelDescriptor>>(StringComparer.OrdinalIgnoreCase);
+        var keys = ((_providerRegistry as ProviderRegistry)?.Composition?.Descriptors.Providers ?? [])
+            .Select(static provider => provider.ProviderKey)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (_modelCatalog is null || keys.Length == 0)
+            return empty;
+        try
+        {
+            foreach (var (key, models) in await _modelCatalog.GetModelsAsync(keys, cancellationToken).ConfigureAwait(false))
+                empty.TryAdd(key, models?.ToArray() ?? []);
+            return empty;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _loggerFactory?.CreateLogger<AgentRuntimeBuilder>().LogWarning(
+                exception, "The provider model catalog failed; the runtime's providers list no models.");
+            return empty;
         }
     }
 
@@ -912,8 +981,7 @@ public sealed partial class AgentRuntimeBuilder
         public JsonSerializerOptions? ToolSerializerOptions { get; init; }
         public AgentRunConfig? RuntimeRunConfig { get; init; }
         public required IReadOnlyList<IAgentMiddleware> SharedMiddlewares { get; init; }
-        public required IReadOnlyDictionary<string, MiddlewareStateFactory> StateFactories { get; init; }
-        public required IReadOnlyList<Assembly> CatalogAssemblies { get; init; }
+        public required AgentRuntimeComposition AgentComposition { get; init; }
         public required IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>> ChatClientMiddleware { get; init; }
         public required IReadOnlyList<Func<HPD.Events.IEventCoordinator, IDisposable>> EventSubscriptionFactories { get; init; }
         public LoggingMiddlewareOptions? Logging { get; init; }

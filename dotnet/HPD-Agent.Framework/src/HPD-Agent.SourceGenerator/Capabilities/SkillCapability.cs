@@ -43,9 +43,15 @@ internal class SkillCapability : BaseCapability
     public List<string> ResolvedFunctionReferences { get; set; } = new();
 
     /// <summary>
-    /// Resolved ToolHarness types (populated during resolution phase)
+    /// Exact activation identities (<c>Assembly:Namespace:Name</c>) of the harnesses the resolved functions belong to
+    /// (populated during resolution phase).
     /// </summary>
-    public List<string> ResolvedToolHarnessTypes { get; set; } = new();
+    public List<string> ResolvedToolHarnessIdentities { get; set; } = new();
+
+    /// <summary>
+    /// Resolved functions by the exact activation identity of their harness (populated during resolution phase).
+    /// </summary>
+    public List<(string HarnessIdentity, string FunctionName)> ResolvedHarnessFunctions { get; set; } = new();
 
     /// <summary>
     /// Full name: "ClassName.MethodName"
@@ -114,6 +120,16 @@ internal class ReferenceInfo
     /// ToolHarness type name (e.g., "FileSystemToolHarness")
     /// </summary>
     public string ToolHarnessType { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Exact activation identity of the referenced harness (<c>Assembly:Namespace:Name</c>)
+    /// </summary>
+    public string ToolHarnessIdentity { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Model-facing name of the referenced function
+    /// </summary>
+    public string FunctionName { get; set; } = string.Empty;
 
     /// <summary>
     /// Method name (e.g., "ReadFile" or "FileDebugging")

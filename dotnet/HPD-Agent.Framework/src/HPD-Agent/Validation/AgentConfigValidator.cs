@@ -31,6 +31,46 @@ public static class AgentConfigValidator
     }
 
     /// <summary>
+    /// Validates the configuration against optional host-owned limits and a runtime's composition, and throws if invalid.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="hostLimits">The host-owned limits, or null.</param>
+    /// <param name="composition">The runtime composition the definition's providers, harnesses, and middleware must come from.</param>
+    /// <exception cref="ValidationException">The definition has errors; composition errors start with an <see cref="AgentCompositionErrorCodes"/> code.</exception>
+    public static void ValidateAndThrow(
+        AgentConfig config,
+        AgentConfigValidationLimits? hostLimits,
+        AgentRuntimeComposition composition)
+    {
+        var errors = Validate(config, hostLimits, composition);
+        if (errors.Count > 0)
+            throw new ValidationException(errors);
+    }
+
+    /// <summary>
+    /// Validates the configuration against optional host-owned limits, then against a runtime's composition: each
+    /// <c>clients.{family}.provider.key</c> names a provider of the composition (by key or alias) that implements the
+    /// family, unless the family has a process-local client; each <c>toolHarnesses[].name</c> is the exact activation
+    /// identity of a harness of the composition and each of its <c>functions[]</c> something the harness declares; each
+    /// <c>middlewares[].name</c> is a middleware of the composition.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="hostLimits">The host-owned limits, or null.</param>
+    /// <param name="composition">The runtime composition to check against.</param>
+    /// <returns>The shape errors, then the composition errors, which start with an <see cref="AgentCompositionErrorCodes"/> code.</returns>
+    public static List<string> Validate(
+        AgentConfig config,
+        AgentConfigValidationLimits? hostLimits,
+        AgentRuntimeComposition composition)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(composition);
+        var errors = Validate(config, hostLimits);
+        AgentCompositionChecks.Check(config, composition, errors);
+        return errors;
+    }
+
+    /// <summary>
     /// Validates the configuration and returns a list of error messages.
     /// </summary>
     public static List<string> Validate(AgentConfig config)
