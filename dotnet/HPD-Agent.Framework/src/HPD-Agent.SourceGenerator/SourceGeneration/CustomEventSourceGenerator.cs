@@ -564,11 +564,11 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
 
         var assemblyAttributes = compilation.Assembly.GetAttributes();
         options.GlobalOptions.TryGetValue("build_property.HpdAgentApplication", out var applicationOption);
-        options.GlobalOptions.TryGetValue("build_property.NativeLib", out var nativeLib);
+        // An application is an executable, or a library that says it is one (a native library host sets
+        // HpdAgentApplication). NativeLib is not a signal: the Native AOT targets give every library a default value.
         var isApplication = bool.TryParse(applicationOption, out var explicitlyApplication)
             ? explicitlyApplication
-            : compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication ||
-                !string.IsNullOrWhiteSpace(nativeLib);
+            : compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication;
         if (validEvents.Count == 0 && !isApplication)
             return;
 

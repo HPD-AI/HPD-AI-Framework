@@ -11,7 +11,6 @@
     <CompilerVisibleProperty Include="HpdAgentApplication" />
     <CompilerVisibleProperty Include="HpdAgentExcludeProviders" />
     <CompilerVisibleProperty Include="HpdAgentEventModuleId" />
-    <CompilerVisibleProperty Include="NativeLib" />
   </ItemGroup>
 
   <!--
@@ -58,7 +57,7 @@
       <Compile Include="@(HpdAgentEventPrecompileDeclaration)"
                Condition="'%(HpdAgentEventPrecompileDeclaration.Identity)' != ''" />
     </ItemGroup>
-    <Exec Command="dotnet exec &quot;$(HpdAgentEventPrecompilerPath)&quot; --sources &quot;$(HpdAgentEventSourcesFile)&quot; --references &quot;$(HpdAgentEventReferencesFile)&quot; --analyzer-configs &quot;$(HpdAgentEventAnalyzerConfigsFile)&quot; --output &quot;$(HpdAgentGeneratedEventContext)&quot; --assembly &quot;$(AssemblyName)&quot; --language &quot;$(LangVersion)&quot; --defines &quot;$(DefineConstants)&quot; --nullable &quot;$(Nullable)&quot; --unsafe &quot;$(AllowUnsafeBlocks)&quot; --checked &quot;$(CheckForOverflowUnderflow)&quot; --optimize &quot;$(Optimize)&quot; --platform &quot;$(PlatformTarget)&quot; --output-type &quot;$(OutputType)&quot; --module-id &quot;$(HpdAgentEventModuleId)&quot; --application &quot;$(HpdAgentApplication)&quot; --native-lib &quot;$(NativeLib)&quot;" />
+    <Exec Command="dotnet exec &quot;$(HpdAgentEventPrecompilerPath)&quot; --sources &quot;$(HpdAgentEventSourcesFile)&quot; --references &quot;$(HpdAgentEventReferencesFile)&quot; --analyzer-configs &quot;$(HpdAgentEventAnalyzerConfigsFile)&quot; --output &quot;$(HpdAgentGeneratedEventContext)&quot; --assembly &quot;$(AssemblyName)&quot; --language &quot;$(LangVersion)&quot; --defines &quot;$(DefineConstants)&quot; --nullable &quot;$(Nullable)&quot; --unsafe &quot;$(AllowUnsafeBlocks)&quot; --checked &quot;$(CheckForOverflowUnderflow)&quot; --optimize &quot;$(Optimize)&quot; --platform &quot;$(PlatformTarget)&quot; --output-type &quot;$(OutputType)&quot; --module-id &quot;$(HpdAgentEventModuleId)&quot; --application &quot;$(HpdAgentApplication)&quot;" />
     <ItemGroup Condition="Exists('$(HpdAgentGeneratedEventContext)')">
       <Compile Include="$(HpdAgentGeneratedEventContext)" />
       <FileWrites Include="$(HpdAgentGeneratedEventContext);$(HpdAgentGeneratedEventContext).fingerprint;$(HpdAgentEventSourcesFile);$(HpdAgentEventReferencesFile);$(HpdAgentEventAnalyzerConfigsFile)" />

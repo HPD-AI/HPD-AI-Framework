@@ -195,11 +195,11 @@ public sealed class CustomInputSourceGenerator : IIncrementalGenerator
         }
 
         options.GlobalOptions.TryGetValue("build_property.HpdAgentApplication", out var applicationOption);
-        options.GlobalOptions.TryGetValue("build_property.NativeLib", out var nativeLib);
+        // NativeLib is not a signal: the Native AOT targets give every library a default value. A native library
+        // host sets HpdAgentApplication.
         var isApplication = bool.TryParse(applicationOption, out var explicitApplication)
             ? explicitApplication
-            : compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication ||
-              !string.IsNullOrWhiteSpace(nativeLib);
+            : compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication;
         if (valid.Count == 0 && !isApplication)
             return;
 

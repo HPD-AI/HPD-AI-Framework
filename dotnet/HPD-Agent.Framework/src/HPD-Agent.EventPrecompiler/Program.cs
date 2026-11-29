@@ -123,7 +123,6 @@ static string ComputeFingerprint(
     Append(arguments.OutputType);
     Append(arguments.ModuleId);
     Append(arguments.Application);
-    Append(arguments.NativeLib);
     foreach (var source in sources.OrderBy(static item => item.LogicalPath, StringComparer.Ordinal))
     {
         Append(Path.GetFullPath(source.PhysicalPath));
@@ -220,8 +219,7 @@ internal sealed record Arguments(
     string Platform,
     string OutputType,
     string ModuleId,
-    string Application,
-    string NativeLib)
+    string Application)
 {
     public static Arguments Parse(string[] values)
     {
@@ -243,8 +241,7 @@ internal sealed record Arguments(
             parsed.GetValueOrDefault("--platform", "AnyCpu"),
             parsed.GetValueOrDefault("--output-type", "Library"),
             parsed.GetValueOrDefault("--module-id", ""),
-            parsed.GetValueOrDefault("--application", ""),
-            parsed.GetValueOrDefault("--native-lib", ""));
+            parsed.GetValueOrDefault("--application", ""));
     }
 }
 
