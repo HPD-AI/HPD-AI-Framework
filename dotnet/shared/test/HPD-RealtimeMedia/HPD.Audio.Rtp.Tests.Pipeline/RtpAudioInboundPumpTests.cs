@@ -71,6 +71,29 @@ public sealed class RtpAudioInboundPumpTests
     }
 
     [Fact]
+    public void ProcessPacket_WithoutAProtector_DecodesClearPackets()
+    {
+        var formatMap = new RtpAudioFormatMap(
+            1,
+            [new RtpAudioFormatBinding { PayloadType = 0, EncodedFormat = PcmuFormat, DefaultPacketTime = TimeSpan.FromMilliseconds(20) }]);
+        var decoder = new CapturingRealtimeDecoder(PcmFormat);
+        var sink = new CapturingFrameViewSink();
+        var pump = new RtpAudioInboundPump(rtpProtector: null, formatMap, decoder, sink);
+
+        Span<byte> packet = stackalloc byte[64];
+        int length = WriteRtpPacket(packet, sequenceNumber: 7, timestamp: 320, payload: [0x7F, 0x80]);
+
+        Assert.Equal(RtpAudioInboundStatus.Success, pump.ProcessPacket(packet, length));
+        Assert.Equal(1, decoder.DecodeCount);
+        Assert.Equal((ushort)7, decoder.LastSequenceNumber);
+
+        // A payload type the map does not carry, such as a telephone event, is rejected without decoding.
+        length = WriteRtpPacket(packet, sequenceNumber: 8, timestamp: 480, payload: [0x01, 0x00, 0x00, 0xA0], payloadType: 101);
+        Assert.Equal(RtpAudioInboundStatus.UnknownPayloadType, pump.ProcessPacket(packet, length));
+        Assert.Equal(1, decoder.DecodeCount);
+    }
+
+    [Fact]
     public void ProcessPacket_UsesTimestampDeltaAfterFirstPacket()
     {
         var formatMap = new RtpAudioFormatMap(

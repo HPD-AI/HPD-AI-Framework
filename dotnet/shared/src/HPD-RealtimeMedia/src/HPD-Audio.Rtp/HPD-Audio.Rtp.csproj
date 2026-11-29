@@ -25,6 +25,7 @@
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
   </ItemGroup>
 

@@ -103,17 +103,24 @@ public enum RtpPlayoutKind
 }
 
 /// <summary>
-/// Reports what <see cref="RtpJitterBuffer.Insert"/> did with a packet.
+/// Reports what <see cref="RtpJitterBuffer.Insert"/> or <see cref="RtpJitterBuffer.MarkSkipped"/> did with a packet.
 /// </summary>
 public enum RtpJitterBufferInsertResult
 {
-    /// <summary>The packet is buffered for playout.</summary>
+    /// <summary>
+    /// The packet is buffered for playout, or, for <see cref="RtpJitterBuffer.MarkSkipped"/>, its sequence
+    /// number is recorded as one that playout steps over.
+    /// </summary>
     Buffered,
 
-    /// <summary>The packet arrived after its playout step; it is dropped and counted.</summary>
+    /// <summary>
+    /// The packet arrived after its playout step (or, for <see cref="RtpJitterBuffer.MarkSkipped"/>, after
+    /// playout passed its sequence number); it is dropped. Late audio packets are counted in
+    /// <see cref="RtpJitterBufferStatistics.LatePackets"/>; late skipped sequence numbers are not.
+    /// </summary>
     Late,
 
-    /// <summary>The packet's sequence number is already buffered; it is dropped.</summary>
+    /// <summary>The packet's sequence number is already buffered or already marked skipped; it is dropped.</summary>
     Duplicate,
 
     /// <summary>
@@ -129,7 +136,7 @@ public enum RtpJitterBufferInsertResult
 /// <remarks>
 /// <see cref="Payload"/> and <see cref="NextPayload"/> refer to the buffer's own storage and stay valid
 /// only until the next call on the buffer (<see cref="RtpJitterBuffer.TryDequeue"/>,
-/// <see cref="RtpJitterBuffer.Insert"/>, or <see cref="RtpJitterBuffer.Reset"/>).
+/// <see cref="RtpJitterBuffer.Insert"/>, <see cref="RtpJitterBuffer.MarkSkipped"/>, or <see cref="RtpJitterBuffer.Reset"/>).
 /// </remarks>
 public readonly ref struct RtpPlayoutItem
 {
@@ -186,7 +193,9 @@ public readonly ref struct RtpPlayoutItem
 /// The current playout delay: how long after the fastest recently observed arrival a packet is played.
 /// Zero when no stream is active.
 /// </param>
-/// <param name="BufferedPackets">The packets currently held.</param>
+/// <param name="BufferedPackets">
+/// The audio packets currently held. Sequence numbers recorded by <see cref="RtpJitterBuffer.MarkSkipped"/> are not counted.
+/// </param>
 /// <param name="PlayedPackets">The <see cref="RtpPlayoutKind.Packet"/> steps produced.</param>
 /// <param name="LatePackets">Packets dropped because they arrived after their playout step.</param>
 /// <param name="ConcealedFrames">The <see cref="RtpPlayoutKind.Loss"/> steps produced.</param>
@@ -219,7 +228,14 @@ public readonly record struct RtpJitterBufferStatistics(
 /// <para>
 /// Timestamps are <see cref="Stopwatch"/> ticks (<see cref="Stopwatch.GetTimestamp"/>) supplied by the caller.
 /// The instance is not thread-safe; the owner serializes every call. After the first packets fix the
-/// packet duration and the slot ring exists, <see cref="Insert"/> and <see cref="TryDequeue"/> do not allocate.
+/// packet duration and the slot ring exists, <see cref="Insert"/>, <see cref="MarkSkipped"/>, and
+/// <see cref="TryDequeue"/> do not allocate.
+/// </para>
+/// <para>
+/// Packets of the same SSRC that carry no audio (RFC 4733 telephone events, RFC 3389 comfort noise, or an
+/// unknown payload type) share the stream's sequence space. The caller reports each of them with
+/// <see cref="MarkSkipped"/> so playout steps over its sequence number without a <see cref="RtpPlayoutKind.Loss"/>
+/// step (see <see cref="MarkSkipped"/> for the rules).
 /// </para>
 /// <para>
 /// The caller drives playout by calling <see cref="TryDequeue"/> periodically (for example every 10 ms)
@@ -282,8 +298,10 @@ public sealed class RtpJitterBuffer
     private readonly SlotRing staging;
     private SlotRing? main;
 
-    // Stream state.
+    // Stream state. A stream can exist before its first audio packet (hasAudio false): it then holds only
+    // skipped sequence numbers and stays paused until audio arrives.
     private bool hasStream;
+    private bool hasAudio;
     private uint ssrc;
     private byte payloadType;
     private long highestSeq;
@@ -298,6 +316,7 @@ public sealed class RtpJitterBuffer
     private bool paused;
     private bool emittedAny;
     private bool pendingDiscontinuity;
+    private bool inSkipRun;
     private long nextSeq;
     private long nextPlayTs;
     private long baseTick;
@@ -316,6 +335,7 @@ public sealed class RtpJitterBuffer
 
     // Counters.
     private int buffered;
+    private int skipsBuffered;
     private long played;
     private long late;
     private long concealed;
@@ -411,15 +431,20 @@ public sealed class RtpJitterBuffer
 
         payloadType = header.PayloadType;
         long seq = highestSeq + (short)(header.SequenceNumber - (ushort)highestSeq);
-        long ts = lastTs + (int)(header.Timestamp - (uint)lastTs);
+        long ts = hasAudio ? lastTs + (int)(header.Timestamp - (uint)lastTs) : (1L << 32) + header.Timestamp;
 
         if (paused)
         {
-            // The stream went idle; this packet starts buffering again on a fresh timeline.
-            Ring.Clear();
-            buffered = 0;
+            // The stream went idle, or this is its first audio packet after skipped sequence numbers: this
+            // packet starts buffering on a fresh timeline. Skipped sequence numbers that follow it are kept.
             paused = false;
-            highestSeq = seq;
+            highestSeq = Math.Max(seq, KeepSkipsAfter(seq));
+            if (!hasAudio)
+            {
+                hasAudio = true;
+                referenceTs = ts;
+            }
+
             lastTs = ts;
             StartTimeline(seq, ts, arrivalTimestamp + targetTicks);
             Store(seq, ts, header, payload);
@@ -460,11 +485,7 @@ public sealed class RtpJitterBuffer
             return RtpJitterBufferInsertResult.Duplicate;
         }
 
-        if (occupant != EmptySlot)
-        {
-            buffered--;
-        }
-
+        Evict(ring, index);
         Store(seq, ts, header, payload);
         if (seq > highestSeq)
         {
@@ -476,6 +497,87 @@ public sealed class RtpJitterBuffer
         FeedDelay(ts, arrivalTimestamp);
         lastArrival = arrivalTimestamp;
         return result;
+    }
+
+    /// <summary>
+    /// Records that a packet of the stream carried no audio (an RFC 4733 telephone event, RFC 3389 comfort
+    /// noise, or an unknown payload type sharing the stream's sequence space), so playout steps over its
+    /// sequence number.
+    /// </summary>
+    /// <param name="header">The packet's RTP header. Only the SSRC and sequence number are used.</param>
+    /// <param name="arrivalTimestamp">The arrival time in <see cref="Stopwatch"/> ticks.</param>
+    /// <returns>What the buffer did with the sequence number.</returns>
+    /// <remarks>
+    /// <para>
+    /// The sequence number takes a zero-length slot. When playout reaches it, <see cref="TryDequeue"/> steps
+    /// over it without producing a step and without using playout time; it is never declared lost. The
+    /// packet's timestamp, payload type, and arrival time do not feed the delay estimate or the packet
+    /// duration, and the synthesized headers of later loss and silence steps keep the audio payload type.
+    /// </para>
+    /// <para>
+    /// The packet counts as an arrival: a stream whose audio is suppressed while telephone events or comfort
+    /// noise arrive does not pause after <see cref="RtpJitterBufferOptions.IdleTimeout"/>. While playout is
+    /// inside a run of skipped sequence numbers (from a skipped sequence number until the next audio packet
+    /// plays), a step that waits for a packet below the target delay is <see cref="RtpPlayoutKind.Silence"/>
+    /// instead of a <see cref="RtpPlayoutKind.Loss"/> underrun. A missing sequence number that is followed by
+    /// a skipped one, or that falls inside such a run, is stepped over as well instead of being declared lost:
+    /// it presumably carried the same non-audio payload (for example a lost RFC 4733 end packet). A missing
+    /// sequence number between two audio packets is still declared lost.
+    /// </para>
+    /// <para>
+    /// Duplicates, late arrivals, wraparound, reordering, SSRC changes, and sequence jumps beyond the buffer's
+    /// capacity are handled as by <see cref="Insert"/>. Before the stream's first audio packet (or while it is
+    /// paused after <see cref="RtpJitterBufferOptions.IdleTimeout"/>) the skipped sequence numbers are kept
+    /// without starting playout; the first audio packet starts playout and keeps those that follow it. A
+    /// skipped sequence number changes no statistics counter except <see cref="RtpJitterBufferStatistics.Restarts"/>
+    /// when it restarts the stream.
+    /// </para>
+    /// </remarks>
+    public RtpJitterBufferInsertResult MarkSkipped(in RtpHeader header, long arrivalTimestamp)
+    {
+        RtpJitterBufferInsertResult result = RtpJitterBufferInsertResult.Buffered;
+        if (hasStream && header.Ssrc != ssrc)
+        {
+            ResetCore();
+            restarts++;
+            result = RtpJitterBufferInsertResult.Restarted;
+        }
+
+        if (!hasStream)
+        {
+            StartSkipOnlyStream(header, arrivalTimestamp);
+            return result;
+        }
+
+        long seq = highestSeq + (short)(header.SequenceNumber - (ushort)highestSeq);
+        lastArrival = arrivalTimestamp;
+        SlotRing ring = Ring;
+        if (paused)
+        {
+            // No playout timeline: keep the skipped sequence numbers near the highest one seen.
+            return highestSeq - seq >= ring.Capacity
+                ? RtpJitterBufferInsertResult.Late
+                : StoreSkip(seq);
+        }
+
+        if (seq < nextSeq)
+        {
+            if (started || highestSeq - seq >= ring.Capacity)
+            {
+                return RtpJitterBufferInsertResult.Late;
+            }
+
+            // Still buffering: kept in case an earlier audio packet moves the start of the timeline back.
+        }
+        else if (seq - nextSeq >= ring.Capacity)
+        {
+            ResetCore();
+            restarts++;
+            StartSkipOnlyStream(header, arrivalTimestamp);
+            return RtpJitterBufferInsertResult.Restarted;
+        }
+
+        return StoreSkip(seq);
     }
 
     /// <summary>
@@ -498,8 +600,7 @@ public sealed class RtpJitterBuffer
         if (nowTimestamp - lastArrival > idleTicks)
         {
             paused = true;
-            Ring.Clear();
-            buffered = 0;
+            ClearRing();
             aboveSince = NoTime;
             return false;
         }
@@ -534,6 +635,16 @@ public sealed class RtpJitterBuffer
             };
 
             int index = ring.Index(nextSeq);
+            if (ring.Seq[index] == nextSeq && ring.Skip[index])
+            {
+                // A sequence number that carried no audio: step over it without using playout time.
+                ring.Seq[index] = EmptySlot;
+                skipsBuffered--;
+                nextSeq++;
+                inSkipRun = true;
+                continue;
+            }
+
             if (ring.Seq[index] == nextSeq)
             {
                 long delta = ring.Ts[index] - nextPlayTs;
@@ -576,6 +687,7 @@ public sealed class RtpJitterBuffer
                     ring.Seq[index] = EmptySlot;
                     buffered--;
                     nextSeq++;
+                    inSkipRun = false;
                     if (discard)
                     {
                         discarded++;
@@ -611,19 +723,36 @@ public sealed class RtpJitterBuffer
                 return true;
             }
 
+            long earliest = buffered > 0 || skipsBuffered > 0 ? FindEarliestAfter(ring, nextSeq) : EmptySlot;
+            bool earliestIsSkip = earliest != EmptySlot && ring.Skip[ring.Index(earliest)];
             if (below)
             {
-                // Below target: wait for the packet by stretching playout one frame.
+                // Below target: wait for the packet by stretching playout one frame. Inside a run of
+                // non-audio packets the stretch is silence, not a loss.
                 outputUnits += frame;
+                if (inSkipRun || earliestIsSkip)
+                {
+                    silence++;
+                    item = Emit(RtpPlayoutKind.Silence, stepHeader, default, default, frame);
+                    return true;
+                }
+
                 underruns++;
                 concealed++;
                 item = Emit(RtpPlayoutKind.Loss, stepHeader, default, default, frame);
                 return true;
             }
 
+            if (earliest != EmptySlot && (earliestIsSkip || inSkipRun))
+            {
+                // The missing sequence numbers lead into, or close, a run of non-audio packets: step over
+                // them without a loss; playout time stays with the timestamps of the audio around them.
+                nextSeq = earliest;
+                continue;
+            }
+
             if (buffered > 0)
             {
-                long earliest = FindEarliestAfter(ring, nextSeq);
                 if (earliest != EmptySlot && ring.Ts[ring.Index(earliest)] <= nextPlayTs + half)
                 {
                     // The missing packets' time is already played out; continue at the earliest buffered packet.
@@ -632,7 +761,9 @@ public sealed class RtpJitterBuffer
                 }
 
                 int nextIndex = ring.Index(nextSeq + 1);
-                ReadOnlySpan<byte> nextPayload = ring.Seq[nextIndex] == nextSeq + 1 ? ring.Payload(nextIndex) : default;
+                ReadOnlySpan<byte> nextPayload = ring.Seq[nextIndex] == nextSeq + 1 && !ring.Skip[nextIndex]
+                    ? ring.Payload(nextIndex)
+                    : default;
                 nextSeq++;
                 nextPlayTs += frame;
                 outputUnits += frame;
@@ -671,9 +802,10 @@ public sealed class RtpJitterBuffer
 
     private void ResetCore()
     {
-        Ring.Clear();
-        buffered = 0;
+        ClearRing();
         hasStream = false;
+        hasAudio = false;
+        inSkipRun = false;
         paused = false;
         started = false;
         pendingDiscontinuity = emittedAny;
@@ -686,6 +818,7 @@ public sealed class RtpJitterBuffer
     private void StartStream(in RtpHeader header, ReadOnlySpan<byte> payload, long arrival)
     {
         hasStream = true;
+        hasAudio = true;
         paused = false;
         ssrc = header.Ssrc;
         payloadType = header.PayloadType;
@@ -698,6 +831,93 @@ public sealed class RtpJitterBuffer
         lastArrival = arrival;
     }
 
+    // A stream that has seen only skipped sequence numbers: no timeline until the first audio packet.
+    private void StartSkipOnlyStream(in RtpHeader header, long arrival)
+    {
+        hasStream = true;
+        hasAudio = false;
+        paused = true;
+        ssrc = header.Ssrc;
+        highestSeq = (1L << 16) + header.SequenceNumber;
+        StoreSkip(highestSeq);
+        lastArrival = arrival;
+    }
+
+    private RtpJitterBufferInsertResult StoreSkip(long seq)
+    {
+        SlotRing ring = Ring;
+        int index = ring.Index(seq);
+        if (ring.Seq[index] == seq)
+        {
+            return RtpJitterBufferInsertResult.Duplicate;
+        }
+
+        Evict(ring, index);
+        ring.Seq[index] = seq;
+        ring.Ts[index] = 0;
+        ring.Length[index] = 0;
+        ring.Skip[index] = true;
+        skipsBuffered++;
+        if (seq > highestSeq)
+        {
+            highestSeq = seq;
+        }
+
+        return RtpJitterBufferInsertResult.Buffered;
+    }
+
+    // Before a fresh timeline starts at seq: drops every slot except skipped sequence numbers in
+    // (seq, seq + capacity) and returns the highest one kept, or seq when none is kept.
+    private long KeepSkipsAfter(long seq)
+    {
+        SlotRing ring = Ring;
+        long highest = seq;
+        for (int i = 0; i < ring.Capacity; i++)
+        {
+            long slotSeq = ring.Seq[i];
+            if (slotSeq == EmptySlot)
+            {
+                continue;
+            }
+
+            if (ring.Skip[i] && slotSeq > seq && slotSeq - seq < ring.Capacity)
+            {
+                highest = Math.Max(highest, slotSeq);
+                continue;
+            }
+
+            Evict(ring, i);
+        }
+
+        return highest;
+    }
+
+    private void Evict(SlotRing ring, int index)
+    {
+        if (ring.Seq[index] == EmptySlot)
+        {
+            return;
+        }
+
+        if (ring.Skip[index])
+        {
+            skipsBuffered--;
+        }
+        else
+        {
+            buffered--;
+        }
+
+        ring.Seq[index] = EmptySlot;
+    }
+
+    private void ClearRing()
+    {
+        Ring.Clear();
+        buffered = 0;
+        skipsBuffered = 0;
+    }
+
     private void StartTimeline(long seq, long ts, long dueTick)
     {
         nextSeq = seq;
@@ -705,6 +925,7 @@ public sealed class RtpJitterBuffer
         baseTick = dueTick;
         outputUnits = 0;
         started = false;
+        inSkipRun = false;
         aboveSince = NoTime;
         belowSince = NoTime;
         if (emittedAny)
@@ -721,6 +942,7 @@ public sealed class RtpJitterBuffer
         ring.Ts[index] = ts;
         ring.Header[index] = header;
         ring.Length[index] = payload.Length;
+        ring.Skip[index] = false;
         payload.CopyTo(ring.Slot(index));
         buffered++;
     }
@@ -779,6 +1001,7 @@ public sealed class RtpJitterBuffer
         return due - UnitsToTicks(nextPlayTs - referenceTs) - minTransit;
     }
 
+    // The earliest occupied slot (audio or skipped) after seq within the ring's window.
     private static long FindEarliestAfter(SlotRing ring, long seq)
     {
         for (long candidate = seq + 1; candidate < seq + ring.Capacity; candidate++)
@@ -796,7 +1019,7 @@ public sealed class RtpJitterBuffer
     {
         SlotRing ring = Ring;
         int previous = ring.Index(seq - 1);
-        if (ring.Seq[previous] == seq - 1)
+        if (ring.Seq[previous] == seq - 1 && !ring.Skip[previous])
         {
             ObserveDelta(ts - ring.Ts[previous]);
         }
@@ -804,7 +1027,7 @@ public sealed class RtpJitterBuffer
         // Observing may have replaced the staging ring with the main ring.
         ring = Ring;
         int next = ring.Index(seq + 1);
-        if (ring.Seq[next] == seq + 1)
+        if (ring.Seq[next] == seq + 1 && !ring.Skip[next])
         {
             ObserveDelta(ring.Ts[next] - ts);
         }
@@ -868,6 +1091,7 @@ public sealed class RtpJitterBuffer
             ring.Ts[index] = staging.Ts[i];
             ring.Header[index] = staging.Header[i];
             ring.Length[index] = staging.Length[i];
+            ring.Skip[index] = staging.Skip[i];
             staging.Payload(i).CopyTo(ring.Slot(index));
             staging.Seq[i] = EmptySlot;
         }
@@ -988,6 +1212,7 @@ public sealed class RtpJitterBuffer
             Ts = new long[capacity];
             Length = new int[capacity];
             Header = new RtpHeader[capacity];
+            Skip = new bool[capacity];
             Data = new byte[capacity * stride];
             Array.Fill(Seq, EmptySlot);
         }
@@ -1001,6 +1226,9 @@ public sealed class RtpJitterBuffer
         public int[] Length { get; }
 
         public RtpHeader[] Header { get; }
+
+        // True for a zero-length slot recorded by MarkSkipped.
+        public bool[] Skip { get; }
 
         public byte[] Data { get; }
 

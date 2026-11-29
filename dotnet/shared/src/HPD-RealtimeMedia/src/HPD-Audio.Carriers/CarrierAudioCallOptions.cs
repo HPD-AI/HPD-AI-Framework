@@ -60,6 +60,18 @@ public sealed record CarrierAudioCallOptions : AudioCallOptions
     /// </summary>
     public TimeSpan PlayoutLead { get; init; } = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>
+    /// Gets a value indicating whether <see cref="AudioCall.SendDtmfAsync"/> sends digits as Q.23 dual
+    /// tones in the outbound audio, the only way a carrier media stream carries them. The default is true.
+    /// </summary>
+    /// <remarks>
+    /// The tones (-9 and -7 dBm0, 2 ms raised-cosine ramps, 50 ms of silence after each) are queued
+    /// behind the outbound audio already written, so they keep its order and its backpressure; call
+    /// <see cref="AudioCall.ClearOutboundAudioAsync"/> first to send them at once. When false,
+    /// <see cref="AudioCall.CanSendDtmf"/> is false.
+    /// </remarks>
+    public bool SendDtmfAsTones { get; init; } = true;
+
     /// <summary>Gets how long <see cref="CarrierAudioCall.ReadStartAsync"/> waits for the carrier's start message.</summary>
     public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(10);
 

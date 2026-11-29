@@ -12,6 +12,35 @@ export class FakeStream {
   getAudioTracks() { return this.tracks; }
 }
 
+/** An RTCDTMFSender that plays its buffer on a fast clock: one tonechange per tone, then an empty one. */
+export class FakeDtmfSender extends EventTarget {
+  constructor() {
+    super();
+    this.canInsertDTMF = true;
+    this.inserted = [];
+    this.toneBuffer = '';
+  }
+
+  insertDTMF(tones, duration, gap) {
+    if (!this.canInsertDTMF) throw new Error('InvalidStateError');
+    this.inserted.push({ tones, duration, gap });
+    this.toneBuffer = tones;
+    const play = async () => {
+      for (const tone of tones) {
+        this.toneBuffer = this.toneBuffer.slice(1);
+        const event = new Event('tonechange');
+        event.tone = tone;
+        this.dispatchEvent(event);
+        await new Promise(resolve => setTimeout(resolve, 1));
+      }
+      const end = new Event('tonechange');
+      end.tone = '';
+      this.dispatchEvent(end);
+    };
+    void play();
+  }
+}
+
 export class FakePeerConnection extends EventTarget {
   static instances = [];
 
@@ -23,6 +52,7 @@ export class FakePeerConnection extends EventTarget {
     this.localDescription = null;
     this.remoteDescription = null;
     this.tracks = [];
+    this.senders = [];
     this.transceivers = [];
     this.restarts = 0;
     this.offers = 0;
@@ -33,8 +63,18 @@ export class FakePeerConnection extends EventTarget {
     FakePeerConnection.instances.push(this);
   }
 
-  addTrack(track) { this.tracks.push(track); }
-  addTransceiver(kind, init) { this.transceivers.push({ kind, init }); }
+  addTrack(track) {
+    this.tracks.push(track);
+    const sender = { track, dtmf: new FakeDtmfSender() };
+    this.senders.push(sender);
+    return sender;
+  }
+  addTransceiver(kind, init) {
+    this.transceivers.push({ kind, init });
+    // A receive-only transceiver's sender has no track; browsers still give it an RTCDTMFSender.
+    this.senders.push({ track: null, dtmf: new FakeDtmfSender() });
+  }
+  getSenders() { return this.senders; }
   restartIce() { this.restarts++; }
 
   async createOffer() {

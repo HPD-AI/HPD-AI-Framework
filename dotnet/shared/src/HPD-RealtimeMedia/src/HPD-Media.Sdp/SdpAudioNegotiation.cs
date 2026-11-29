@@ -8,8 +8,11 @@ namespace HPD.Media.Sdp;
 /// </summary>
 public sealed record SdpAudioOfferOptions
 {
-    /// <summary>Gets the media identifier to use when offering.</summary>
-    public string Mid { get; init; } = "0";
+    /// <summary>
+    /// Gets the media identifier (<c>a=mid</c>, RFC 5888) to write, or null to write none. WebRTC needs one;
+    /// SIP offers usually carry none. An answer echoes the offer's identifier when the offer has one.
+    /// </summary>
+    public string? Mid { get; init; } = "0";
 
     /// <summary>Gets the media port written in the m-line.</summary>
     public int Port { get; init; } = 9;
@@ -37,6 +40,20 @@ public sealed record SdpAudioOfferOptions
 
     /// <summary>Gets additional media-level attributes.</summary>
     public ReadOnlyMemory<SdpAttribute> Attributes { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether an answer keeps only the first matching codec, plus the
+    /// telephone-event and comfort-noise formats that go with it (pjmedia
+    /// <c>answer_with_multiple_codecs</c> off). Applies to answers only; an offer lists every codec.
+    /// </summary>
+    public bool SingleCodec { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether an answer orders matches by the offer's preference instead of
+    /// the local one (pjmedia <c>prefer_remote_codec_order</c>). With <see cref="SingleCodec"/>, it
+    /// also decides which codec is kept. Applies to answers only.
+    /// </summary>
+    public bool PreferRemoteOrder { get; init; }
 }
 
 /// <summary>
@@ -71,12 +88,29 @@ public static class SdpAudioNegotiation
     }
 
     /// <summary>
-    /// Attempts to answer an offered audio section, before profile attributes. Codecs match by
-    /// encoding name, clock rate, and channel count in local preference order; the answer uses the
-    /// remote payload type for each match, keeps only RTCP feedback the remote offered for that codec
-    /// (RFC 4585 section 4.2), and keeps the local header extensions the remote offered with the
-    /// remote's extension IDs.
+    /// Attempts to answer an offered audio section, before profile attributes. Formats match by
+    /// encoding name, clock rate, and channel count, in local preference order (or the offer's with
+    /// <see cref="SdpAudioOfferOptions.PreferRemoteOrder"/>); the answer uses the remote payload type
+    /// for each match, keeps only RTCP feedback the remote offered for that format (RFC 4585 section
+    /// 4.2), and keeps the local header extensions the remote offered with the remote's extension IDs.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// telephone-event (RFC 4733) and comfort noise (RFC 3389) are auxiliary formats, not codecs, and
+    /// follow pjmedia's answer rules (<c>pjmedia/src/pjmedia/sdp_neg.c:1643, 1715-1780</c>):
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>an answer needs at least one real codec; an offer that matches only auxiliary formats gets no answer;</description></item>
+    /// <item><description>a telephone-event format is kept only when its clock rate equals the clock rate of a chosen codec;
+    /// when none does, the first matched telephone-event is kept so DTMF still works (older Asterisk
+    /// answers Opus with telephone-event/8000);</description></item>
+    /// <item><description>the answered telephone-event fmtp is the intersection of the local and offered event sets
+    /// (an absent fmtp means events 0-15, RFC 4733 section 2.4.1); a format whose intersection is empty is dropped;</description></item>
+    /// <item><description>a comfort-noise format is kept only when its clock rate equals the clock rate of a chosen codec;</description></item>
+    /// <item><description>one format per clock rate is kept for each auxiliary kind;</description></item>
+    /// <item><description>RED (RFC 2198) is never answered and never counts as the codec an answer needs.</description></item>
+    /// </list>
+    /// </remarks>
     /// <param name="remote">The offered audio section.</param>
     /// <param name="local">The local audio.</param>
     /// <param name="protocol">The transport profile to answer with.</param>
@@ -92,67 +126,67 @@ public static class SdpAudioNegotiation
             return false;
         }
 
-        var payloadTypes = new List<byte>();
-        var rtpMaps = new List<SdpRtpMap>();
-        var fmtps = new List<SdpFmtp>();
-        var feedback = new List<SdpRtcpFeedback>();
-        ReadOnlySpan<SdpRtpMap> localMaps = local.RtpMaps.Span;
-        ReadOnlySpan<SdpRtpMap> remoteMaps = remote.RtpMaps.Span;
-
-        foreach (byte localPayloadType in local.PayloadTypes.Span)
+        List<Match> matches = MatchFormats(remote, local);
+        int codecCount = 0;
+        foreach (Match match in matches)
         {
-            if (!TryResolveRtpMap(localMaps, localPayloadType, out SdpRtpMap localMap))
+            if (match.Kind == FormatKind.Codec)
             {
-                continue;
-            }
-
-            foreach (byte remotePayloadType in remote.PayloadTypes.Span)
-            {
-                if (payloadTypes.Contains(remotePayloadType) ||
-                    !TryResolveRtpMap(remoteMaps, remotePayloadType, out SdpRtpMap remoteMap) ||
-                    !CodecsMatch(localMap, remoteMap))
-                {
-                    continue;
-                }
-
-                payloadTypes.Add(remotePayloadType);
-                rtpMaps.Add(new SdpRtpMap
-                {
-                    PayloadType = remotePayloadType,
-                    EncodingName = remoteMap.EncodingName,
-                    ClockRate = remoteMap.ClockRate,
-                    ChannelCount = remoteMap.ChannelCount
-                });
-
-                foreach (SdpFmtp fmtp in local.Fmtps.Span)
-                {
-                    if (fmtp.PayloadType == localPayloadType)
-                    {
-                        fmtps.Add(new SdpFmtp { PayloadType = remotePayloadType, Parameters = fmtp.Parameters });
-                    }
-                }
-
-                foreach (SdpRtcpFeedback item in local.RtcpFeedback.Span)
-                {
-                    if (item.PayloadType == localPayloadType &&
-                        RemoteOffersFeedback(remote.RtcpFeedback.Span, remotePayloadType, item))
-                    {
-                        feedback.Add(new SdpRtcpFeedback
-                        {
-                            PayloadType = remotePayloadType,
-                            Type = item.Type,
-                            Parameters = item.Parameters
-                        });
-                    }
-                }
-
-                break;
+                codecCount++;
             }
         }
 
-        if (payloadTypes.Count == 0)
+        // pjmedia sdp_neg.c:1643 (PJMEDIA_SDPNEG_NOANSCODEC): auxiliary formats alone are no answer.
+        if (codecCount == 0)
         {
             return false;
+        }
+
+        SelectAuxiliaryFormats(matches);
+
+        var payloadTypes = new List<byte>(matches.Count);
+        var rtpMaps = new List<SdpRtpMap>(matches.Count);
+        var fmtps = new List<SdpFmtp>();
+        var feedback = new List<SdpRtcpFeedback>();
+        foreach (Match match in matches)
+        {
+            payloadTypes.Add(match.RemotePayloadType);
+            rtpMaps.Add(new SdpRtpMap
+            {
+                PayloadType = match.RemotePayloadType,
+                EncodingName = match.RemoteMap.EncodingName,
+                ClockRate = match.RemoteMap.ClockRate,
+                ChannelCount = match.RemoteMap.ChannelCount
+            });
+
+            if (match.Kind == FormatKind.TelephoneEvent)
+            {
+                fmtps.Add(new SdpFmtp { PayloadType = match.RemotePayloadType, Parameters = match.EventSet.Format() });
+            }
+            else
+            {
+                foreach (SdpFmtp fmtp in local.Fmtps.Span)
+                {
+                    if (fmtp.PayloadType == match.LocalPayloadType)
+                    {
+                        fmtps.Add(new SdpFmtp { PayloadType = match.RemotePayloadType, Parameters = fmtp.Parameters });
+                    }
+                }
+            }
+
+            foreach (SdpRtcpFeedback item in local.RtcpFeedback.Span)
+            {
+                if (item.PayloadType == match.LocalPayloadType &&
+                    RemoteOffersFeedback(remote.RtcpFeedback.Span, match.RemotePayloadType, item))
+                {
+                    feedback.Add(new SdpRtcpFeedback
+                    {
+                        PayloadType = match.RemotePayloadType,
+                        Type = item.Type,
+                        Parameters = item.Parameters
+                    });
+                }
+            }
         }
 
         foreach (SdpRtcpFeedback item in local.RtcpFeedback.Span)
@@ -181,12 +215,18 @@ public static class SdpAudioNegotiation
         return true;
     }
 
-    /// <summary>Answers an m-line that is not accepted: port 0 and inactive, echoing its kind and formats (RFC 3264 section 6).</summary>
+    /// <summary>
+    /// Answers an m-line that is not accepted, of any kind: port 0 and inactive, echoing its media token,
+    /// transport, formats, and media identifier (RFC 3264 section 6), for example <c>m=image 0 udptl t38</c>
+    /// for an offered T.38 stream or <c>m=video 0 RTP/AVP 31</c>. Nothing else of the offered section is kept.
+    /// </summary>
+    /// <param name="remote">The offered section.</param>
     public static SdpMediaSection CreateRejected(in SdpMediaSection remote)
     {
         return new SdpMediaSection
         {
             Kind = remote.Kind,
+            MediaToken = remote.MediaToken,
             Mid = remote.Mid,
             Protocol = remote.Protocol,
             Port = 0,
@@ -245,6 +285,190 @@ public static class SdpAudioNegotiation
         return true;
     }
 
+    // Walks the preferred side (local, or the offer with PreferRemoteOrder) and pairs each format with
+    // the first matching one on the other side (pjmedia sdp_neg.c:1400-1640 master/slave walk).
+    private static List<Match> MatchFormats(in SdpMediaSection remote, SdpAudioOfferOptions local)
+    {
+        ReadOnlySpan<SdpRtpMap> localMaps = local.RtpMaps.Span;
+        ReadOnlySpan<SdpRtpMap> remoteMaps = remote.RtpMaps.Span;
+        ReadOnlySpan<byte> localPayloadTypes = local.PayloadTypes.Span;
+        ReadOnlySpan<byte> remotePayloadTypes = remote.PayloadTypes.Span;
+        bool remoteFirst = local.PreferRemoteOrder;
+        ReadOnlySpan<byte> masterPayloadTypes = remoteFirst ? remotePayloadTypes : localPayloadTypes;
+        ReadOnlySpan<byte> slavePayloadTypes = remoteFirst ? localPayloadTypes : remotePayloadTypes;
+        ReadOnlySpan<SdpRtpMap> masterMaps = remoteFirst ? remoteMaps : localMaps;
+        ReadOnlySpan<SdpRtpMap> slaveMaps = remoteFirst ? localMaps : remoteMaps;
+
+        var matches = new List<Match>();
+        bool codecFound = false;
+        foreach (byte masterPayloadType in masterPayloadTypes)
+        {
+            if (!TryResolveRtpMap(masterMaps, masterPayloadType, out SdpRtpMap masterMap))
+            {
+                continue;
+            }
+
+            FormatKind kind = Classify(masterMap.EncodingName);
+            if (kind == FormatKind.Redundancy || (kind == FormatKind.Codec && local.SingleCodec && codecFound))
+            {
+                // RED (RFC 2198) is not answered: its fmtp names payload types of the offer, and the
+                // media path does not decode redundancy.
+                continue;
+            }
+
+            foreach (byte slavePayloadType in slavePayloadTypes)
+            {
+                if (!TryResolveRtpMap(slaveMaps, slavePayloadType, out SdpRtpMap slaveMap) ||
+                    !CodecsMatch(masterMap, slaveMap))
+                {
+                    continue;
+                }
+
+                byte localPayloadType = remoteFirst ? slavePayloadType : masterPayloadType;
+                byte remotePayloadType = remoteFirst ? masterPayloadType : slavePayloadType;
+                SdpRtpMap remoteMap = remoteFirst ? masterMap : slaveMap;
+                if (ContainsRemotePayloadType(matches, remotePayloadType) || ContainsLocalPayloadType(matches, localPayloadType))
+                {
+                    continue;
+                }
+
+                // One auxiliary format per clock rate (pjmedia sdp_neg.c:1580-1592 for telephone-event).
+                if (kind != FormatKind.Codec && ContainsKindAtClock(matches, kind, remoteMap.ClockRate))
+                {
+                    break;
+                }
+
+                TelephoneEventSet events = default;
+                if (kind == FormatKind.TelephoneEvent)
+                {
+                    TelephoneEventSet localEvents = TelephoneEventSet.Parse(FindFmtp(local.Fmtps.Span, localPayloadType));
+                    TelephoneEventSet remoteEvents = TelephoneEventSet.Parse(FindFmtp(remote.Fmtps.Span, remotePayloadType));
+                    events = localEvents.Intersect(remoteEvents);
+                    if (events.IsEmpty)
+                    {
+                        break;
+                    }
+                }
+
+                matches.Add(new Match(kind, localPayloadType, remotePayloadType, remoteMap, events));
+                codecFound |= kind == FormatKind.Codec;
+                break;
+            }
+        }
+
+        return matches;
+    }
+
+    // pjmedia sdp_neg.c:1715-1780: telephone-event survives when its clock equals a chosen codec's clock;
+    // with no such clock, the first matched telephone-event is put back. Comfort noise is kept only on a
+    // codec clock (RFC 3389 section 5: CN uses the clock of the audio it replaces).
+    private static void SelectAuxiliaryFormats(List<Match> matches)
+    {
+        var codecClocks = new List<int>(matches.Count);
+        foreach (Match match in matches)
+        {
+            if (match.Kind == FormatKind.Codec && !codecClocks.Contains(match.RemoteMap.ClockRate))
+            {
+                codecClocks.Add(match.RemoteMap.ClockRate);
+            }
+        }
+
+        int fallbackTelephoneEvent = -1;
+        bool telephoneEventOnCodecClock = false;
+        for (int i = 0; i < matches.Count; i++)
+        {
+            if (matches[i].Kind == FormatKind.TelephoneEvent)
+            {
+                fallbackTelephoneEvent = fallbackTelephoneEvent < 0 ? i : fallbackTelephoneEvent;
+                telephoneEventOnCodecClock |= codecClocks.Contains(matches[i].RemoteMap.ClockRate);
+            }
+        }
+
+        if (telephoneEventOnCodecClock)
+        {
+            fallbackTelephoneEvent = -1;
+        }
+
+        int kept = 0;
+        for (int i = 0; i < matches.Count; i++)
+        {
+            Match match = matches[i];
+            if (match.Kind == FormatKind.Codec || codecClocks.Contains(match.RemoteMap.ClockRate) || i == fallbackTelephoneEvent)
+            {
+                matches[kept++] = match;
+            }
+        }
+
+        matches.RemoveRange(kept, matches.Count - kept);
+    }
+
+    private static bool ContainsKindAtClock(List<Match> matches, FormatKind kind, int clockRate)
+    {
+        foreach (Match match in matches)
+        {
+            if (match.Kind == kind && match.RemoteMap.ClockRate == clockRate)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsRemotePayloadType(List<Match> matches, byte payloadType)
+    {
+        foreach (Match match in matches)
+        {
+            if (match.RemotePayloadType == payloadType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsLocalPayloadType(List<Match> matches, byte payloadType)
+    {
+        foreach (Match match in matches)
+        {
+            if (match.LocalPayloadType == payloadType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? FindFmtp(ReadOnlySpan<SdpFmtp> fmtps, byte payloadType)
+    {
+        foreach (SdpFmtp fmtp in fmtps)
+        {
+            if (fmtp.PayloadType == payloadType)
+            {
+                return fmtp.Parameters;
+            }
+        }
+
+        return null;
+    }
+
+    private static FormatKind Classify(string encodingName)
+    {
+        if (encodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase))
+        {
+            return FormatKind.TelephoneEvent;
+        }
+
+        if (encodingName.Equals("CN", StringComparison.OrdinalIgnoreCase))
+        {
+            return FormatKind.ComfortNoise;
+        }
+
+        return encodingName.Equals("red", StringComparison.OrdinalIgnoreCase) ? FormatKind.Redundancy : FormatKind.Codec;
+    }
+
     private static bool CodecsMatch(in SdpRtpMap local, in SdpRtpMap remote)
     {
         return local.EncodingName.Equals(remote.EncodingName, StringComparison.OrdinalIgnoreCase) &&
@@ -301,4 +525,19 @@ public static class SdpAudioNegotiation
 
         return remapped.ToArray();
     }
+
+    private enum FormatKind
+    {
+        Codec,
+        TelephoneEvent,
+        ComfortNoise,
+        Redundancy
+    }
+
+    private readonly record struct Match(
+        FormatKind Kind,
+        byte LocalPayloadType,
+        byte RemotePayloadType,
+        SdpRtpMap RemoteMap,
+        TelephoneEventSet EventSet);
 }

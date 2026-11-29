@@ -1113,7 +1113,8 @@ public sealed class SrtpPacketProtectorTests
             OutboundMasterSalt = masterSalt,
             InboundMasterKey = masterKey,
             InboundMasterSalt = masterSalt,
-            Mki = mki
+            OutboundMki = mki,
+            InboundMki = mki
         };
 
         var options = new SrtpPacketProtectionOptions
@@ -1121,7 +1122,7 @@ public sealed class SrtpPacketProtectorTests
             AllowMki = allowMki,
             ReplayWindowSize = replayWindowSize
         };
-        var builder = new AesCmSha1SrtpPacketProtectorFactoryBuilder();
+        var builder = new SrtpPacketProtectorFactoryBuilder();
         return telemetry is { } emitters
             ? builder.Create(material, options, emitters)
             : builder.Create(material, options);

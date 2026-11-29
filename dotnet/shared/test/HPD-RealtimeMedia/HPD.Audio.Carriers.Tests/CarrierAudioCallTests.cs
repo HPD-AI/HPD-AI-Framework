@@ -339,7 +339,7 @@ public sealed class CarrierAudioCallTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Dtmf_ArrivesAsCarrierDigits_AndCannotBeSent()
+    public async Task Dtmf_ArrivesAsCarrierDigits()
     {
         await using CallHarness harness = await CallHarness.StartAsync();
         const string keys = "0123456789*#ABCD";
@@ -373,8 +373,6 @@ public sealed class CarrierAudioCallTests(ITestOutputHelper output)
             Assert.True(TestAudio.Milliseconds(received[i].At - sentAt[i]) <= 100);
         }
 
-        Assert.False(harness.Call.CanSendDtmf);
-        await Assert.ThrowsAsync<NotSupportedException>(() => harness.Call.SendDtmfAsync("1").AsTask());
         reading.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader);
     }

@@ -35,7 +35,10 @@ public enum RtpAudioOutboundStatus
     PacketProtectionFailed = 6,
 
     /// <summary>The protected packet sink could not accept output.</summary>
-    SinkBackpressure = 7
+    SinkBackpressure = 7,
+
+    /// <summary>The SRTP master key reached its lifetime; the packet was not sent and new keys are needed.</summary>
+    KeyExpired = 8
 }
 
 /// <summary>
@@ -75,7 +78,7 @@ public sealed class RtpAudioOutboundPump
 {
     private readonly IRealtimeAudioEncoder encoder;
     private IRtpAudioFormatMap formatMap;
-    private readonly IPacketProtector rtpProtector;
+    private IPacketProtector rtpProtector;
     private readonly IProtectedRtpPacketSink sink;
     private readonly uint ssrc;
     private readonly byte payloadType;
@@ -87,6 +90,7 @@ public sealed class RtpAudioOutboundPump
     private uint octetCount;
     private uint lastTimestamp;
     private int lastClockRate;
+    private bool markNext;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RtpAudioOutboundPump"/> class.
@@ -116,7 +120,10 @@ public sealed class RtpAudioOutboundPump
     /// <summary>Gets the local SSRC.</summary>
     public uint Ssrc => ssrc;
 
-    /// <summary>Gets the sender statistics, or false before the first packet was sent.</summary>
+    /// <summary>
+    /// Gets the sender statistics, or false before the first packet was sent. Packet and octet counts include
+    /// telephone-event and comfort-noise packets; the last RTP timestamp follows the audio timeline.
+    /// </summary>
     public bool TryGetSenderStatistics(out RtpSenderStatistics statistics)
     {
         statistics = new RtpSenderStatistics
@@ -129,6 +136,36 @@ public sealed class RtpAudioOutboundPump
         };
         return lastClockRate > 0;
     }
+
+    /// <summary>
+    /// Gets or sets the RTP timestamp the next audio packet carries. Audio packets advance it by their duration;
+    /// telephone-event and comfort-noise packets (<see cref="WriteEventPacket"/>) do not, so the sender sets it after
+    /// an event to where the audio timeline continues (pjmedia <c>stream.c:1183-1190</c>).
+    /// </summary>
+    internal uint NextTimestamp
+    {
+        get => nextTimestamp;
+        set => nextTimestamp = value;
+    }
+
+    /// <summary>Gets the payload type audio is sent with.</summary>
+    internal byte PayloadType => payloadType;
+
+    /// <summary>Gets the maximum bytes the protector adds to a packet (authentication tag, index, MKI).</summary>
+    internal int ProtectionOverhead => rtpProtector.MaximumExpansionBytes;
+
+    /// <summary>
+    /// Sets the marker bit on the next audio packet <see cref="ProcessFrame"/> writes: the first packet of a
+    /// talkspurt (RFC 3551 section 4.1).
+    /// </summary>
+    internal void MarkNextPacket() => markNext = true;
+
+    /// <summary>
+    /// Switches to a new outbound protector (new SRTP keys after a rekey) from the next packet on. SSRC,
+    /// sequence numbers, and timestamps carry on; the new protector starts its own rollover counter.
+    /// </summary>
+    internal void UpdateProtector(IPacketProtector protector) =>
+        rtpProtector = protector ?? throw new ArgumentNullException(nameof(protector));
 
     /// <summary>
     /// Switches to a renegotiated payload map. SSRC, sequence numbers, timestamps, and the SRTP
@@ -257,7 +294,45 @@ public sealed class RtpAudioOutboundPump
         }
 
         uint timestamp = unchecked(nextTimestamp + timestampJump);
-        return WritePacket(payload, nextSequenceNumber, timestamp, durationUnits, marker, packetScratch, binding);
+        return WritePacket(payloadType, payload, nextSequenceNumber, timestamp, durationUnits, marker, packetScratch, ClockRateOf(binding));
+    }
+
+    /// <summary>
+    /// Packetizes, protects, and writes one auxiliary packet of the audio stream, such as an RFC 4733 telephone event
+    /// or an RFC 3389 comfort-noise packet: the same SSRC, the next sequence number, and the same protector, but its own
+    /// payload type and timestamp. The audio timeline (<see cref="NextTimestamp"/>) does not move.
+    /// </summary>
+    /// <param name="payloadType">The payload type, 0-127.</param>
+    /// <param name="payload">The payload.</param>
+    /// <param name="timestamp">The packet's RTP timestamp, such as the event's start.</param>
+    /// <param name="marker">The RTP marker bit: set on the first packet of an event (RFC 4733 section 2.5.1.2).</param>
+    /// <param name="packetScratch">Where the packet is built and protected.</param>
+    /// <param name="timelineTimestamp">
+    /// The audio timeline position of the packet's slot. Sender Reports extrapolate from it rather than from an event
+    /// packet's start timestamp, which stays fixed while the event lasts.
+    /// </param>
+    internal RtpAudioOutboundStatus WriteEventPacket(
+        byte payloadType,
+        ReadOnlySpan<byte> payload,
+        uint timestamp,
+        bool marker,
+        Span<byte> packetScratch,
+        uint timelineTimestamp)
+    {
+        if (payloadType > 127)
+        {
+            return RtpAudioOutboundStatus.UnsupportedFormat;
+        }
+
+        uint next = nextTimestamp;
+        RtpAudioOutboundStatus status = WritePacket(payloadType, payload, nextSequenceNumber, timestamp, 0, marker, packetScratch, ClockRate);
+        nextTimestamp = next;
+        if (status == RtpAudioOutboundStatus.Success)
+        {
+            lastTimestamp = timelineTimestamp;
+        }
+
+        return status;
     }
 
     /// <summary>Converts an access unit's duration to RTP timestamp units at the sending clock rate.</summary>
@@ -284,21 +359,29 @@ public sealed class RtpAudioOutboundPump
 
         ushort sequenceNumber = frame.RtpSequenceNumber ?? nextSequenceNumber;
         uint timestamp = frame.RtpTimestamp ?? nextTimestamp;
-        return WritePacket(frame.Data, sequenceNumber, timestamp, timestampUnits, marker: false, packetScratch.Span, binding);
+        bool marker = markNext;
+        RtpAudioOutboundStatus status = WritePacket(payloadType, frame.Data, sequenceNumber, timestamp, timestampUnits, marker, packetScratch.Span, ClockRateOf(binding));
+        if (status == RtpAudioOutboundStatus.Success)
+        {
+            markNext = false;
+        }
+
+        return status;
     }
 
     private RtpAudioOutboundStatus WritePacket(
+        byte packetPayloadType,
         ReadOnlySpan<byte> payload,
         ushort sequenceNumber,
         uint timestamp,
         uint timestampUnits,
         bool marker,
         Span<byte> packetScratch,
-        in RtpAudioFormatBinding binding)
+        int clockRate)
     {
         var header = new RtpHeader
         {
-            PayloadType = payloadType,
+            PayloadType = packetPayloadType,
             SequenceNumber = sequenceNumber,
             Timestamp = timestamp,
             Ssrc = ssrc,
@@ -328,6 +411,11 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.DestinationTooSmall;
         }
 
+        if (protectStatus == PacketProtectionStatus.KeyExpired)
+        {
+            return RtpAudioOutboundStatus.KeyExpired;
+        }
+
         if (protectStatus != PacketProtectionStatus.Success)
         {
             return RtpAudioOutboundStatus.PacketProtectionFailed;
@@ -347,9 +435,16 @@ public sealed class RtpAudioOutboundPump
         }
 
         lastTimestamp = timestamp;
-        lastClockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
+        if (clockRate > 0)
+        {
+            lastClockRate = clockRate;
+        }
+
         return RtpAudioOutboundStatus.Success;
     }
+
+    private static int ClockRateOf(in RtpAudioFormatBinding binding) =>
+        binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
 
     private static bool FormatsMatch(in EncodedAudioFormat actual, in EncodedAudioFormat expected)
     {

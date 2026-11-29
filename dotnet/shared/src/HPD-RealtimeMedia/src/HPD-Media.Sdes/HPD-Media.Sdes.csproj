@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.Sdes</RootNamespace>
+    <AssemblyName>HPD.Media.Sdes</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.Sdes</PackageId>
+    <Description>SDP security descriptions (RFC 4568 a=crypto) for HPD realtime media: parse, format, select, and turn SDES keys into SRTP protection material.</Description>
+    <PackageTags>hpd;media;sdes;sdp;srtp;crypto;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+</Project>

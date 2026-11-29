@@ -1,0 +1,8 @@
+<!-- ACLs for the HPD.Audio.Sip interop tests. The event socket defaults to loopback only; the tests connect through
+     Docker's port publishing, so they arrive from the Docker gateway. Compose publishes the port on 127.0.0.1. -->
+<configuration name="acl.conf" description="Network Lists">
+  <network-lists>
+    <list name="hpd-any" default="allow">
+    </list>
+  </network-lists>
+</configuration>

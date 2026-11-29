@@ -18,11 +18,13 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Carriers.Twilio\HPD-Audio.Carriers.Twilio.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sdes\HPD-Media.Sdes.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />

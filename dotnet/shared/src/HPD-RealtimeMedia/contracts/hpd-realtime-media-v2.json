@@ -3,7 +3,7 @@
   "info": {
     "title": "HPD Realtime Media signaling",
     "description": "Offer/answer, candidate trickle, and hang-up for WebRtcAudioCallEndpoint; offers and candidates use the JSON shape of pipecat\u0027s SmallWebRTC.",
-    "version": "2.1.0"
+    "version": "2.2.0"
   },
   "paths": {
     "/offer": {
@@ -175,7 +175,8 @@
           "invalid_state",
           "unknown_call",
           "busy",
-          "invalid_request"
+          "invalid_request",
+          "media_timeout"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
       },

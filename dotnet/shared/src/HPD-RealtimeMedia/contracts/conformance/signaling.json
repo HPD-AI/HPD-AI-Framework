@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v2. Every client language runs these, and the server's tests check them against WebRtcAudioCallEndpoint and AudioCallProblem.",
-  "contractVersion": "2.1.0",
+  "contractVersion": "2.2.0",
   "fixtures": [
     {
       "kind": "request",
@@ -226,6 +226,14 @@
       "contentType": "application/problem+json",
       "body": "{\"type\": \"urn:hpd:realtime-media:invalid_request\", \"title\": \"invalid request\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"invalid_request\"}",
       "expectedReason": "invalid_request"
+    },
+    {
+      "kind": "refusal",
+      "name": "media_timeout is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:media_timeout\", \"title\": \"media timeout\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"media_timeout\"}",
+      "expectedReason": "media_timeout"
     },
     {
       "kind": "refusal",

@@ -208,9 +208,16 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
 
         phone.ReceiveDtmf(DtmfDigit.One);
         phone.ReceiveDtmf(DtmfDigit.Two);
-        await WaitUntilAsync(() => bridge.Statistics.DtmfNotForwarded == 2);
 
-        Assert.Equal([((AudioCall)phone, DtmfDigit.One), (phone, DtmfDigit.Two)], callbacks);
+        // The bridge counts each digit, then calls back: wait for the callbacks.
+        await WaitUntilAsync(() => { lock (callbacks) { return callbacks.Count == 2; } });
+
+        lock (callbacks)
+        {
+            Assert.Equal([((AudioCall)phone, DtmfDigit.One), (phone, DtmfDigit.Two)], callbacks);
+        }
+
+        Assert.Equal(2, bridge.Statistics.DtmfNotForwarded);
         Assert.Empty(browser.SentDtmf);
         Assert.Equal(0, bridge.Statistics.DtmfForwarded);
 
@@ -233,10 +240,12 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         });
 
         a.ReceiveDtmf(DtmfDigit.Three);
-        await WaitUntilAsync(() => bridge.Statistics.DtmfNotForwarded == 1);
+
+        // The bridge counts the digit, then calls back: wait for the callback.
+        await WaitUntilAsync(() => Volatile.Read(ref callbacks) == 1);
 
         Assert.Empty(b.SentDtmf);
-        Assert.Equal(1, Volatile.Read(ref callbacks));
+        Assert.Equal(1, bridge.Statistics.DtmfNotForwarded);
     }
 
     [Theory]

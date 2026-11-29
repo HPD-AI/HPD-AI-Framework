@@ -225,7 +225,7 @@ public sealed class RtpAudioSessionTests
             "RTP/AVP");
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(section, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(section, section, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, section.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
         RtpAudioSessionOptions Options(IDatagramPath path) => new()
         {
@@ -311,6 +311,16 @@ public sealed class RtpAudioSessionTests
         }
 
         Assert.True(found, "The answer has no accepted audio section.");
+        bool answerer = generation.LocalRole == WebRtcNegotiationRole.Answerer;
+        SdpMediaSection offered = default;
+        foreach (WebRtcMediaDescription candidate in generation.Offer.MediaDescriptions.Span)
+        {
+            if (candidate.SdpMedia.Kind == SdpMediaKind.Audio && string.Equals(candidate.Mid, audio.Mid, StringComparison.Ordinal))
+            {
+                offered = candidate.SdpMedia;
+            }
+        }
+
         SdpMediaDirection direction = audio.SdpMedia.Direction;
         if (generation.LocalRole == WebRtcNegotiationRole.Offerer)
         {
@@ -324,7 +334,15 @@ public sealed class RtpAudioSessionTests
 
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(audio.SdpMedia, direction, audio.Mid, generation.Generation, previous, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(
+                answerer ? audio.SdpMedia : offered,
+                answerer ? offered : audio.SdpMedia,
+                answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                direction,
+                audio.Mid,
+                generation.Generation,
+                previous,
+                out RtpAudioMediaMap? map));
         return map!;
     }
 

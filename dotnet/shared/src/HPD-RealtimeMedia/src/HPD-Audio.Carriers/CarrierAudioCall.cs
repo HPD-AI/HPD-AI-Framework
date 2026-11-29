@@ -43,7 +43,7 @@ public interface ICarrierCallControl
 
 /// <summary>
 /// A phone call carried over a carrier's media WebSocket, such as Twilio Media Streams: G.711 audio
-/// both ways, DTMF from the caller, and the carrier's marks and clear. The call is connected when
+/// both ways, DTMF both ways, and the carrier's marks and clear. The call is connected when
 /// created: the carrier has already answered.
 /// </summary>
 /// <remarks>
@@ -55,6 +55,18 @@ public interface ICarrierCallControl
 /// frames, encoded, and paced so the carrier buffers about <see cref="CarrierAudioCallOptions.PlayoutLead"/>;
 /// <see cref="AudioCall.ClearOutboundAudioAsync"/> drops the local queue and the carrier's buffer,
 /// which is how a voice agent stops speaking when interrupted.
+/// </para>
+/// <para>
+/// DTMF from the caller arrives as the carrier's own events (<see cref="DtmfSource.Carrier"/>). With
+/// <see cref="AudioCallOptions.DetectInBandDtmf"/>, a <see cref="DtmfToneDetector"/> also listens to the
+/// decoded inbound audio and delivers tones it finds as <see cref="DtmfSource.InBand"/> digits, unless
+/// the carrier reported the same digit within 200 ms (<see cref="DtmfDeduplicator"/>). Media streams
+/// carry no outbound DTMF events, so <see cref="AudioCall.SendDtmfAsync"/> sends digits as dual tones
+/// in the outbound audio (<see cref="CarrierAudioCallOptions.SendDtmfAsTones"/>), rendered at the
+/// carrier's rate and queued whole behind the audio already written: audio written meanwhile goes
+/// before or after a digit, never inside it. Audio written to
+/// <see cref="AudioCall.OutboundAudio"/> at another <see cref="CarrierAudioCallOptions.SampleRate"/>
+/// passes a resampler that can hold up to one frame; that remainder follows the digits.
 /// </para>
 /// <para>
 /// The call owns the socket: one receive loop reads it and one sender writes it. Hanging up ends
@@ -84,6 +96,16 @@ public sealed class CarrierAudioCall : AudioCall
     private readonly object playoutGate = new();
     private readonly short[] pcm;
     private readonly short[] playoutFrame;
+    private readonly DtmfToneGenerator? toneGenerator;
+    private byte[] toneBuffer;
+    private readonly int toneGapSamples;
+    private readonly SemaphoreSlim dtmfSend = new(1, 1);
+    private readonly DtmfToneDetector? toneDetector;
+    private readonly DtmfDeduplicator? dtmfDeduplicator;
+    private readonly Action<DtmfEvent> deliverDtmf;
+    private readonly Action<DtmfEvent> inBandDetected;
+    private readonly object releaseGate = new();
+    private ITimer? releaseTimer;
     private ResamplingFrameViewSink? resampler;
     private Task receiveLoop = Task.CompletedTask;
     private Task playoutLoop = Task.CompletedTask;
@@ -120,6 +142,24 @@ public sealed class CarrierAudioCall : AudioCall
         }
 
         outbound = new CarrierOutboundSink(socket, protocol, encoding, carrierRate, options);
+        deliverDtmf = DeliverDtmf;
+        inBandDetected = OnInBandDetected;
+        toneBuffer = [];
+        if (options.SendDtmfAsTones)
+        {
+            toneGenerator = new DtmfToneGenerator(carrierRate);
+            toneGapSamples = (int)Math.Round(toneGenerator.Options.Gap.TotalSeconds * carrierRate);
+
+            // Sized for the default 100 ms tone and its gap; a longer tone grows it once.
+            toneBuffer = new byte[(ToneSamples(TimeSpan.FromMilliseconds(100)) + toneGapSamples) * sizeof(short)];
+        }
+
+        if (options.DetectInBandDtmf)
+        {
+            // Every supported carrier rate is a multiple of 100 Hz, as the detector needs.
+            toneDetector = new DtmfToneDetector(carrierRate);
+            dtmfDeduplicator = new DtmfDeduplicator();
+        }
     }
 
     /// <summary>Gets what the carrier said about the call when its stream started.</summary>
@@ -160,8 +200,12 @@ public sealed class CarrierAudioCall : AudioCall
         }
     }
 
-    /// <summary>Gets false: carrier media streams carry no outbound DTMF.</summary>
-    public override bool CanSendDtmf => false;
+    /// <summary>
+    /// Gets <see cref="CarrierAudioCallOptions.SendDtmfAsTones"/>: digits are sent as dual tones in the
+    /// outbound audio. The value does not change during the call; a digit sent while the call ends
+    /// fails with <see cref="AudioCallException"/>.
+    /// </summary>
+    public override bool CanSendDtmf => options.SendDtmfAsTones;
 
     /// <summary>
     /// Reads the socket until the carrier's start message and returns the call it describes;
@@ -284,6 +328,7 @@ public sealed class CarrierAudioCall : AudioCall
 
         socket.Abort();
         await receiveLoop.ConfigureAwait(false);
+        FinishInBandDtmf();
         await outbound.ReleaseAsync().ConfigureAwait(false);
         if (playoutTimer is not null)
         {
@@ -294,6 +339,64 @@ public sealed class CarrierAudioCall : AudioCall
         await outbound.DisposeAsync().ConfigureAwait(false);
         socket.Dispose();
     }
+
+    /// <summary>
+    /// Renders each digit as a Q.23 tone for <paramref name="toneDuration"/> plus the generator's gap,
+    /// at the carrier's rate, and queues it whole behind the outbound audio already written, so audio
+    /// written meanwhile goes before or after a digit, never inside it. A digit waits while the queue
+    /// lacks room for it. Cancellation stops before the next digit, never inside one, so no tone is
+    /// cut short. Calls are serialized, so two senders' digits do not interleave.
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a digit started.</exception>
+    /// <exception cref="AudioCallException">The call ended while the digits were being queued; the reason is <see cref="AudioCallFailure.InvalidState"/>.</exception>
+    protected override async ValueTask SendDtmfCoreAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken)
+    {
+        DtmfToneGenerator generator = toneGenerator ?? throw new NotSupportedException("This call does not send DTMF tones.");
+        await dtmfSend.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int samples = ToneSamples(toneDuration) + toneGapSamples;
+            if (toneBuffer.Length < samples * sizeof(short))
+            {
+                toneBuffer = new byte[samples * sizeof(short)];
+            }
+
+            for (int i = 0; i < digits.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                generator.Enqueue(digits.Span[i], toneDuration);
+                int rendered = generator.Render(MemoryMarshal.Cast<byte, short>(toneBuffer.AsSpan(0, samples * sizeof(short))));
+                Debug.Assert(rendered == samples && !generator.IsActive, "The buffer holds the whole digit.");
+                var unit = new AudioFrame
+                {
+                    Data = toneBuffer.AsMemory(0, rendered * sizeof(short)),
+                    Format = carrierFormat,
+                    SamplesPerChannel = rendered
+                };
+
+                // The sink encodes the unit before it returns, so the buffer is reused. No token: a
+                // digit once started is queued whole; the call ending ends the wait. Senders are
+                // serialized above, as the sink's reused wait requires. The gap ends the digit, so a
+                // frame longer than the gap is padded rather than left waiting with the tone's tail.
+                while (!outbound.TryWriteUnitOrWait(unit, toneGapSamples, out ValueTask room))
+                {
+                    await room.ConfigureAwait(false);
+                }
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            generator.Clear();
+            throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended while DTMF was being sent.");
+        }
+        finally
+        {
+            dtmfSend.Release();
+        }
+    }
+
+    /// <summary>Gets the samples of a tone at the carrier's rate, as <see cref="DtmfToneGenerator.Enqueue"/> counts them.</summary>
+    private int ToneSamples(TimeSpan duration) => Math.Max(1, (int)Math.Round(duration.TotalSeconds * carrierRate));
 
     private static CarrierCallInfo? ReadStart(ICarrierProtocol protocol, ReadOnlySpan<byte> message, WebSocketMessageType type, Span<byte> scratch)
     {
@@ -318,6 +421,11 @@ public sealed class CarrierAudioCall : AudioCall
         AttachOutbound(appRate == carrierRate
             ? outbound
             : new ResamplingAudioSink(outbound, carrierFormat with { SampleRate = appRate }, options.ResamplerQuality, options.FrameDuration, reuseOutputBuffer: true));
+        if (dtmfDeduplicator is not null)
+        {
+            releaseTimer = time.CreateTimer(static state => ((CarrierAudioCall)state!).OnReleaseDue(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+
         receiveLoop = Task.Run(ReceiveLoopAsync);
         if (playout is not null)
         {
@@ -416,7 +524,17 @@ public sealed class CarrierAudioCall : AudioCall
                 HandleMedia(carrierEvent.Payload, carrierEvent.TimestampMs, carrierEvent.Chunk);
                 break;
             case CarrierEventKind.Dtmf:
-                PublishDtmf(new DtmfEvent(carrierEvent.Digit, DtmfSource.Carrier, time.GetUtcNow(), null));
+                var dtmf = new DtmfEvent(carrierEvent.Digit, DtmfSource.Carrier, time.GetUtcNow(), null);
+                if (dtmfDeduplicator is null)
+                {
+                    PublishDtmf(dtmf);
+                }
+                else
+                {
+                    dtmfDeduplicator.Add(dtmf, dtmf.StartedAt, deliverDtmf);
+                    ScheduleRelease();
+                }
+
                 break;
             case CarrierEventKind.Mark:
                 outbound.Acknowledge(carrierEvent.MarkName);
@@ -474,6 +592,9 @@ public sealed class CarrierAudioCall : AudioCall
         Span<short> samples = pcm.AsSpan(0, payload.Length);
         G711Codec.Decode(payload, encoding, MemoryMarshal.AsBytes(samples), out _);
         concealer.ApplyGood(samples);
+
+        // Stamped with the arrival time, the clock the carrier's own digits are stamped with.
+        toneDetector?.Process(samples, time.GetUtcNow(), inBandDetected);
         AudioFrameFlags flags = discontinuity ? AudioFrameFlags.Discontinuity : AudioFrameFlags.None;
         discontinuity = false;
         Deliver(samples, AudioRecoveryKind.None, flags);
@@ -485,6 +606,13 @@ public sealed class CarrierAudioCall : AudioCall
         if (gapMs > maxMs)
         {
             discontinuity = true;
+
+            // The stream jumps: a tone in progress ended with it.
+            if (toneDetector is not null)
+            {
+                toneDetector.Flush(inBandDetected);
+                toneDetector.Reset();
+            }
         }
 
         long remaining = (long)Math.Round(Math.Min(gapMs, maxMs) * carrierRate / 1000.0);
@@ -525,6 +653,54 @@ public sealed class CarrierAudioCall : AudioCall
         {
             InboundFrameSink?.TryWrite(frame);
         }
+    }
+
+    private void DeliverDtmf(DtmfEvent dtmf) => PublishDtmf(dtmf);
+
+    /// <summary>Takes a digit the detector found, on the receive loop (or the closing path after it).</summary>
+    private void OnInBandDetected(DtmfEvent dtmf)
+    {
+        dtmfDeduplicator!.Add(dtmf, time.GetUtcNow(), deliverDtmf);
+        ScheduleRelease();
+    }
+
+    private void OnReleaseDue()
+    {
+        dtmfDeduplicator!.Release(time.GetUtcNow(), deliverDtmf);
+        ScheduleRelease();
+    }
+
+    /// <summary>Arms the release timer for the oldest held in-band digit; the lock keeps the latest schedule.</summary>
+    private void ScheduleRelease()
+    {
+        lock (releaseGate)
+        {
+            if (releaseTimer is { } timer && dtmfDeduplicator!.TryGetNextRelease(out DateTimeOffset at))
+            {
+                TimeSpan due = at - time.GetUtcNow();
+                timer.Change(due < TimeSpan.Zero ? TimeSpan.Zero : due, Timeout.InfiniteTimeSpan);
+            }
+        }
+    }
+
+    /// <summary>Delivers the in-band digit in progress and the held ones, once the receive loop has ended.</summary>
+    private void FinishInBandDtmf()
+    {
+        if (dtmfDeduplicator is null)
+        {
+            return;
+        }
+
+        ITimer? timer;
+        lock (releaseGate)
+        {
+            timer = releaseTimer;
+            releaseTimer = null;
+        }
+
+        timer?.Dispose();
+        toneDetector?.Flush(inBandDetected);
+        dtmfDeduplicator.Flush(deliverDtmf);
     }
 
     private async Task PlayoutLoopAsync(PeriodicTimer timer)

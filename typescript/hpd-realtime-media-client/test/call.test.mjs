@@ -289,3 +289,58 @@ test('a call that never got an id closes without a hang-up', async () => {
   await assert.rejects(RealtimeAudioCall.connect(options(server)));
   assert.deepEqual(server.requests.map(request => request.method), ['POST']);
 });
+
+test('sendDtmf plays the tones through the audio sender and resolves when the buffer runs out', async () => {
+  const server = answeringServer('pc_dtmf');
+  const microphone = new FakeStream();
+  const call = await RealtimeAudioCall.connect(options(server, { microphone }));
+  const dtmf = pcs()[0].senders[0].dtmf;
+  const tones = [];
+  dtmf.addEventListener('tonechange', event => tones.push(event.tone));
+
+  await call.sendDtmf('1234#');
+  await call.sendDtmf('9', 250, 100);
+
+  assert.deepEqual(dtmf.inserted, [{ tones: '1234#', duration: 100, gap: 70 }, { tones: '9', duration: 250, gap: 100 }]);
+  assert.deepEqual(tones, ['1', '2', '3', '4', '#', '', '9', '']);
+});
+
+test('sendDtmf refuses with dtmf_unavailable when the call only receives, telephone-event is missing, or the call is closed', async () => {
+  const server = answeringServer('pc_dtmf');
+  const receiveOnly = await RealtimeAudioCall.connect(options(server));
+  assert.throws(() => receiveOnly.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
+
+  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  const dtmf = pcs()[1].senders[0].dtmf;
+  dtmf.canInsertDTMF = false;
+  assert.throws(() => call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
+  dtmf.canInsertDTMF = true;
+
+  await call.close();
+  assert.throws(() => call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
+  assert.deepEqual(dtmf.inserted, []);
+});
+
+test('sendDtmf checks the tones and durations before touching the browser', async () => {
+  const server = answeringServer('pc_dtmf');
+  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  const dtmf = pcs()[0].senders[0].dtmf;
+
+  assert.throws(() => call.sendDtmf('12x'), RangeError);
+  assert.throws(() => call.sendDtmf(''), RangeError);
+  assert.throws(() => call.sendDtmf('1', 39), RangeError);
+  assert.throws(() => call.sendDtmf('1', 6001), RangeError);
+  assert.throws(() => call.sendDtmf('1', 100, 29), RangeError);
+  assert.deepEqual(dtmf.inserted, []);
+
+  await call.sendDtmf('*,a');
+  assert.deepEqual(dtmf.inserted, [{ tones: '*,a', duration: 100, gap: 70 }]);
+});
+
+test('sendDtmf turns a browser refusal into dtmf_unavailable', async () => {
+  const server = answeringServer('pc_dtmf');
+  const call = await RealtimeAudioCall.connect(options(server, { microphone: new FakeStream() }));
+  pcs()[0].senders[0].dtmf.insertDTMF = () => { throw new Error('InvalidStateError'); };
+
+  await assert.rejects(call.sendDtmf('1'), error => error instanceof RealtimeMediaError && error.reason === 'dtmf_unavailable');
+});

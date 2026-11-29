@@ -38,9 +38,15 @@ public enum RtpAudioInboundStatus
 /// <summary>
 /// Moves one inbound RTP or SRTP audio packet through unprotect, RTP parse, payload-map resolution, and realtime decode.
 /// </summary>
+/// <remarks>
+/// The pump is not thread-safe; its owner serializes every call. Packets of a payload type the map does
+/// not carry are rejected with <see cref="RtpAudioInboundStatus.UnknownPayloadType"/>, so a stream that
+/// mixes audio with telephone events or comfort noise needs a caller that classifies packets first, as
+/// <see cref="RtpAudioSession"/> does.
+/// </remarks>
 public sealed class RtpAudioInboundPump
 {
-    private readonly IPacketProtector rtpProtector;
+    private readonly IPacketProtector? rtpProtector;
     private IRtpAudioFormatMap formatMap;
     private readonly IRealtimeAudioDecoder decoder;
     private readonly IAudioFrameViewSink sink;
@@ -55,13 +61,20 @@ public sealed class RtpAudioInboundPump
     /// <summary>
     /// Initializes a new instance of the <see cref="RtpAudioInboundPump"/> class.
     /// </summary>
+    /// <param name="rtpProtector">
+    /// The protector that unprotects each packet in place, or null for packets that arrive already in the clear
+    /// (plain RTP, or a caller that unprotected them).
+    /// </param>
+    /// <param name="formatMap">The payload map packets are resolved with.</param>
+    /// <param name="decoder">The decoder; its output format must match the mapped codecs' sample rate and channels.</param>
+    /// <param name="sink">Receives decoded frames.</param>
     public RtpAudioInboundPump(
-        IPacketProtector rtpProtector,
+        IPacketProtector? rtpProtector,
         IRtpAudioFormatMap formatMap,
         IRealtimeAudioDecoder decoder,
         IAudioFrameViewSink sink)
     {
-        this.rtpProtector = rtpProtector ?? throw new ArgumentNullException(nameof(rtpProtector));
+        this.rtpProtector = rtpProtector;
         this.formatMap = formatMap ?? throw new ArgumentNullException(nameof(formatMap));
         this.decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
         this.sink = sink ?? throw new ArgumentNullException(nameof(sink));
@@ -79,7 +92,7 @@ public sealed class RtpAudioInboundPump
     }
 
     /// <summary>
-    /// Unprotects and decodes one complete inbound RTP packet in place.
+    /// Unprotects (when the pump has a protector) and decodes one complete inbound RTP packet in place.
     /// </summary>
     public RtpAudioInboundStatus ProcessPacket(Span<byte> packet, int inputLength)
     {
@@ -89,13 +102,59 @@ public sealed class RtpAudioInboundPump
             return status;
         }
 
+        return DecodeAccepted(header, payload, binding);
+    }
+
+    /// <summary>Gets the decoder's output format.</summary>
+    internal AudioFormat OutputFormat => decoder.OutputFormat;
+
+    /// <summary>
+    /// Forgets the previous packet's timestamp, so the next packet's duration comes from its payload type's
+    /// packet time rather than from a timestamp delta across a pause in which another decoder played.
+    /// </summary>
+    internal void ResetTimeline()
+    {
+        hasPreviousPacket = false;
+        previousSsrc = 0;
+        previousTimestamp = 0;
+        previousDuration = TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// Checks that a clear-text packet's payload type maps to a format this pump decodes, without decoding.
+    /// </summary>
+    internal RtpAudioInboundStatus CheckFormat(byte payloadType, out RtpAudioFormatBinding binding)
+    {
+        if (payloadType > 127 || !formatMap.TryGetFormat(payloadType, out binding))
+        {
+            binding = default;
+            return RtpAudioInboundStatus.UnknownPayloadType;
+        }
+
+        return IsFormatUsable(binding.EncodedFormat) && FormatsMatch(decoder.OutputFormat, binding.EncodedFormat)
+            ? RtpAudioInboundStatus.Success
+            : RtpAudioInboundStatus.UnsupportedFormat;
+    }
+
+    /// <summary>
+    /// Decodes one accepted clear-text packet into the sink at once (no jitter buffer), its duration taken from
+    /// the timestamp delta to the previous packet or its payload type's packet time.
+    /// </summary>
+    internal RtpAudioInboundStatus DecodeAccepted(in RtpHeader header, ReadOnlySpan<byte> payload, in RtpAudioFormatBinding binding)
+    {
+        if (formatMap.Version != formatMapVersion)
+        {
+            formatMapVersion = formatMap.Version;
+            ResetTimeline();
+        }
+
         TimeSpan duration = ResolveDuration(header, binding);
         if (duration <= TimeSpan.Zero)
         {
             return RtpAudioInboundStatus.InvalidRtpPacket;
         }
 
-        status = DecodeCore(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, sink);
+        RtpAudioInboundStatus status = DecodeCore(DecodeMode.Primary, payload, binding.EncodedFormat, duration, header.Timestamp, header.SequenceNumber, sink);
         if (status != RtpAudioInboundStatus.Success)
         {
             return status;
@@ -133,14 +192,12 @@ public sealed class RtpAudioInboundPump
         if (formatMap.Version != formatMapVersion)
         {
             formatMapVersion = formatMap.Version;
-            hasPreviousPacket = false;
-            previousSsrc = 0;
-            previousTimestamp = 0;
-            previousDuration = TimeSpan.Zero;
+            ResetTimeline();
         }
 
-        PacketProtectionStatus protectionStatus = rtpProtector.Unprotect(packet, inputLength, out int unprotectedLength);
-        if (protectionStatus != PacketProtectionStatus.Success)
+        int unprotectedLength = inputLength;
+        if (rtpProtector is not null &&
+            rtpProtector.Unprotect(packet, inputLength, out unprotectedLength) != PacketProtectionStatus.Success)
         {
             return RtpAudioInboundStatus.PacketProtectionFailed;
         }
@@ -168,7 +225,7 @@ public sealed class RtpAudioInboundPump
         return RtpAudioInboundStatus.Success;
     }
 
-    /// <summary>Decodes one accepted payload of <paramref name="duration"/> into the sink.</summary>
+    /// <summary>Decodes one accepted payload of <paramref name="duration"/> into the sink (a jitter buffer's playout step).</summary>
     internal RtpAudioInboundStatus Decode(
         ReadOnlySpan<byte> payload,
         in RtpHeader header,

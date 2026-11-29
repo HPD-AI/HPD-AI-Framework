@@ -71,13 +71,32 @@ public readonly struct SrtpRejectSample : IRealtimeMediaSample
 /// </summary>
 public enum SrtpRejectKind
 {
+    /// <summary>The authentication tag did not verify.</summary>
     AuthenticationFailed = 0,
+
+    /// <summary>The replay check rejected the packet: its index was already received or is older than the replay window.</summary>
     ReplayRejected = 1,
+
+    /// <summary>The packet duplicates one already accepted.</summary>
     Duplicate = 2,
+
+    /// <summary>The packet is malformed or too short for the protection profile.</summary>
     InvalidPacket = 3,
+
+    /// <summary>The packet's SSRC does not belong to the protection context.</summary>
     WrongSsrc = 4,
+
+    /// <summary>The protection profile is not supported.</summary>
     UnsupportedProfile = 5,
-    MkiRejected = 6
+
+    /// <summary>The packet's master key identifier (MKI) does not match the expected one.</summary>
+    MkiRejected = 6,
+
+    /// <summary>
+    /// The master key reached its lifetime (the packet count after which RFC 3711 section 9.2 forbids using it);
+    /// the packet was not protected or unprotected and the key must be replaced.
+    /// </summary>
+    KeyExpired = 7
 }
 
 /// <summary>

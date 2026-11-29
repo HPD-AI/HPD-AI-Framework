@@ -1426,7 +1426,7 @@ internal sealed class IceSocketPath : IDatagramPath
 
     public IceSocketPath(Socket socket, IPEndPoint remoteEndPoint, IceSocketPath? previous)
     {
-        inner = new UdpDatagramPath(socket, remoteEndPoint, ownsSocket: false);
+        inner = new UdpDatagramPath(socket, remoteEndPoint, new UdpDatagramPathOptions(), ownsSocket: false);
         this.previous = previous;
     }
 

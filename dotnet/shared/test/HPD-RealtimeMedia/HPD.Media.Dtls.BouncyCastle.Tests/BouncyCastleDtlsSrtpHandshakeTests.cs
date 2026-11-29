@@ -258,7 +258,7 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
     private static void AssertSrtpRoundTrip(SrtpProtectionMaterial sender, SrtpProtectionMaterial receiver)
     {
         const uint Ssrc = 0x0A0B0C0D;
-        var builder = new AesCmSha1SrtpPacketProtectorFactoryBuilder();
+        var builder = new SrtpPacketProtectorFactoryBuilder();
         IPacketProtector outbound = builder.Create(sender, new SrtpPacketProtectionOptions())
             .Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, Ssrc);
         IPacketProtector inbound = builder.Create(receiver, new SrtpPacketProtectionOptions())

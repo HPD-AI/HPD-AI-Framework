@@ -3,6 +3,9 @@
 // Build the client first: (cd typescript/hpd-realtime-media-client && npm install && npm run build)
 // Usage: dotnet run -- [--port 5199] [--address 10.0.0.29] [--libopus /path/to/another/libopus]
 // Open http://localhost:<port>/; add ?srtp=gcm for AES-GCM only.
+// DTMF scenario: start a call ("Start (browser offers)"), then "Run DTMF scenario": the page sends "1234#" with
+// RTCDTMFSender.insertDTMF(tones, 100, 70) through call.sendDtmf, HPD reads it with ReadDtmfAsync (/status "dtmf"),
+// then POST /dtmf/send?digits=9 makes HPD send "9" (RFC 4733) and the page detects 852 + 1477 Hz in the played audio.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -88,6 +91,14 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
 });
 app.MapGet("/status", () => Results.Text(probe.Status(), "application/json"));
 
+// The DTMF scenario's server half: HPD sends digits to the browser (RFC 4733 when negotiated) and reports when the
+// last end packet is out.
+app.MapPost("/dtmf/send", async (HttpRequest request) =>
+{
+    string digits = request.Query["digits"].FirstOrDefault() ?? "9";
+    return Results.Text(await probe.SendDtmfAsync(digits), "application/json");
+});
+
 Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})");
 await app.RunAsync();
 
@@ -133,6 +144,7 @@ internal sealed class Probe
 {
     private readonly object gate = new();
     private readonly List<short> received = [];
+    private readonly List<DtmfEvent> digits = [];
     private WebRtcAudioCall? current;
     private int sampleRate;
 
@@ -146,11 +158,13 @@ internal sealed class Probe
         {
             current = call;
             received.Clear();
+            digits.Clear();
             Error = null;
         }
 
         await call.WaitForConnectedAsync(cancellationToken);
         _ = Task.Run(() => SendToneAsync(call.OutboundAudio!));
+        _ = Task.Run(() => ReadDigitsAsync(call, cancellationToken));
         while (true)
         {
             AudioReadResult frame = await call.InboundAudio!.ReadAsync(cancellationToken);
@@ -175,6 +189,42 @@ internal sealed class Probe
                 }
             }
         }
+    }
+
+    /// <summary>Sends DTMF digits on the current call and reports how it went, for the page's DTMF scenario.</summary>
+    public async Task<string> SendDtmfAsync(string digitsToSend)
+    {
+        WebRtcAudioCall? call;
+        lock (gate)
+        {
+            call = current;
+        }
+
+        var result = new Dictionary<string, object?> { ["digits"] = digitsToSend };
+        if (call is null)
+        {
+            result["error"] = "no call";
+            return JsonSerializer.Serialize(result, HarnessJson.Default.DictionaryStringObject);
+        }
+
+        result["canSendDtmf"] = call.CanSendDtmf;
+        result["sendTelephoneEvent"] = call.Session?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
+        long droppedBefore = call.Statistics.DroppedPackets;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await call.SendDtmfAsync(digitsToSend);
+            result["sent"] = true;
+        }
+        catch (Exception ex)
+        {
+            result["sent"] = false;
+            result["error"] = ex.GetType().Name + ": " + ex.Message;
+        }
+
+        result["elapsedMs"] = Math.Round(started.Elapsed.TotalMilliseconds, 1);
+        result["droppedDuring"] = call.Statistics.DroppedPackets - droppedBefore;
+        return JsonSerializer.Serialize(result, HarnessJson.Default.DictionaryStringObject);
     }
 
     public string Status()
@@ -206,11 +256,34 @@ internal sealed class Probe
                 }
             }
 
+            status["dtmf"] = new string([.. digits.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))]);
+            status["dtmfEvents"] = digits.Select(dtmf => $"{DtmfDigits.ToChar(dtmf.Digit)} {dtmf.Source} {dtmf.Duration?.TotalMilliseconds:F0} ms").ToList();
+            status["canSendDtmf"] = current?.CanSendDtmf;
             status["inboundSampleRate"] = sampleRate == 0 ? null : sampleRate;
             status["inboundToneRatio"] = ToneRatio();
         }
 
         return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
+    }
+
+    private async Task ReadDigitsAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(cancellationToken))
+            {
+                lock (gate)
+                {
+                    if (ReferenceEquals(current, call))
+                    {
+                        digits.Add(dtmf);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private static async Task SendToneAsync(IAudioSink sink)
@@ -272,4 +345,6 @@ internal sealed class Probe
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(uint))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(ulong))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(List<string>))]
 internal sealed partial class HarnessJson : System.Text.Json.Serialization.JsonSerializerContext;

@@ -22,11 +22,17 @@
   <p class="muted">The browser sends a 440 Hz tone to HPD's media session and measures the 600 Hz tone HPD sends back.
     "Browser offers" makes HPD the ICE-controlled DTLS client; "HPD offers" makes HPD the ICE-controlling side and,
     because Chrome answers <code>active</code>, the DTLS server. "Browser offers", "Restart ICE", and "Hang up" go through the <code>@hpd/realtime-media-client</code> package ("Hang up" calls <code>call.close()</code>, which sends the DELETE; <code>hpd.end</code> then reads <code>RemoteHungUp</code>); "HPD offers" answers by hand.</p>
+  <p class="muted">"Run DTMF scenario" (after "Start (browser offers)") sends <code>1234#</code> with
+    <code>call.sendDtmf('1234#', 100, 70)</code>, which is <code>RTCRtpSender.dtmf.insertDTMF</code>, and checks that HPD's
+    <code>ReadDtmfAsync</code> read <code>1234#</code> as <code>Rfc4733</code>; then HPD sends <code>9</code> and the page looks for
+    852 + 1477 Hz in the audio Chrome's NetEq plays, and checks that no packet was lost while the digits played.
+    The verdict is <code>dtmf.pass</code> below (also <code>window.harness.dtmf</code>).</p>
   <div class="actions">
     <button id="start">Start (browser offers)</button>
     <button id="start-hpd">Start (HPD offers)</button>
     <button id="restart" disabled>Restart ICE</button>
     <button id="hangup" disabled>Hang up</button>
+    <button id="dtmf" disabled>Run DTMF scenario</button>
   </div>
   <audio id="remote" autoplay muted></audio>
   <pre id="status">idle</pre>
@@ -37,13 +43,14 @@ import { RealtimeAudioCall } from '/client/index.js';
 const state = {
   phase: 'idle', mode: null, error: null, pcId: null, connection: null, codec: null,
   packetsReceived: 0, packetsLost: 0, packetsSent: 0, roundTripTime: null, toneDb: null, otherDb: null, toneRatio: null,
-  selectedPair: null, localUfrag: null, restarts: [], hpd: null
+  selectedPair: null, localUfrag: null, restarts: [], hpd: null, dtmf: null
 };
 window.harness = state;
 let call = null;   // browser offers: the client owns the peer connection
 let pc = null;     // the peer connection either way, for the pair and ufrag readout
 let ctx = null;
 let outgoing = null;
+let dtmfAnalyser = null; // a fast, unsmoothed analyser on the played audio, for the DTMF scenario
 
 function render() { document.getElementById('status').textContent = JSON.stringify(state, null, 2); }
 function fail(error) { state.error = String(error?.reason ? `${error.reason}: ${error.message}` : error); render(); }
@@ -52,6 +59,10 @@ document.getElementById('start').addEventListener('click', () => startBrowserOff
 document.getElementById('start-hpd').addEventListener('click', () => startHpdOffers().catch(fail));
 document.getElementById('restart').addEventListener('click', () => restartIce().catch(fail));
 document.getElementById('hangup').addEventListener('click', () => hangUp().catch(fail));
+document.getElementById('dtmf').addEventListener('click', () => runDtmfScenario().catch(error => {
+  state.dtmf = { ...(state.dtmf ?? {}), pass: false, error: String(error?.reason ? `${error.reason}: ${error.message}` : error) };
+  render();
+}));
 
 // A 440 Hz tone stands in for the microphone, so HPD can measure what it receives.
 async function setUpAudio() {
@@ -74,6 +85,11 @@ function analyse(stream) {
   ctx.createMediaStreamSource(stream).connect(analyser);
   const bins = new Float32Array(analyser.frequencyBinCount);
   const binOf = hz => Math.round(hz / (ctx.sampleRate / analyser.fftSize));
+  // 2048 points at 48 kHz: a 43 ms window that fits inside a 100 ms digit, with no smoothing between reads.
+  dtmfAnalyser = ctx.createAnalyser();
+  dtmfAnalyser.fftSize = 2048;
+  dtmfAnalyser.smoothingTimeConstant = 0;
+  ctx.createMediaStreamSource(stream).connect(dtmfAnalyser);
   setInterval(() => {
     analyser.getFloatFrequencyData(bins);
     state.toneDb = Math.round(bins[binOf(600)]);
@@ -96,6 +112,67 @@ async function startBrowserOffers() {
   state.phase = 'answer applied';
   document.getElementById('restart').disabled = false;
   document.getElementById('hangup').disabled = false;
+  document.getElementById('dtmf').disabled = false;
+  render();
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The browser's inbound loss so far, from getStats().
+async function inboundLost() {
+  let lost = 0;
+  (await pc.getStats()).forEach(report => {
+    if (report.type === 'inbound-rtp' && report.kind === 'audio') lost = report.packetsLost ?? 0;
+  });
+  return lost;
+}
+
+// Peak level (dB) at each frequency over a window, read from the unsmoothed analyser every 10 ms.
+async function peakLevels(frequencies, durationMs) {
+  const bins = new Float32Array(dtmfAnalyser.frequencyBinCount);
+  const binOf = hz => Math.round(hz / (ctx.sampleRate / dtmfAnalyser.fftSize));
+  const peaks = frequencies.map(() => -Infinity);
+  const until = performance.now() + durationMs;
+  while (performance.now() < until) {
+    dtmfAnalyser.getFloatFrequencyData(bins);
+    frequencies.forEach((hz, i) => { peaks[i] = Math.max(peaks[i], bins[binOf(hz)]); });
+    await sleep(10);
+  }
+  return peaks.map(value => Math.round(value));
+}
+
+// Browser -> HPD: "1234#" as RFC 4733 through RTCDTMFSender; HPD -> browser: "9", played by NetEq as 852 + 1477 Hz.
+async function runDtmfScenario() {
+  const result = { phase: 'browser sends 1234#' };
+  state.dtmf = result; render();
+  const lostBefore = await inboundLost();
+  const serverBefore = await (await fetch('/status')).json();
+
+  await call.sendDtmf('1234#', 100, 70);
+  await sleep(800);
+  const afterSend = await (await fetch('/status')).json();
+  result.serverRead = afterSend.dtmf;
+  result.serverEvents = afterSend.dtmfEvents;
+  result.browserToServer = afterSend.dtmf === '1234#' && (afterSend.dtmfEvents ?? []).every(line => line.includes('Rfc4733'));
+
+  result.phase = 'HPD sends 9'; render();
+  const baseline = await peakLevels([852, 1477], 400);
+  const listening = peakLevels([852, 1477], 900);
+  const sent = await (await fetch('/dtmf/send?digits=9', { method: 'POST' })).json();
+  const during = await listening;
+  result.serverSend = sent;
+  result.baselineDb = { hz852: baseline[0], hz1477: baseline[1] };
+  result.digitDb = { hz852: during[0], hz1477: during[1] };
+  result.serverToBrowser = sent.sent === true && during[0] >= baseline[0] + 20 && during[1] >= baseline[1] + 20 && during[0] > -70 && during[1] > -70;
+
+  await sleep(500);
+  const serverAfter = await (await fetch('/status')).json();
+  result.browserLostDuringDigits = (await inboundLost()) - lostBefore;
+  result.hpdDroppedDuringDigits = (serverAfter.droppedRtpPackets ?? 0) - (serverBefore.droppedRtpPackets ?? 0);
+  result.browserReportLostDuringDigits = (serverAfter.browserReportLost ?? 0) - (serverBefore.browserReportLost ?? 0);
+  result.noLoss = result.browserLostDuringDigits === 0 && result.hpdDroppedDuringDigits === 0 && result.browserReportLostDuringDigits === 0;
+  result.pass = result.browserToServer && result.serverToBrowser && result.noLoss;
+  result.phase = 'done';
   render();
 }
 
@@ -103,6 +180,7 @@ async function startBrowserOffers() {
 async function hangUp() {
   document.getElementById('restart').disabled = true;
   document.getElementById('hangup').disabled = true;
+  document.getElementById('dtmf').disabled = true;
   await call.close();
   state.phase = 'hung up';
   state.connection = call.state;

@@ -1,0 +1,808 @@
+#nullable enable
+
+using System.Diagnostics;
+using HPD.Audio.Codecs;
+using HPD.Audio.Primitives;
+using HPD.Media.Rtp.Audio;
+using HPD.Media.Transport;
+
+namespace HPD.Audio.Rtp;
+
+public sealed partial class RtpAudioSession
+{
+    /// <summary>
+    /// Encodes, packetizes, and protects frames written by the application. Without pacing each packet
+    /// is sent as soon as it is complete. With pacing, encoded access units wait in a queue of reused slots
+    /// and the pacer stamps, protects, and sends them one packet time apart.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a packet time (<see cref="RtpAudioSessionOptions.SendPacketTime"/>, else the remote <c>a=ptime</c>),
+    /// written PCM is regrouped into packets of exactly that duration before the encoder, whatever frame size the
+    /// application writes; a staging buffer of one packet makes the regrouping allocation-free. Without one,
+    /// each written frame is encoded as it is.
+    /// </para>
+    /// <para>
+    /// Idle fill keeps RTP flowing while the application writes nothing, and DTMF (RFC 4733 events or in-band
+    /// tones) takes packet-time slots from the same schedule; see the partial part in
+    /// <c>RtpAudioSession.OutboundEvents.cs</c>. Everything runs under one gate, so the sequence counter, the
+    /// timeline, and the protector are shared without races. Without pacing, a ticker is created once, the first
+    /// time idle fill or a digit needs one.
+    /// </para>
+    /// </remarks>
+    private sealed partial class OutboundAudioSink : IClearableAudioSink
+    {
+        private static readonly long DueToleranceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(1));
+        private static readonly long CatchUpTicks = StopwatchTicks(TimeSpan.FromMilliseconds(60));
+        private static readonly long IdleTicks = StopwatchTicks(TimeSpan.FromMilliseconds(30));
+        private static readonly long MaxFillGraceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(15));
+        private static readonly TimeSpan PacerPeriod = TimeSpan.FromMilliseconds(10);
+        private static readonly TimeSpan DefaultSlot = TimeSpan.FromMilliseconds(20);
+
+        private readonly AudioFormat format;
+        private readonly RtpAudioOutboundPump pump;
+        private readonly Action keyExpired;
+        private readonly IAudioEncoder encoder;
+        private readonly byte[] scratch = new byte[MaxDatagramBytes];
+        private readonly object gate = new();
+        private readonly int bytesPerFrame;
+        private readonly TimeSpan? configuredPacketTime;
+        private RtpAudioMediaMap map;
+        private long lastSentTimestamp;
+        private bool disposed;
+        private bool completed;
+        private bool sending = true;
+
+        // Packet time and regrouping, all under the gate.
+        private TimeSpan? packetTime;
+        private int packetSamples;
+        private byte[] staging = [];
+        private int stagedBytes;
+        private TimeSpan slot;
+        private int slotSamples;
+        private uint slotUnits;
+        private long slotTicks;
+        private long fillGraceTicks;
+        private byte[] silence = [];
+        private long lastWriteTicks;
+
+        // Pacing state, all under the gate.
+        private readonly bool paced;
+        private readonly int clockRate;
+        private readonly long maxQueuedUnits;
+        private readonly EncodeQueueSink enqueue;
+        private readonly PeriodicTimer? pacerTimer;
+        private readonly Task pacerLoop = Task.CompletedTask;
+        private QueuedUnit[] queue = [];
+        private int queueHead;
+        private int queueCount;
+        private long queuedUnits;
+        private bool idle = true;
+        private bool hasSent;
+        private long nextDue;
+        private TaskCompletionSource? progress;
+
+        // Without pacing: where the timeline stands in wall-clock time, and the ticker created once when needed.
+        private bool unpacedHasSent;
+        private long unpacedNextDue;
+        private PeriodicTimer? ticker;
+        private Task tickerLoop = Task.CompletedTask;
+        private TimeSpan tickerPeriod;
+
+        public OutboundAudioSink(
+            AudioFormat format,
+            RtpAudioOutboundPump pump,
+            IAudioEncoder encoder,
+            byte payloadType,
+            RtpAudioFormatBinding binding,
+            RtpAudioMediaMap map,
+            RtpAudioSessionOptions options,
+            Action keyExpired)
+        {
+            this.format = format;
+            this.pump = pump;
+            this.keyExpired = keyExpired;
+            this.encoder = encoder;
+            this.map = map;
+            PayloadType = payloadType;
+            Binding = binding;
+            bytesPerFrame = format.ChannelCount * 2;
+            configuredPacketTime = options.SendPacketTime;
+            clockRate = binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;
+            enqueue = new EncodeQueueSink(this);
+            dtmf = options.Dtmf;
+            idleFill = options.IdleFill;
+            ApplyPacketTimeLocked();
+            if (options.Pacing is { } pacing)
+            {
+                paced = true;
+                maxQueuedUnits = (long)Math.Round(pacing.MaxQueuedDuration.TotalSeconds * clockRate);
+                pacerTimer = new PeriodicTimer(PacerPeriod);
+                pacerLoop = PacerLoopAsync(pacerTimer);
+            }
+            else if (IdleFillActiveLocked())
+            {
+                EnsureTickerLocked();
+            }
+        }
+
+        private enum WriteResult
+        {
+            Accepted,
+            Full,
+            Rejected
+        }
+
+        public byte PayloadType { get; }
+
+        public RtpAudioFormatBinding Binding { get; }
+
+        public uint Ssrc => pump.Ssrc;
+
+        public AudioFormat? PreferredFormat => format;
+
+        public AudioSinkState State => disposed ? AudioSinkState.Disposed : completed ? AudioSinkState.Completed : AudioSinkState.Open;
+
+        /// <summary>Gets the packet time audio is regrouped to, or null when frames go out as written.</summary>
+        public TimeSpan? PacketTime
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return packetTime;
+                }
+            }
+        }
+
+        public TimeSpan QueuedDuration
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return TimeSpan.FromTicks(queuedUnits * TimeSpan.TicksPerSecond / clockRate);
+                }
+            }
+        }
+
+        public bool TryGetSenderStatistics(out RtpSenderStatistics statistics, out TimeSpan sinceLastSent)
+        {
+            lock (gate)
+            {
+                sinceLastSent = Stopwatch.GetElapsedTime(lastSentTimestamp);
+                return pump.TryGetSenderStatistics(out statistics);
+            }
+        }
+
+        /// <summary>Protects packets with new keys from the next one on (a rekey).</summary>
+        public void UpdateProtector(IPacketProtector protector)
+        {
+            lock (gate)
+            {
+                pump.UpdateProtector(protector);
+            }
+        }
+
+        /// <summary>
+        /// Applies a renegotiated media map: payload types, direction, packet time, and the auxiliary payload types.
+        /// A digit in progress ends at once (its end packets go out) when the session stops sending or the map no
+        /// longer carries the telephone-event payload type it uses.
+        /// </summary>
+        public void UpdateFormatMap(RtpAudioMediaMap next)
+        {
+            lock (gate)
+            {
+                if (sending && !next.CanSend)
+                {
+                    EndDtmfNowLocked(new InvalidOperationException("The session stopped sending; the digit was ended early."));
+                }
+                else if (eventStarted && eventPath == DtmfPath.Rfc4733 && next.SendTelephoneEvent is null)
+                {
+                    EndDtmfNowLocked(new InvalidOperationException("The renegotiated media no longer carries telephone events; the digit was ended early."));
+                }
+
+                pump.UpdateFormatMap(next.SendFormats);
+                map = next;
+                sending = next.CanSend;
+                ApplyPacketTimeLocked();
+                if (!paced && IdleFillActiveLocked())
+                {
+                    EnsureTickerLocked();
+                }
+            }
+        }
+
+        public bool TryWrite(in AudioFrame frame)
+        {
+            lock (gate)
+            {
+                return TryWriteLocked(frame) == WriteResult.Accepted;
+            }
+        }
+
+        public async ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            while (true)
+            {
+                Task wait;
+                lock (gate)
+                {
+                    WriteResult result = TryWriteLocked(frame);
+                    if (result == WriteResult.Accepted)
+                    {
+                        return;
+                    }
+
+                    if (result == WriteResult.Rejected)
+                    {
+                        throw disposed || completed
+                            ? new InvalidOperationException("The outbound audio cannot be written because the sink is completed or disposed.")
+                            : new InvalidOperationException("The outbound audio frame could not be encoded and sent; check its format and frame size.");
+                    }
+
+                    // The pacing queue is full: wait until the pacer sends something.
+                    wait = WaitForProgressLocked();
+                }
+
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        public async ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                // A partial packet is completed with silence, so everything written goes out.
+                if (!disposed && sending)
+                {
+                    FlushStagingLocked(Stopwatch.GetTimestamp());
+                }
+            }
+
+            while (true)
+            {
+                Task wait;
+                lock (gate)
+                {
+                    if (queueCount == 0 || disposed)
+                    {
+                        return;
+                    }
+
+                    wait = WaitForProgressLocked();
+                }
+
+                await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        public ValueTask CompleteAsync(CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                completed = true;
+            }
+
+            return FlushAsync(cancellationToken);
+        }
+
+        public ValueTask ClearAsync(CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                // Digits are not audio: a digit in progress carries on.
+                ClearQueueLocked();
+                stagedBytes = 0;
+
+                // What follows is a new talkspurt: marker bit set, timestamp moved past the pause.
+                idle = true;
+                SignalProgressLocked();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            lock (gate)
+            {
+                if (!disposed)
+                {
+                    EndDtmfNowLocked(new ObjectDisposedException(nameof(RtpAudioSession)));
+                }
+
+                disposed = true;
+                ClearQueueLocked();
+                SignalProgressLocked();
+            }
+
+            if (pacerTimer is not null)
+            {
+                pacerTimer.Dispose();
+                await pacerLoop.ConfigureAwait(false);
+            }
+
+            PeriodicTimer? created;
+            lock (gate)
+            {
+                created = ticker;
+            }
+
+            if (created is not null)
+            {
+                created.Dispose();
+                await tickerLoop.ConfigureAwait(false);
+            }
+
+            await encoder.DisposeAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>Works out the packet time and the slot DTMF and idle fill use; a partial packet of the old size is sent first.</summary>
+        private void ApplyPacketTimeLocked()
+        {
+            TimeSpan? requested = configuredPacketTime ?? map.RemotePacketTime;
+            int budget = MaxDatagramBytes - 12 - pump.ProtectionOverhead;
+            TimeSpan? next = requested is { } value ? RtpSendPacketTime.Clamp(value, map.RemoteMaxPacketTime, Binding.EncodedFormat, budget) : null;
+            if (next == packetTime && slotSamples != 0)
+            {
+                return;
+            }
+
+            if (stagedBytes > 0)
+            {
+                FlushStagingLocked(Stopwatch.GetTimestamp());
+            }
+
+            packetTime = next;
+            slot = next ?? RtpSendPacketTime.Clamp(DefaultSlot, map.RemoteMaxPacketTime, Binding.EncodedFormat, budget);
+            slotSamples = (int)(format.SampleRate * slot.Ticks / TimeSpan.TicksPerSecond);
+            slotUnits = (uint)(clockRate * slot.Ticks / TimeSpan.TicksPerSecond);
+            slotTicks = StopwatchTicks(slot);
+            fillGraceTicks = Math.Min(slotTicks / 2, MaxFillGraceTicks);
+            packetSamples = next is null ? 0 : slotSamples;
+            staging = packetSamples == 0 ? [] : new byte[packetSamples * bytesPerFrame];
+            silence = new byte[slotSamples * bytesPerFrame];
+            stagedBytes = 0;
+        }
+
+        private WriteResult TryWriteLocked(in AudioFrame frame)
+        {
+            if (disposed || completed)
+            {
+                return WriteResult.Rejected;
+            }
+
+            if (!sending)
+            {
+                // The renegotiated direction does not send; drop quietly rather than fail the caller.
+                return WriteResult.Accepted;
+            }
+
+            if (!FormatsMatch(frame.Format, format) || frame.SamplesPerChannel <= 0 ||
+                frame.Data.Length < frame.SamplesPerChannel * bytesPerFrame)
+            {
+                return WriteResult.Rejected;
+            }
+
+            long now = Stopwatch.GetTimestamp();
+            ReadOnlySpan<byte> pcm = frame.Data.Span[..(frame.SamplesPerChannel * bytesPerFrame)];
+            if (!paced && eventStarted && eventSuppress)
+            {
+                // RFC 4733 or in-band DTMF owns the slots: audio written meanwhile is dropped and counted.
+                suppressedFrames++;
+                return WriteResult.Accepted;
+            }
+
+            lastWriteTicks = now;
+            ObserveLevelLocked(pcm);
+            if (!paced)
+            {
+                RtpAudioOutboundStatus status = packetSamples == 0
+                    ? SendUnpacedLocked(new AudioFrameView(pcm, format, frame.SamplesPerChannel), now)
+                    : StageLocked(pcm, now);
+                if (status == RtpAudioOutboundStatus.KeyExpired)
+                {
+                    // The frame is dropped, not refused: the session alerts and new keys follow.
+                    keyExpired();
+                    return WriteResult.Accepted;
+                }
+
+                return status == RtpAudioOutboundStatus.Success ? WriteResult.Accepted : WriteResult.Rejected;
+            }
+
+            // A frame always fits an empty queue, so one longer than the bound still goes out.
+            long frameUnits = (long)Math.Round((double)frame.SamplesPerChannel * clockRate / frame.Format.SampleRate);
+            if (queueCount > 0 && queuedUnits + frameUnits > maxQueuedUnits)
+            {
+                return WriteResult.Full;
+            }
+
+            bool wasEmpty = queueCount == 0;
+            RtpAudioOutboundStatus encoded = packetSamples == 0
+                ? pump.Encode(new AudioFrameView(pcm, format, frame.SamplesPerChannel), enqueue)
+                : StageLocked(pcm, now);
+            if (encoded != RtpAudioOutboundStatus.Success)
+            {
+                return WriteResult.Rejected;
+            }
+
+            // The fast path: a frame written on time is sent now, on the caller's thread. With
+            // nothing queued ahead of it, a frame up to three quarters of its duration early is
+            // a real-time producer slightly ahead of the schedule: it is sent now and the schedule
+            // moves to it, rather than waiting for the pacer's next tick.
+            SendDueLocked(now, inline: wasEmpty);
+            return WriteResult.Accepted;
+        }
+
+        /// <summary>Copies PCM into the one-packet staging buffer and encodes each packet that fills.</summary>
+        private RtpAudioOutboundStatus StageLocked(ReadOnlySpan<byte> pcm, long now)
+        {
+            int packetBytes = staging.Length;
+            while (!pcm.IsEmpty)
+            {
+                int take = Math.Min(pcm.Length, packetBytes - stagedBytes);
+                pcm[..take].CopyTo(staging.AsSpan(stagedBytes));
+                stagedBytes += take;
+                pcm = pcm[take..];
+                if (stagedBytes == packetBytes)
+                {
+                    stagedBytes = 0;
+                    RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now);
+                    if (status != RtpAudioOutboundStatus.Success)
+                    {
+                        return status;
+                    }
+                }
+            }
+
+            return RtpAudioOutboundStatus.Success;
+        }
+
+        /// <summary>Completes a partial staged packet with silence and encodes it.</summary>
+        private void FlushStagingLocked(long now)
+        {
+            if (stagedBytes == 0)
+            {
+                return;
+            }
+
+            staging.AsSpan(stagedBytes).Clear();
+            stagedBytes = 0;
+            RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now);
+            if (status == RtpAudioOutboundStatus.KeyExpired)
+            {
+                keyExpired();
+            }
+        }
+
+        /// <summary>Encodes one packet of PCM: into the pacing queue, or straight out without pacing.</summary>
+        private RtpAudioOutboundStatus EmitPacketLocked(ReadOnlySpan<byte> pcm, int samples, long now) =>
+            paced
+                ? pump.Encode(new AudioFrameView(pcm, format, samples), enqueue)
+                : SendUnpacedLocked(new AudioFrameView(pcm, format, samples), now);
+
+        /// <summary>Encodes and sends one frame now (no pacing), and moves the wall-clock position of the timeline.</summary>
+        private RtpAudioOutboundStatus SendUnpacedLocked(in AudioFrameView view, long now)
+        {
+            if (comfortNoiseActive)
+            {
+                // Audio after comfort noise starts a talkspurt: the timestamp carries the pause (RFC 3551 section 4.1).
+                pump.NextTimestamp = unchecked(pump.NextTimestamp + UnitsSince(unpacedNextDue, now));
+                pump.MarkNextPacket();
+                unpacedNextDue = now;
+                comfortNoiseActive = false;
+            }
+
+            RtpAudioOutboundStatus status = pump.ProcessFrame(view, scratch);
+            if (status == RtpAudioOutboundStatus.Success)
+            {
+                lastSentTimestamp = now;
+                long duration = (long)view.SamplesPerChannel * Stopwatch.Frequency / format.SampleRate;
+                unpacedNextDue = (unpacedHasSent && unpacedNextDue >= now - IdleTicks ? unpacedNextDue : now) + duration;
+                unpacedHasSent = true;
+            }
+
+            return status;
+        }
+
+        private async Task PacerLoopAsync(PeriodicTimer timer)
+        {
+            // No token: disposing the timer ends the wait, which keeps the wait allocation-free.
+            TimeSpan period = PacerPeriod;
+            while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+            {
+                TimeSpan next;
+                lock (gate)
+                {
+                    if (disposed)
+                    {
+                        return;
+                    }
+
+                    long now = Stopwatch.GetTimestamp();
+                    SendDueLocked(now, inline: false);
+
+                    // Aim the next tick at the next slot, so packets leave on time rather than on a
+                    // fixed 10 ms grid that would round each one to the following tick.
+                    next = NextTickLocked(now, PacerPeriod);
+                }
+
+                if (next != period)
+                {
+                    timer.Period = next;
+                    period = next;
+                }
+            }
+        }
+
+        /// <summary>The time to the next thing due (a queued unit, an event slot, an idle fill), at most <paramref name="otherwise"/>.</summary>
+        private TimeSpan NextTickLocked(long now, TimeSpan otherwise)
+        {
+            long due = long.MaxValue;
+            if (eventStarted || pendingDigit is not null)
+            {
+                due = eventStarted ? eventNextDue : Math.Max(now, gapUntil);
+            }
+
+            if (!EventOwnsSlotsLocked())
+            {
+                if (paced && queueCount > 0)
+                {
+                    due = Math.Min(due, nextDue);
+                }
+
+                if (IdleFillActiveLocked() && sending)
+                {
+                    long position = paced ? nextDue : unpacedNextDue;
+                    due = Math.Min(due, idleFill == RtpIdleFill.Silence ? position + fillGraceTicks : comfortNoiseActive ? nextComfortNoise : position + IdleTicks);
+                }
+            }
+
+            if (due == long.MaxValue)
+            {
+                return otherwise;
+            }
+
+            return TimeSpan.FromTicks(Math.Clamp(
+                (due - now) * TimeSpan.TicksPerSecond / Stopwatch.Frequency,
+                TimeSpan.TicksPerMillisecond,
+                Math.Min(otherwise.Ticks, PacerPeriod.Ticks)));
+        }
+
+        /// <summary>
+        /// Sends what is due at <paramref name="now"/>: event slots, idle fill, and queued access units; with
+        /// <paramref name="inline"/>, the first unit may be up to three quarters of its duration early, and the
+        /// schedule moves to it.
+        /// </summary>
+        private void SendDueLocked(long now, bool inline)
+        {
+            bool progressed = ServiceEventsLocked(now);
+            if (EventOwnsSlotsLocked())
+            {
+                // The audio queue waits while a digit owns the slots (pjmedia stream.c:1162-1192): nothing is lost,
+                // and the audio's latency grows by the digit's length.
+                if (progressed)
+                {
+                    SignalProgressLocked();
+                }
+
+                return;
+            }
+
+            if (sending && queueCount == 0)
+            {
+                if (stagedBytes > 0 && now - lastWriteTicks > slotTicks)
+                {
+                    // The producer stopped mid-packet: complete it with silence rather than hold it back.
+                    FlushStagingLocked(now);
+                }
+                else if (idleFill == RtpIdleFill.Silence && (!hasSent || now - nextDue > fillGraceTicks))
+                {
+                    // Encoded silence keeps RTP flowing for PBX RTP timeouts and NAT bindings (pjmedia
+                    // stream.c:1218-1240 sends zero frames when there is nothing to send).
+                    if (stagedBytes > 0)
+                    {
+                        FlushStagingLocked(now);
+                    }
+                    else
+                    {
+                        _ = pump.Encode(new AudioFrameView(silence, format, slotSamples), enqueue);
+                    }
+                }
+            }
+
+            if (queueCount == 0 && !idle && now - nextDue > IdleTicks)
+            {
+                // The producer stopped: the next frame begins a new talkspurt.
+                idle = true;
+            }
+
+            if (queueCount == 0 && sending && (idle || !hasSent))
+            {
+                progressed |= SendComfortNoiseIfDueLocked(now, ref nextDue, ref hasSent);
+            }
+
+            while (queueCount > 0)
+            {
+                bool marker = false;
+                uint jump = 0;
+                if (idle)
+                {
+                    if (hasSent && now > nextDue)
+                    {
+                        // RFC 3551 section 4.1: the timestamp carries the pause, so the receiver plays it as silence.
+                        jump = UnitsSince(nextDue, now);
+                    }
+
+                    marker = true;
+                    idle = false;
+                    nextDue = now;
+                }
+                else if (now < nextDue - DueToleranceTicks)
+                {
+                    if (!inline || now < nextDue - (queue[queueHead].Units * Stopwatch.Frequency * 3 / (4L * clockRate)))
+                    {
+                        break;
+                    }
+
+                    nextDue = now;
+                }
+                else if (now - nextDue > CatchUpTicks)
+                {
+                    // Too far behind to catch up without a burst: move the schedule up instead.
+                    nextDue = now;
+                }
+
+                QueuedUnit unit = queue[queueHead];
+                queueHead = (queueHead + 1) % queue.Length;
+                queueCount--;
+                queuedUnits -= unit.Units;
+                RtpAudioOutboundStatus status = pump.WritePayload(unit.Data.AsSpan(0, unit.Length), unit.Units, marker, jump, scratch);
+                if (status == RtpAudioOutboundStatus.Success)
+                {
+                    // The packet's RTP timestamp belongs to its slot in the schedule, not to the
+                    // timer tick that sent it, so Sender Reports extrapolate from the schedule.
+                    lastSentTimestamp = nextDue;
+                    hasSent = true;
+                    comfortNoiseActive = false;
+                }
+                else if (status == RtpAudioOutboundStatus.KeyExpired)
+                {
+                    keyExpired();
+                }
+
+                nextDue += unit.Units * Stopwatch.Frequency / clockRate;
+                progressed = true;
+                inline = false;
+            }
+
+            if (progressed)
+            {
+                SignalProgressLocked();
+            }
+        }
+
+        /// <summary>Copies one encoded access unit into the next queue slot, growing the slots when they are all in use.</summary>
+        private bool EnqueueLocked(in EncodedAudioFrameView frame)
+        {
+            if (frame.Data.Length > MaxDatagramBytes ||
+                !RtpAudioOutboundPump.TryGetTimestampUnits(frame.Duration, Binding.EncodedFormat, out uint units))
+            {
+                return false;
+            }
+
+            if (queueCount == queue.Length)
+            {
+                GrowQueueLocked();
+            }
+
+            QueuedUnit unit = queue[(queueHead + queueCount) % queue.Length];
+            frame.Data.CopyTo(unit.Data);
+            unit.Length = frame.Data.Length;
+            unit.Units = units;
+            queueCount++;
+            queuedUnits += units;
+            return true;
+        }
+
+        private void GrowQueueLocked()
+        {
+            var grown = new QueuedUnit[Math.Max(16, queue.Length * 2)];
+            for (int i = 0; i < queueCount; i++)
+            {
+                grown[i] = queue[(queueHead + i) % queue.Length];
+            }
+
+            for (int i = queueCount; i < grown.Length; i++)
+            {
+                grown[i] = new QueuedUnit();
+            }
+
+            queue = grown;
+            queueHead = 0;
+        }
+
+        private void ClearQueueLocked()
+        {
+            queueHead = 0;
+            queueCount = 0;
+            queuedUnits = 0;
+        }
+
+        private Task WaitForProgressLocked() =>
+            (progress ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
+        private void SignalProgressLocked()
+        {
+            if (progress is { } waiting)
+            {
+                progress = null;
+                waiting.TrySetResult();
+            }
+        }
+
+        /// <summary>RTP units of the sending clock between two stopwatch timestamps (0 when <paramref name="to"/> is not later).</summary>
+        private uint UnitsSince(long from, long to) =>
+            to <= from ? 0 : (uint)Math.Min(uint.MaxValue / 2, Math.Round((double)(to - from) * clockRate / Stopwatch.Frequency));
+
+        private static bool FormatsMatch(in AudioFormat actual, in AudioFormat expected) =>
+            actual.SampleFormat == expected.SampleFormat &&
+            actual.SampleRate == expected.SampleRate &&
+            actual.ChannelCount == expected.ChannelCount;
+
+        private static long StopwatchTicks(TimeSpan duration) =>
+            (long)(duration.TotalSeconds * Stopwatch.Frequency);
+
+        /// <summary>One encoded access unit waiting to be sent, in a reused buffer.</summary>
+        private sealed class QueuedUnit
+        {
+            public byte[] Data { get; } = new byte[MaxDatagramBytes];
+
+            public int Length { get; set; }
+
+            public uint Units { get; set; }
+        }
+
+        /// <summary>Receives the encoder's access units into the pacing queue.</summary>
+        private sealed class EncodeQueueSink(OutboundAudioSink owner) : IEncodedAudioFrameViewSink
+        {
+            public bool TryWrite(in EncodedAudioFrameView frame) => owner.EnqueueLocked(frame);
+        }
+    }
+}
+
+/// <summary>The packet-time rules outbound RTP audio follows.</summary>
+internal static class RtpSendPacketTime
+{
+    /// <summary>
+    /// Clamps a requested packet time to what the codec, the remote <c>a=maxptime</c>, and a 1500-byte datagram
+    /// allow: a multiple of 10 ms from 10 to 200 ms (rounded down); for Opus 10, 20, 40, or 60 ms (RFC 7587
+    /// section 4.2); for fixed-rate codecs (G.711, L16) the largest that keeps the payload within
+    /// <paramref name="payloadBudget"/> bytes, at least 10 ms (L16 splits larger frames into several packets).
+    /// </summary>
+    public static TimeSpan Clamp(TimeSpan requested, TimeSpan? maxPacketTime, in EncodedAudioFormat codec, int payloadBudget)
+    {
+        int milliseconds = (int)Math.Clamp(requested.Ticks / TimeSpan.TicksPerMillisecond / 10 * 10, 10, 200);
+        if (maxPacketTime is { } max && max >= TimeSpan.FromMilliseconds(10))
+        {
+            milliseconds = Math.Min(milliseconds, (int)(max.Ticks / TimeSpan.TicksPerMillisecond / 10 * 10));
+        }
+
+        if (codec.Encoding == AudioEncoding.Opus)
+        {
+            milliseconds = milliseconds >= 60 ? 60 : milliseconds >= 40 ? 40 : milliseconds >= 20 ? 20 : 10;
+            return TimeSpan.FromMilliseconds(milliseconds);
+        }
+
+        int bytesPerSample = codec.Encoding is AudioEncoding.L16 or AudioEncoding.L16LittleEndian ? 2 : 1;
+        long bytesPer10Ms = (long)codec.SampleRate / 100 * codec.ChannelCount * bytesPerSample;
+        while (milliseconds > 10 && bytesPer10Ms * (milliseconds / 10) > payloadBudget)
+        {
+            milliseconds -= 10;
+        }
+
+        return TimeSpan.FromMilliseconds(milliseconds);
+    }
+}

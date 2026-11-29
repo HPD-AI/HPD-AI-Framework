@@ -1,0 +1,45 @@
+<!--
+  One unauthenticated SIP profile for the HPD.Audio.Sip interop tests (5080). SDP advertises the host-reachable
+  address of the published RTP ports; the 'latch' extension overrides it with the container's own address
+  (rtp_adv_audio_ip, see dialplan/hpd.xml). The profile accepts offer-less INVITEs (enable-3pcc), RFC 2833/4733 digits
+  on payload type 101, SDES-SRTP on RTP/SAVP offers (inbound rtp_secure_media defaults to optional), and rtcp-mux when
+  offered; it offers rtcp-mux itself because RTCP is enabled.
+
+  Stock FreeSWITCH rejects a=crypto on an RTP/AVP offer (best-effort SDES) with 488 ("a=crypto in RTP/AVP, refer to
+  rfc3711"); the tests keep that behavior. NDLB-allow-crypto-in-avp does not help: FreeSWITCH 1.11.3 then answers
+  the stream with port 0.
+-->
+<configuration name="sofia.conf" description="sofia Endpoint">
+  <global_settings>
+    <param name="log-level" value="0"/>
+  </global_settings>
+  <profiles>
+    <profile name="hpd">
+      <settings>
+        <param name="sip-port" value="5080"/>
+        <param name="sip-ip" value="$${local_ip_v4}"/>
+        <param name="rtp-ip" value="$${local_ip_v4}"/>
+        <param name="ext-sip-ip" value="$${hpd_external_ip}"/>
+        <param name="ext-rtp-ip" value="$${hpd_external_ip}"/>
+        <!-- No local network: the external addresses apply to every peer, including the Docker gateway. -->
+        <param name="local-network-acl" value="none"/>
+        <param name="context" value="hpd"/>
+        <param name="dialplan" value="XML"/>
+        <param name="auth-calls" value="false"/>
+        <param name="accept-blind-reg" value="false"/>
+        <param name="manage-presence" value="false"/>
+        <param name="inbound-codec-prefs" value="PCMU,PCMA"/>
+        <param name="outbound-codec-prefs" value="PCMU,PCMA"/>
+        <param name="inbound-codec-negotiation" value="generous"/>
+        <param name="dtmf-type" value="rfc2833"/>
+        <param name="rfc2833-pt" value="101"/>
+        <param name="enable-3pcc" value="true"/>
+        <param name="NDLB-force-rport" value="true"/>
+        <param name="rtp-timeout-sec" value="60"/>
+        <param name="rtcp-audio-interval-msec" value="5000"/>
+        <param name="suppress-cng" value="false"/>
+        <param name="user-agent-string" value="HPD-Interop-FreeSWITCH"/>
+      </settings>
+    </profile>
+  </profiles>
+</configuration>

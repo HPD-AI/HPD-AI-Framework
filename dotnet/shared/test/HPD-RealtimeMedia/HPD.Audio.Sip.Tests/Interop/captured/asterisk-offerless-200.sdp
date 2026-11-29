@@ -1,0 +1,13 @@
+v=0
+o=- 425992383 425992383 IN IP4 127.0.0.1
+s=Asterisk
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 10018 RTP/AVP 0 8 101
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-16
+a=ptime:20
+a=maxptime:140
+a=sendrecv

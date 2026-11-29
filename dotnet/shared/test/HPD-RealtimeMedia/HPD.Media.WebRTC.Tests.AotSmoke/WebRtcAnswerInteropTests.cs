@@ -231,7 +231,7 @@ a=rtpmap:9 G722/8000
     }
 
     [Fact]
-    public void TryCreateAnswer_FailsForMediaKindItCannotEcho()
+    public void TryCreateAnswer_RejectsAnUnknownMediaKindAndKeepsItsToken()
     {
         const string TextSection = """
 m=text 9 UDP/TLS/RTP/SAVPF 98
@@ -242,8 +242,16 @@ a=rtpmap:98 t140/1000
 """;
         string offer = SessionHeader + Transport + TextSection + ChromeAudioSection;
 
-        Assert.False(TryCreateAnswer(offer, CreateOptions(), out _, out SdpStatus status));
-        Assert.Equal(SdpStatus.UnsupportedMediaProfile, status);
+        SdpSessionDescription answer = CreateAnswer(offer, CreateOptions());
+
+        Assert.Equal(2, answer.MediaSections.Length);
+        SdpMediaSection text = answer.MediaSections.Span[0];
+        Assert.Equal(SdpMediaKind.Unknown, text.Kind);
+        Assert.Equal("text", text.MediaToken);
+        Assert.Equal(0, text.Port);
+        Assert.Equal(SdpMediaDirection.Inactive, text.Direction);
+        Assert.Equal(SdpMediaKind.Audio, answer.MediaSections.Span[1].Kind);
+        Assert.NotEqual(0, answer.MediaSections.Span[1].Port);
     }
 
     private static SdpSessionDescription CreateAnswer(string offerSdp, WebRtcDescriptionOptions options)

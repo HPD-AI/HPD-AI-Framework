@@ -22,3 +22,12 @@ if (LibOpusCodecProviderFactory.TryCreate(null, out LibOpusCodecProviderFactory?
 With no `LibOpusOptions.LibraryPath`, the factory loads the library `HPD-Audio.Codecs.Opus.Native`
 bundles, and falls back to a system libopus. Set `LibraryPath` to use a specific build.
 `TryCreate` returns false with a reason instead of throwing when no library loads.
+
+## In-band FEC
+
+With libopus 1.5 or later (the bundled build is), `opus!.CanInspectLbrr` is true and
+`OpusDecoder.PacketHasLbrr(packet)` reports whether a packet carries in-band FEC (LBRR) data for the
+frame before it. A `DecodeMode.RecoverPreviousFromFec` decode from a packet without LBRR data returns
+`AudioCodecStatus.InvalidInput` without touching the decoder, so the caller conceals the loss instead
+and counts a frame as recovered only when FEC data rebuilt it. With an older libopus,
+`PacketHasLbrr` returns null and FEC recovery is attempted on every packet.

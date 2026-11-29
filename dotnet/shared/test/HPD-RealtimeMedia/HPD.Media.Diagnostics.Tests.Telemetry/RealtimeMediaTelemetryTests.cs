@@ -28,6 +28,51 @@ public sealed class RealtimeMediaTelemetryTests
     }
 
     [Fact]
+    public void SrtpRejectKind_ValuesAreStable_AndKeyExpiryIsDistinct()
+    {
+        // The values are part of the telemetry contract consumers record; new kinds only append.
+        Assert.Equal(
+            [
+                (SrtpRejectKind.AuthenticationFailed, 0),
+                (SrtpRejectKind.ReplayRejected, 1),
+                (SrtpRejectKind.Duplicate, 2),
+                (SrtpRejectKind.InvalidPacket, 3),
+                (SrtpRejectKind.WrongSsrc, 4),
+                (SrtpRejectKind.UnsupportedProfile, 5),
+                (SrtpRejectKind.MkiRejected, 6),
+                (SrtpRejectKind.KeyExpired, 7),
+            ],
+            Enum.GetValues<SrtpRejectKind>().Select(static kind => (kind, (int)kind)).ToArray());
+    }
+
+    [Fact]
+    public void SrtpRejectSample_CarriesKeyExpiryThroughItsRoute()
+    {
+        using var hub = new StructEventHub();
+        StructEventRoute<SrtpRejectSample> route = hub.Route<SrtpRejectSample>(RealtimeMediaTelemetry.RouteOptions);
+        using StructEventInbox<SrtpRejectSample> inbox = route.CreateInbox(new StructEventInboxOptions
+        {
+            Capacity = 4,
+            OverflowMode = StructEventOverflowMode.DropOldest
+        });
+        RealtimeMediaTelemetryEmitters emitters = RealtimeMediaTelemetry.CreateEmitters(hub);
+
+        StructEventEmitResult result = emitters.SrtpReject.Emit(new SrtpRejectSample
+        {
+            TimestampNs = 7,
+            Ssrc = 0xCAFE,
+            RejectKind = SrtpRejectKind.KeyExpired,
+            IsRtcp = true
+        });
+
+        Assert.Equal(StructEventEmitStatus.Accepted, result.Status);
+        Assert.True(inbox.TryRead(out SrtpRejectSample observed));
+        Assert.Equal(SrtpRejectKind.KeyExpired, observed.RejectKind);
+        Assert.Equal(0xCAFEu, observed.Ssrc);
+        Assert.True(observed.IsRtcp);
+    }
+
+    [Fact]
     public void RtpLossSample_EmitsThroughCachedStructRoute()
     {
         using var hub = new StructEventHub();

@@ -16,11 +16,13 @@ public sealed class CarrierAudioCallAllocationTests(ITestOutputHelper output)
     private const int WarmupFrames = 100;
     private const int MeasuredFrames = 500;
 
-    [ReleaseOnlyFact]
-    public async Task SteadyStateMedia_BothWays_AllocatesUnder160BytesPerFrame()
+    [ReleaseOnlyTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SteadyStateMedia_BothWays_AllocatesUnder160BytesPerFrame(bool detectInBandDtmf)
     {
         var inbound = new CountingSink();
-        await using CallHarness harness = await CallHarness.StartAsync(new CarrierAudioCallOptions { InboundAudioSink = inbound });
+        await using CallHarness harness = await CallHarness.StartAsync(new CarrierAudioCallOptions { InboundAudioSink = inbound, DetectInBandDtmf = detectInBandDtmf });
         IAudioSink outbound = harness.Call.OutboundAudio!;
         short[] tone = TestAudio.Tone(160);
         AudioFrame frame = TestAudio.Frame(tone);
@@ -43,6 +45,40 @@ public sealed class CarrierAudioCallAllocationTests(ITestOutputHelper output)
         Assert.True(perFrame < 160, $"{perFrame:F1} bytes per frame.");
         Assert.Equal(0, statistics.DroppedMessages);
         Assert.True(statistics.MarksAcknowledged > 0);
+    }
+
+    [ReleaseOnlyFact]
+    public async Task SendDtmf_UnderBackpressure_AllocatesUnder1KiBPerDigit()
+    {
+        await using CallHarness harness = await CallHarness.StartAsync();
+        const int Warmup = 5;
+        const int Measured = 20;
+
+        // Each call queues two digits (100 ms tone, 50 ms gap each): 15 whole frames. Twenty calls are
+        // 6 s of audio, so the 2 s queue fills and the later digits wait for room.
+        for (int i = 0; i < Warmup; i++)
+        {
+            await harness.Call.SendDtmfAsync("12");
+        }
+
+        await TestAudio.WaitUntilAsync(() => harness.Peer.MediaCount == Warmup * 15);
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        for (int i = 0; i < Measured; i++)
+        {
+            await harness.Call.SendDtmfAsync("12");
+        }
+
+        // One wait for the queue to drain: polling would allocate inside the window.
+        await Task.Delay(TimeSpan.FromMilliseconds(2600));
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        await TestAudio.WaitUntilAsync(() => harness.Peer.MediaCount == (Warmup + Measured) * 15);
+        double perDigit = allocated / (2.0 * Measured);
+        output.WriteLine($"{allocated} bytes over {2 * Measured} digits: {perDigit:F1} bytes per digit, the paced sending of their 7.5 frames each included.");
+
+        // Each digit is rendered into one reused buffer and queued whole, and a digit waiting for room
+        // waits on a reused signal. What remains is each call's digit array and async state, and the
+        // process-wide background of the window (about 25 bytes per frame in the steady-state test).
+        Assert.True(perDigit < 1024, $"{perDigit:F1} bytes per digit.");
     }
 
     private static async Task StreamAsync(CallHarness harness, IAudioSink outbound, short[] tone, AudioFrame frame, int first, int frames)

@@ -189,7 +189,7 @@ public sealed class UdpDatagramPathTests
         using Socket expectedSocket = CreateBoundSocket();
         using Socket receiverSocket = CreateBoundSocket();
         var expectedEndPoint = (IPEndPoint)expectedSocket.LocalEndPoint!;
-        var receiver = new UdpDatagramPath(receiverSocket, expectedEndPoint, ownsSocket: false);
+        var receiver = new UdpDatagramPath(receiverSocket, expectedEndPoint, new UdpDatagramPathOptions(), ownsSocket: false);
         byte[] destination = new byte[16];
 
         ValueTask<DatagramReceiveResult> pending = receiver.ReceiveAsync(destination);
@@ -209,7 +209,7 @@ public sealed class UdpDatagramPathTests
         using Socket expectedSocket = CreateBoundSocket();
         using Socket receiverSocket = CreateBoundSocket();
         var expectedEndPoint = (IPEndPoint)expectedSocket.LocalEndPoint!;
-        var receiver = new UdpDatagramPath(receiverSocket, expectedEndPoint, ownsSocket: false);
+        var receiver = new UdpDatagramPath(receiverSocket, expectedEndPoint, new UdpDatagramPathOptions(), ownsSocket: false);
         using var cancellation = new CancellationTokenSource();
         byte[] destination = new byte[16];
 
@@ -261,7 +261,7 @@ public sealed class UdpDatagramPathTests
         using Socket leftSocket = CreateBoundSocket();
         using Socket rightSocket = CreateBoundSocket();
         var rightEndPoint = (IPEndPoint)rightSocket.LocalEndPoint!;
-        var path = new UdpDatagramPath(leftSocket, rightEndPoint, ownsSocket: false);
+        var path = new UdpDatagramPath(leftSocket, rightEndPoint, new UdpDatagramPathOptions(), ownsSocket: false);
 
         await path.DisposeAsync();
 
@@ -274,9 +274,9 @@ public sealed class UdpDatagramPathTests
         using Socket socket = CreateBoundSocket();
         var remoteEndPoint = new IPEndPoint(IPAddress.IPv6Loopback, 12345);
 
-        ArgumentException exception = Assert.Throws<ArgumentException>(() => new UdpDatagramPath(socket, remoteEndPoint, ownsSocket: false));
+        ArgumentException exception = Assert.Throws<ArgumentException>(() => new UdpDatagramPath(socket, remoteEndPoint, new UdpDatagramPathOptions(), ownsSocket: false));
 
-        Assert.Equal("remoteEndPoint", exception.ParamName);
+        Assert.Equal("remote", exception.ParamName);
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class UdpDatagramPathTests
         var remoteEndPoint = new IPEndPoint(IPAddress.Loopback, 12345);
 
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new UdpDatagramPath(socket, remoteEndPoint, ownsSocket: false));
+            () => new UdpDatagramPath(socket, remoteEndPoint, new UdpDatagramPathOptions(), ownsSocket: false));
 
         Assert.Equal("socket", exception.ParamName);
     }

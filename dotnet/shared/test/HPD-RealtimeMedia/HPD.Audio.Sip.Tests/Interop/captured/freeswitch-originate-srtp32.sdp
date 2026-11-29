@@ -1,0 +1,15 @@
+v=0
+o=FreeSWITCH 1795904797 1795904798 IN IP4 127.0.0.1
+s=FreeSWITCH
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 10112 RTP/SAVP 0 8 101 13
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-15
+a=rtpmap:13 CN/8000
+a=rtcp-mux
+a=rtcp:10112 IN IP4 127.0.0.1
+a=crypto:10 AES_CM_128_HMAC_SHA1_32 inline:IhC/X2dpKuKQxmsYfgTnKPc80N53J9dYKmGAbWfM
+a=ptime:20

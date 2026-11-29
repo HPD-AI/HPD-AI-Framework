@@ -61,7 +61,10 @@ public enum DtmfSource
     Rfc4733,
 
     /// <summary>The carrier's own signaling, such as a media-stream event from a telephony provider.</summary>
-    Carrier
+    Carrier,
+
+    /// <summary>Q.23 dual tones in the call's decoded audio, found by <see cref="DtmfToneDetector"/>.</summary>
+    InBand
 }
 
 /// <summary>A DTMF digit received on a call.</summary>

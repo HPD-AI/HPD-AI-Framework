@@ -6,6 +6,7 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
+using HPD.Media.Rtp.Audio;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
 
@@ -164,18 +165,69 @@ public abstract record RtpAudioCallOptions : AudioCallOptions
     /// apart, and <see cref="AudioCall.ClearOutboundAudioAsync"/> drops what is still queued.
     /// </summary>
     public RtpPacingOptions? Pacing { get; init; } = new();
+
+    /// <summary>
+    /// Gets a value indicating whether the call offers and accepts RFC 4733 telephone events (DTMF), so digits
+    /// travel as events beside the audio. On by default.
+    /// </summary>
+    public bool TelephoneEvents { get; init; } = true;
+
+    /// <summary>Gets how the call sends and receives DTMF: RFC 4733 events, in-band tones, volume, gaps, and suppression.</summary>
+    public RtpDtmfOptions Dtmf { get; init; } = new();
 }
 
 /// <summary>A call whose audio runs on an <see cref="RtpAudioSession"/>.</summary>
+/// <remarks>
+/// <para>
+/// A call kind passes <see cref="TelephoneEventHandler"/>, <see cref="SessionAlertHandler"/>,
+/// <see cref="SessionInboundAudioSink"/>, and <see cref="RtpAudioCallOptions.Dtmf"/> to the session it starts:
+/// received RFC 4733 digits are then published to <see cref="AudioCall.ReadDtmfAsync"/> once each, at the end of the
+/// key press with its duration, and a media timeout fails the call with <see cref="AudioCallFailure.MediaTimeout"/>.
+/// </para>
+/// <para>
+/// <see cref="AudioCall.SendDtmfAsync"/> goes to <see cref="RtpAudioSession.SendDtmfAsync"/>: RFC 4733 events when
+/// telephone-event is negotiated, else in-band tones on G.711 or L16 (<see cref="RtpDtmfOptions.Mode"/>).
+/// </para>
+/// <para>
+/// With <see cref="AudioCallOptions.DetectInBandDtmf"/>, a <see cref="DtmfToneDetector"/> runs on the decoded inbound
+/// audio and its digits are published with <see cref="DtmfSource.InBand"/>; a digit that also arrives as an RFC 4733
+/// event within 200 ms is delivered once (<see cref="DtmfDeduplicator"/>), so an in-band digit is delivered 200 ms
+/// after its tone ends.
+/// </para>
+/// </remarks>
 public abstract class RtpAudioCall : AudioCall
 {
+    private readonly DtmfDeduplicator? deduplicator;
+    private readonly Action<DtmfEvent>? deliver;
+    private readonly ITimer? releaseTimer;
+    private IAudioFrameViewSink? detectingSink;
     private RtpAudioSession? session;
 
     /// <summary>Initializes the call.</summary>
     protected RtpAudioCall(string id, RtpAudioCallOptions options)
         : base(id, options)
     {
+        TelephoneEventHandler = OnTelephoneEvent;
+        SessionAlertHandler = OnSessionAlert;
+        if (options.DetectInBandDtmf)
+        {
+            deduplicator = new DtmfDeduplicator();
+            deliver = dtmf => PublishDtmf(dtmf);
+            releaseTimer = TimeProvider.System.CreateTimer(static state => ((RtpAudioCall)state!).ReleaseHeldDigits(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
+
+    /// <summary>
+    /// Gets the handler for <see cref="RtpAudioSessionOptions.TelephoneEventReceived"/>: it publishes each completed
+    /// event as a <see cref="DtmfEvent"/> from <see cref="DtmfSource.Rfc4733"/> with its start time and duration.
+    /// </summary>
+    protected Action<RtpTelephoneEventObservation> TelephoneEventHandler { get; }
+
+    /// <summary>
+    /// Gets the handler for <see cref="RtpAudioSessionOptions.Alert"/>: a <see cref="RtpSessionAlert.MediaTimeout"/>
+    /// fails the call with <see cref="AudioCallFailure.MediaTimeout"/>.
+    /// </summary>
+    protected Action<RtpSessionAlert> SessionAlertHandler { get; }
 
     /// <summary>Gets the running media session once connected, for anything the call does not expose.</summary>
     public RtpAudioSession? Session => Volatile.Read(ref session);
@@ -185,12 +237,160 @@ public abstract class RtpAudioCall : AudioCall
         ? new AudioCallStatistics(running.ReceivedRtpPackets, running.DroppedRtpPackets, running.RoundTripTime)
         : default;
 
+    /// <summary>Gets a value indicating whether the running session can send DTMF (<see cref="RtpAudioSession.CanSendDtmf"/>).</summary>
+    public override bool CanSendDtmf => Session?.CanSendDtmf ?? false;
+
+    /// <summary>
+    /// Gets the sink to pass as <see cref="RtpAudioSessionOptions.InboundAudioSink"/>: <see cref="AudioCall.InboundAudio"/>'s
+    /// sink, through the in-band DTMF detector when <see cref="AudioCallOptions.DetectInBandDtmf"/> is on. Null when the
+    /// call does not receive. Read it after the audio endpoints exist.
+    /// </summary>
+    protected IAudioFrameViewSink? SessionInboundAudioSink
+    {
+        get
+        {
+            if (InboundFrameSink is not { } inner)
+            {
+                return null;
+            }
+
+            if (deduplicator is null)
+            {
+                return inner;
+            }
+
+            return detectingSink ??= new InBandDtmfSink(this, inner);
+        }
+    }
+
+    /// <summary>
+    /// Checks the media options up front, where a bad value is the caller's mistake rather than a failed connection
+    /// later: jitter buffer, pacing, and DTMF.
+    /// </summary>
+    /// <exception cref="ArgumentException">An option is invalid; the message names it.</exception>
+    protected static void ValidateMediaOptions(RtpAudioCallOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.JitterBuffer?.Validate();
+        if (options.Pacing is { } pacing)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pacing.MaxQueuedDuration, TimeSpan.Zero, "options.Pacing.MaxQueuedDuration");
+        }
+
+        ArgumentNullException.ThrowIfNull(options.Dtmf, "options.Dtmf");
+        options.Dtmf.Validate();
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask SendDtmfCoreAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken) =>
+        Session is { } running
+            ? running.SendDtmfAsync(digits, toneDuration, cancellationToken)
+            : throw new AudioCallException(AudioCallFailure.InvalidState, "DTMF can be sent only while the call's media runs.");
+
+    private void OnTelephoneEvent(RtpTelephoneEventObservation observation)
+    {
+        if (observation.Code > (byte)DtmfDigit.D)
+        {
+            return;
+        }
+
+        var dtmf = new DtmfEvent((DtmfDigit)observation.Code, DtmfSource.Rfc4733, observation.StartedAt, observation.Duration);
+        if (deduplicator is null)
+        {
+            PublishDtmf(dtmf);
+            return;
+        }
+
+        deduplicator.Add(dtmf, DateTimeOffset.UtcNow, deliver!);
+        ScheduleRelease();
+    }
+
+    private void OnInBandDigit(DtmfEvent dtmf)
+    {
+        deduplicator!.Add(dtmf, DateTimeOffset.UtcNow, deliver!);
+        ScheduleRelease();
+    }
+
+    private void ReleaseHeldDigits()
+    {
+        deduplicator!.Release(DateTimeOffset.UtcNow, deliver!);
+        ScheduleRelease();
+    }
+
+    /// <summary>Arms the release timer for the oldest held in-band digit, so it is delivered even when audio stops.</summary>
+    private void ScheduleRelease()
+    {
+        if (deduplicator!.TryGetNextRelease(out DateTimeOffset at))
+        {
+            TimeSpan due = at - DateTimeOffset.UtcNow;
+            releaseTimer!.Change(due < TimeSpan.Zero ? TimeSpan.Zero : due, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnSessionAlert(RtpSessionAlert alert)
+    {
+        // A key expiry is answered by signaling (new keys), which the call kind that negotiates them owns.
+        if (alert == RtpSessionAlert.MediaTimeout && !IsClosing)
+        {
+            Fail(AudioCallFailure.MediaTimeout, "No media arrived from the peer within the media timeout.");
+        }
+    }
+
     /// <summary>Sets the running session and sends <see cref="AudioCall.OutboundAudio"/> to it.</summary>
     protected void SetSession(RtpAudioSession running)
     {
         ArgumentNullException.ThrowIfNull(running);
         Volatile.Write(ref session, running);
         AttachOutbound(running.OutboundAudio);
+    }
+
+    /// <summary>
+    /// Passes decoded inbound frames on to the call's sink and through a <see cref="DtmfToneDetector"/> (first channel).
+    /// It runs on the session's media loop; after the first frame it allocates nothing.
+    /// </summary>
+    private sealed class InBandDtmfSink(RtpAudioCall call, IAudioFrameViewSink inner) : IAudioFrameViewSink
+    {
+        private readonly Action<DtmfEvent> detected = call.OnInBandDigit;
+        private DtmfToneDetector? detector;
+        private short[] mono = [];
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            bool accepted = inner.TryWrite(frame);
+            int rate = frame.Format.SampleRate;
+            int samples = frame.SamplesPerChannel;
+            if (rate < 8000 || rate % 100 != 0 || samples <= 0)
+            {
+                // The detector works on whole 10 ms blocks.
+                return accepted;
+            }
+
+            if (detector is null || detector.SampleRate != rate)
+            {
+                detector = new DtmfToneDetector(rate);
+            }
+            else if ((frame.Flags & AudioFrameFlags.Discontinuity) != 0)
+            {
+                detector.Reset();
+            }
+
+            if (mono.Length < samples)
+            {
+                mono = new short[samples];
+            }
+
+            int stride = frame.Format.ChannelCount * 2;
+            ReadOnlySpan<byte> data = frame.Data;
+            for (int i = 0; i < samples; i++)
+            {
+                mono[i] = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(data[(i * stride)..]);
+            }
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            detector.Process(mono.AsSpan(0, samples), now - TimeSpan.FromTicks(samples * TimeSpan.TicksPerSecond / rate), detected);
+            call.deduplicator!.Release(now, call.deliver!);
+            return accepted;
+        }
     }
 }
 
@@ -209,7 +409,7 @@ public interface IRtpKeying
 }
 
 /// <summary>Ready-made <see cref="IRtpKeying"/>.</summary>
-public static class RtpKeying
+public static partial class RtpKeying
 {
     /// <summary>Gets keying for plain, unprotected RTP and RTCP.</summary>
     public static IRtpKeying None { get; } = new NoKeying();

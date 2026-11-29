@@ -16,7 +16,11 @@ public sealed class SrtpPacketProtectionOptions
     /// <summary>Gets the replay window size in packets.</summary>
     public int ReplayWindowSize { get; init; } = 64;
 
-    /// <summary>Gets a value indicating whether MKI values are accepted when present.</summary>
+    /// <summary>
+    /// Gets a value indicating whether master key identifiers are allowed. Material that carries
+    /// an <see cref="SrtpProtectionMaterial.OutboundMki"/> or <see cref="SrtpProtectionMaterial.InboundMki"/>
+    /// is unsupported unless this is true. DTLS-SRTP uses no MKI; SDES may.
+    /// </summary>
     public bool AllowMki { get; init; }
 }
 
@@ -30,10 +34,31 @@ public interface ISrtpPacketProtectorFactoryBuilder
 }
 
 /// <summary>
-/// Builds SRTP packet protectors for the supported AES-CM/HMAC-SHA1 and AES-GCM profiles.
+/// Builds SRTP packet protectors for every <see cref="SrtpProtectionProfile"/>: AES-128/192/256
+/// counter mode with HMAC-SHA1 (RFC 3711, RFC 6188) and AEAD AES-128/256-GCM (RFC 7714).
 /// </summary>
-public sealed class AesCmSha1SrtpPacketProtectorFactoryBuilder : ISrtpPacketProtectorFactoryBuilder
+/// <remarks>
+/// <para>
+/// Material the builder cannot use (a key or salt length that does not match the profile, an MKI
+/// without <see cref="SrtpPacketProtectionOptions.AllowMki"/>, an MKI longer than 128 bytes, a zero
+/// key lifetime, or a replay window outside 1-64) yields a factory whose protectors return
+/// <see cref="PacketProtectionStatus.UnsupportedProfile"/>; <see cref="IsSupported"/> checks the
+/// same rules up front.
+/// </para>
+/// <para>
+/// Each factory counts the packets protected with its outbound master key and the authenticated
+/// packets accepted with its inbound master key, across every protector it creates (RFC 3711
+/// section 9.2 counts per master key, not per SSRC). When a count reaches the key lifetime, the
+/// protectors return <see cref="PacketProtectionStatus.KeyExpired"/>. The counters are updated
+/// with interlocked operations, so protectors from one factory may run on different threads; a
+/// single protector is not thread-safe.
+/// </para>
+/// </remarks>
+public sealed class SrtpPacketProtectorFactoryBuilder : ISrtpPacketProtectorFactoryBuilder
 {
+    /// <summary>The longest master key identifier accepted, in bytes (RFC 4568 section 9.2 allows 1-128).</summary>
+    public const int MaximumMkiLength = 128;
+
     /// <inheritdoc />
     public IPacketProtectorFactory Create(SrtpProtectionMaterial material, SrtpPacketProtectionOptions options)
     {
@@ -49,6 +74,32 @@ public sealed class AesCmSha1SrtpPacketProtectorFactoryBuilder : ISrtpPacketProt
         return CreateCore(material, options, telemetry, hasTelemetry: true);
     }
 
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Create(SrtpProtectionMaterial, SrtpPacketProtectionOptions)"/>
+    /// can build working protectors for the material and options.
+    /// </summary>
+    public static bool IsSupported(SrtpProtectionMaterial material, SrtpPacketProtectionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return Validate(material, options, out _);
+    }
+
+    /// <summary>Gets the master key and master salt lengths in bytes that a profile requires.</summary>
+    /// <returns>False for a value that is not a defined profile.</returns>
+    public static bool TryGetMasterLengths(SrtpProtectionProfile profile, out int masterKeyLength, out int masterSaltLength)
+    {
+        (masterKeyLength, masterSaltLength) = profile switch
+        {
+            SrtpProtectionProfile.Aes128CmHmacSha1_80 or SrtpProtectionProfile.Aes128CmHmacSha1_32 => (16, 14),
+            SrtpProtectionProfile.Aes192CmHmacSha1_80 or SrtpProtectionProfile.Aes192CmHmacSha1_32 => (24, 14),
+            SrtpProtectionProfile.Aes256CmHmacSha1_80 or SrtpProtectionProfile.Aes256CmHmacSha1_32 => (32, 14),
+            SrtpProtectionProfile.AeadAes128Gcm => (16, 12),
+            SrtpProtectionProfile.AeadAes256Gcm => (32, 12),
+            _ => (0, 0)
+        };
+        return masterKeyLength != 0;
+    }
+
     private static IPacketProtectorFactory CreateCore(
         SrtpProtectionMaterial material,
         SrtpPacketProtectionOptions options,
@@ -57,90 +108,147 @@ public sealed class AesCmSha1SrtpPacketProtectorFactoryBuilder : ISrtpPacketProt
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        if (material.Mki.Length > 0 && !options.AllowMki)
+        if (!Validate(material, options, out bool aead))
         {
             return new UnsupportedPacketProtectorFactory();
         }
 
-        if (options.ReplayWindowSize is < 1 or > 64)
+        if (aead)
         {
-            return new UnsupportedPacketProtectorFactory();
+            return new AeadAesGcmPacketProtectorFactory(material, options, telemetry, hasTelemetry);
         }
 
-        return material.Profile switch
+        int srtpTagBytes = material.Profile is SrtpProtectionProfile.Aes128CmHmacSha1_32
+            or SrtpProtectionProfile.Aes192CmHmacSha1_32
+            or SrtpProtectionProfile.Aes256CmHmacSha1_32
+            ? 4
+            : 10;
+        return new AesCmSha1PacketProtectorFactory(material, options, srtpTagBytes, telemetry, hasTelemetry);
+    }
+
+    private static bool Validate(SrtpProtectionMaterial material, SrtpPacketProtectionOptions options, out bool aead)
+    {
+        aead = material.Profile is SrtpProtectionProfile.AeadAes128Gcm or SrtpProtectionProfile.AeadAes256Gcm;
+        if (options.ReplayWindowSize is < 1 or > 64 ||
+            !TryGetMasterLengths(material.Profile, out int keyLength, out int saltLength))
         {
-            SrtpProtectionProfile.Aes128CmHmacSha1_80 when HasValidAesCmMaterial(material) =>
-                new AesCmSha1PacketProtectorFactory(material, options, authenticationTagBytes: 10, telemetry, hasTelemetry),
-            SrtpProtectionProfile.Aes128CmHmacSha1_32 when HasValidAesCmMaterial(material) =>
-                new AesCmSha1PacketProtectorFactory(material, options, authenticationTagBytes: 4, telemetry, hasTelemetry),
-            SrtpProtectionProfile.AeadAes128Gcm when HasValidAeadAes128GcmMaterial(material) =>
-                new AeadAes128GcmPacketProtectorFactory(material, options, telemetry, hasTelemetry),
-            _ => new UnsupportedPacketProtectorFactory()
-        };
-    }
+            return false;
+        }
 
-    private static bool HasValidAesCmMaterial(SrtpProtectionMaterial material)
-    {
-        return material.OutboundMasterKey.Length == AesCmSha1KeyDerivation.MasterKeyBytes &&
-            material.InboundMasterKey.Length == AesCmSha1KeyDerivation.MasterKeyBytes &&
-            material.OutboundMasterSalt.Length == AesCmSha1KeyDerivation.MasterSaltBytes &&
-            material.InboundMasterSalt.Length == AesCmSha1KeyDerivation.MasterSaltBytes;
-    }
+        if ((material.OutboundMki.Length > 0 || material.InboundMki.Length > 0) && !options.AllowMki)
+        {
+            return false;
+        }
 
-    private static bool HasValidAeadAes128GcmMaterial(SrtpProtectionMaterial material)
-    {
-        return material.OutboundMasterKey.Length == AeadAes128GcmKeyDerivation.MasterKeyBytes &&
-            material.InboundMasterKey.Length == AeadAes128GcmKeyDerivation.MasterKeyBytes &&
-            material.OutboundMasterSalt.Length == AeadAes128GcmKeyDerivation.MasterSaltBytes &&
-            material.InboundMasterSalt.Length == AeadAes128GcmKeyDerivation.MasterSaltBytes;
+        return material.OutboundMki.Length <= MaximumMkiLength &&
+            material.InboundMki.Length <= MaximumMkiLength &&
+            material.OutboundKeyLifetime is null or > 0 &&
+            material.InboundKeyLifetime is null or > 0 &&
+            material.OutboundMasterKey.Length == keyLength &&
+            material.InboundMasterKey.Length == keyLength &&
+            material.OutboundMasterSalt.Length == saltLength &&
+            material.InboundMasterSalt.Length == saltLength;
     }
 }
 
-internal static class AesCmSha1KeyDerivation
+/// <summary>
+/// Counts the packets one master key protects or accepts against its lifetime (RFC 3711 section
+/// 9.2: at most 2^48 SRTP and 2^31 SRTCP packets, whichever comes first, or fewer when signaling
+/// gives a shorter lifetime). Shared by every protector of one key; thread-safe.
+/// </summary>
+internal sealed class SrtpKeyUsage
 {
-    internal const int MasterKeyBytes = 16;
-    internal const int MasterSaltBytes = 14;
-    internal const int SessionEncryptionKeyBytes = 16;
-    internal const int SessionSaltBytes = 14;
-    // RFC 3711 section 4.2 and RFC 5764 section 4.1.2: HMAC-SHA1 uses a 160-bit session
-    // authentication key. (Appendix B.3 derives 94 bytes only to exercise the key derivation.)
-    internal const int SessionAuthenticationKeyBytes = 20;
+    internal const long MaximumSrtpPackets = 1L << 48;
+    internal const long MaximumSrtcpPackets = 1L << 31;
 
-    // RFC 5764 section 4.1.2: the 32-bit profile shortens only the SRTP tag; SRTCP keeps 80 bits.
-    internal const int SrtcpAuthenticationTagBytes = 10;
+    private readonly long srtpLimit;
+    private readonly long srtcpLimit;
+    private long srtpCount;
+    private long srtcpCount;
 
-    internal static AesCmSha1SessionKeys DeriveRtp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    internal SrtpKeyUsage(ulong? lifetime)
     {
-        return new AesCmSha1SessionKeys(
-            Derive(masterKey, masterSalt, 0x00, SessionEncryptionKeyBytes),
-            Derive(masterKey, masterSalt, 0x01, SessionAuthenticationKeyBytes),
-            Derive(masterKey, masterSalt, 0x02, SessionSaltBytes));
+        srtpLimit = Limit(lifetime, MaximumSrtpPackets);
+        srtcpLimit = Limit(lifetime, MaximumSrtcpPackets);
     }
 
-    internal static AesCmSha1SessionKeys DeriveRtcp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    internal static SrtpKeyUsage Unlimited => new(null);
+
+    internal bool IsExpired => Volatile.Read(ref srtpCount) >= srtpLimit || Volatile.Read(ref srtcpCount) >= srtcpLimit;
+
+    /// <summary>Counts one packet; false (nothing counted) once the key has expired.</summary>
+    internal bool TryReserve(bool isRtcp)
     {
-        return new AesCmSha1SessionKeys(
-            Derive(masterKey, masterSalt, 0x03, SessionEncryptionKeyBytes),
-            Derive(masterKey, masterSalt, 0x04, SessionAuthenticationKeyBytes),
-            Derive(masterKey, masterSalt, 0x05, SessionSaltBytes));
+        if (isRtcp)
+        {
+            return Volatile.Read(ref srtpCount) < srtpLimit && TryIncrement(ref srtcpCount, srtcpLimit);
+        }
+
+        return Volatile.Read(ref srtcpCount) < srtcpLimit && TryIncrement(ref srtpCount, srtpLimit);
     }
+
+    /// <summary>Returns a reservation for a packet that failed after <see cref="TryReserve"/>.</summary>
+    internal void Release(bool isRtcp)
+    {
+        if (isRtcp)
+        {
+            Interlocked.Decrement(ref srtcpCount);
+        }
+        else
+        {
+            Interlocked.Decrement(ref srtpCount);
+        }
+    }
+
+    private static long Limit(ulong? lifetime, long maximum)
+    {
+        return lifetime is { } value && value < (ulong)maximum ? (long)value : maximum;
+    }
+
+    private static bool TryIncrement(ref long counter, long limit)
+    {
+        while (true)
+        {
+            long current = Volatile.Read(ref counter);
+            if (current >= limit)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref counter, current + 1, current) == current)
+            {
+                return true;
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The SRTP key derivation function with the AES-CM PRF (RFC 3711 section 4.3, RFC 6188 section
+/// 6): AES_128_CM_PRF, AES_192_CM_PRF, or AES_256_CM_PRF by master key length, with a 112-bit
+/// master salt. RFC 7714 section 11 derives AEAD keys with the same PRF from a 96-bit salt.
+/// </summary>
+internal static class SrtpKeyDerivation
+{
+    internal static bool IsAesKeyLength(int length) => length is 16 or 24 or 32;
 
     internal static byte[] Derive(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt, byte label, int outputLength)
     {
-        if (masterKey.Length != MasterKeyBytes || masterSalt.Length != MasterSaltBytes)
+        if (!IsAesKeyLength(masterKey.Length) || masterSalt.Length is not (12 or 14))
         {
-            throw new ArgumentException("AES-CM SRTP requires a 16-byte master key and 14-byte master salt.");
+            throw new ArgumentException("SRTP key derivation requires a 16-, 24-, or 32-byte master key and a 12- or 14-byte master salt.");
         }
 
         byte[] output = new byte[outputLength];
+
+        // x = key_id XOR master_salt, key_id = label || (index DIV kdr) with kdr 0, so the label
+        // lands in byte 7; then x * 2^16 is the first counter block (RFC 3711 section 4.3.3).
         Span<byte> counter = stackalloc byte[16];
         masterSalt.CopyTo(counter);
         counter[7] ^= label;
 
         using Aes aes = Aes.Create();
         aes.Key = masterKey.ToArray();
-        aes.Mode = CipherMode.ECB;
-        aes.Padding = PaddingMode.None;
 
         Span<byte> block = stackalloc byte[16];
         int written = 0;
@@ -158,6 +266,48 @@ internal static class AesCmSha1KeyDerivation
     }
 }
 
+internal static class AesCmSha1KeyDerivation
+{
+    internal const int MasterSaltBytes = 14;
+    internal const int SessionSaltBytes = 14;
+
+    // RFC 3711 section 4.2, RFC 5764 section 4.1.2, and RFC 6188 section 6: HMAC-SHA1 uses a
+    // 160-bit session authentication key whatever the cipher key length. (RFC 3711 Appendix B.3
+    // derives 94 bytes only to exercise the key derivation.)
+    internal const int SessionAuthenticationKeyBytes = 20;
+
+    // RFC 5764 section 4.1.2 and RFC 6188 section 6: the 32-bit profiles shorten only the SRTP
+    // tag; SRTCP keeps 80 bits.
+    internal const int SrtcpAuthenticationTagBytes = 10;
+
+    // RFC 6188 section 6: the session encryption key is as long as the master key.
+    internal static AesCmSha1SessionKeys DeriveRtp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    {
+        return new AesCmSha1SessionKeys(
+            Derive(masterKey, masterSalt, 0x00, masterKey.Length),
+            Derive(masterKey, masterSalt, 0x01, SessionAuthenticationKeyBytes),
+            Derive(masterKey, masterSalt, 0x02, SessionSaltBytes));
+    }
+
+    internal static AesCmSha1SessionKeys DeriveRtcp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    {
+        return new AesCmSha1SessionKeys(
+            Derive(masterKey, masterSalt, 0x03, masterKey.Length),
+            Derive(masterKey, masterSalt, 0x04, SessionAuthenticationKeyBytes),
+            Derive(masterKey, masterSalt, 0x05, SessionSaltBytes));
+    }
+
+    internal static byte[] Derive(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt, byte label, int outputLength)
+    {
+        if (!SrtpKeyDerivation.IsAesKeyLength(masterKey.Length) || masterSalt.Length != MasterSaltBytes)
+        {
+            throw new ArgumentException("AES-CM SRTP requires a 16-, 24-, or 32-byte master key and a 14-byte master salt.");
+        }
+
+        return SrtpKeyDerivation.Derive(masterKey, masterSalt, label, outputLength);
+    }
+}
+
 internal sealed class AesCmSha1PacketProtectorFactory : IPacketProtectorFactory
 {
     private readonly SrtpProtectionMaterial material;
@@ -165,7 +315,10 @@ internal sealed class AesCmSha1PacketProtectorFactory : IPacketProtectorFactory
     private readonly int authenticationTagBytes;
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
-    private readonly byte[] mki;
+    private readonly byte[] outboundMki;
+    private readonly byte[] inboundMki;
+    private readonly SrtpKeyUsage outboundUsage;
+    private readonly SrtpKeyUsage inboundUsage;
 
     internal AesCmSha1PacketProtectorFactory(
         SrtpProtectionMaterial material,
@@ -179,7 +332,10 @@ internal sealed class AesCmSha1PacketProtectorFactory : IPacketProtectorFactory
         this.authenticationTagBytes = authenticationTagBytes;
         this.telemetry = telemetry;
         this.hasTelemetry = hasTelemetry;
-        mki = material.Mki.Length == 0 ? [] : material.Mki.ToArray();
+        outboundMki = material.OutboundMki.ToArray();
+        inboundMki = material.InboundMki.ToArray();
+        outboundUsage = new SrtpKeyUsage(material.OutboundKeyLifetime);
+        inboundUsage = new SrtpKeyUsage(material.InboundKeyLifetime);
     }
 
     public IPacketProtector Create(PacketProtectionPurpose purpose, PacketDirection direction, uint ssrc)
@@ -190,20 +346,19 @@ internal sealed class AesCmSha1PacketProtectorFactory : IPacketProtectorFactory
             return new UnsupportedPacketProtector();
         }
 
-        ReadOnlyMemory<byte> masterKey = direction == PacketDirection.Outbound
-            ? material.OutboundMasterKey
-            : material.InboundMasterKey;
-        ReadOnlyMemory<byte> masterSalt = direction == PacketDirection.Outbound
-            ? material.OutboundMasterSalt
-            : material.InboundMasterSalt;
+        bool outbound = direction == PacketDirection.Outbound;
+        ReadOnlyMemory<byte> masterKey = outbound ? material.OutboundMasterKey : material.InboundMasterKey;
+        ReadOnlyMemory<byte> masterSalt = outbound ? material.OutboundMasterSalt : material.InboundMasterSalt;
+        byte[] mki = outbound ? outboundMki : inboundMki;
+        SrtpKeyUsage usage = outbound ? outboundUsage : inboundUsage;
 
         AesCmSha1SessionKeys keys = purpose == PacketProtectionPurpose.Rtp
             ? AesCmSha1KeyDerivation.DeriveRtp(masterKey.Span, masterSalt.Span)
             : AesCmSha1KeyDerivation.DeriveRtcp(masterKey.Span, masterSalt.Span);
 
         return purpose == PacketProtectionPurpose.Rtp
-            ? new AesCmSha1RtpPacketProtector(keys, direction, ssrc, authenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry)
-            : new AesCmSha1RtcpPacketProtector(keys, direction, ssrc, AesCmSha1KeyDerivation.SrtcpAuthenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry);
+            ? new AesCmSha1RtpPacketProtector(keys, direction, ssrc, authenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry, usage)
+            : new AesCmSha1RtcpPacketProtector(keys, direction, ssrc, AesCmSha1KeyDerivation.SrtcpAuthenticationTagBytes, options.ReplayWindowSize, mki, telemetry, hasTelemetry, usage);
     }
 }
 
@@ -223,64 +378,43 @@ internal readonly struct AesCmSha1SessionKeys
     internal byte[] Salt { get; }
 }
 
-internal static class AeadAes128GcmKeyDerivation
+/// <summary>AEAD AES-GCM key derivation (RFC 7714 section 11): AES-CM PRF of the master key length, 96-bit salt.</summary>
+internal static class AeadAesGcmKeyDerivation
 {
-    internal const int MasterKeyBytes = 16;
     internal const int MasterSaltBytes = 12;
-    internal const int SessionKeyBytes = 16;
     internal const int SessionSaltBytes = 12;
     internal const int AuthenticationTagBytes = 16;
 
-    internal static AeadAes128GcmSessionKeys DeriveRtp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    internal static bool IsKeyLength(int length) => length is 16 or 32;
+
+    internal static AeadAesGcmSessionKeys DeriveRtp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
     {
-        return new AeadAes128GcmSessionKeys(
-            Derive(masterKey, masterSalt, 0x00, SessionKeyBytes),
+        return new AeadAesGcmSessionKeys(
+            Derive(masterKey, masterSalt, 0x00, masterKey.Length),
             Derive(masterKey, masterSalt, 0x02, SessionSaltBytes));
     }
 
-    internal static AeadAes128GcmSessionKeys DeriveRtcp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
+    internal static AeadAesGcmSessionKeys DeriveRtcp(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt)
     {
-        return new AeadAes128GcmSessionKeys(
-            Derive(masterKey, masterSalt, 0x03, SessionKeyBytes),
+        return new AeadAesGcmSessionKeys(
+            Derive(masterKey, masterSalt, 0x03, masterKey.Length),
             Derive(masterKey, masterSalt, 0x05, SessionSaltBytes));
     }
 
     internal static byte[] Derive(ReadOnlySpan<byte> masterKey, ReadOnlySpan<byte> masterSalt, byte label, int outputLength)
     {
-        if (masterKey.Length != MasterKeyBytes || masterSalt.Length != MasterSaltBytes)
+        if (!IsKeyLength(masterKey.Length) || masterSalt.Length != MasterSaltBytes)
         {
-            throw new ArgumentException("AEAD AES-128-GCM SRTP requires a 16-byte master key and 12-byte master salt.");
+            throw new ArgumentException("AEAD AES-GCM SRTP requires a 16- or 32-byte master key and a 12-byte master salt.");
         }
 
-        byte[] output = new byte[outputLength];
-        Span<byte> counter = stackalloc byte[16];
-        masterSalt.CopyTo(counter);
-        counter[7] ^= label;
-
-        using Aes aes = Aes.Create();
-        aes.Key = masterKey.ToArray();
-        aes.Mode = CipherMode.ECB;
-        aes.Padding = PaddingMode.None;
-
-        Span<byte> block = stackalloc byte[16];
-        int written = 0;
-        ushort blockCounter = 0;
-        while (written < outputLength)
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(counter[14..], blockCounter++);
-            aes.EncryptEcb(counter, block, PaddingMode.None);
-            int copy = Math.Min(block.Length, outputLength - written);
-            block[..copy].CopyTo(output.AsSpan(written, copy));
-            written += copy;
-        }
-
-        return output;
+        return SrtpKeyDerivation.Derive(masterKey, masterSalt, label, outputLength);
     }
 }
 
-internal readonly struct AeadAes128GcmSessionKeys
+internal readonly struct AeadAesGcmSessionKeys
 {
-    internal AeadAes128GcmSessionKeys(byte[] encryptionKey, byte[] salt)
+    internal AeadAesGcmSessionKeys(byte[] encryptionKey, byte[] salt)
     {
         EncryptionKey = encryptionKey;
         Salt = salt;
@@ -291,15 +425,18 @@ internal readonly struct AeadAes128GcmSessionKeys
     internal byte[] Salt { get; }
 }
 
-internal sealed class AeadAes128GcmPacketProtectorFactory : IPacketProtectorFactory
+internal sealed class AeadAesGcmPacketProtectorFactory : IPacketProtectorFactory
 {
     private readonly SrtpProtectionMaterial material;
     private readonly SrtpPacketProtectionOptions options;
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
-    private readonly byte[] mki;
+    private readonly byte[] outboundMki;
+    private readonly byte[] inboundMki;
+    private readonly SrtpKeyUsage outboundUsage;
+    private readonly SrtpKeyUsage inboundUsage;
 
-    internal AeadAes128GcmPacketProtectorFactory(
+    internal AeadAesGcmPacketProtectorFactory(
         SrtpProtectionMaterial material,
         SrtpPacketProtectionOptions options,
         RealtimeMediaTelemetryEmitters telemetry,
@@ -309,7 +446,10 @@ internal sealed class AeadAes128GcmPacketProtectorFactory : IPacketProtectorFact
         this.options = options;
         this.telemetry = telemetry;
         this.hasTelemetry = hasTelemetry;
-        mki = material.Mki.Length == 0 ? [] : material.Mki.ToArray();
+        outboundMki = material.OutboundMki.ToArray();
+        inboundMki = material.InboundMki.ToArray();
+        outboundUsage = new SrtpKeyUsage(material.OutboundKeyLifetime);
+        inboundUsage = new SrtpKeyUsage(material.InboundKeyLifetime);
     }
 
     public IPacketProtector Create(PacketProtectionPurpose purpose, PacketDirection direction, uint ssrc)
@@ -320,24 +460,23 @@ internal sealed class AeadAes128GcmPacketProtectorFactory : IPacketProtectorFact
             return new UnsupportedPacketProtector();
         }
 
-        ReadOnlyMemory<byte> masterKey = direction == PacketDirection.Outbound
-            ? material.OutboundMasterKey
-            : material.InboundMasterKey;
-        ReadOnlyMemory<byte> masterSalt = direction == PacketDirection.Outbound
-            ? material.OutboundMasterSalt
-            : material.InboundMasterSalt;
+        bool outbound = direction == PacketDirection.Outbound;
+        ReadOnlyMemory<byte> masterKey = outbound ? material.OutboundMasterKey : material.InboundMasterKey;
+        ReadOnlyMemory<byte> masterSalt = outbound ? material.OutboundMasterSalt : material.InboundMasterSalt;
+        byte[] mki = outbound ? outboundMki : inboundMki;
+        SrtpKeyUsage usage = outbound ? outboundUsage : inboundUsage;
 
-        AeadAes128GcmSessionKeys keys = purpose == PacketProtectionPurpose.Rtp
-            ? AeadAes128GcmKeyDerivation.DeriveRtp(masterKey.Span, masterSalt.Span)
-            : AeadAes128GcmKeyDerivation.DeriveRtcp(masterKey.Span, masterSalt.Span);
+        AeadAesGcmSessionKeys keys = purpose == PacketProtectionPurpose.Rtp
+            ? AeadAesGcmKeyDerivation.DeriveRtp(masterKey.Span, masterSalt.Span)
+            : AeadAesGcmKeyDerivation.DeriveRtcp(masterKey.Span, masterSalt.Span);
 
         return purpose == PacketProtectionPurpose.Rtp
-            ? new AeadAes128GcmRtpPacketProtector(keys, direction, ssrc, options.ReplayWindowSize, mki, telemetry, hasTelemetry)
-            : new AeadAes128GcmRtcpPacketProtector(keys, direction, ssrc, options.ReplayWindowSize, mki, telemetry, hasTelemetry);
+            ? new AeadAesGcmRtpPacketProtector(keys, direction, ssrc, options.ReplayWindowSize, mki, telemetry, hasTelemetry, usage)
+            : new AeadAesGcmRtcpPacketProtector(keys, direction, ssrc, options.ReplayWindowSize, mki, telemetry, hasTelemetry, keyUsage: usage);
     }
 }
 
-internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDisposable
+internal abstract class AeadAesGcmPacketProtector : IPacketProtector, IDisposable
 {
     private const int MaximumPacketBytes = 65_535;
     private readonly AesGcm gcm;
@@ -351,16 +490,16 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
 
-    protected AeadAes128GcmPacketProtector(
-        AeadAes128GcmSessionKeys keys,
+    protected AeadAesGcmPacketProtector(
+        AeadAesGcmSessionKeys keys,
         RealtimeMediaTelemetryEmitters telemetry,
         bool hasTelemetry)
     {
-        gcm = new AesGcm(keys.EncryptionKey, AeadAes128GcmKeyDerivation.AuthenticationTagBytes);
+        gcm = new AesGcm(keys.EncryptionKey, AeadAesGcmKeyDerivation.AuthenticationTagBytes);
         salt = keys.Salt;
         this.telemetry = telemetry;
         this.hasTelemetry = hasTelemetry;
-        nonceScratch = new byte[AeadAes128GcmKeyDerivation.SessionSaltBytes];
+        nonceScratch = new byte[AeadAesGcmKeyDerivation.SessionSaltBytes];
         packetScratch = new byte[MaximumPacketBytes];
     }
 
@@ -377,7 +516,7 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
 
     protected void EmitReject(PacketProtectionStatus status, uint ssrc, bool isRtcp)
     {
-        if (!hasTelemetry || status == PacketProtectionStatus.Success)
+        if (!hasTelemetry || status is PacketProtectionStatus.Success)
         {
             return;
         }
@@ -404,13 +543,13 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
     {
         if (plaintext.Length > packetScratch.Length ||
             ciphertext.Length < plaintext.Length ||
-            tag.Length < AeadAes128GcmKeyDerivation.AuthenticationTagBytes)
+            tag.Length < AeadAesGcmKeyDerivation.AuthenticationTagBytes)
         {
             return false;
         }
 
         plaintext.CopyTo(packetScratch);
-        gcm.Encrypt(nonce, packetScratch.AsSpan(0, plaintext.Length), ciphertext[..plaintext.Length], tag[..AeadAes128GcmKeyDerivation.AuthenticationTagBytes], associatedData);
+        gcm.Encrypt(nonce, packetScratch.AsSpan(0, plaintext.Length), ciphertext[..plaintext.Length], tag[..AeadAesGcmKeyDerivation.AuthenticationTagBytes], associatedData);
         return true;
     }
 
@@ -423,14 +562,14 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
     {
         if (ciphertext.Length > packetScratch.Length ||
             plaintext.Length < ciphertext.Length ||
-            tag.Length < AeadAes128GcmKeyDerivation.AuthenticationTagBytes)
+            tag.Length < AeadAesGcmKeyDerivation.AuthenticationTagBytes)
         {
             return false;
         }
 
         try
         {
-            gcm.Decrypt(nonce, ciphertext, tag[..AeadAes128GcmKeyDerivation.AuthenticationTagBytes], packetScratch.AsSpan(0, ciphertext.Length), associatedData);
+            gcm.Decrypt(nonce, ciphertext, tag[..AeadAesGcmKeyDerivation.AuthenticationTagBytes], packetScratch.AsSpan(0, ciphertext.Length), associatedData);
         }
         catch (AuthenticationTagMismatchException)
         {
@@ -537,38 +676,42 @@ internal abstract class AeadAes128GcmPacketProtector : IPacketProtector, IDispos
             PacketProtectionStatus.ReplayRejected => SrtpRejectKind.ReplayRejected,
             PacketProtectionStatus.WrongSsrc => SrtpRejectKind.WrongSsrc,
             PacketProtectionStatus.UnsupportedProfile => SrtpRejectKind.UnsupportedProfile,
+            PacketProtectionStatus.KeyExpired => SrtpRejectKind.KeyExpired,
             _ => SrtpRejectKind.InvalidPacket
         };
     }
 }
 
-internal sealed class AeadAes128GcmRtpPacketProtector : AeadAes128GcmPacketProtector
+internal sealed class AeadAesGcmRtpPacketProtector : AeadAesGcmPacketProtector
 {
     private readonly PacketDirection direction;
     private readonly byte[] mki;
     private readonly ReplayWindow replayWindow;
     private readonly uint ssrc;
+    private readonly SrtpKeyUsage keyUsage;
     private bool hasReceivedPacket;
     private ushort highestSequenceNumber;
     private uint rolloverCounter;
 
-    internal AeadAes128GcmRtpPacketProtector(
-        AeadAes128GcmSessionKeys keys,
+    internal AeadAesGcmRtpPacketProtector(
+        AeadAesGcmSessionKeys keys,
         PacketDirection direction,
         uint ssrc,
         int replayWindowSize,
         byte[] mki,
         RealtimeMediaTelemetryEmitters telemetry,
-        bool hasTelemetry)
+        bool hasTelemetry,
+        SrtpKeyUsage? keyUsage = null)
         : base(keys, telemetry, hasTelemetry)
     {
         this.direction = direction;
         this.ssrc = ssrc;
         this.mki = mki;
+        this.keyUsage = keyUsage ?? SrtpKeyUsage.Unlimited;
         replayWindow = new ReplayWindow(replayWindowSize);
     }
 
-    public override int MaximumExpansionBytes => AeadAes128GcmKeyDerivation.AuthenticationTagBytes + mki.Length;
+    public override int MaximumExpansionBytes => AeadAesGcmKeyDerivation.AuthenticationTagBytes + mki.Length;
 
     public override PacketProtectionStatus Protect(Span<byte> packet, int inputLength, out int outputLength)
     {
@@ -599,18 +742,25 @@ internal sealed class AeadAes128GcmRtpPacketProtector : AeadAes128GcmPacketProte
             return PacketProtectionStatus.InvalidPacket;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: false))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, ssrc, isRtcp: false);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         ushort sequenceNumber = BinaryPrimitives.ReadUInt16BigEndian(packet[2..4]);
         uint roc = UpdateOutboundRolloverCounter(sequenceNumber);
         ReadOnlySpan<byte> nonce = WriteRtpNonce(ssrc, roc, sequenceNumber);
         Span<byte> payload = packet[payloadOffset..inputLength];
-        Span<byte> tag = packet.Slice(inputLength, AeadAes128GcmKeyDerivation.AuthenticationTagBytes);
+        Span<byte> tag = packet.Slice(inputLength, AeadAesGcmKeyDerivation.AuthenticationTagBytes);
         if (!TryEncrypt(nonce, payload, payload, tag, packet[..payloadOffset]))
         {
+            keyUsage.Release(isRtcp: false);
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: false);
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        mki.CopyTo(packet.Slice(inputLength + AeadAes128GcmKeyDerivation.AuthenticationTagBytes, mki.Length));
+        mki.CopyTo(packet.Slice(inputLength + AeadAesGcmKeyDerivation.AuthenticationTagBytes, mki.Length));
         outputLength = inputLength + MaximumExpansionBytes;
         return PacketProtectionStatus.Success;
     }
@@ -640,7 +790,7 @@ internal sealed class AeadAes128GcmRtpPacketProtector : AeadAes128GcmPacketProte
         }
 
         if (mki.Length > 0 &&
-            !CryptographicOperations.FixedTimeEquals(packet.Slice(protectedLength + AeadAes128GcmKeyDerivation.AuthenticationTagBytes, mki.Length), mki))
+            !CryptographicOperations.FixedTimeEquals(packet.Slice(protectedLength + AeadAesGcmKeyDerivation.AuthenticationTagBytes, mki.Length), mki))
         {
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: false);
             return PacketProtectionStatus.AuthenticationFailed;
@@ -661,11 +811,18 @@ internal sealed class AeadAes128GcmRtpPacketProtector : AeadAes128GcmPacketProte
             return PacketProtectionStatus.ReplayRejected;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: false))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: false);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         ReadOnlySpan<byte> nonce = WriteRtpNonce(ssrc, guessedRoc, sequenceNumber);
         Span<byte> payload = packet[payloadOffset..protectedLength];
-        ReadOnlySpan<byte> tag = packet.Slice(protectedLength, AeadAes128GcmKeyDerivation.AuthenticationTagBytes);
+        ReadOnlySpan<byte> tag = packet.Slice(protectedLength, AeadAesGcmKeyDerivation.AuthenticationTagBytes);
         if (!TryDecrypt(nonce, payload, tag, payload, packet[..payloadOffset]))
         {
+            keyUsage.Release(isRtcp: false);
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: false);
             return PacketProtectionStatus.AuthenticationFailed;
         }
@@ -721,33 +878,36 @@ internal sealed class AeadAes128GcmRtpPacketProtector : AeadAes128GcmPacketProte
     }
 }
 
-internal sealed class AeadAes128GcmRtcpPacketProtector : AeadAes128GcmPacketProtector
+internal sealed class AeadAesGcmRtcpPacketProtector : AeadAesGcmPacketProtector
 {
     private readonly PacketDirection direction;
     private readonly byte[] mki;
     private readonly ReplayWindow replayWindow;
     private readonly uint ssrc;
+    private readonly SrtpKeyUsage keyUsage;
     private uint outboundIndex;
 
-    internal AeadAes128GcmRtcpPacketProtector(
-        AeadAes128GcmSessionKeys keys,
+    internal AeadAesGcmRtcpPacketProtector(
+        AeadAesGcmSessionKeys keys,
         PacketDirection direction,
         uint ssrc,
         int replayWindowSize,
         byte[] mki,
         RealtimeMediaTelemetryEmitters telemetry,
         bool hasTelemetry,
-        uint initialOutboundIndex = 0)
+        uint initialOutboundIndex = 0,
+        SrtpKeyUsage? keyUsage = null)
         : base(keys, telemetry, hasTelemetry)
     {
         this.direction = direction;
         this.ssrc = ssrc;
         this.mki = mki;
+        this.keyUsage = keyUsage ?? SrtpKeyUsage.Unlimited;
         outboundIndex = initialOutboundIndex;
         replayWindow = new ReplayWindow(replayWindowSize);
     }
 
-    public override int MaximumExpansionBytes => AeadAes128GcmKeyDerivation.AuthenticationTagBytes + 4 + mki.Length;
+    public override int MaximumExpansionBytes => AeadAesGcmKeyDerivation.AuthenticationTagBytes + 4 + mki.Length;
 
     public override PacketProtectionStatus Protect(Span<byte> packet, int inputLength, out int outputLength)
     {
@@ -772,27 +932,35 @@ internal sealed class AeadAes128GcmRtcpPacketProtector : AeadAes128GcmPacketProt
             return PacketProtectionStatus.WrongSsrc;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: true))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: true);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         uint index = outboundIndex++ & 0x7FFFFFFF;
         uint encryptedIndex = index | 0x80000000u;
         Span<byte> indexBytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(indexBytes, encryptedIndex);
         if (!TryCopyAssociatedData(packet[..8], indexBytes, out ReadOnlySpan<byte> associatedData))
         {
+            keyUsage.Release(isRtcp: true);
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.InvalidPacket;
         }
 
         ReadOnlySpan<byte> nonce = WriteRtcpNonce(ssrc, index);
         Span<byte> plaintext = packet[8..inputLength];
-        Span<byte> tag = packet.Slice(inputLength, AeadAes128GcmKeyDerivation.AuthenticationTagBytes);
+        Span<byte> tag = packet.Slice(inputLength, AeadAesGcmKeyDerivation.AuthenticationTagBytes);
         if (!TryEncrypt(nonce, plaintext, plaintext, tag, associatedData))
         {
+            keyUsage.Release(isRtcp: true);
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.InvalidPacket;
         }
 
-        indexBytes.CopyTo(packet.Slice(inputLength + AeadAes128GcmKeyDerivation.AuthenticationTagBytes, 4));
-        mki.CopyTo(packet.Slice(inputLength + AeadAes128GcmKeyDerivation.AuthenticationTagBytes + 4, mki.Length));
+        indexBytes.CopyTo(packet.Slice(inputLength + AeadAesGcmKeyDerivation.AuthenticationTagBytes, 4));
+        mki.CopyTo(packet.Slice(inputLength + AeadAesGcmKeyDerivation.AuthenticationTagBytes + 4, mki.Length));
         outputLength = inputLength + MaximumExpansionBytes;
         return PacketProtectionStatus.Success;
     }
@@ -821,7 +989,7 @@ internal sealed class AeadAes128GcmRtcpPacketProtector : AeadAes128GcmPacketProt
             return PacketProtectionStatus.WrongSsrc;
         }
 
-        int indexOffset = protectedLength + AeadAes128GcmKeyDerivation.AuthenticationTagBytes;
+        int indexOffset = protectedLength + AeadAesGcmKeyDerivation.AuthenticationTagBytes;
         if (mki.Length > 0 &&
             !CryptographicOperations.FixedTimeEquals(packet.Slice(indexOffset + 4, mki.Length), mki))
         {
@@ -851,11 +1019,18 @@ internal sealed class AeadAes128GcmRtcpPacketProtector : AeadAes128GcmPacketProt
             return PacketProtectionStatus.InvalidPacket;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: true))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: true);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         ReadOnlySpan<byte> nonce = WriteRtcpNonce(ssrc, index);
         Span<byte> ciphertext = packet[8..protectedLength];
-        ReadOnlySpan<byte> tag = packet.Slice(protectedLength, AeadAes128GcmKeyDerivation.AuthenticationTagBytes);
+        ReadOnlySpan<byte> tag = packet.Slice(protectedLength, AeadAesGcmKeyDerivation.AuthenticationTagBytes);
         if (!TryDecrypt(nonce, ciphertext, tag, ciphertext, associatedData))
         {
+            keyUsage.Release(isRtcp: true);
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.AuthenticationFailed;
         }
@@ -910,7 +1085,7 @@ internal abstract class AesCmSha1PacketProtector : IPacketProtector, IDisposable
 
     protected void EmitReject(PacketProtectionStatus status, uint ssrc, bool isRtcp)
     {
-        if (!hasTelemetry || status == PacketProtectionStatus.Success)
+        if (!hasTelemetry || status is PacketProtectionStatus.Success)
         {
             return;
         }
@@ -1051,6 +1226,7 @@ internal abstract class AesCmSha1PacketProtector : IPacketProtector, IDisposable
             PacketProtectionStatus.ReplayRejected => SrtpRejectKind.ReplayRejected,
             PacketProtectionStatus.WrongSsrc => SrtpRejectKind.WrongSsrc,
             PacketProtectionStatus.UnsupportedProfile => SrtpRejectKind.UnsupportedProfile,
+            PacketProtectionStatus.KeyExpired => SrtpRejectKind.KeyExpired,
             _ => SrtpRejectKind.InvalidPacket
         };
     }
@@ -1061,6 +1237,7 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
     private readonly PacketDirection direction;
     private readonly byte[] mki;
     private readonly uint ssrc;
+    private readonly SrtpKeyUsage keyUsage;
     private readonly ReplayWindow replayWindow;
     private ushort highestSequenceNumber;
     private uint rolloverCounter;
@@ -1074,12 +1251,14 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
         int replayWindowSize,
         byte[] mki,
         RealtimeMediaTelemetryEmitters telemetry,
-        bool hasTelemetry)
+        bool hasTelemetry,
+        SrtpKeyUsage? keyUsage = null)
         : base(keys, authenticationTagBytes, telemetry, hasTelemetry)
     {
         this.direction = direction;
         this.ssrc = ssrc;
         this.mki = mki;
+        this.keyUsage = keyUsage ?? SrtpKeyUsage.Unlimited;
         replayWindow = new ReplayWindow(replayWindowSize);
     }
 
@@ -1122,6 +1301,12 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.InvalidPacket;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: false))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, ssrc, isRtcp: false);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         ushort sequenceNumber = BinaryPrimitives.ReadUInt16BigEndian(packet[2..4]);
         uint roc = UpdateOutboundRolloverCounter(sequenceNumber);
         Span<byte> counter = stackalloc byte[16];
@@ -1133,6 +1318,7 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
         mki.CopyTo(packet.Slice(inputLength, mki.Length));
         if (!TryWriteAuthenticationTag(packet[..inputLength], rocBytes, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
+            keyUsage.Release(isRtcp: false);
             EmitReject(PacketProtectionStatus.InvalidPacket, ssrc, isRtcp: false);
             return PacketProtectionStatus.InvalidPacket;
         }
@@ -1181,16 +1367,24 @@ internal sealed class AesCmSha1RtpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.ReplayRejected;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: false))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: false);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         Span<byte> rocBytes = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(rocBytes, guessedRoc);
         if (!VerifyAuthenticationTag(packet[..protectedLength], rocBytes, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
+            keyUsage.Release(isRtcp: false);
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: false);
             return PacketProtectionStatus.AuthenticationFailed;
         }
 
         if (!TryGetRtpPayload(packet[..protectedLength], out Span<byte> payload))
         {
+            keyUsage.Release(isRtcp: false);
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: false);
             return PacketProtectionStatus.InvalidPacket;
         }
@@ -1289,6 +1483,7 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
     private readonly PacketDirection direction;
     private readonly byte[] mki;
     private readonly uint ssrc;
+    private readonly SrtpKeyUsage keyUsage;
     private readonly ReplayWindow replayWindow;
     private uint outboundIndex;
 
@@ -1300,12 +1495,14 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
         int replayWindowSize,
         byte[] mki,
         RealtimeMediaTelemetryEmitters telemetry,
-        bool hasTelemetry)
+        bool hasTelemetry,
+        SrtpKeyUsage? keyUsage = null)
         : base(keys, authenticationTagBytes, telemetry, hasTelemetry)
     {
         this.direction = direction;
         this.ssrc = ssrc;
         this.mki = mki;
+        this.keyUsage = keyUsage ?? SrtpKeyUsage.Unlimited;
         replayWindow = new ReplayWindow(replayWindowSize);
     }
 
@@ -1343,6 +1540,12 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.InvalidPacket;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: true))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: true);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         uint index = outboundIndex++ & 0x7FFFFFFF;
         Span<byte> counter = stackalloc byte[16];
         WriteRtcpCounter(ssrc, index, counter);
@@ -1353,6 +1556,7 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
         mki.CopyTo(packet.Slice(inputLength + 4, mki.Length));
         if (!TryWriteAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
+            keyUsage.Release(isRtcp: true);
             EmitReject(PacketProtectionStatus.InvalidPacket, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.InvalidPacket;
         }
@@ -1402,8 +1606,15 @@ internal sealed class AesCmSha1RtcpPacketProtector : AesCmSha1PacketProtector
             return PacketProtectionStatus.ReplayRejected;
         }
 
+        if (!keyUsage.TryReserve(isRtcp: true))
+        {
+            EmitReject(PacketProtectionStatus.KeyExpired, packetSsrc, isRtcp: true);
+            return PacketProtectionStatus.KeyExpired;
+        }
+
         if (!VerifyAuthenticationTag(packet[..authenticatedLength], ReadOnlySpan<byte>.Empty, packet.Slice(tagOffset, AuthenticationTagBytes)))
         {
+            keyUsage.Release(isRtcp: true);
             EmitReject(PacketProtectionStatus.AuthenticationFailed, packetSsrc, isRtcp: true);
             return PacketProtectionStatus.AuthenticationFailed;
         }

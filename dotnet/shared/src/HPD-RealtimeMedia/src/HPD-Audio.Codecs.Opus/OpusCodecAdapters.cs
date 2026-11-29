@@ -27,6 +27,17 @@ public interface IOpusDecoderProvider : IDisposable
     /// <summary>Gets the decoded PCM output format.</summary>
     AudioFormat OutputFormat { get; }
 
+    /// <summary>
+    /// Reports whether a packet carries in-band FEC (LBRR) data for the frame before it, so a lost
+    /// frame can be recovered from it.
+    /// </summary>
+    /// <param name="packet">The Opus packet that follows the lost one.</param>
+    /// <returns>
+    /// True or false when the provider can inspect packets; null when it cannot (for example libopus
+    /// before 1.5) or the packet is malformed. This default implementation cannot inspect packets.
+    /// </returns>
+    bool? PacketHasLbrr(ReadOnlySpan<byte> packet) => null;
+
     /// <summary>Decodes one Opus packet or loss-concealment operation into caller-provided PCM storage.</summary>
     AudioCodecStatus Decode(
         ReadOnlySpan<byte> payload,
@@ -181,6 +192,23 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
     public AudioDecoderCapabilities Capabilities =>
         AudioDecoderCapabilities.ConcealLoss | AudioDecoderCapabilities.ForwardErrorCorrection;
 
+    /// <summary>
+    /// Reports whether <paramref name="packet"/> carries in-band FEC (LBRR) data for the frame before
+    /// it: true or false when the provider can tell (libopus 1.5 and later), null when it cannot or the
+    /// packet is malformed.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="DecodeMode.RecoverPreviousFromFec"/> uses this: when the next packet has no LBRR
+    /// data the decode returns <see cref="AudioCodecStatus.InvalidInput"/> without touching the decoder,
+    /// and the caller conceals the loss with <see cref="DecodeMode.ConcealLoss"/> instead, so a frame
+    /// is counted as recovered only when FEC data actually rebuilt it.
+    /// </remarks>
+    public bool? PacketHasLbrr(ReadOnlySpan<byte> packet)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return provider.PacketHasLbrr(packet);
+    }
+
     /// <inheritdoc />
     public AudioCodecStatus Decode(in AudioDecodeInput input, IAudioFrameSink sink)
     {
@@ -200,7 +228,7 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
             return AudioCodecStatus.InvalidInput;
         }
 
-        if (!IsValidDecodeOperation(input.Mode, input.InBandFecNegotiated, input.Payload.Length))
+        if (!IsValidDecodeOperation(input.Mode, input.InBandFecNegotiated, input.Payload.Span))
         {
             return AudioCodecStatus.InvalidInput;
         }
@@ -254,7 +282,7 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
             return AudioCodecStatus.InvalidInput;
         }
 
-        if (!IsValidDecodeOperation(input.Mode, input.InBandFecNegotiated, input.Payload.Length))
+        if (!IsValidDecodeOperation(input.Mode, input.InBandFecNegotiated, input.Payload))
         {
             return AudioCodecStatus.InvalidInput;
         }
@@ -314,13 +342,17 @@ public sealed class OpusDecoder : IAudioDecoder, IRealtimeAudioDecoder
         return mode is DecodeMode.Primary or DecodeMode.ConcealLoss or DecodeMode.RecoverPreviousFromFec;
     }
 
-    private bool IsValidDecodeOperation(DecodeMode mode, bool inBandFecNegotiated, int payloadLength)
+    private bool IsValidDecodeOperation(DecodeMode mode, bool inBandFecNegotiated, ReadOnlySpan<byte> payload)
     {
         return mode switch
         {
-            DecodeMode.Primary => payloadLength > 0 && payloadLength <= maxEncodedBytes,
-            DecodeMode.ConcealLoss => payloadLength == 0 || payloadLength <= maxEncodedBytes,
-            DecodeMode.RecoverPreviousFromFec => inBandFecNegotiated && payloadLength > 0 && payloadLength <= maxEncodedBytes,
+            DecodeMode.Primary => payload.Length > 0 && payload.Length <= maxEncodedBytes,
+            DecodeMode.ConcealLoss => payload.Length == 0 || payload.Length <= maxEncodedBytes,
+            // No LBRR data in the next packet: there is nothing to recover from, so the caller conceals.
+            DecodeMode.RecoverPreviousFromFec => inBandFecNegotiated &&
+                payload.Length > 0 &&
+                payload.Length <= maxEncodedBytes &&
+                provider.PacketHasLbrr(payload) != false,
             _ => false
         };
     }

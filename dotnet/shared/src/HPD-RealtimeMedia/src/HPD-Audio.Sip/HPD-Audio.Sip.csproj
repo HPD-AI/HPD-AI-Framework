@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.Sip</RootNamespace>
+    <AssemblyName>HPD.Audio.Sip</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.Sip</PackageId>
+    <Description>SIP media for HPD realtime media: the SIP SDP offer/answer profile (codecs, RFC 4733 telephone events, hold, RTCP, SDES-SRTP) and the RTP media binding a SIP call runs on.</Description>
+    <PackageTags>hpd;audio;sip;sdp;rtp;srtp;sdes;telephony;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.Sip.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sdes\HPD-Media.Sdes.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+</Project>

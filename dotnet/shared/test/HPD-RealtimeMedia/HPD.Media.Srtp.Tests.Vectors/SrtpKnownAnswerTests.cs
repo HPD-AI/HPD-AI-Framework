@@ -167,9 +167,9 @@ public sealed class SrtpKnownAnswerTests
             "BE633BD50D294E6F42A5F47A51C7D19B" +
             "36DE3ADF8833" +
             "899D7F27BEB16A9152CF765EE4390CCE");
-        AeadAes128GcmSessionKeys keys = Rfc7714SessionKeys();
-        using var outbound = new AeadAes128GcmRtpPacketProtector(keys, PacketDirection.Outbound, 0x5501A0B2, 64, [], default, false);
-        using var inbound = new AeadAes128GcmRtpPacketProtector(keys, PacketDirection.Inbound, 0x5501A0B2, 64, [], default, false);
+        AeadAesGcmSessionKeys keys = Rfc7714SessionKeys();
+        using var outbound = new AeadAesGcmRtpPacketProtector(keys, PacketDirection.Outbound, 0x5501A0B2, 64, [], default, false);
+        using var inbound = new AeadAesGcmRtpPacketProtector(keys, PacketDirection.Inbound, 0x5501A0B2, 64, [], default, false);
 
         byte[] packet = new byte[plain.Length + 16];
         plain.CopyTo(packet, 0);
@@ -194,7 +194,7 @@ public sealed class SrtpKnownAnswerTests
             "81C8000D4D617273" +
             "4E545031" + "4E545032" + "52545020" + "0000042A" + "0000E930" + "4C756E61" +
             "DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF");
-        using var inbound = new AeadAes128GcmRtcpPacketProtector(Rfc7714SessionKeys(), PacketDirection.Inbound, 0x4D617273, 64, [], default, false);
+        using var inbound = new AeadAesGcmRtcpPacketProtector(Rfc7714SessionKeys(), PacketDirection.Inbound, 0x4D617273, 64, [], default, false);
 
         Assert.Equal(PacketProtectionStatus.Success, inbound.Unprotect(srtcp, srtcp.Length, out int plainLength));
         Assert.Equal(expected, srtcp[..plainLength]);
@@ -218,16 +218,16 @@ public sealed class SrtpKnownAnswerTests
             "4CE09B4686303DED0BB9275B" +
             "C84AA45896CF4D2FC5ABF87245D9EADE" +
             "800005D4");
-        using var outbound = new AeadAes128GcmRtcpPacketProtector(
+        using var outbound = new AeadAesGcmRtcpPacketProtector(
             Rfc7714SessionKeys(), PacketDirection.Outbound, 0x4D617273, 64, [], default, false, initialOutboundIndex: 0x5D4);
 
         Assert.Equal(PacketProtectionStatus.Success, outbound.Protect(packet, plaintext.Length, out int protectedLength));
         Assert.Equal(expected, packet[..protectedLength]);
     }
 
-    private static AeadAes128GcmSessionKeys Rfc7714SessionKeys()
+    private static AeadAesGcmSessionKeys Rfc7714SessionKeys()
     {
-        return new AeadAes128GcmSessionKeys(
+        return new AeadAesGcmSessionKeys(
             Convert.FromHexString("000102030405060708090A0B0C0D0E0F"),
             Convert.FromHexString("517569642070726F2071756F"));
     }
@@ -237,7 +237,7 @@ public sealed class SrtpKnownAnswerTests
         bool gcm = profile == SrtpProtectionProfile.AeadAes128Gcm;
         byte[] key = gcm ? LibsrtpGcmMasterKey : LibsrtpMasterKey;
         byte[] salt = gcm ? LibsrtpGcmMasterSalt : LibsrtpMasterSalt;
-        return new AesCmSha1SrtpPacketProtectorFactoryBuilder().Create(
+        return new SrtpPacketProtectorFactoryBuilder().Create(
             new SrtpProtectionMaterial
             {
                 Profile = profile,
@@ -245,7 +245,8 @@ public sealed class SrtpKnownAnswerTests
                 OutboundMasterSalt = salt,
                 InboundMasterKey = key,
                 InboundMasterSalt = salt,
-                Mki = mki
+                OutboundMki = mki,
+                InboundMki = mki
             },
             new SrtpPacketProtectionOptions { AllowMki = mki is not null });
     }

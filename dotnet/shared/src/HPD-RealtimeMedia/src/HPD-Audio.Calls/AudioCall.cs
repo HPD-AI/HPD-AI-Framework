@@ -60,7 +60,11 @@ public enum AudioCallFailure
 
     /// <summary>A signaling request was not valid JSON or lacked a required member.</summary>
     [JsonStringEnumMemberName("invalid_request")]
-    InvalidRequest
+    InvalidRequest,
+
+    /// <summary>No media arrived from the peer for the call's media timeout; the peer is presumably gone.</summary>
+    [JsonStringEnumMemberName("media_timeout")]
+    MediaTimeout
 }
 
 /// <summary>A failed call operation, with the reason.</summary>
@@ -109,6 +113,22 @@ public abstract record AudioCallOptions
 
     /// <summary>Gets how many decoded frames <see cref="AudioCall.InboundAudio"/> buffers before dropping.</summary>
     public int InboundFrameCapacity { get; init; } = 50;
+
+    /// <summary>
+    /// Gets a value indicating whether the call runs a <see cref="DtmfToneDetector"/> on its decoded
+    /// inbound audio and delivers the digits it finds to <see cref="AudioCall.ReadDtmfAsync"/> with
+    /// <see cref="DtmfSource.InBand"/>. The default is false.
+    /// </summary>
+    /// <remarks>
+    /// Turn it on for peers that send digits only as tones in the audio, such as a PBX trunk with
+    /// in-band DTMF. The detector costs CPU on every inbound frame (Goertzel filters on 10 ms
+    /// blocks). Many peers send a digit both ways, as tones and as an out-of-band event (RFC 4733
+    /// telephone-event or the carrier's own signaling), so an in-band digit is suppressed when the
+    /// same digit arrives out-of-band within 200 ms of it (<see cref="DtmfDeduplicator"/>); to give
+    /// the out-of-band event that chance, an in-band digit is delivered 200 ms after its tone ends.
+    /// Call kinds that carry no decoded inbound audio ignore the setting.
+    /// </remarks>
+    public bool DetectInBandDtmf { get; init; }
 }
 
 /// <summary>

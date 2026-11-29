@@ -169,7 +169,7 @@ public sealed class L16RtpAudioSessionTests
             Assert.True(SdpAudioNegotiation.TryAnswer(offer, new SdpAudioOfferOptions { PayloadTypes = new[] { codec.RtpMap.PayloadType }, RtpMaps = new[] { codec.RtpMap } }, "RTP/AVP", out SdpMediaSection answer));
             Assert.Equal(
                 RtpAudioMediaMapStatus.Success,
-                RtpAudioMediaMap.TryCreate(answer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
+                RtpAudioMediaMap.TryCreate(answer, offer, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, answer.Mid, mediaGeneration: 1, previous: null, out RtpAudioMediaMap? map));
 
             RtpAudioSessionOptions Options(IDatagramPath path) => new()
             {

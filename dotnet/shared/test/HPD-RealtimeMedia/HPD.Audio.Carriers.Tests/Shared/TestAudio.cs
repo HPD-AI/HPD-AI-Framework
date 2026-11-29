@@ -137,3 +137,14 @@ public sealed class ReleaseOnlyFactAttribute : FactAttribute
 #endif
     }
 }
+
+/// <summary>A theory that runs only in Release builds, like <see cref="ReleaseOnlyFactAttribute"/>.</summary>
+public sealed class ReleaseOnlyTheoryAttribute : TheoryAttribute
+{
+    public ReleaseOnlyTheoryAttribute()
+    {
+#if DEBUG
+        Skip = "Allocation measurements need a Release build; run dotnet test -c Release.";
+#endif
+    }
+}

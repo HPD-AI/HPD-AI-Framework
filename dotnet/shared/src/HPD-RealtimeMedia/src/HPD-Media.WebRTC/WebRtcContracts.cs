@@ -931,6 +931,13 @@ public static class WebRtcSessionDescriptionBuilder
         ArgumentNullException.ThrowIfNull(options.Audio);
         ArgumentNullException.ThrowIfNull(writer);
 
+        // WebRTC bundles by mid (RFC 8829 section 5.2.1), so the offered audio must carry one.
+        if (options.Audio.Mid is not { } mid)
+        {
+            status = SdpStatus.MissingRequiredAttribute;
+            return false;
+        }
+
         SdpMediaSection offered = SdpAudioNegotiation.CreateOffer(options.Audio, options.Protocol);
         if (!TryAddProfile(options, offered, options.Setup, out SdpMediaSection audio))
         {
@@ -942,7 +949,7 @@ public static class WebRtcSessionDescriptionBuilder
             WebRtcSessionDescriptionType.Offer,
             options,
             writer,
-            new[] { options.Audio.Mid },
+            new[] { mid },
             new[] { audio },
             out description,
             out status);
@@ -983,13 +990,6 @@ public static class WebRtcSessionDescriptionBuilder
         for (int i = 0; i < remoteMedia.Length; i++)
         {
             ref readonly WebRtcMediaDescription candidate = ref remoteMedia[i];
-            if (candidate.SdpMedia.Kind == SdpMediaKind.Unknown)
-            {
-                // An unknown media type cannot be echoed back in a rejected m-line.
-                status = SdpStatus.UnsupportedMediaProfile;
-                return false;
-            }
-
             if (audioIndex >= 0 ||
                 candidate.SdpMedia.Kind != SdpMediaKind.Audio ||
                 candidate.IsRejected ||
@@ -1024,8 +1024,7 @@ public static class WebRtcSessionDescriptionBuilder
                 : SdpAudioNegotiation.CreateRejected(remoteMedia[i].SdpMedia);
         }
 
-        string mid = audio.Mid!;
-        string[] bundleMids = ContainsMid(remoteOffer.Sdp.BundleMids.Span, mid)
+        string[] bundleMids = audio.Mid is { } mid && ContainsMid(remoteOffer.Sdp.BundleMids.Span, mid)
             ? new[] { mid }
             : [];
 
@@ -3937,7 +3936,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
 
         Interlocked.Increment(ref openChannelPaths);
         return new TurnChannelDataDatagramPath(
-            new UdpDatagramPath(socket, serverEndPoint, ownsSocket: false),
+            new UdpDatagramPath(socket, serverEndPoint, new UdpDatagramPathOptions(), ownsSocket: false),
             channelNumber,
             maximumPayloadLength: 1500,
             DispatchControlResponse,

@@ -214,7 +214,8 @@ public sealed class TwilioRestTests
         carrier.ReadIncomingCall(TwilioCarrierTests.Webhook([new("CallSid", dialed), new("Direction", "outbound-api")]));
         Assert.True(await carrier.HangUpAsync(dialed));
 
-        Assert.Equal(4, api.Requests[0].Form.Count);
+        // Only To, From and Url: Twilio requests the webhook with POST by default, and trial accounts refuse an explicit Method.
+        Assert.Equal(["To", "From", "Url"], api.Requests[0].Form.Select(field => field.Key));
         Assert.Equal([new KeyValuePair<string, string>("Status", "completed")], api.Requests[1].Form);
     }
 

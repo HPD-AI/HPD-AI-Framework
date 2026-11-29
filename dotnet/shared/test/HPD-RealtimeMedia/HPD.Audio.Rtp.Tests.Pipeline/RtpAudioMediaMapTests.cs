@@ -23,9 +23,9 @@ public sealed class RtpAudioMediaMapTests
         Assert.Equal("0", map.Mid);
         Assert.Equal(1UL, map.Version);
         Assert.Equal(1UL, map.MediaGeneration);
-        Assert.Equal(1UL, map.FormatMap.Version);
-        Assert.True(map.FormatMap.TryGetFormat(111, out _));
-        Assert.True(map.FormatMap.TryGetFormat(0, out _));
+        Assert.Equal(1UL, map.ReceiveFormats.Version);
+        Assert.True(map.ReceiveFormats.TryGetFormat(111, out _));
+        Assert.True(map.ReceiveFormats.TryGetFormat(0, out _));
         Assert.Equal(SdpMediaDirection.SendRecv, map.LocalDirection);
     }
 
@@ -41,7 +41,7 @@ public sealed class RtpAudioMediaMapTests
         Assert.True(restart.IceRestart);
         Assert.Equal(2UL, second.MediaGeneration);
         Assert.Equal(first.Version, second.Version);
-        Assert.Same(first.FormatMap, second.FormatMap);
+        Assert.Same(first.ReceiveFormats, second.ReceiveFormats);
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public sealed class RtpAudioMediaMapTests
         RtpAudioMediaMap second = CreateMap(AnswerRemoteOffer(state, RemoteOffer(payloads: "111")), first);
 
         Assert.Equal(2UL, second.Version);
-        Assert.Equal(2UL, second.FormatMap.Version);
-        Assert.NotSame(first.FormatMap, second.FormatMap);
-        Assert.False(second.FormatMap.TryGetFormat(0, out _));
+        Assert.Equal(2UL, second.ReceiveFormats.Version);
+        Assert.NotSame(first.ReceiveFormats, second.ReceiveFormats);
+        Assert.False(second.ReceiveFormats.TryGetFormat(0, out _));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ a=inactive
         SdpMediaSection video = audio.SdpMedia with { Kind = SdpMediaKind.Video };
         Assert.Equal(
             RtpAudioMediaMapStatus.AudioMediaNotFound,
-            RtpAudioMediaMap.TryCreate(video, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(video, audio.SdpMedia, RtpAudioNegotiationRole.Answerer, SdpMediaDirection.SendRecv, audio.Mid, generation.Generation, previous: null, out RtpAudioMediaMap? map));
         Assert.Null(map);
     }
 
@@ -148,10 +148,34 @@ a=inactive
         SdpMediaDirection localDirection = generation.LocalRole == WebRtcNegotiationRole.Answerer
             ? audio.SdpMedia.Direction
             : Reverse(audio.SdpMedia.Direction);
+        bool answerer = generation.LocalRole == WebRtcNegotiationRole.Answerer;
+        SdpMediaSection offered = SelectOffered(generation, audio.Mid);
         Assert.Equal(
             RtpAudioMediaMapStatus.Success,
-            RtpAudioMediaMap.TryCreate(audio.SdpMedia, localDirection, audio.Mid, generation.Generation, previous, out RtpAudioMediaMap? map));
+            RtpAudioMediaMap.TryCreate(
+                answerer ? audio.SdpMedia : offered,
+                answerer ? offered : audio.SdpMedia,
+                answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                localDirection,
+                audio.Mid,
+                generation.Generation,
+                previous,
+                out RtpAudioMediaMap? map));
         return map!;
+    }
+
+    private static SdpMediaSection SelectOffered(WebRtcMediaGeneration generation, string? mid)
+    {
+        foreach (WebRtcMediaDescription media in generation.Offer.MediaDescriptions.Span)
+        {
+            if (media.SdpMedia.Kind == SdpMediaKind.Audio && string.Equals(media.Mid, mid, StringComparison.Ordinal))
+            {
+                return media.SdpMedia;
+            }
+        }
+
+        Assert.Fail("The offer has no audio section with the answer's mid.");
+        return default;
     }
 
     private static WebRtcMediaDescription SelectAudio(WebRtcMediaGeneration generation)

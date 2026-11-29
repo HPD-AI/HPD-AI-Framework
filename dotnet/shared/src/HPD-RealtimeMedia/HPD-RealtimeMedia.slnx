@@ -20,6 +20,7 @@
     <Project Path="src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj" />
     <Project Path="src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj" />
     <Project Path="src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj" />
+    <Project Path="src/HPD-Audio.Sip/HPD-Audio.Sip.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
     <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
     <Project Path="src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj" />
@@ -27,6 +28,7 @@
   <Folder Name="/Media/">
     <Project Path="src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj" />
     <Project Path="src/HPD-Media.Sdp/HPD-Media.Sdp.csproj" />
+    <Project Path="src/HPD-Media.Sdes/HPD-Media.Sdes.csproj" />
     <Project Path="src/HPD-Media.Transport/HPD-Media.Transport.csproj" />
     <Project Path="src/HPD-Media.Rtp/HPD-Media.Rtp.csproj" />
     <Project Path="src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj" />
@@ -63,6 +65,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Carriers.Tests/HPD.Audio.Carriers.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Carriers.Twilio.Tests/HPD.Audio.Carriers.Twilio.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Bridging.Tests/HPD.Audio.Bridging.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Sip.Tests/HPD.Audio.Sip.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Media/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Architecture.Tests/HPD.Media.Architecture.Tests.csproj" />
@@ -75,6 +78,7 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Feedback.Tests.Vectors/HPD.Media.Rtcp.Feedback.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Rtcp.Twcc.Tests.Vectors/HPD.Media.Rtcp.Twcc.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Sdp.Tests.Vectors/HPD.Media.Sdp.Tests.Vectors.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Sdes.Tests.Vectors/HPD.Media.Sdes.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Srtp.Tests.Vectors/HPD.Media.Srtp.Tests.Vectors.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Transport.Tests.Datagrams/HPD.Media.Transport.Tests.Datagrams.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.WebRTC.Tests.AotSmoke/HPD.Media.WebRTC.Tests.AotSmoke.csproj" />

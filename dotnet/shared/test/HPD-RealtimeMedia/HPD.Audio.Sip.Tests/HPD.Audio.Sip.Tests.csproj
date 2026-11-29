@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PBX interop harness: compose and PBX configuration files (Interop/README.md), and captured PBX offers that
+         CapturedOfferVectorTests answers from the output directory. -->
+    <None Include="Interop\pbx\**\*" />
+    <None Include="Interop\README.md" />
+    <None Include="Interop\captured\*.sdp" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -11,7 +11,8 @@ export type AudioCallFailure =
   | 'invalid_state'
   | 'unknown_call'
   | 'busy'
-  | 'invalid_request';
+  | 'invalid_request'
+  | 'media_timeout';
 
 /** Every `AudioCallFailure` value, in contract order. */
 export const AudioCallFailureValues = [
@@ -25,6 +26,7 @@ export const AudioCallFailureValues = [
   'unknown_call',
   'busy',
   'invalid_request',
+  'media_timeout',
 ] as const;
 
 /**

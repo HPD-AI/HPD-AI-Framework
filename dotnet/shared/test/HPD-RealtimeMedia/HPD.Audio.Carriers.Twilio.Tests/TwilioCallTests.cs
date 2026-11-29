@@ -104,9 +104,108 @@ public sealed class TwilioCallTests(ITestOutputHelper output)
         await TestAudio.WaitUntilAsync(() => { lock (received) { return received.Count == keys.Length; } });
         Assert.Equal(keys, string.Concat(received.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))));
         Assert.All(received, dtmf => Assert.Equal(DtmfSource.Carrier, dtmf.Source));
-        Assert.False(harness.Call.CanSendDtmf);
+        Assert.True(harness.Call.CanSendDtmf);
         reading.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader);
+    }
+
+    [Fact]
+    public async Task SendDtmf_123_ReachesTwilio_AsMuLawTonesInOrder_AfterQueuedAudio()
+    {
+        await using Harness harness = await Harness.StartAsync();
+        IAudioSink sink = harness.Call.OutboundAudio!;
+        Assert.True(harness.Call.CanSendDtmf);
+
+        await sink.WriteAsync(TestAudio.Frame(TestAudio.Tone(160 * 10)));
+        await harness.Call.SendDtmfAsync("123").AsTask().WaitAsync(Timeout);
+
+        // 200 ms of audio, then three 100 ms tones with 50 ms gaps: 5200 samples, 32 whole frames.
+        await TestAudio.WaitUntilAsync(() => harness.Twilio.MediaCount == 32);
+        short[] received = harness.Twilio.ReceivedAudio();
+        var digits = new List<DtmfEvent>();
+        var detector = new DtmfToneDetector(8000);
+        DateTimeOffset epoch = DateTimeOffset.UnixEpoch;
+        detector.Process(received, epoch, digits.Add);
+        detector.Flush(digits.Add);
+        foreach (DtmfEvent digit in digits)
+        {
+            output.WriteLine($"{DtmfDigits.ToChar(digit.Digit)} at {(digit.StartedAt - epoch).TotalMilliseconds:F0} ms for {digit.Duration!.Value.TotalMilliseconds:F0} ms");
+        }
+
+        Assert.Equal("123", string.Concat(digits.Select(digit => DtmfDigits.ToChar(digit.Digit))));
+        for (int i = 0; i < 3; i++)
+        {
+            // The detector works in 10 ms blocks and leaves out partly covered ones: up to 20 ms late and short.
+            Assert.InRange((digits[i].StartedAt - epoch).TotalMilliseconds, 200 + (i * 150), 220 + (i * 150));
+            Assert.InRange(digits[i].Duration!.Value.TotalMilliseconds, 80, 100);
+        }
+
+        Assert.Equal(0, harness.Twilio.WrongStream);
+        Assert.Equal(0, harness.Twilio.UnknownMessages);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InBandDtmf_IsDetected_AndSuppressedWhenTwilioSendsTheSameDigit(bool twilioSendsDtmf)
+    {
+        await using Harness harness = await Harness.StartAsync(new CarrierAudioCallOptions { DetectInBandDtmf = true });
+        var received = new List<DtmfEvent>();
+        using var reading = new CancellationTokenSource();
+        Task reader = Task.Run(async () =>
+        {
+            await foreach (DtmfEvent dtmf in harness.Call.ReadDtmfAsync(reading.Token))
+            {
+                lock (received)
+                {
+                    received.Add(dtmf);
+                }
+            }
+        });
+        await Task.Delay(50);
+
+        // 200 ms of silence, '7' for 100 ms, 300 ms of silence, '#' for 100 ms, 400 ms of silence.
+        short[] audio = new short[55 * 160];
+        Tone(DtmfDigit.Seven).CopyTo(audio, 10 * 160);
+        Tone(DtmfDigit.Pound).CopyTo(audio, 30 * 160);
+        using (var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20)))
+        {
+            for (int i = 0; i < 55; i++)
+            {
+                await timer.WaitForNextTickAsync();
+                if (twilioSendsDtmf && i == 15)
+                {
+                    harness.Twilio.SendDtmf('7');
+                }
+                else if (twilioSendsDtmf && i == 31)
+                {
+                    harness.Twilio.SendDtmf('#');
+                }
+
+                harness.Twilio.SendMedia(audio.AsSpan(i * 160, 160), i * 20L, i + 1);
+            }
+        }
+
+        await TestAudio.WaitUntilAsync(() => { lock (received) { return received.Count >= 2; } });
+        await Task.Delay(400);
+        lock (received)
+        {
+            Assert.Equal("7#", string.Concat(received.Select(dtmf => DtmfDigits.ToChar(dtmf.Digit))));
+            DtmfSource expected = twilioSendsDtmf ? DtmfSource.Carrier : DtmfSource.InBand;
+            Assert.All(received, dtmf => Assert.Equal(expected, dtmf.Source));
+        }
+
+        reading.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader);
+
+        static short[] Tone(DtmfDigit digit)
+        {
+            var generator = new DtmfToneGenerator(8000, options: new DtmfToneOptions { Gap = TimeSpan.Zero });
+            generator.Enqueue(digit, TimeSpan.FromMilliseconds(100));
+            short[] tone = new short[800];
+            generator.Render(tone);
+            return tone;
+        }
     }
 
     [Fact]
@@ -218,7 +317,7 @@ public sealed class TwilioCallTests(ITestOutputHelper output)
 
         public CollectingSink Inbound { get; }
 
-        public static async Task<Harness> StartAsync()
+        public static async Task<Harness> StartAsync(CarrierAudioCallOptions? options = null)
         {
             var api = new FakeTwilioApi();
             var carrier = new TwilioCarrier(TwilioTestValues.Options(api));
@@ -229,7 +328,7 @@ public sealed class TwilioCallTests(ITestOutputHelper output)
             ICarrierProtocol protocol = carrier.CreateProtocol();
             CarrierCallInfo info = await CarrierAudioCall.ReadStartAsync(server, protocol, Timeout);
             var inbound = new CollectingSink();
-            CarrierAudioCall call = CarrierAudioCall.Start(server, protocol, info, new CarrierAudioCallOptions { InboundAudioSink = inbound }, carrier.CallControl);
+            CarrierAudioCall call = CarrierAudioCall.Start(server, protocol, info, (options ?? new CarrierAudioCallOptions()) with { InboundAudioSink = inbound }, carrier.CallControl);
             return new Harness(call, twilio, api, carrier, inbound);
         }
 

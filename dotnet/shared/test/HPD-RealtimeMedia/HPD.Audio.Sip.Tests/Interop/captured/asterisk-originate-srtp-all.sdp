@@ -1,0 +1,14 @@
+v=0
+o=- 1679817783 1679817783 IN IP4 127.0.0.1
+s=Asterisk
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 10002 RTP/SAVP 0 8 101
+a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:Y0I7mvTq6zYET9eWLxl9woKhlDilyNz5BV3kOiZ8
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-16
+a=ptime:20
+a=maxptime:140
+a=sendrecv

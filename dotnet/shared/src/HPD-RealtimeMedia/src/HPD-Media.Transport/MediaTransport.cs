@@ -280,61 +280,139 @@ public sealed class LinkedCancellationCache : IDisposable
 }
 
 /// <summary>
-/// UDP-backed datagram path for already-selected local and remote endpoints.
+/// A datagram path whose remote endpoint can change while it runs: symmetric RTP latching, re-INVITEs that
+/// move the media, and hold. Setting no remote suspends sending.
 /// </summary>
-public sealed class UdpDatagramPath : IDatagramPath
+/// <remarks>
+/// <see cref="SetRemoteEndPoint"/> may be called from any thread, concurrently with sends and receives. A send
+/// uses the remote endpoint current when it starts; a receive compares each datagram with the remote endpoint
+/// current when the datagram arrives.
+/// </remarks>
+public interface ILatchingDatagramPath : IDatagramPath
+{
+    /// <summary>
+    /// Sets the endpoint that sends go to and that received datagrams are matched against.
+    /// </summary>
+    /// <param name="remote">
+    /// The new remote endpoint. Null, an unspecified address (<c>0.0.0.0</c> or <c>::</c>), or port 0 suspends
+    /// sending: sends complete without sending anything and are counted.
+    /// </param>
+    void SetRemoteEndPoint(IPEndPoint? remote);
+
+    /// <summary>Gets the current remote endpoint, or null while sending is suspended.</summary>
+    IPEndPoint? CurrentRemoteEndPoint { get; }
+}
+
+/// <summary>
+/// Configures a <see cref="UdpDatagramPath"/>.
+/// </summary>
+public sealed record UdpDatagramPathOptions
+{
+    /// <summary>
+    /// Gets a value indicating whether <see cref="UdpDatagramPath.ReceiveAsync"/> returns datagrams from any
+    /// source, reporting the actual source as <see cref="DatagramReceiveResult.RemoteEndPoint"/>. When false
+    /// (the default), datagrams from any source other than the current remote endpoint are dropped and counted.
+    /// </summary>
+    /// <remarks>
+    /// Accepting any source is what a symmetric RTP latching policy needs to observe a peer behind a NAT. The
+    /// path itself only reports sources; deciding to switch the remote endpoint (and validating the packets
+    /// first) belongs to the caller.
+    /// </remarks>
+    public bool AcceptAnySource { get; init; }
+}
+
+/// <summary>
+/// UDP-backed datagram path for an already-selected local socket and a remote endpoint that can change.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A steady receive loop allocates nothing per datagram: the source address is compared with the current remote
+/// endpoint as raw socket-address bytes. With <see cref="UdpDatagramPathOptions.AcceptAnySource"/>, a datagram
+/// from another source allocates one <see cref="IPEndPoint"/> when that source differs from the previous foreign
+/// source; repeated datagrams from the same foreign source reuse it.
+/// </para>
+/// <para>
+/// On a dual-mode IPv6 socket, IPv4 remote endpoints are mapped to IPv4-mapped IPv6 addresses, the form in
+/// which the socket reports IPv4 sources.
+/// </para>
+/// <para>
+/// Thread safety: one receiver at a time; sends may run concurrently with each other and with the receiver;
+/// <see cref="SetRemoteEndPoint"/> may be called from any thread (sends and receives read an immutable snapshot).
+/// </para>
+/// </remarks>
+public sealed class UdpDatagramPath : ILatchingDatagramPath
 {
     private readonly Socket socket;
     private readonly CancellationTokenSource disposal = new();
     private readonly LinkedCancellationCache linkedCancellation = new();
-    private readonly SocketAddress remoteAddress;
     private readonly SocketAddress receivedAddress;
+    private readonly SocketAddress lastForeignAddress;
+    private readonly IPEndPoint suspendedEndPoint;
+    private readonly bool acceptAnySource;
     private readonly TransportAsyncEventQueue<PathStateChange> stateChanges = new();
     private readonly object gate = new();
     private readonly bool ownsSocket;
+    private RemoteSnapshot remote;
+    private IPEndPoint? lastForeignEndPoint;
+    private long suspendedSendsDropped;
+    private long otherSourceDatagramsDropped;
+    private long otherSourceDatagramsAccepted;
     private PathState state;
     private bool disposed;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="UdpDatagramPath"/> class.
+    /// Initializes a new instance of the <see cref="UdpDatagramPath"/> class over a new socket bound to
+    /// <paramref name="localEndPoint"/>, which the path owns. Only datagrams from the remote endpoint are received.
     /// </summary>
-    public UdpDatagramPath(IPEndPoint localEndPoint, IPEndPoint remoteEndPoint)
-        : this(CreateSocket(localEndPoint), remoteEndPoint)
+    /// <param name="localEndPoint">The local endpoint to bind.</param>
+    /// <param name="remote">The remote endpoint; null or unspecified suspends sending (see <see cref="SetRemoteEndPoint"/>).</param>
+    public UdpDatagramPath(IPEndPoint localEndPoint, IPEndPoint? remote)
+        : this(CreateSocket(localEndPoint), remote, new UdpDatagramPathOptions(), ownsSocket: true)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UdpDatagramPath"/> class over an existing socket, which the
+    /// path owns and disposes. Only datagrams from the remote endpoint are received.
+    /// </summary>
+    /// <param name="socket">A bound UDP socket.</param>
+    /// <param name="remote">The remote endpoint; null or unspecified suspends sending (see <see cref="SetRemoteEndPoint"/>).</param>
+    public UdpDatagramPath(Socket socket, IPEndPoint? remote)
+        : this(socket, remote, new UdpDatagramPathOptions(), ownsSocket: true)
     {
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UdpDatagramPath"/> class over an existing socket.
     /// </summary>
-    public UdpDatagramPath(Socket socket, IPEndPoint remoteEndPoint)
-        : this(socket, remoteEndPoint, ownsSocket: true)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="UdpDatagramPath"/> class over an existing socket.
-    /// </summary>
-    public UdpDatagramPath(Socket socket, IPEndPoint remoteEndPoint, bool ownsSocket)
+    /// <param name="socket">A bound UDP socket.</param>
+    /// <param name="remote">The remote endpoint; null or unspecified suspends sending (see <see cref="SetRemoteEndPoint"/>).</param>
+    /// <param name="options">The path options.</param>
+    /// <param name="ownsSocket">True to dispose <paramref name="socket"/> with the path.</param>
+    /// <exception cref="ArgumentException">
+    /// The socket is not a bound UDP datagram socket, or <paramref name="remote"/> has an address family the socket cannot reach.
+    /// </exception>
+    public UdpDatagramPath(Socket socket, IPEndPoint? remote, UdpDatagramPathOptions options, bool ownsSocket)
     {
         ArgumentNullException.ThrowIfNull(socket);
-        ArgumentNullException.ThrowIfNull(remoteEndPoint);
+        ArgumentNullException.ThrowIfNull(options);
         if (socket.SocketType != SocketType.Dgram || socket.ProtocolType != ProtocolType.Udp)
         {
             throw new ArgumentException("The socket must be a UDP datagram socket.", nameof(socket));
         }
 
-        this.socket = socket;
-        this.ownsSocket = ownsSocket;
-        RemoteEndPoint = remoteEndPoint;
-        remoteAddress = remoteEndPoint.Serialize();
-        receivedAddress = new SocketAddress(remoteEndPoint.AddressFamily, remoteAddress.Size);
         LocalEndPoint = socket.LocalEndPoint as IPEndPoint
             ?? throw new ArgumentException("The socket must be bound to an IPEndPoint.", nameof(socket));
-        if (LocalEndPoint.AddressFamily != remoteEndPoint.AddressFamily)
-        {
-            throw new ArgumentException("The remote endpoint address family must match the bound socket address family.", nameof(remoteEndPoint));
-        }
-
+        this.socket = socket;
+        this.ownsSocket = ownsSocket;
+        acceptAnySource = options.AcceptAnySource;
+        this.remote = CreateSnapshot(remote, nameof(remote));
+        int addressSize = LocalEndPoint.Serialize().Size;
+        receivedAddress = new SocketAddress(LocalEndPoint.AddressFamily, addressSize);
+        lastForeignAddress = new SocketAddress(LocalEndPoint.AddressFamily, addressSize);
+        suspendedEndPoint = new IPEndPoint(
+            LocalEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
+            0);
         state = PathState.Ready;
         EnqueueStateChange(PathState.Ready, "UDP path ready.");
     }
@@ -342,8 +420,29 @@ public sealed class UdpDatagramPath : IDatagramPath
     /// <inheritdoc />
     public IPEndPoint LocalEndPoint { get; }
 
+    /// <summary>
+    /// Gets the current remote endpoint, or, while sending is suspended, the unspecified address of the socket's
+    /// family with port 0.
+    /// </summary>
+    public IPEndPoint RemoteEndPoint => Volatile.Read(ref remote).EndPoint ?? suspendedEndPoint;
+
     /// <inheritdoc />
-    public IPEndPoint RemoteEndPoint { get; }
+    public IPEndPoint? CurrentRemoteEndPoint => Volatile.Read(ref remote).EndPoint;
+
+    /// <summary>Gets the number of sends dropped because sending was suspended.</summary>
+    public long SuspendedSendsDropped => Interlocked.Read(ref suspendedSendsDropped);
+
+    /// <summary>
+    /// Gets the number of received datagrams dropped because they came from a source other than the current
+    /// remote endpoint (only without <see cref="UdpDatagramPathOptions.AcceptAnySource"/>).
+    /// </summary>
+    public long OtherSourceDatagramsDropped => Interlocked.Read(ref otherSourceDatagramsDropped);
+
+    /// <summary>
+    /// Gets the number of received datagrams returned from a source other than the current remote endpoint
+    /// (only with <see cref="UdpDatagramPathOptions.AcceptAnySource"/>).
+    /// </summary>
+    public long OtherSourceDatagramsAccepted => Interlocked.Read(ref otherSourceDatagramsAccepted);
 
     /// <inheritdoc />
     public PathState State
@@ -358,6 +457,16 @@ public sealed class UdpDatagramPath : IDatagramPath
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException"><paramref name="remote"/> has an address family the socket cannot reach.</exception>
+    /// <exception cref="ObjectDisposedException">The path is disposed.</exception>
+    public void SetRemoteEndPoint(IPEndPoint? remote)
+    {
+        RemoteSnapshot snapshot = CreateSnapshot(remote, nameof(remote));
+        ThrowIfDisposed();
+        Volatile.Write(ref this.remote, snapshot);
+    }
+
+    /// <inheritdoc />
     public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default)
     {
         return stateChanges.ReadAsync(cancellationToken);
@@ -365,8 +474,10 @@ public sealed class UdpDatagramPath : IDatagramPath
 
     /// <inheritdoc />
     /// <remarks>
-    /// One reader at a time: the sender address buffer and the linked cancellation are reused
-    /// across calls, so a steady receive loop allocates nothing per datagram.
+    /// One reader at a time: the sender address buffer, the foreign-source cache, and the linked cancellation
+    /// are reused across calls, so a steady receive loop allocates nothing per datagram. Without
+    /// <see cref="UdpDatagramPathOptions.AcceptAnySource"/>, datagrams from other sources (all datagrams while
+    /// sending is suspended) are dropped and counted.
     /// </remarks>
     [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public async ValueTask<DatagramReceiveResult> ReceiveAsync(
@@ -404,9 +515,21 @@ public sealed class UdpDatagramPath : IDatagramPath
                 return CompletedReceiveResult();
             }
 
-            if (!receivedAddress.Equals(remoteAddress))
+            RemoteSnapshot current = Volatile.Read(ref remote);
+            IPEndPoint source;
+            if (current.Address is not null && receivedAddress.Equals(current.Address))
             {
+                source = current.EndPoint!;
+            }
+            else if (!acceptAnySource)
+            {
+                Interlocked.Increment(ref otherSourceDatagramsDropped);
                 continue;
+            }
+            else
+            {
+                source = ForeignSource();
+                Interlocked.Increment(ref otherSourceDatagramsAccepted);
             }
 
             return new DatagramReceiveResult
@@ -414,7 +537,7 @@ public sealed class UdpDatagramPath : IDatagramPath
                 HasDatagram = true,
                 BytesWritten = received,
                 LocalEndPoint = LocalEndPoint,
-                RemoteEndPoint = RemoteEndPoint,
+                RemoteEndPoint = source,
                 ReceivedAt = DateTimeOffset.UtcNow,
                 Hint = ClassifyProtocol(destination.Span[..received])
             };
@@ -422,14 +545,43 @@ public sealed class UdpDatagramPath : IDatagramPath
     }
 
     /// <inheritdoc />
-    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
-    public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Sends go to the remote endpoint current when the send starts. While sending is suspended the send
+    /// completes without sending and is counted in <see cref="SuspendedSendsDropped"/>. The datagram is handed to
+    /// the socket synchronously (a UDP send does not wait for the network) and the returned task is already
+    /// complete; failures are reported through the returned task. Concurrent sends are safe and allocate nothing.
+    /// </remarks>
+    public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
-        ThrowIfDisposed();
-        int bytesSent = await socket.SendToAsync(payload, SocketFlags.None, remoteAddress, cancellationToken).ConfigureAwait(false);
-        if (bytesSent != payload.Length)
+        if (cancellationToken.IsCancellationRequested)
         {
-            throw new IOException($"UDP datagram send completed with {bytesSent} bytes sent from {payload.Length} requested bytes.");
+            return ValueTask.FromCanceled(cancellationToken);
+        }
+
+        try
+        {
+            ThrowIfDisposed();
+            SocketAddress? destination = Volatile.Read(ref remote).Address;
+            if (destination is null)
+            {
+                Interlocked.Increment(ref suspendedSendsDropped);
+                return ValueTask.CompletedTask;
+            }
+
+            // The synchronous SocketAddress overload: Socket.SendToAsync(..., SocketAddress, ...) reuses one cached
+            // event-args instance per socket and is not safe for concurrent sends (it throws NullReferenceException
+            // under contention on .NET 10 and 11), and the EndPoint overloads serialize the address on every call.
+            int bytesSent = socket.SendTo(payload.Span, SocketFlags.None, destination);
+            if (bytesSent != payload.Length)
+            {
+                throw new IOException($"UDP datagram send completed with {bytesSent} bytes sent from {payload.Length} requested bytes.");
+            }
+
+            return ValueTask.CompletedTask;
+        }
+        catch (Exception exception)
+        {
+            return ValueTask.FromException(exception);
         }
     }
 
@@ -458,6 +610,50 @@ public sealed class UdpDatagramPath : IDatagramPath
         return ValueTask.CompletedTask;
     }
 
+    // The endpoint of a datagram from a source other than the current remote. Called by the single receiver.
+    private IPEndPoint ForeignSource()
+    {
+        if (lastForeignEndPoint is not null && receivedAddress.Equals(lastForeignAddress))
+        {
+            return lastForeignEndPoint;
+        }
+
+        int size = receivedAddress.Size;
+        receivedAddress.Buffer.Span[..size].CopyTo(lastForeignAddress.Buffer.Span);
+        lastForeignAddress.Size = size;
+        lastForeignEndPoint = (IPEndPoint)suspendedEndPoint.Create(receivedAddress);
+        return lastForeignEndPoint;
+    }
+
+    private RemoteSnapshot CreateSnapshot(IPEndPoint? endPoint, string parameterName)
+    {
+        if (endPoint is null ||
+            endPoint.Port == 0 ||
+            endPoint.Address.Equals(IPAddress.Any) ||
+            endPoint.Address.Equals(IPAddress.IPv6Any) ||
+            (endPoint.Address.IsIPv4MappedToIPv6 && endPoint.Address.MapToIPv4().Equals(IPAddress.Any)))
+        {
+            return RemoteSnapshot.Suspended;
+        }
+
+        AddressFamily family = LocalEndPoint.AddressFamily;
+        if (endPoint.AddressFamily != family)
+        {
+            if (family == AddressFamily.InterNetworkV6 &&
+                endPoint.AddressFamily == AddressFamily.InterNetwork &&
+                socket.DualMode)
+            {
+                endPoint = new IPEndPoint(endPoint.Address.MapToIPv6(), endPoint.Port);
+            }
+            else
+            {
+                throw new ArgumentException("The remote endpoint address family must match the bound socket address family.", parameterName);
+            }
+        }
+
+        return new RemoteSnapshot(endPoint, endPoint.Serialize());
+    }
+
     private static DatagramReceiveResult CompletedReceiveResult()
     {
         return new DatagramReceiveResult { HasDatagram = false };
@@ -465,9 +661,18 @@ public sealed class UdpDatagramPath : IDatagramPath
 
     private static Socket CreateSocket(IPEndPoint localEndPoint)
     {
+        ArgumentNullException.ThrowIfNull(localEndPoint);
         var socket = new Socket(localEndPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-        socket.Bind(localEndPoint);
-        return socket;
+        try
+        {
+            socket.Bind(localEndPoint);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
     private static DatagramProtocolHint ClassifyProtocol(ReadOnlySpan<byte> payload)
@@ -506,6 +711,17 @@ public sealed class UdpDatagramPath : IDatagramPath
                 return disposed;
             }
         }
+    }
+
+    // An immutable remote endpoint and its serialized form; never mutated after publication, so concurrent sends
+    // can pass Address to the socket while another thread switches the remote.
+    private sealed class RemoteSnapshot(IPEndPoint? endPoint, SocketAddress? address)
+    {
+        public static readonly RemoteSnapshot Suspended = new(null, null);
+
+        public IPEndPoint? EndPoint { get; } = endPoint;
+
+        public SocketAddress? Address { get; } = address;
     }
 }
 
@@ -658,13 +874,35 @@ public enum DtlsRole
 }
 
 /// <summary>
-/// Identifies an SRTP protection profile.
+/// Identifies an SRTP protection profile: the cipher, master key and salt lengths, and the
+/// authentication tag. DTLS-SRTP (RFC 5764) negotiates the AES-128 profiles; SDES (RFC 4568) keys
+/// any of them.
 /// </summary>
 public enum SrtpProtectionProfile
 {
+    /// <summary>AES-128 counter mode with an 80-bit HMAC-SHA1 tag (RFC 3711): 16-byte key, 14-byte salt.</summary>
     Aes128CmHmacSha1_80 = 1,
+
+    /// <summary>AES-128 counter mode with a 32-bit SRTP tag and an 80-bit SRTCP tag (RFC 3711, RFC 5764 section 4.1.2).</summary>
     Aes128CmHmacSha1_32 = 2,
-    AeadAes128Gcm = 3
+
+    /// <summary>AEAD AES-128-GCM with a 16-byte tag (RFC 7714): 16-byte key, 12-byte salt.</summary>
+    AeadAes128Gcm = 3,
+
+    /// <summary>AES-192 counter mode with an 80-bit HMAC-SHA1 tag (RFC 6188): 24-byte key, 14-byte salt.</summary>
+    Aes192CmHmacSha1_80 = 4,
+
+    /// <summary>AES-192 counter mode with a 32-bit SRTP tag and an 80-bit SRTCP tag (RFC 6188).</summary>
+    Aes192CmHmacSha1_32 = 5,
+
+    /// <summary>AES-256 counter mode with an 80-bit HMAC-SHA1 tag (RFC 6188): 32-byte key, 14-byte salt.</summary>
+    Aes256CmHmacSha1_80 = 6,
+
+    /// <summary>AES-256 counter mode with a 32-bit SRTP tag and an 80-bit SRTCP tag (RFC 6188).</summary>
+    Aes256CmHmacSha1_32 = 7,
+
+    /// <summary>AEAD AES-256-GCM with a 16-byte tag (RFC 7714): 32-byte key, 12-byte salt.</summary>
+    AeadAes256Gcm = 8
 }
 
 /// <summary>
@@ -810,8 +1048,32 @@ public readonly struct SrtpProtectionMaterial
     /// <summary>Gets the inbound master salt.</summary>
     public required ReadOnlyMemory<byte> InboundMasterSalt { get; init; }
 
-    /// <summary>Gets the master key identifier, empty for WebRTC.</summary>
-    public ReadOnlyMemory<byte> Mki { get; init; }
+    /// <summary>
+    /// Gets the master key identifier (RFC 3711 section 3.1) written into every outbound SRTP and
+    /// SRTCP packet, or empty for none. SDES (RFC 4568) carries it in the local key's
+    /// <c>|value:length</c> field; DTLS-SRTP uses none.
+    /// </summary>
+    public ReadOnlyMemory<byte> OutboundMki { get; init; }
+
+    /// <summary>
+    /// Gets the master key identifier every inbound SRTP and SRTCP packet must carry, or empty for
+    /// none. SDES takes it from the remote key; packets whose MKI differs are rejected.
+    /// </summary>
+    public ReadOnlyMemory<byte> InboundMki { get; init; }
+
+    /// <summary>
+    /// Gets the outbound master key lifetime in packets (RFC 3711 section 9.2, the SDES
+    /// <c>|lifetime</c> field), or null for the RFC 3711 maxima of 2^48 SRTP and 2^31 SRTCP packets.
+    /// The SRTP and SRTCP packet counts of the key are each capped at the smaller of this value and
+    /// their maximum; reaching either makes the key expire.
+    /// </summary>
+    public ulong? OutboundKeyLifetime { get; init; }
+
+    /// <summary>
+    /// Gets the inbound master key lifetime in packets, or null for the RFC 3711 maxima. Only
+    /// authenticated packets count against it.
+    /// </summary>
+    public ulong? InboundKeyLifetime { get; init; }
 }
 
 /// <summary>
@@ -867,5 +1129,11 @@ public enum PacketProtectionStatus
     AuthenticationFailed = 3,
     ReplayRejected = 4,
     UnsupportedProfile = 5,
-    WrongSsrc = 6
+    WrongSsrc = 6,
+
+    /// <summary>
+    /// The master key reached its lifetime (RFC 3711 section 9.2); the key protects or accepts no
+    /// more packets and must be replaced by rekeying.
+    /// </summary>
+    KeyExpired = 7
 }

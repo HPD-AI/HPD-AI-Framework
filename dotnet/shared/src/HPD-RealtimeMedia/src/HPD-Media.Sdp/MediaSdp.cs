@@ -6,13 +6,23 @@ using System.Globalization;
 namespace HPD.Media.Sdp;
 
 /// <summary>
-/// Identifies an SDP media kind.
+/// Identifies an SDP media kind: the <c>&lt;media&gt;</c> token of an m-line (RFC 8866 section 5.14).
 /// </summary>
 public enum SdpMediaKind
 {
+    /// <summary>
+    /// A media token this model does not name, such as <c>image</c>, <c>text</c>, or <c>message</c>;
+    /// <see cref="SdpMediaSection.MediaToken"/> holds it.
+    /// </summary>
     Unknown = 0,
+
+    /// <summary>The <c>audio</c> media token.</summary>
     Audio = 1,
+
+    /// <summary>The <c>video</c> media token.</summary>
     Video = 2,
+
+    /// <summary>The <c>application</c> media token.</summary>
     Application = 3
 }
 
@@ -194,10 +204,29 @@ public readonly struct SdpMediaSection
     /// <summary>Gets the media kind.</summary>
     public required SdpMediaKind Kind { get; init; }
 
+    /// <summary>
+    /// Gets the m-line's media token, exactly as written, when <see cref="Kind"/> is
+    /// <see cref="SdpMediaKind.Unknown"/>: any RFC 8866 token other than <c>audio</c>, <c>video</c>, and
+    /// <c>application</c>, such as <c>image</c> (T.38), <c>text</c> (RFC 4103), or <c>message</c> (MSRP).
+    /// Null for the kinds this model names, whose token follows from <see cref="Kind"/>.
+    /// </summary>
+    /// <remarks>
+    /// The parser sets it for every m-line of an unnamed kind, and the writer writes it back, so such a
+    /// section round-trips with its transport (<see cref="Protocol"/>) and formats (<see cref="Formats"/>
+    /// or <see cref="PayloadTypes"/>) unchanged, for example <c>m=image 0 udptl t38</c> or
+    /// <c>m=message 0 TCP/MSRP *</c>. The writer rejects an <see cref="SdpMediaKind.Unknown"/> section
+    /// without a token, and a named kind with one.
+    /// </remarks>
+    public string? MediaToken { get; init; }
+
     /// <summary>Gets the media identifier when present.</summary>
     public string? Mid { get; init; }
 
-    /// <summary>Gets the transport profile.</summary>
+    /// <summary>
+    /// Gets the m-line's transport protocol (<c>&lt;proto&gt;</c>, RFC 8866 section 5.14), such as <c>RTP/AVP</c>,
+    /// <c>RTP/SAVPF</c>, <c>UDP/TLS/RTP/SAVPF</c>, <c>udptl</c>, or <c>TCP/MSRP</c>, exactly as written. A section
+    /// written without one gets <c>UDP/TLS/RTP/SAVPF</c>.
+    /// </summary>
     public string? Protocol { get; init; }
 
     /// <summary>Gets the media port from the m-line; with <see cref="PortCount"/>, the first port.</summary>
@@ -209,16 +238,20 @@ public readonly struct SdpMediaSection
     /// <summary>Gets the media-level connection data (<c>c=</c>) when present.</summary>
     public SdpConnectionData? Connection { get; init; }
 
-    /// <summary>Gets the media direction.</summary>
+    /// <summary>
+    /// Gets the media direction: the section's own direction attribute, else the session-level
+    /// direction (<see cref="SdpSessionDescription.Direction"/>), else <see cref="SdpMediaDirection.SendRecv"/>
+    /// (RFC 8866 section 6.7).
+    /// </summary>
     public SdpMediaDirection Direction { get; init; }
 
     /// <summary>Gets the RTP payload types listed by an RTP-based media section.</summary>
     public ReadOnlyMemory<byte> PayloadTypes { get; init; }
 
     /// <summary>
-    /// Gets the format tokens listed by a non-RTP media section, such as <c>webrtc-datachannel</c>
-    /// on a <c>UDP/DTLS/SCTP</c> m-line. Exactly one of <see cref="PayloadTypes"/> and
-    /// <see cref="Formats"/> is non-empty.
+    /// Gets the format tokens listed by a non-RTP media section, exactly as written: <c>webrtc-datachannel</c>
+    /// on a <c>UDP/DTLS/SCTP</c> m-line, <c>t38</c> on <c>udptl</c>, <c>*</c> on <c>TCP/MSRP</c>. Exactly one of
+    /// <see cref="PayloadTypes"/> and <see cref="Formats"/> is non-empty.
     /// </summary>
     public ReadOnlyMemory<string> Formats { get; init; }
 
@@ -286,6 +319,13 @@ public readonly struct SdpSessionDescription
     /// <summary>Gets the session-level connection data (<c>c=</c>) when present; media sections without their own use it.</summary>
     public SdpConnectionData? Connection { get; init; }
 
+    /// <summary>
+    /// Gets the session-level direction attribute (<c>a=sendrecv</c>, <c>a=sendonly</c>, <c>a=recvonly</c>,
+    /// or <c>a=inactive</c>), or null when the session level states none. Parsed media sections without
+    /// their own direction attribute carry this direction; the writer writes it only when it is set.
+    /// </summary>
+    public SdpMediaDirection? Direction { get; init; }
+
     /// <summary>Gets BUNDLE group mids when present.</summary>
     public ReadOnlyMemory<string> BundleMids { get; init; }
 
@@ -329,11 +369,52 @@ public interface ISdpWriter
 }
 
 /// <summary>
-/// Parses SDP text through a manual AOT-safe parser.
+/// Configures how <see cref="SdpParser"/> treats descriptions that bend RFC 8866.
+/// </summary>
+public sealed record SdpParserOptions
+{
+    /// <summary>
+    /// Gets a value indicating whether the parser accepts the deviations real SIP equipment sends.
+    /// The default (false) is strict and fits WebRTC, where browsers produce well-formed SDP.
+    /// </summary>
+    /// <remarks>
+    /// In tolerant mode the parser:
+    /// <list type="bullet">
+    /// <item><description>skips whitespace at the start of a line;</description></item>
+    /// <item><description>drops <c>a=rtpmap</c>, <c>a=fmtp</c>, and <c>a=rtcp-fb</c> lines whose payload type the m-line does not list;</description></item>
+    /// <item><description>keeps the first of several <c>a=fmtp</c> lines for one payload type;</description></item>
+    /// <item><description>stores media-level attributes found at the session level (<c>a=mid</c>, <c>a=rtcp-mux</c>,
+    /// <c>a=rtcp-rsize</c>, <c>a=rtpmap</c>, <c>a=fmtp</c>, <c>a=rtcp-fb</c>, <c>a=extmap</c>, <c>a=candidate</c>,
+    /// <c>a=end-of-candidates</c>, <c>a=ssrc</c>, <c>a=msid</c>) as untyped session attributes instead of rejecting them.</description></item>
+    /// </list>
+    /// Every other rule stays as strict as the default.
+    /// </remarks>
+    public bool Tolerant { get; init; }
+}
+
+/// <summary>
+/// Parses SDP text through a manual AOT-safe parser. Instances are immutable and safe to share
+/// across threads.
 /// </summary>
 public sealed class SdpParser : ISdpParser
 {
     private const int MaxUdpPort = 65535;
+
+    private readonly bool tolerant;
+
+    /// <summary>Creates a strict parser.</summary>
+    public SdpParser()
+        : this(new SdpParserOptions())
+    {
+    }
+
+    /// <summary>Creates a parser with the given options.</summary>
+    /// <param name="options">The parser options; <see cref="SdpParserOptions.Tolerant"/> selects tolerant parsing.</param>
+    public SdpParser(SdpParserOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        tolerant = options.Tolerant;
+    }
 
     /// <inheritdoc />
     public SdpStatus TryParse(ReadOnlySpan<char> sdp, out SdpSessionDescription description)
@@ -345,6 +426,7 @@ public sealed class SdpParser : ISdpParser
         }
 
         string? origin = null;
+        SdpMediaDirection? sessionDirection = null;
         string? sessionName = null;
         bool sawVersion = false;
         bool sawTiming = false;
@@ -360,6 +442,12 @@ public sealed class SdpParser : ISdpParser
         foreach (string rawLine in sdp.ToString().Split('\n'))
         {
             ReadOnlySpan<char> line = rawLine.AsSpan().TrimEnd('\r');
+            if (tolerant)
+            {
+                // Some PBXs indent lines (SIPSorcery SDPUnitTests.cs:88, ParseBadFormatBriaSDPUnitTest).
+                line = line.TrimStart(" \t");
+            }
+
             if (line.IsEmpty)
             {
                 continue;
@@ -425,10 +513,12 @@ public sealed class SdpParser : ISdpParser
                 case 'a':
                     SdpStatus status = ParseAttribute(
                         value,
+                        tolerant,
                         currentMedia,
                         sessionAttributes,
                         bundleMids,
                         sessionFingerprints,
+                        ref sessionDirection,
                         ref sessionIceUfrag,
                         ref sessionIcePwd);
                     if (status != SdpStatus.Success)
@@ -451,12 +541,25 @@ public sealed class SdpParser : ISdpParser
         var parsedMedia = new SdpMediaSection[mediaSections.Count];
         for (int i = 0; i < mediaSections.Count; i++)
         {
-            if (!ValidateMediaPayloadReferences(mediaSections[i]))
+            MutableMediaSection media = mediaSections[i];
+            if (tolerant)
+            {
+                DropUnusablePayloadBindings(media);
+            }
+
+            if (!ValidateMediaPayloadReferences(media))
             {
                 return SdpStatus.InvalidSyntax;
             }
 
-            parsedMedia[i] = mediaSections[i].ToImmutable();
+            // A media section without its own direction attribute inherits the session-level one
+            // (RFC 8866 section 6.7; libre re/src/sdp/msg.c:223).
+            if (!media.DirectionSet && sessionDirection is { } inherited)
+            {
+                media.Direction = inherited;
+            }
+
+            parsedMedia[i] = media.ToImmutable();
         }
 
         description = new SdpSessionDescription
@@ -464,6 +567,7 @@ public sealed class SdpParser : ISdpParser
             Origin = origin,
             SessionName = sessionName,
             Connection = sessionConnection,
+            Direction = sessionDirection,
             BundleMids = bundleMids.ToArray(),
             Fingerprints = sessionFingerprints.ToArray(),
             IceUsernameFragment = sessionIceUfrag,
@@ -472,6 +576,40 @@ public sealed class SdpParser : ISdpParser
             Attributes = sessionAttributes.ToArray()
         };
         return SdpStatus.Success;
+    }
+
+    // Tolerant mode: bindings for payload types the m-line does not list are dropped, and only the
+    // first fmtp of a payload type is kept. Asterisk and other PBXs leave such lines behind when they
+    // trim the format list.
+    private static void DropUnusablePayloadBindings(MutableMediaSection media)
+    {
+        media.RtpMaps.RemoveAll(rtpMap => !media.PayloadTypes.Contains(rtpMap.PayloadType));
+        media.RtcpFeedback.RemoveAll(feedback => feedback.PayloadType is { } payloadType && !media.PayloadTypes.Contains(payloadType));
+        for (int i = 0; i < media.Fmtps.Count;)
+        {
+            byte payloadType = media.Fmtps[i].PayloadType;
+            if (!media.PayloadTypes.Contains(payloadType) || HasEarlierFmtp(media.Fmtps, i, payloadType))
+            {
+                media.Fmtps.RemoveAt(i);
+            }
+            else
+            {
+                i++;
+            }
+        }
+    }
+
+    private static bool HasEarlierFmtp(List<SdpFmtp> fmtps, int index, byte payloadType)
+    {
+        for (int i = 0; i < index; i++)
+        {
+            if (fmtps[i].PayloadType == payloadType)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool ValidateMediaPayloadReferences(MutableMediaSection media)
@@ -554,19 +692,16 @@ public sealed class SdpParser : ISdpParser
 
     private static bool TryParseMediaLine(ReadOnlySpan<char> value, MutableMediaSection media)
     {
+        // m=<media> <port>[/<number of ports>] <proto> <fmt> ... (RFC 8866 section 5.14 and 9): media and
+        // fmt are tokens, proto is tokens joined by '/'. A kind the model does not name keeps its token.
         string[] parts = value.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 4)
+        if (parts.Length < 4 || !SdpGrammar.IsToken(parts[0]) || !SdpGrammar.IsProtocol(parts[2]))
         {
             return false;
         }
 
-        media.Kind = parts[0] switch
-        {
-            "audio" => SdpMediaKind.Audio,
-            "video" => SdpMediaKind.Video,
-            "application" => SdpMediaKind.Application,
-            _ => SdpMediaKind.Unknown
-        };
+        media.Kind = SdpGrammar.ParseMediaKind(parts[0]);
+        media.MediaToken = media.Kind == SdpMediaKind.Unknown ? parts[0] : null;
 
         ReadOnlySpan<char> portText = parts[1];
         int slash = portText.IndexOf('/');
@@ -595,6 +730,11 @@ public sealed class SdpParser : ISdpParser
         {
             for (int i = 3; i < parts.Length; i++)
             {
+                if (!SdpGrammar.IsToken(parts[i]))
+                {
+                    return false;
+                }
+
                 media.Formats.Add(parts[i]);
             }
 
@@ -692,10 +832,12 @@ public sealed class SdpParser : ISdpParser
 
     private static SdpStatus ParseAttribute(
         ReadOnlySpan<char> value,
+        bool tolerant,
         MutableMediaSection? currentMedia,
         List<SdpAttribute> sessionAttributes,
         List<string> bundleMids,
         List<SdpFingerprint> sessionFingerprints,
+        ref SdpMediaDirection? sessionDirection,
         ref string? sessionIceUfrag,
         ref string? sessionIcePwd)
     {
@@ -706,6 +848,11 @@ public sealed class SdpParser : ISdpParser
         }
 
         string nameText = name.ToString();
+        if (currentMedia is null && tolerant && IsMediaOnlyAttribute(nameText))
+        {
+            sessionAttributes.Add(new SdpAttribute { Name = nameText, Value = attributeValue.IsEmpty ? null : attributeValue.ToString() });
+            return SdpStatus.Success;
+        }
 
         switch (nameText)
         {
@@ -746,18 +893,23 @@ public sealed class SdpParser : ISdpParser
             case "sendonly":
             case "recvonly":
             case "inactive":
-                if (currentMedia is null)
-                {
-                    return SdpStatus.InvalidSyntax;
-                }
-
-                currentMedia.Direction = nameText switch
+                SdpMediaDirection direction = nameText switch
                 {
                     "sendonly" => SdpMediaDirection.SendOnly,
                     "recvonly" => SdpMediaDirection.RecvOnly,
                     "inactive" => SdpMediaDirection.Inactive,
                     _ => SdpMediaDirection.SendRecv
                 };
+                if (currentMedia is null)
+                {
+                    sessionDirection = direction;
+                }
+                else
+                {
+                    currentMedia.Direction = direction;
+                    currentMedia.DirectionSet = true;
+                }
+
                 return SdpStatus.Success;
             case "rtpmap":
                 return currentMedia is null || !TryParseRtpMap(attributeValue, out SdpRtpMap rtpMap)
@@ -874,6 +1026,13 @@ public sealed class SdpParser : ISdpParser
                     new SdpAttribute { Name = nameText, Value = attributeValue.IsEmpty ? null : attributeValue.ToString() });
                 return SdpStatus.Success;
         }
+    }
+
+    // Attributes the parser models only on media sections (RFC 8866 section 6, RFC 8839, RFC 8285, RFC 5576, RFC 8830).
+    private static bool IsMediaOnlyAttribute(string name)
+    {
+        return name is "mid" or "rtcp-mux" or "rtcp-rsize" or "rtpmap" or "fmtp" or "rtcp-fb" or "extmap" or
+            "candidate" or "end-of-candidates" or "ssrc" or "msid";
     }
 
     private static void SplitAttribute(ReadOnlySpan<char> value, out ReadOnlySpan<char> name, out ReadOnlySpan<char> attributeValue)
@@ -1217,6 +1376,8 @@ public sealed class SdpParser : ISdpParser
     {
         public SdpMediaKind Kind { get; set; }
 
+        public string? MediaToken { get; set; }
+
         public string? Mid { get; set; }
 
         public string? Protocol { get; set; }
@@ -1228,6 +1389,8 @@ public sealed class SdpParser : ISdpParser
         public SdpConnectionData? Connection { get; set; }
 
         public SdpMediaDirection Direction { get; set; } = SdpMediaDirection.SendRecv;
+
+        public bool DirectionSet { get; set; }
 
         public List<byte> PayloadTypes { get; } = [];
 
@@ -1268,6 +1431,7 @@ public sealed class SdpParser : ISdpParser
             return new SdpMediaSection
             {
                 Kind = Kind,
+                MediaToken = MediaToken,
                 Mid = Mid,
                 Protocol = Protocol,
                 Port = Port,
@@ -1388,6 +1552,11 @@ public sealed class SdpWriter : ISdpWriter
             WriteLine(destination, "a=ice-pwd:", description.IcePassword);
         }
 
+        if (description.Direction is { } sessionDirection)
+        {
+            WriteLine(destination, FormatDirection(sessionDirection));
+        }
+
         foreach (SdpAttribute attribute in sessionAttributes)
         {
             if (!IsTypeLine(attribute, SessionTypeLines))
@@ -1406,7 +1575,9 @@ public sealed class SdpWriter : ISdpWriter
 
     private static SdpStatus ValidateDescription(in SdpSessionDescription description)
     {
-        if (string.IsNullOrWhiteSpace(description.Origin) || string.IsNullOrWhiteSpace(description.SessionName))
+        // RFC 8866 section 5.3: the session name is at least one character; "s= " (a single space) is
+        // the recommended name for a session without one.
+        if (string.IsNullOrWhiteSpace(description.Origin) || string.IsNullOrEmpty(description.SessionName))
         {
             return SdpStatus.MissingRequiredAttribute;
         }
@@ -1443,6 +1614,11 @@ public sealed class SdpWriter : ISdpWriter
             return SdpStatus.InvalidSyntax;
         }
 
+        if (description.Direction is { } sessionDirection && !IsValidDirection(sessionDirection))
+        {
+            return SdpStatus.InvalidSyntax;
+        }
+
         foreach (SdpAttribute attribute in description.Attributes.Span)
         {
             if (!IsValidAttribute(attribute))
@@ -1455,16 +1631,18 @@ public sealed class SdpWriter : ISdpWriter
         {
             if (media.Port is < 0 or > MaxUdpPort ||
                 media.PortCount is < 1 ||
+                !IsValidMediaToken(media) ||
+                !IsValidDirection(media.Direction) ||
                 (media.Connection is { } mediaConnection && !IsValidConnection(mediaConnection)) ||
                 media.PayloadTypes.IsEmpty == media.Formats.IsEmpty ||
-                (media.Protocol is not null && !IsValidText(media.Protocol)))
+                (media.Protocol is not null && !SdpGrammar.IsProtocol(media.Protocol)))
             {
                 return SdpStatus.InvalidSyntax;
             }
 
             foreach (string format in media.Formats.Span)
             {
-                if (!IsValidText(format) || format.AsSpan().ContainsAny(' ', '\t'))
+                if (!SdpGrammar.IsToken(format))
                 {
                     return SdpStatus.InvalidSyntax;
                 }
@@ -1576,6 +1754,24 @@ public sealed class SdpWriter : ISdpWriter
         }
 
         return SdpStatus.Success;
+    }
+
+    private static bool IsValidDirection(SdpMediaDirection direction)
+    {
+        return direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly or SdpMediaDirection.RecvOnly or SdpMediaDirection.Inactive;
+    }
+
+    // A named kind writes its own token; an unnamed kind needs a token that does not read back as a named kind.
+    private static bool IsValidMediaToken(in SdpMediaSection media)
+    {
+        return media.Kind switch
+        {
+            SdpMediaKind.Audio or SdpMediaKind.Video or SdpMediaKind.Application => media.MediaToken is null,
+            SdpMediaKind.Unknown => media.MediaToken is { } token &&
+                SdpGrammar.IsToken(token) &&
+                SdpGrammar.ParseMediaKind(token) == SdpMediaKind.Unknown,
+            _ => false
+        };
     }
 
     private static bool IsValidFingerprint(in SdpFingerprint fingerprint)
@@ -1755,7 +1951,7 @@ public sealed class SdpWriter : ISdpWriter
             SdpMediaKind.Audio => "audio",
             SdpMediaKind.Video => "video",
             SdpMediaKind.Application => "application",
-            _ => "unknown"
+            _ => media.MediaToken!
         });
         Write(destination, " ");
         Write(destination, media.Port.ToString(CultureInfo.InvariantCulture));
@@ -1790,13 +1986,7 @@ public sealed class SdpWriter : ISdpWriter
             WriteLine(destination, "a=mid:", media.Mid);
         }
 
-        WriteLine(destination, media.Direction switch
-        {
-            SdpMediaDirection.SendOnly => "a=sendonly",
-            SdpMediaDirection.RecvOnly => "a=recvonly",
-            SdpMediaDirection.Inactive => "a=inactive",
-            _ => "a=sendrecv"
-        });
+        WriteLine(destination, FormatDirection(media.Direction));
 
         foreach (SdpRtpMap rtpMap in media.RtpMaps.Span)
         {
@@ -1940,6 +2130,17 @@ public sealed class SdpWriter : ISdpWriter
         }
     }
 
+    private static string FormatDirection(SdpMediaDirection direction)
+    {
+        return direction switch
+        {
+            SdpMediaDirection.SendOnly => "a=sendonly",
+            SdpMediaDirection.RecvOnly => "a=recvonly",
+            SdpMediaDirection.Inactive => "a=inactive",
+            _ => "a=sendrecv"
+        };
+    }
+
     private static bool IsTypeLine(in SdpAttribute attribute, string types)
     {
         return attribute.Name.Length == 1 && types.Contains(attribute.Name[0], StringComparison.Ordinal);
@@ -2044,5 +2245,81 @@ public sealed class SdpWriter : ISdpWriter
             span[1] = Hex[fingerprint[i] & 0x0F];
             destination.Advance(2);
         }
+    }
+}
+
+/// <summary>
+/// The RFC 8866 section 9 grammar rules the parser and writer share for m-line fields.
+/// </summary>
+internal static class SdpGrammar
+{
+    /// <summary>
+    /// Maps a media token to the kind it names; tokens are case-sensitive (RFC 8866 section 5.14 lists
+    /// them in lowercase), so any other spelling is <see cref="SdpMediaKind.Unknown"/> and keeps its text.
+    /// </summary>
+    public static SdpMediaKind ParseMediaKind(string token)
+    {
+        return token switch
+        {
+            "audio" => SdpMediaKind.Audio,
+            "video" => SdpMediaKind.Video,
+            "application" => SdpMediaKind.Application,
+            _ => SdpMediaKind.Unknown
+        };
+    }
+
+    /// <summary>Checks <c>token = 1*(token-char)</c>.</summary>
+    public static bool IsToken(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (char c in value)
+        {
+            if (!IsTokenChar(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks <c>proto = token *("/" token)</c>.</summary>
+    public static bool IsProtocol(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (Range range in value.Split('/'))
+        {
+            if (!IsToken(value[range]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // token-char = ALPHA / DIGIT / "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." / "^" / "_"
+    //              / "`" / "{" / "|" / "}" / "~"  (%x21 / %x23-27 / %x2A-2B / %x2D-2E / %x30-39 / %x41-5A / %x5E-7E)
+    private static bool IsTokenChar(char c)
+    {
+        return c switch
+        {
+            '\x21' => true,
+            >= '\x23' and <= '\x27' => true,
+            '\x2A' or '\x2B' => true,
+            '\x2D' or '\x2E' => true,
+            >= '0' and <= '9' => true,
+            >= 'A' and <= 'Z' => true,
+            >= '\x5E' and <= '\x7E' => true,
+            _ => false
+        };
     }
 }

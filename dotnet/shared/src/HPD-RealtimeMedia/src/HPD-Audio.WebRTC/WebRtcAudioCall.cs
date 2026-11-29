@@ -359,11 +359,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
         // Media options are checked here, where a bad value is the caller's mistake, rather than when
         // the session starts after ICE, where it would read as a failed connection.
-        options.JitterBuffer?.Validate();
-        if (options.Pacing is { } pacing)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pacing.MaxQueuedDuration, TimeSpan.Zero, "options.Pacing.MaxQueuedDuration");
-        }
+        ValidateMediaOptions(options);
 
         FullIceDatagramPathFactory ice;
         try
@@ -458,10 +454,15 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     private RtpAudioMediaMap SetMap(WebRtcMediaGeneration generation, RtpAudioMediaMap? previousMap)
     {
-        if (!TrySelectAudio(generation.Answer.MediaDescriptions.Span, out WebRtcMediaDescription audio) ||
+        // Both sections take part: receive with the local one, send with the remote one (RFC 3264 section 6.1).
+        bool answerer = generation.LocalRole == WebRtcNegotiationRole.Answerer;
+        if (!TrySelectAudio(generation.Answer.MediaDescriptions.Span, out WebRtcMediaDescription audio, out int index) ||
+            !TryFindSection(generation.Offer.MediaDescriptions.Span, audio.Mid, index, out WebRtcMediaDescription offered) ||
             RtpAudioMediaMap.TryCreate(
-                audio.SdpMedia,
-                generation.LocalRole == WebRtcNegotiationRole.Answerer ? audio.SdpMedia.Direction : Reverse(audio.SdpMedia.Direction),
+                answerer ? audio.SdpMedia : offered.SdpMedia,
+                answerer ? offered.SdpMedia : audio.SdpMedia,
+                answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                answerer ? audio.SdpMedia.Direction : Reverse(audio.SdpMedia.Direction),
                 audio.Mid,
                 generation.Generation,
                 previousMap,
@@ -483,12 +484,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// <summary>Creates the inbound pipe and outbound proxy up front, so callers can wire audio before connecting.</summary>
     private void CreateAudioEndpoints(RtpAudioMediaMap negotiated)
     {
-        ReadOnlySpan<byte> payloadTypes = negotiated.NegotiatedMedia.PayloadTypes.Span;
-        if (payloadTypes.IsEmpty || !negotiated.FormatMap.TryGetFormat(payloadTypes[0], out RtpAudioFormatBinding binding))
-        {
-            return;
-        }
-
+        RtpAudioFormatBinding binding = negotiated.PrimaryFormat;
         var pcm = new AudioFormat
         {
             SampleFormat = AudioSampleFormat.Pcm16,
@@ -498,10 +494,11 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         CreateAudioEndpoints(pcm, negotiated.CanReceive, negotiated.CanSend);
     }
 
-    private static bool TrySelectAudio(ReadOnlySpan<WebRtcMediaDescription> media, out WebRtcMediaDescription audio)
+    private static bool TrySelectAudio(ReadOnlySpan<WebRtcMediaDescription> media, out WebRtcMediaDescription audio, out int index)
     {
-        foreach (WebRtcMediaDescription candidate in media)
+        for (index = 0; index < media.Length; index++)
         {
+            WebRtcMediaDescription candidate = media[index];
             if (candidate.SdpMedia.Kind == SdpMediaKind.Audio && !candidate.IsRejected)
             {
                 audio = candidate;
@@ -510,6 +507,31 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         audio = default;
+        return false;
+    }
+
+    /// <summary>Finds the offer's section for an answered m-line: by mid, else at the same index (RFC 3264 section 6).</summary>
+    private static bool TryFindSection(ReadOnlySpan<WebRtcMediaDescription> media, string? mid, int index, out WebRtcMediaDescription section)
+    {
+        if (mid is not null)
+        {
+            foreach (WebRtcMediaDescription candidate in media)
+            {
+                if (string.Equals(candidate.Mid, mid, StringComparison.Ordinal))
+                {
+                    section = candidate;
+                    return true;
+                }
+            }
+        }
+
+        if ((uint)index < (uint)media.Length && media[index].SdpMedia.Kind == SdpMediaKind.Audio)
+        {
+            section = media[index];
+            return true;
+        }
+
+        section = default;
         return false;
     }
 
@@ -589,9 +611,12 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
                 RtcpInterval = options.RtcpInterval,
-                InboundAudioSink = InboundFrameSink,
+                InboundAudioSink = SessionInboundAudioSink,
                 JitterBuffer = options.JitterBuffer,
-                Pacing = options.Pacing
+                Pacing = options.Pacing,
+                Dtmf = options.Dtmf,
+                TelephoneEventReceived = TelephoneEventHandler,
+                Alert = SessionAlertHandler
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -686,20 +711,80 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     private IEnumerable<RtpAudioCodec> AvailableCodecs() => options.Codecs.Where(codec => codec.IsAvailable());
 
-    private WebRtcDescriptionOptions DescriptionOptions() => new()
+    private WebRtcDescriptionOptions DescriptionOptions()
     {
-        Audio = new SdpAudioOfferOptions
+        var payloadTypes = new List<byte>();
+        var rtpMaps = new List<SdpRtpMap>();
+        var fmtps = new List<SdpFmtp>();
+        foreach (RtpAudioCodec codec in AvailableCodecs())
         {
-            PayloadTypes = AvailableCodecs().Select(codec => codec.RtpMap.PayloadType).ToArray(),
-            RtpMaps = AvailableCodecs().Select(codec => codec.RtpMap).ToArray(),
-            Fmtps = AvailableCodecs()
-                .Where(codec => codec.FmtpParameters is not null)
-                .Select(codec => new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters! })
-                .ToArray()
-        },
-        LocalIceCredentials = ice.LocalCredentials,
-        LocalCertificate = new LocalCertificate { Certificate = certificate },
-        LocalCandidates = localCandidates.ToArray(),
-        EndOfCandidates = true
-    };
+            payloadTypes.Add(codec.RtpMap.PayloadType);
+            rtpMaps.Add(codec.RtpMap);
+            if (codec.FmtpParameters is not null)
+            {
+                fmtps.Add(new SdpFmtp { PayloadType = codec.RtpMap.PayloadType, Parameters = codec.FmtpParameters });
+            }
+        }
+
+        if (options.TelephoneEvents)
+        {
+            // Chrome's numbers: telephone-event/48000 on 110 beside Opus, telephone-event/8000 on 126 beside G.711.
+            // An answer keeps only the event types whose clock matches a chosen codec (pjmedia sdp_neg.c:1715-1780),
+            // which is what Chrome's RTCDTMFSender sends on and NetEq plays.
+            AddTelephoneEvent(payloadTypes, rtpMaps, fmtps, 48000, 110, codec => codec.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase));
+            AddTelephoneEvent(payloadTypes, rtpMaps, fmtps, 8000, 126, codec =>
+                codec.EncodingName.Equals("PCMU", StringComparison.OrdinalIgnoreCase) || codec.EncodingName.Equals("PCMA", StringComparison.OrdinalIgnoreCase));
+        }
+
+        return new WebRtcDescriptionOptions
+        {
+            Audio = new SdpAudioOfferOptions
+            {
+                PayloadTypes = payloadTypes.ToArray(),
+                RtpMaps = rtpMaps.ToArray(),
+                Fmtps = fmtps.ToArray()
+            },
+            LocalIceCredentials = ice.LocalCredentials,
+            LocalCertificate = new LocalCertificate { Certificate = certificate },
+            LocalCandidates = localCandidates.ToArray(),
+            EndOfCandidates = true
+        };
+    }
+
+    /// <summary>
+    /// Appends telephone-event at <paramref name="clockRate"/> (fmtp <c>0-15</c>, RFC 4733) when a codec that runs at
+    /// that clock is listed, on <paramref name="preferred"/> or, when a codec already uses that number, the first free
+    /// dynamic payload type.
+    /// </summary>
+    private static void AddTelephoneEvent(List<byte> payloadTypes, List<SdpRtpMap> rtpMaps, List<SdpFmtp> fmtps, int clockRate, byte preferred, Func<SdpRtpMap, bool> isCompanion)
+    {
+        if (!rtpMaps.Any(map => isCompanion(map) && map.ClockRate == clockRate) ||
+            rtpMaps.Any(map => map.EncodingName.Equals("telephone-event", StringComparison.OrdinalIgnoreCase) && map.ClockRate == clockRate))
+        {
+            return;
+        }
+
+        byte payloadType = preferred;
+        if (payloadTypes.Contains(payloadType))
+        {
+            payloadType = 0;
+            for (byte candidate = 96; candidate <= 127; candidate++)
+            {
+                if (!payloadTypes.Contains(candidate))
+                {
+                    payloadType = candidate;
+                    break;
+                }
+            }
+
+            if (payloadType == 0)
+            {
+                return;
+            }
+        }
+
+        payloadTypes.Add(payloadType);
+        rtpMaps.Add(new SdpRtpMap { PayloadType = payloadType, EncodingName = "telephone-event", ClockRate = clockRate });
+        fmtps.Add(new SdpFmtp { PayloadType = payloadType, Parameters = "0-15" });
+    }
 }

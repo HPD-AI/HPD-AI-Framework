@@ -91,7 +91,7 @@ endpoint ends the calls it admitted; disposing the host ends every call.
 
 ### Signaling
 
-`MapWebRtcAudioCalls` serves signaling contract 2.1.0. Offers and candidates use pipecat's
+`MapWebRtcAudioCalls` serves signaling contract 2.2.0. Offers and candidates use pipecat's
 SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
@@ -210,7 +210,7 @@ MapWebRtcAudioCalls  ->  contracts/hpd-realtime-media-v2.json  (OpenAPI 3.1, com
   first target. Python, Go, and C# are planned targets over the same IR.
 - The contract has three operations on one path: `SendOffer` (POST), `SendCandidates`
   (PATCH), and `HangUp` (DELETE); the reader refuses a document that differs.
-- `contracts/conformance/signaling.json` holds 18 fixtures every client runs, and the server's
+- `contracts/conformance/signaling.json` holds 19 fixtures every client runs, and the server's
   tests check the same fixtures against its own types and endpoint.
 - Tests keep the chain honest: the served document must equal the committed contract, and the
   committed client must equal a fresh generation.
@@ -238,10 +238,12 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia.AspNetCore MapWebRtcAudioCalls, MapCarrierCalls, AudioCallProblem, and the OpenAPI contract
   HPD.Audio.WebRTC             WebRtcAudioCall, WebRtcAudioCallEndpoint, DTLS-SRTP keying
   HPD.Audio.Rtp                RtpAudioCall, RtpAudioSession, RtpAudioCodec, the RTP audio pumps
+  HPD.Audio.Sip                SipSdpNegotiator (the SIP SDP offer/answer profile) and SipRtpMedia
   HPD.Audio.Calls              AudioCall, AudioCallHost, AudioCallState, AudioCallException
   HPD.Media.Dtls.BouncyCastle  DTLS-SRTP handshake
   HPD.Media.WebRTC             SDP negotiation, ICE, STUN, TURN
   HPD.Media.Sdp
+  HPD.Media.Sdes               a=crypto lines (SDES, RFC 4568): parse, format, and SRTP material
   HPD.Media.Srtp
   HPD.Media.Rtp
   HPD.Media.Rtp.Audio
@@ -338,13 +340,21 @@ SRTP protect/unprotect, the DTLS-SRTP handshake and key schedule, WebRTC audio
 SDP/ICE setup, the RTP-audio pumps, `RtpAudioSession` pairs keyed with
 `DtlsSrtpKeying` (including a refused fingerprint) and with `RtpKeying.None`, L16
 session pairs (16 kHz mono, and 48 kHz stereo split into several packets per frame), a
-session pair with the jitter buffer and pacing on, the
+session pair with the jitter buffer and pacing on, `RtpKeying.Sdes` session pairs over
+loopback UDP for all eight SDES suites (`a=crypto` lines formatted, parsed, and turned into
+SRTP material, with an MKI in one direction), a latching session that follows a peer behind a
+UDP relay with another source port, two `SipRtpMedia` bindings negotiated by
+`SipSdpNegotiator` (PCMU with telephone-event and SDES, audio both ways, an RFC 4733 digit, a
+`sendonly` hold, and resume), the DTMF tone generator through mu-law and A-law into the
+detector for all 16 keys, RFC 3389 comfort noise (white and shaped) at its level, the
 resampler (a 1 kHz tone 8 kHz to 48 kHz and back within 0.1 dB), and a
 full `WebRtcAudioCall` over loopback through `AudioCallHost` and
-`WebRtcAudioCallEndpoint` with the endpoint JSON, a Twilio carrier call through
+`WebRtcAudioCallEndpoint` with the endpoint JSON, two `WebRtcAudioCall`s exchanging RFC 4733
+digits read as `DtmfEvent`s, a Twilio carrier call through
 `CarrierCallEndpoint` over a loopback WebSocket (signatures, TwiML, stream tokens,
-media, DTMF, marks, clear, stop, and a REST hang-up against a fake API), and an
-`AudioBridge` between 8 kHz mono and 48 kHz stereo legs.
+media, DTMF both ways (digits to the caller as in-band tones), marks, clear, stop, and a
+REST hang-up against a fake API), and an `AudioBridge` between 8 kHz mono and 48 kHz stereo
+legs.
 
 Warning-filtered local macOS ARM64 validation:
 

@@ -22,6 +22,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
+    <!-- Carrier legs for the DTMF relay tests, with the carrier tests' loopback socket and fake carrier. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\LoopbackStream.cs" Link="CarrierShared\LoopbackStream.cs" />
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\FakeCarrier.cs" Link="CarrierShared\FakeCarrier.cs" />
+    <Compile Include="..\HPD.Audio.Carriers.Tests\Shared\FakeCarrierPeer.cs" Link="CarrierShared\FakeCarrierPeer.cs" />
   </ItemGroup>
 
 </Project>

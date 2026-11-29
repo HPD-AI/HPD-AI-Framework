@@ -84,7 +84,7 @@ public sealed class DtlsSrtpKeying : IRtpKeying
         try
         {
             SrtpProtectionMaterial material = KeySchedule.Derive(handshake);
-            protectors = new AesCmSha1SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
+            protectors = new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
         }
         catch (Exception ex)
         {

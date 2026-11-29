@@ -1,0 +1,34 @@
+v=0
+o=FreeSWITCH 1795904811 1795904812 IN IP4 172.18.0.2
+s=FreeSWITCH
+c=IN IP4 127.0.0.1
+t=0 0
+m=audio 10102 RTP/SAVP 0 8 101 13
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-15
+a=rtpmap:13 CN/8000
+a=rtcp-mux
+a=rtcp:10102 IN IP4 127.0.0.1
+a=crypto:1 AEAD_AES_256_GCM_8 inline:N9J47SWij+uFOD1OUzstqdV7bwj9sqYlLx0YOOIGcMFWy1BHjobIuSpUhME=
+a=crypto:2 AEAD_AES_256_GCM inline:1fVJASJMsgJCJ0om0CVY1wzGrVUYmpN22Frtwhl+aushM56DzST1hCBcGL0=
+a=crypto:3 AEAD_AES_128_GCM_8 inline:K9bT/73pLH5ifYfIlP2CdVBaoK83tvfj5qo0WQ==
+a=crypto:4 AEAD_AES_128_GCM inline:ncR1ti39zDeXf7szkwoJKB/Y2ubxc51bUG5ucg==
+a=crypto:5 AES_256_CM_HMAC_SHA1_80 inline:rcJCQ5zErW0InhXEQiK5vGj/2xyARgiZ4rDsK10IXtQOblDR5aSy8J29+6UMaQ==
+a=crypto:6 AES_192_CM_HMAC_SHA1_80 inline:g99KCnzUyLEUl4iG3+gU5reA5tUcL8ebiGJxwAj/vDkoZ9mmWS4=
+a=crypto:7 AES_CM_128_HMAC_SHA1_80 inline:w2ibsjy/BIc++ZzEKKD2574n/QgH45xON/pSTY/4
+a=crypto:8 AES_256_CM_HMAC_SHA1_32 inline:8ojSJqwv113lT12XLYb5RA0rFw4hGcI4T99c11Kbqs5uulVc8DgWkWHZWZROVQ==
+a=crypto:9 AES_192_CM_HMAC_SHA1_32 inline:ZdNTrFGaKLFNphB61kOyzxIPNS1EQODuZ/BLMUZsdlk8PjZKHA4=
+a=crypto:10 AES_CM_128_HMAC_SHA1_32 inline:eLwJ9BkH582mTZpenZnNsklGtXMbUYmWuMMWWPb0
+a=crypto:11 AES_CM_128_NULL_AUTH inline:nXYJCOu6ux7+AW33m6iJdcWIdOgXtYcEn+Aogxfr
+a=ptime:20
+m=audio 10102 RTP/AVP 0 8 101 13
+a=rtpmap:0 PCMU/8000
+a=rtpmap:8 PCMA/8000
+a=rtpmap:101 telephone-event/8000
+a=fmtp:101 0-15
+a=rtpmap:13 CN/8000
+a=rtcp-mux
+a=rtcp:10102 IN IP4 127.0.0.1
+a=ptime:20

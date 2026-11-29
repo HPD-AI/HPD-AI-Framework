@@ -11,6 +11,26 @@ time one frame duration apart, with backpressure, talkspurt markers, and an `ICl
 that drops the queue; it is off by default on a session and on by default for calls
 (`RtpAudioCallOptions.Pacing`).
 
+`RtpAudioMediaMap` is built from both SDP sections: inbound audio is decoded with the local
+section's payload types plus the remote's numbers for the same codecs, outbound audio is sent with
+the remote's. Inbound packets are unprotected once per remote SSRC and then classified: RFC 4733
+telephone events go to `RtpAudioSessionOptions.TelephoneEventReceived`, RFC 3389 comfort noise
+fills transmission gaps, a codec switch on one SSRC swaps decoders, and unknown payload types are
+counted and dropped, all without interrupting the audio stream.
+
+For SIP media the session also takes a separate RTCP path (`RtcpPath`, with a closing BYE),
+symmetric RTP latching (`RtpLatchingOptions`), a media timeout (`RtpInactivityOptions`, reported
+through `Alert`), new signaled remotes (`UpdateRemote`), and SDES rekeying (`UpdateKeyingAsync`).
+
+Outbound audio is regrouped into packets of the negotiated packet time (`SendPacketTime`, else the
+remote `a=ptime`, clamped to `a=maxptime`, the codec, and the datagram size), and `IdleFill` keeps
+RTP flowing while the application is quiet (encoded silence, or RFC 3389 comfort noise when
+negotiated). `RtpAudioSession.SendDtmfAsync` sends DTMF as RFC 4733 events on the audio stream
+(start packet with the marker, growing durations, three end packets one packet time apart, long
+events in 0xFFFF segments), or as in-band tones on G.711 and L16 when no telephone-event is
+negotiated (`RtpDtmfOptions`); `RtpAudioCall.SendDtmfAsync` uses it, and
+`AudioCallOptions.DetectInBandDtmf` adds an in-band detector on the inbound audio.
+
 ## Install
 
 ```bash

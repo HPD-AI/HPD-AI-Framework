@@ -17,8 +17,11 @@ export interface SignalingOptions {
   keepalive?: boolean;
 }
 
-/** Why a call failed on the client side, beyond the server's reasons. */
-export type RealtimeMediaClientReason = 'network' | 'unexpected_response' | 'media_unavailable';
+/**
+ * Why a call failed on the client side, beyond the server's reasons. `dtmf_unavailable`: the call cannot send DTMF
+ * now (closed, receive-only, or the browser negotiated no telephone-event).
+ */
+export type RealtimeMediaClientReason = 'network' | 'unexpected_response' | 'media_unavailable' | 'dtmf_unavailable';
 
 /**
  * A refused or failed signaling request. `reason` is the server's reason from its

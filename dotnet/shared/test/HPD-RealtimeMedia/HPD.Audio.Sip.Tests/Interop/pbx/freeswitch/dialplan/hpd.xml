@@ -1,0 +1,46 @@
+<!-- Dialplan for the HPD.Audio.Sip interop tests. The request user of the INVITE picks the extension. -->
+<include>
+  <context name="hpd">
+    <!-- Echoes every received frame (and RFC 2833 digit) back; the hold test re-INVITEs 'hold'. -->
+    <extension name="echo">
+      <condition field="destination_number" expression="^(echo|hold)$">
+        <action application="answer"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
+
+    <!-- Reads up to 5 digits ('#' ends the input and is not stored), sends them back followed by '#', hangs up. -->
+    <extension name="dtmf">
+      <condition field="destination_number" expression="^dtmf$">
+        <action application="answer"/>
+        <action application="sleep" data="500"/>
+        <action application="read" data="1 5 silence_stream://250 DIGITS 10000 #"/>
+        <action application="sleep" data="500"/>
+        <action application="send_dtmf" data="${DIGITS}#"/>
+        <action application="sleep" data="1500"/>
+        <action application="hangup"/>
+      </condition>
+    </extension>
+
+    <!-- Advertises the container's own address (unreachable from the host) instead of the published one, sends a
+         1000 Hz tone first (so the test side can latch onto where it really comes from), then echoes. -->
+    <extension name="latch">
+      <condition field="destination_number" expression="^latch$">
+        <action application="set" data="rtp_adv_audio_ip=$${local_ip_v4}"/>
+        <action application="answer"/>
+        <action application="playback" data="tone_stream://%(3000,0,1000)"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
+
+    <!-- Early media: 183 with SDP and a 1000 Hz tone, then 200 OK and echo. -->
+    <extension name="early">
+      <condition field="destination_number" expression="^early$">
+        <action application="pre_answer"/>
+        <action application="playback" data="tone_stream://%(3000,0,1000)"/>
+        <action application="answer"/>
+        <action application="echo"/>
+      </condition>
+    </extension>
+  </context>
+</include>

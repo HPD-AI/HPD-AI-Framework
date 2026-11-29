@@ -2,6 +2,7 @@
 
 using System.Buffers;
 using System.Net.WebSockets;
+using System.Threading.Tasks.Sources;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
@@ -24,6 +25,9 @@ namespace HPD.Audio.Carriers;
 /// </para>
 /// <para>
 /// The steady state does not allocate: slots, the message buffer, and the wake-up are reused.
+/// <see cref="TryWriteUnitOrWait"/> queues a DTMF tone and its gap in one step and lets that one writer
+/// wait for room on a reused signal, so digits stay whole and a long run of them under backpressure
+/// does not allocate per frame either.
 /// </para>
 /// </remarks>
 internal sealed class CarrierOutboundSink : IClearableAudioSink
@@ -45,6 +49,7 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
     private readonly long markIntervalSamples;
     private readonly ArrayBufferWriter<byte> message = new(4096);
     private readonly WakeSignal wake;
+    private readonly RoomSignal room = new();
     private readonly object gate = new();
     private readonly Task loop;
 
@@ -196,6 +201,59 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
         }
 
         wake.Set();
+    }
+
+    /// <summary>
+    /// Queues a whole unit of audio, such as a DTMF tone and its gap, in one step, so no other writer's
+    /// audio lands inside it; or, when the queue lacks room for it, returns false with a wait that
+    /// completes once it has room (or the sink stopped), and the caller tries again. Like any write,
+    /// a unit longer than the queue bound goes in once the queue is empty.
+    /// </summary>
+    /// <remarks>
+    /// While the unit waits, other writes count as full (<see cref="TryWrite"/> refuses, <see cref="WriteAsync"/>
+    /// waits), so frame-sized writers that refill the queue as each frame leaves cannot starve it; they
+    /// go on after it. When the frame being filled afterwards holds more than <paramref name="trailingSilence"/>
+    /// samples, it is padded with silence and queued, so the unit's last sound goes out without
+    /// waiting for more audio; a partial frame of only that trailing silence stays to be continued by
+    /// the next write. Only one caller at a time may use this method: the wait reuses one signal.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The call has ended, or the frame is not mono PCM16 at the carrier's rate.</exception>
+    public bool TryWriteUnitOrWait(in AudioFrame frame, int trailingSilence, out ValueTask wait)
+    {
+        lock (gate)
+        {
+            // This writer's turn: other writers were held back for it since it last found no room.
+            room.EndHold();
+            WriteResult result = TryWriteLocked(frame);
+            if (result == WriteResult.Rejected)
+            {
+                throw disposed || completed || stopped || stopping
+                    ? new InvalidOperationException("The outbound audio cannot be written because the call has ended.")
+                    : new InvalidOperationException($"The outbound frame must be mono PCM16 at {rate} Hz.");
+            }
+
+            if (result == WriteResult.Full)
+            {
+                wait = room.Arm(frame.SamplesPerChannel);
+                return false;
+            }
+
+            // Writers held back for the unit go on after it.
+            SignalProgressLocked();
+
+            if (partialSamples > trailingSilence)
+            {
+                Slot slot = ring[(head + count) % ring.Length];
+                byte silence = G711Codec.EncodeSample(0, encoding);
+                slot.Data.AsSpan(partialSamples, frameSamples - partialSamples).Fill(silence);
+                partialSamples = frameSamples;
+                CommitPartialLocked();
+            }
+        }
+
+        wait = default;
+        wake.Set();
+        return true;
     }
 
     /// <summary>
@@ -373,6 +431,12 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             return WriteResult.Rejected;
         }
 
+        // A unit writer waiting for room goes first (TryWriteUnitOrWait ends the hold before its own write).
+        if (room.Holds)
+        {
+            return WriteResult.Full;
+        }
+
         // A write always fits an empty queue, so one longer than the bound still goes out.
         if (queuedSamples > 0 && queuedSamples + partialSamples + samples > maxQueuedSamples)
         {
@@ -468,6 +532,12 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
         {
             progress = null;
             waiting.TrySetResult();
+        }
+
+        // The unit writer waits for room for its whole unit, not for each frame that leaves.
+        if (room.IsArmed && (queuedSamples == 0 || queuedSamples + partialSamples + room.Need <= maxQueuedSamples))
+        {
+            room.Set();
         }
     }
 
@@ -727,6 +797,52 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
         public bool IsMark { get; set; }
 
         public TaskCompletionSource? Flush { get; set; }
+    }
+
+    /// <summary>
+    /// A reusable wait for queue room for a single waiter, set once the room it needs is free.
+    /// <see cref="Arm"/>, <see cref="Set"/>, and <see cref="EndHold"/> run under the sink's lock; the
+    /// continuation runs on the thread pool, off that lock.
+    /// </summary>
+    private sealed class RoomSignal : IValueTaskSource
+    {
+        private ManualResetValueTaskSourceCore<bool> core = new() { RunContinuationsAsynchronously = true };
+        private bool woken;
+
+        public bool IsArmed { get; private set; }
+
+        /// <summary>Gets a value indicating whether other writers wait: the waiter waits, or was woken and has not written yet.</summary>
+        public bool Holds => IsArmed || woken;
+
+        /// <summary>Gets the samples the waiter needs room for.</summary>
+        public int Need { get; private set; }
+
+        public ValueTask Arm(int need)
+        {
+            core.Reset();
+            Need = need;
+            IsArmed = true;
+            return new ValueTask(this, core.Version);
+        }
+
+        public void Set()
+        {
+            if (IsArmed)
+            {
+                IsArmed = false;
+                woken = true;
+                core.SetResult(true);
+            }
+        }
+
+        public void EndHold() => woken = false;
+
+        public void GetResult(short token) => core.GetResult(token);
+
+        public ValueTaskSourceStatus GetStatus(short token) => core.GetStatus(token);
+
+        public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags) =>
+            core.OnCompleted(continuation, state, token, flags);
     }
 
     private readonly record struct PendingMark(long Id, long SentSamples, TaskCompletionSource? Flush);

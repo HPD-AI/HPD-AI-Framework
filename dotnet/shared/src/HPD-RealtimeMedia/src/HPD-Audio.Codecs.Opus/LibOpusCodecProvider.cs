@@ -62,15 +62,30 @@ public sealed unsafe class LibOpusCodecProviderFactory : IOpusCodecProviderFacto
     /// <summary>Gets the libopus version string, for example <c>libopus 1.4</c>.</summary>
     public string Version { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the loaded libopus exports <c>opus_packet_has_lbrr</c>
+    /// (libopus 1.5 and later), so decoders can tell whether a packet carries in-band FEC (LBRR) data.
+    /// Without it, <see cref="IOpusDecoderProvider.PacketHasLbrr"/> returns null and FEC recovery is
+    /// attempted on every packet, as libopus before 1.5 requires.
+    /// </summary>
+    public bool CanInspectLbrr => native.CanInspectLbrr;
+
     /// <summary>Attempts to load libopus and create a factory.</summary>
     /// <param name="options">The library location and encoder settings.</param>
     /// <param name="factory">The factory on success.</param>
     /// <param name="error">Why loading failed, or null on success.</param>
-    public static bool TryCreate(LibOpusOptions? options, out LibOpusCodecProviderFactory? factory, out string? error)
+    public static bool TryCreate(LibOpusOptions? options, out LibOpusCodecProviderFactory? factory, out string? error) =>
+        TryCreateCore(options, resolveOptionalExports: true, out factory, out error);
+
+    /// <summary>
+    /// Loads libopus; <paramref name="resolveOptionalExports"/> false skips the exports added after
+    /// libopus 1.0, so the factory behaves as it does on an older library.
+    /// </summary>
+    internal static bool TryCreateCore(LibOpusOptions? options, bool resolveOptionalExports, out LibOpusCodecProviderFactory? factory, out string? error)
     {
         options ??= new LibOpusOptions();
         factory = null;
-        if (!LibOpusNative.TryLoad(options.LibraryPath, out LibOpusNative? native, out error))
+        if (!LibOpusNative.TryLoad(options.LibraryPath, resolveOptionalExports, out LibOpusNative? native, out error))
         {
             return false;
         }
@@ -173,6 +188,8 @@ internal sealed unsafe class LibOpusDecoderProvider : IOpusDecoderProvider
     }
 
     public AudioFormat OutputFormat { get; }
+
+    public bool? PacketHasLbrr(ReadOnlySpan<byte> packet) => native.PacketHasLbrr(packet);
 
     public AudioCodecStatus Decode(
         ReadOnlySpan<byte> payload,
@@ -360,9 +377,12 @@ internal sealed unsafe class LibOpusNative : IDisposable
     private readonly delegate* unmanaged[Cdecl]<IntPtr, byte*, int, short*, int, int, int> decode;
     private readonly delegate* unmanaged[Cdecl]<IntPtr, void> decoderDestroy;
     private readonly IntPtr encoderCtl;
+
+    // int opus_packet_has_lbrr(const unsigned char packet[], opus_int32 len): libopus 1.5 and later.
+    private readonly delegate* unmanaged[Cdecl]<byte*, int, int> packetHasLbrr;
     private bool disposed;
 
-    private LibOpusNative(IntPtr library)
+    private LibOpusNative(IntPtr library, bool resolveOptionalExports)
     {
         this.library = library;
         getVersionString = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLibrary.GetExport(library, "opus_get_version_string");
@@ -373,9 +393,23 @@ internal sealed unsafe class LibOpusNative : IDisposable
         decode = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, short*, int, int, int>)NativeLibrary.GetExport(library, "opus_decode");
         decoderDestroy = (delegate* unmanaged[Cdecl]<IntPtr, void>)NativeLibrary.GetExport(library, "opus_decoder_destroy");
         encoderCtl = NativeLibrary.GetExport(library, "opus_encoder_ctl");
+        if (resolveOptionalExports && NativeLibrary.TryGetExport(library, "opus_packet_has_lbrr", out IntPtr hasLbrr))
+        {
+            packetHasLbrr = (delegate* unmanaged[Cdecl]<byte*, int, int>)hasLbrr;
+        }
     }
 
-    public static bool TryLoad(string? path, out LibOpusNative? native, out string? error)
+    /// <summary>Gets a value indicating whether <c>opus_packet_has_lbrr</c> is bound.</summary>
+    public bool CanInspectLbrr => packetHasLbrr != null;
+
+    public static bool TryLoad(string? path, out LibOpusNative? native, out string? error) =>
+        TryLoad(path, resolveOptionalExports: true, out native, out error);
+
+    /// <summary>
+    /// Loads libopus. <paramref name="resolveOptionalExports"/> false binds only the exports every
+    /// libopus version has, which is how a library older than 1.5 behaves.
+    /// </summary>
+    internal static bool TryLoad(string? path, bool resolveOptionalExports, out LibOpusNative? native, out string? error)
     {
         native = null;
         error = null;
@@ -396,7 +430,7 @@ internal sealed unsafe class LibOpusNative : IDisposable
 
         try
         {
-            native = new LibOpusNative(handle);
+            native = new LibOpusNative(handle, resolveOptionalExports);
             return true;
         }
         catch (EntryPointNotFoundException ex)
@@ -463,6 +497,31 @@ internal sealed unsafe class LibOpusNative : IDisposable
         decode(decoder, data, length, pcm, frameSize, decodeFec);
 
     public void DestroyDecoder(IntPtr decoder) => decoderDestroy(decoder);
+
+    /// <summary>
+    /// Calls <c>opus_packet_has_lbrr</c>: true when the packet's first frame carries LBRR data for
+    /// the frame before it; null when the export is missing or the packet is malformed.
+    /// </summary>
+    public bool? PacketHasLbrr(ReadOnlySpan<byte> packet)
+    {
+        if (packetHasLbrr == null || packet.IsEmpty)
+        {
+            return null;
+        }
+
+        int result;
+        fixed (byte* data = packet)
+        {
+            result = packetHasLbrr(data, packet.Length);
+        }
+
+        return result switch
+        {
+            0 => false,
+            > 0 => true,
+            _ => null
+        };
+    }
 
     /// <summary>Calls <c>opus_encoder_ctl(st, request, int value)</c>.</summary>
     public int EncoderCtl(IntPtr encoder, int request, int value)
