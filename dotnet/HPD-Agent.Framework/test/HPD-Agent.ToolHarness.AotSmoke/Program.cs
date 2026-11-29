@@ -32,7 +32,6 @@ await using (var agent = await new AgentBuilder(new AgentConfig
     })
     .WithChatClient(harnessClient)
     .WithEventComposition(CoreAgentEventComposition.Instance)
-    .WithAPIConfiguration(new ConfigurationBuilder().Build())
     .WithToolHarness<DerivedExecutionHarness>(
         options => options.Configure(new ExternalExecutionSettings { Value = 41 }))
     .WithToolHarness<ExternalEagerHarness>()

@@ -13,26 +13,8 @@ public static class NvidiaNimAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for NVIDIA NIM provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "nvidia-nim",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "nvidia-nim:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithNvidiaNim(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new NvidiaNimProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures NVIDIA NIM with a literal runtime-only API key.</summary>

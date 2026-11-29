@@ -13,26 +13,8 @@ public static class DeepSeekAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for DeepSeek provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "deepseek",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "deepseek:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithDeepSeek(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new DeepSeekProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

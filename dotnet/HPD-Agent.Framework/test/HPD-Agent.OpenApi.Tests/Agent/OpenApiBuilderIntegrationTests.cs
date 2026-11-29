@@ -26,6 +26,29 @@ public sealed class OpenApiBuilderIntegrationTests
     }
 
     [Fact]
+    public async Task WithOpenApi_OnAgentConfig_AddsTheSameSourceAsTheBuilder_AndExposesItsTools()
+    {
+        var client = new CaptureChatClient();
+        var specPath = Path.Combine(AppContext.BaseDirectory, "TestSpecs", "petstore.json");
+        var builder = new AgentBuilder(new AgentConfig { Name = "openapi-builder" }).WithOpenApi("petstore", specPath);
+        var config = new AgentConfig { Name = "openapi-config" }.WithOpenApi("petstore", specPath);
+
+        var expected = Assert.Single(builder.Config.CapabilitySources);
+        var actual = Assert.Single(config.CapabilitySources);
+        Assert.Equal(expected.Factory.Id, actual.Factory.Id);
+        Assert.Equal(expected.Factory.GetType(), actual.Factory.GetType());
+
+        await using var agent = await new AgentBuilder(config)
+            .WithChatClient(client)
+            .BuildAsync();
+        var sessionId = await agent.CreateSessionAsync();
+        await agent.RunAsync("List the tools.", sessionId);
+
+        Assert.Contains("petstore_listPets", client.ToolNames);
+        Assert.Contains("petstore_getPetById", client.ToolNames);
+    }
+
+    [Fact]
     public async Task WithOpenApi_CollapsedSourceBuildsContainerHierarchy()
     {
         var client = new CaptureChatClient();

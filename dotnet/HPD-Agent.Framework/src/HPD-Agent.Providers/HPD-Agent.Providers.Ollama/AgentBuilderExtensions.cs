@@ -18,28 +18,8 @@ public static class AgentBuilderExtensions
         Action<OllamaProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model name is required for Ollama provider.", nameof(model));
-
-        var providerConfig = new OllamaProviderConfig();
-        configure?.Invoke(providerConfig);
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "ollama",
-                Authentication = new AnonymousProviderAuthentication()
-            },
-            Endpoint = ResolveEndpoint(endpoint),
-            ModelName = model
-        };
-        chatConfig.ProviderConfig = providerConfig;
-
+        builder.Config.WithOllama(model, endpoint, configure);
         builder.ProviderRegistry.Register(new OllamaProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -51,11 +31,7 @@ public static class AgentBuilderExtensions
         OllamaChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithOllamaChatRequestOptions(options);
         return builder;
     }
 
@@ -66,20 +42,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<OllamaChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new OllamaChatRequestOptions();
-        configure(options);
-        return builder.WithOllamaChatRequestOptions(options);
-    }
-
-    private static string ResolveEndpoint(string? explicitEndpoint)
-    {
-        if (!string.IsNullOrWhiteSpace(explicitEndpoint))
-            return explicitEndpoint;
-
-        return System.Environment.GetEnvironmentVariable("OLLAMA_ENDPOINT")
-            ?? System.Environment.GetEnvironmentVariable("OLLAMA_HOST")
-            ?? "http://localhost:11434";
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithOllamaChatRequestOptions(configure);
+        return builder;
     }
 }

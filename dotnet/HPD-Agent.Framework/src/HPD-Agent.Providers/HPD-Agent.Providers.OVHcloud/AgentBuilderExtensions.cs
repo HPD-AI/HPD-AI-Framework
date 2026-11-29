@@ -13,26 +13,8 @@ public static class OVHcloudAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for OVHcloud AI Endpoints provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "ovhcloud",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "ovhcloud:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithOVHcloud(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new OVHcloudProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures OVHcloud with a literal runtime-only API key.</summary>

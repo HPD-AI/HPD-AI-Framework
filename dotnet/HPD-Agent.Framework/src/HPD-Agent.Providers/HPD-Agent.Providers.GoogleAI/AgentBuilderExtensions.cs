@@ -18,27 +18,8 @@ public static class AgentBuilderExtensions
         Action<GoogleAIProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Google AI provider.", nameof(model));
-
-        var providerConfig = new GoogleAIProviderConfig();
-        configure?.Invoke(providerConfig);
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "google-ai",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "google-ai:ApiKey" }
-            },
-            ModelName = model
-        };
-        chatConfig.ProviderConfig = providerConfig;
-
+        builder.Config.WithGoogleAI(model, authentication, configure);
         builder.ProviderRegistry.Register(new GoogleAIProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

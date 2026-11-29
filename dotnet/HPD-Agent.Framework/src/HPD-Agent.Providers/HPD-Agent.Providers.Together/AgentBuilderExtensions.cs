@@ -19,24 +19,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Together AI provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "together",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "together:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithTogether(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new TogetherProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Together chat with a literal runtime-only API key.</summary>
@@ -50,11 +34,7 @@ public static class AgentBuilderExtensions
         TogetherChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithTogetherChatRequestOptions(options);
         return builder;
     }
 
@@ -65,11 +45,9 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<TogetherChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new TogetherChatRequestOptions();
-        configure(options);
-        return builder.WithTogetherChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTogetherChatRequestOptions(configure);
+        return builder;
     }
 
     /// <summary>
@@ -82,23 +60,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Together AI embeddings.", nameof(model));
-
-        var embeddingConfig = new EmbeddingsClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "together",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "together:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithTogetherEmbeddings(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new TogetherProvider());
-        builder.Config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return builder;
     }
     /// <summary>Configures Together embeddings with a literal runtime-only API key.</summary>

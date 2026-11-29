@@ -18,24 +18,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for DeepInfra provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "deepinfra",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "deepinfra:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithDeepInfra(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new DeepInfraProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

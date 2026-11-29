@@ -17,24 +17,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Moonshot provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "moonshot",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "moonshot:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithMoonshot(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new MoonshotProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Moonshot with a literal runtime-only API key.</summary>
@@ -48,11 +32,7 @@ public static class AgentBuilderExtensions
         MoonshotChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithMoonshotChatRequestOptions(options);
         return builder;
     }
 
@@ -63,10 +43,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<MoonshotChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new MoonshotChatRequestOptions();
-        configure(options);
-        return builder.WithMoonshotChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithMoonshotChatRequestOptions(configure);
+        return builder;
     }
 }

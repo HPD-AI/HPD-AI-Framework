@@ -6,6 +6,12 @@ namespace HPD.Agent.Tests.Capabilities;
 
 public sealed class AgentCapabilityCatalogTests
 {
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
+    {
+        builder.ResolveConfigToolHarnesses();
+        return builder._selectedToolHarnessFactories;
+    }
+
     [Fact]
     public async Task PublicationPinsOldRevisionUntilFinalLeaseReleases()
     {
@@ -131,7 +137,7 @@ public sealed class AgentCapabilityCatalogTests
     {
         var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>();
         var factory = Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
         var functions = factory.CreateFunctions(new CombinedCapabilitiesTools(), null, null)
             .Where(function => function.AdditionalProperties?.ContainsKey(

@@ -304,6 +304,12 @@ public class AgentConfig
     public AudioConfig? Audio { get; set; }
 
     /// <summary>
+    /// How the agent processes images in user input. The agent's image middleware is derived from it when the
+    /// agent is built; without it, images pass through to the model unchanged.
+    /// </summary>
+    public Middleware.Image.ImageHandlingConfig? ImageHandling { get; set; }
+
+    /// <summary>
     /// Whether reasoning content should be included when projecting thread history back into model input.
     /// Default: false (reasoning is recorded in thread events and shown during streaming, but excluded
     /// from model history to save tokens).

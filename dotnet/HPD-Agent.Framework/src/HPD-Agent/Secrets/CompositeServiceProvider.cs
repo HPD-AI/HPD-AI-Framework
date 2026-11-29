@@ -37,6 +37,15 @@ internal class CompositeServiceProvider : IServiceProvider
         _overrides = overrides;
     }
 
+    /// <summary>The same overlay with <paramref name="service"/> answering exactly <paramref name="contract"/>.</summary>
+    internal CompositeServiceProvider With(Type contract, object service)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(service);
+        var overrides = new Dictionary<Type, object>(_overrides) { [contract] = service };
+        return new(_inner, overrides);
+    }
+
     /// <summary>The same overlay over another provider, such as a scope created from the inner one.</summary>
     internal CompositeServiceProvider WithInner(IServiceProvider inner) => new(inner, _overrides);
 

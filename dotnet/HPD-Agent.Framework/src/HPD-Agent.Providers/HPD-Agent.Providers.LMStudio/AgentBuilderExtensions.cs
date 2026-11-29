@@ -12,26 +12,8 @@ public static class LMStudioAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for LM Studio provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "lmstudio",
-                Authentication = new AnonymousProviderAuthentication()
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithLMStudio(model, endpoint);
         builder.ProviderRegistry.Register(new LMStudioProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 }

@@ -9,12 +9,7 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 /// <summary>
 /// Extension methods for AgentBuilder to configure web search providers with type-safe fluent builders.
 /// </summary>
-/// <remarks>
-/// The configured connectors live on the definition: the web search harness reference holds a
-/// <see cref="WebSearchTools"/> instance and its <see cref="WebSearchContext"/> as process-local parts
-/// (<see cref="ToolHarnessReference.Instance"/> and <see cref="ToolHarnessReference.Context"/>), so every agent
-/// built from the definition searches with the same connectors.
-/// </remarks>
+/// <remarks>Each method writes the builder's definition through the <see cref="AgentConfigWebSearchExtensions"/> method of the same name.</remarks>
 public static class AgentBuilderWebSearchExtensions
 {
     /// <summary>
@@ -27,27 +22,21 @@ public static class AgentBuilderWebSearchExtensions
         Func<ITavilyWebSearchBuilder, ITavilyWebSearchBuilder> configure)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
-        if (configure == null) throw new ArgumentNullException(nameof(configure));
-
-        var tavilyBuilder = new TavilyWebSearchBuilder(builder.Configuration);
-        var configuredBuilder = configure(tavilyBuilder);
-        var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)configuredBuilder).Build();
-        return AddWebSearchConnector(builder, connector);
+        builder.Config.WithTavilyWebSearch(configure);
+        return builder;
     }
 
     /// <summary>
-    /// Configures Tavily web search provider with default settings.
-    /// The API key is resolved from the builder's configuration (<c>Tavily:ApiKey</c>).
+    /// Configures Tavily web search provider with default settings. The API key must be supplied through
+    /// <c>WithApiKey</c>, so this overload fails without one.
     /// </summary>
     /// <param name="builder">The agent builder</param>
     /// <returns>The agent builder for chaining</returns>
     public static AgentBuilder WithTavilyWebSearch(this AgentBuilder builder)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
-
-        var tavilyBuilder = new TavilyWebSearchBuilder(builder.Configuration);
-        var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)tavilyBuilder).Build();
-        return AddWebSearchConnector(builder, connector);
+        builder.Config.WithTavilyWebSearch();
+        return builder;
     }
 
     /// <summary>
@@ -61,9 +50,63 @@ public static class AgentBuilderWebSearchExtensions
     public static AgentBuilder WithDefaultWebSearchProvider(this AgentBuilder builder, string providerName)
     {
         if (builder == null) throw new ArgumentNullException(nameof(builder));
+        builder.Config.WithDefaultWebSearchProvider(providerName);
+        return builder;
+    }
+}
+
+/// <summary>Adds web search providers to an agent definition with type-safe fluent builders.</summary>
+/// <remarks>
+/// The configured connectors live on the definition: the web search harness reference holds a
+/// <see cref="WebSearchTools"/> instance and its <see cref="WebSearchContext"/> as process-local parts
+/// (<see cref="ToolHarnessReference.Instance"/> and <see cref="ToolHarnessReference.Context"/>), so every agent
+/// built from the definition searches with the same connectors.
+/// </remarks>
+public static class AgentConfigWebSearchExtensions
+{
+    /// <summary>Adds the Tavily web search provider, configured with a fluent builder.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Sets the Tavily options, including the API key.</param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException">The API key is missing, or Tavily is already configured.</exception>
+    public static AgentConfig WithTavilyWebSearch(this AgentConfig config,
+        Func<ITavilyWebSearchBuilder, ITavilyWebSearchBuilder> configure)
+    {
+        if (config == null) throw new ArgumentNullException(nameof(config));
+        if (configure == null) throw new ArgumentNullException(nameof(configure));
+
+        var configuredBuilder = configure(new TavilyWebSearchBuilder());
+        var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)configuredBuilder).Build();
+        return AddWebSearchConnector(config, connector);
+    }
+
+    /// <summary>
+    /// Adds the Tavily web search provider with default settings. The API key must be supplied through
+    /// <c>WithApiKey</c>, so this overload fails without one.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException">The API key is missing, or Tavily is already configured.</exception>
+    public static AgentConfig WithTavilyWebSearch(this AgentConfig config)
+    {
+        if (config == null) throw new ArgumentNullException(nameof(config));
+
+        var connector = ((IWebSearchProviderBuilder<ITavilyWebSearchBuilder>)new TavilyWebSearchBuilder()).Build();
+        return AddWebSearchConnector(config, connector);
+    }
+
+    /// <summary>Sets the default web search provider to use when no provider is specified.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="providerName">Name of a provider already configured on this definition.</param>
+    /// <returns>The same definition.</returns>
+    /// <exception cref="InvalidOperationException">No web search provider is configured yet.</exception>
+    /// <exception cref="ArgumentException">The provider is not configured.</exception>
+    public static AgentConfig WithDefaultWebSearchProvider(this AgentConfig config, string providerName)
+    {
+        if (config == null) throw new ArgumentNullException(nameof(config));
         if (string.IsNullOrWhiteSpace(providerName)) throw new ArgumentException("Provider name cannot be empty", nameof(providerName));
 
-        var reference = FindWebSearchReference(builder)
+        var reference = FindWebSearchReference(config)
             ?? throw new InvalidOperationException(
                 "Configure a web search provider (for example WithTavilyWebSearch) before choosing the default provider.");
         var current = (WebSearchContext)reference.Context!;
@@ -72,16 +115,12 @@ public static class AgentBuilderWebSearchExtensions
                 $"Web search provider '{providerName}' is not configured. Configured providers: {current.ConfiguredProviders}.",
                 nameof(providerName));
         SetContext(reference, new WebSearchContext(current.Connectors, providerName));
-        return builder;
+        return config;
     }
 
-    /// <summary>
-    /// Adds a connector to the web search harness of the builder's definition, registering the harness on
-    /// first use.
-    /// </summary>
-    private static AgentBuilder AddWebSearchConnector(AgentBuilder builder, IWebSearchConnector connector)
+    private static AgentConfig AddWebSearchConnector(AgentConfig config, IWebSearchConnector connector)
     {
-        if (FindWebSearchReference(builder) is { } reference)
+        if (FindWebSearchReference(config) is { } reference)
         {
             var current = (WebSearchContext)reference.Context!;
             if (current.HasProvider(connector.ProviderName))
@@ -90,20 +129,20 @@ public static class AgentBuilderWebSearchExtensions
             SetContext(reference, new WebSearchContext(
                 current.Connectors.Append(connector),
                 current.RequestedDefaultProvider));
-            return builder;
+            return config;
         }
 
         var context = new WebSearchContext([connector]);
-        builder.WithToolHarness(new WebSearchTools(context), context);
+        config.WithToolHarness(new WebSearchTools(context), context);
         // The context's provider flags drive conditional functions; it stays live on the reference.
-        var registered = FindWebSearchReference(builder)
+        var registered = FindWebSearchReference(config)
             ?? throw new InvalidOperationException("The web search harness was not registered.");
         registered.Context = context;
-        return builder;
+        return config;
     }
 
-    private static ToolHarnessReference? FindWebSearchReference(AgentBuilder builder) =>
-        builder.Config.ToolHarnesses.FirstOrDefault(static reference => reference.Instance is WebSearchTools);
+    private static ToolHarnessReference? FindWebSearchReference(AgentConfig config) =>
+        config.ToolHarnesses.FirstOrDefault(static reference => reference.Instance is WebSearchTools);
 
     private static void SetContext(ToolHarnessReference reference, WebSearchContext context)
     {
@@ -113,10 +152,6 @@ public static class AgentBuilderWebSearchExtensions
     }
 }
 
-/// <summary>
-/// Placeholder implementations for other providers
-/// These will be implemented in future iterations
-/// </summary>
 internal class BraveWebSearchBuilder : IBraveWebSearchBuilder
 {
     private readonly BraveConfig _config = new();

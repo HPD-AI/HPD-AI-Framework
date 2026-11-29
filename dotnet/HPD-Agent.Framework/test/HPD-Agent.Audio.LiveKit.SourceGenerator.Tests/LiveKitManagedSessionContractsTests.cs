@@ -126,7 +126,7 @@ public sealed class LiveKitManagedSessionContractsTests
     }
 
     [Fact]
-    public void BuilderTransportSelection_RetainsConfigAndOwnsTranscriptWiring()
+    public async Task BuilderTransportSelection_RetainsConfigAndOwnsTranscriptWiring()
     {
         var builder = AgentBuilder.Create();
         builder.Config.SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
@@ -153,13 +153,16 @@ public sealed class LiveKitManagedSessionContractsTests
         Assert.Equal(AudioOutputMode.TextToSpeech, audio.OutputMode);
         Assert.Equal("livekit", audio.Transport?.ComponentInstance);
         Assert.Equal("wss://livekit.example.test", audio.Transport?.Endpoint);
-        Assert.Single(builder.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
         Assert.Null(typeof(ManagedStreamingSpeechToTextSource).GetMethod("CaptureFrom"));
 
         var retained = HpdAgentConfigSerializer.Deserialize(
             HpdAgentConfigSerializer.Serialize(builder.Config));
         Assert.Equal("livekit", retained?.Audio?.Transport?.ComponentInstance);
         Assert.Equal("wss://livekit.example.test", retained?.Audio?.Transport?.Endpoint);
+
+        // The Audio attachment is derived from the definition when the agent is built.
+        await using var agent = await builder.BuildAsync();
+        Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
 
     [Fact]
@@ -176,7 +179,8 @@ public sealed class LiveKitManagedSessionContractsTests
             .WithAudio(audio => audio.InputMode = AudioInputMode.StreamingSpeechToText);
 
         Assert.Equal("livekit", builder.Config.Audio?.Transport?.ComponentInstance);
-        Assert.Single(builder.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
+        await using var agent = await builder.BuildAsync();
+        Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
 
     private static LiveKitManagedAudioSessionBackendOptions Options() => new()

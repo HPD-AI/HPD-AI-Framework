@@ -1,0 +1,40 @@
+using HPD.Agent;
+using HPD.Agent.Providers;
+
+namespace HPD.Agent.Providers.Groq;
+
+/// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
+/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+public static class AgentConfigExtensions
+{
+    /// <summary>
+    /// Configures the agent to use Groq as the chat provider.
+    /// </summary>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithGroq(
+        this AgentConfig config,
+        string model = "llama-3.3-70b-versatile",
+        ProviderAuthentication? authentication = null,
+        string? endpoint = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        if (string.IsNullOrWhiteSpace(model))
+            throw new ArgumentException("Model is required for Groq provider.", nameof(model));
+
+        var chatConfig = new ChatClientConfig
+        {
+            Provider = new ProviderReference
+            {
+                Key = "groq",
+                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "groq:ApiKey" }
+            },
+            Endpoint = endpoint,
+            ModelName = model
+        };
+
+        config.SetChatClientConfig(chatConfig);
+
+        return config;
+    }
+}

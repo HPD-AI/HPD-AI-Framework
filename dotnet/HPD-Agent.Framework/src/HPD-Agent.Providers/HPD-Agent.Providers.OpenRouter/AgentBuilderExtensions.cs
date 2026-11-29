@@ -21,26 +21,8 @@ public static class AgentBuilderExtensions
         Action<OpenRouterProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(model);
-
-        var providerConfig = new OpenRouterProviderConfig();
-        configure?.Invoke(providerConfig);
+        builder.Config.WithOpenRouter(model, authentication, endpoint, configure);
         builder.ProviderRegistry.Register(new OpenRouterProvider());
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "openrouter",
-                Backend = "platform",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication
-                {
-                    SecretKey = "openrouter:ApiKey"
-                }
-            },
-            Endpoint = endpoint,
-            ModelName = model,
-            ProviderConfig = providerConfig
-        });
         return builder;
     }
 

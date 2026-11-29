@@ -20,35 +20,8 @@ public static class AgentBuilderExtensions
         Action<OnnxRuntimeProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(modelPath))
-            throw new ArgumentException("Model path is required for ONNX Runtime provider.", nameof(modelPath));
-
-        if (!Directory.Exists(modelPath))
-            throw new DirectoryNotFoundException($"Model path does not exist: {modelPath}");
-
-        var providerConfig = new OnnxRuntimeProviderConfig
-        {
-            ModelPath = modelPath
-        };
-
-        configure?.Invoke(providerConfig);
-        ValidateProviderConfig(providerConfig, configure);
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "onnx-runtime",
-                Authentication = new AnonymousProviderAuthentication()
-            },
-            ModelName = Path.GetFileName(modelPath)
-        };
-
+        builder.Config.WithOnnxRuntime(modelPath, configure);
         builder.ProviderRegistry.Register(new OnnxRuntimeProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-        chatConfig.ProviderConfig = providerConfig;
-
         return builder;
     }
 
@@ -60,11 +33,7 @@ public static class AgentBuilderExtensions
         OnnxRuntimeChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithOnnxRuntimeChatRequestOptions(options);
         return builder;
     }
 
@@ -75,27 +44,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<OnnxRuntimeChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new OnnxRuntimeChatRequestOptions();
-        configure(options);
-        return builder.WithOnnxRuntimeChatRequestOptions(options);
-    }
-
-    private static void ValidateProviderConfig(
-        OnnxRuntimeProviderConfig config,
-        Action<OnnxRuntimeProviderConfig>? configure)
-    {
-        if (string.IsNullOrWhiteSpace(config.ModelPath))
-        {
-            throw new ArgumentException(
-                "ModelPath is required for ONNX Runtime provider.",
-                nameof(configure));
-        }
-
-        var errors = new List<ProviderValidationIssue>();
-        OnnxRuntimeProvider.ValidateProviderOptions(config, errors);
-        if (errors.Count > 0)
-            throw new ArgumentException(string.Join("; ", errors.Select(static issue => issue.Message)), nameof(configure));
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithOnnxRuntimeChatRequestOptions(configure);
+        return builder;
     }
 }

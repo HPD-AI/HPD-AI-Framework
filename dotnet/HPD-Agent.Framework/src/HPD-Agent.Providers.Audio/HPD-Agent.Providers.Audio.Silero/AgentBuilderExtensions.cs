@@ -23,27 +23,7 @@ public static class AgentBuilderExtensions
         Action<SileroVadOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
-
-        var options = new SileroVadOptions
-        {
-            ModelPath = modelPath,
-            ModelSha256 = modelSha256 ?? SileroModelArtifact.OfficialSha256
-        };
-        configure?.Invoke(options);
-
-        builder.Config.SetClientConfig(
-            ProviderClientFamily.VoiceActivityDetection,
-            new VoiceActivityClientConfig
-            {
-                Provider = new ProviderReference
-                {
-                    Key = SileroAudioProvider.Key,
-                    Authentication = new AnonymousProviderAuthentication()
-                },
-                ModelName = model ?? SileroAudioProvider.DefaultModel,
-                ProviderConfig = options
-            });
+        builder.Config.WithSileroVoiceActivity(modelPath, model, modelSha256, configure);
         return builder;
     }
 }

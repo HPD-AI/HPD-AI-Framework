@@ -13,26 +13,8 @@ public static class HyperbolicAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Hyperbolic provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "hyperbolic",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "hyperbolic:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithHyperbolic(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new HyperbolicProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Hyperbolic with a literal runtime-only API key.</summary>

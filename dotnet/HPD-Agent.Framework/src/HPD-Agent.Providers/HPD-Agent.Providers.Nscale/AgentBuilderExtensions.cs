@@ -13,26 +13,8 @@ public static class NscaleAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Nscale provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "nscale",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "nscale:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithNscale(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new NscaleProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Nscale with a literal runtime-only API key.</summary>

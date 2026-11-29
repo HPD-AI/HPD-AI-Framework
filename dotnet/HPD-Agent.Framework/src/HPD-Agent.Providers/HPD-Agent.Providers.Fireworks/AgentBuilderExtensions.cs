@@ -18,24 +18,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Fireworks AI provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "fireworks",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "fireworks:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithFireworks(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new FireworksProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

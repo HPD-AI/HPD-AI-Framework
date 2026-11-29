@@ -75,6 +75,7 @@ public sealed class CodingAgentShutdownTests
         AgentBuilder builder,
         ILanguageServerWorkspaceRegistry replacement)
     {
+        builder.ResolveConfigToolHarnesses();
         var index = builder._selectedToolHarnessFactories.FindIndex(
             factory => factory.Name == nameof(CodingToolHarness));
         Assert.True(index >= 0);

@@ -89,6 +89,7 @@ public sealed class ProcessLocalDefinitionTests
         { "resilience.modelRetryStrategy", config => (config.Resilience ??= new()).ModelRetryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null) },
         { "resilience.errorDetector", config => (config.Resilience ??= new()).ErrorDetector = static _ => true },
         { "privacy.externalPIIDetector", config => (config.Privacy ??= new()).ExternalPIIDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]) },
+        { "imageHandling.strategy", config => config.ImageHandling = new HPD.Agent.Middleware.Image.ImageHandlingConfig { Strategy = new HPD.Agent.Middleware.Image.PassThroughImageStrategy() } },
         { "compaction.forkCompaction.strategy.summarizer.override", config => config.Compaction = new CompactionConfig
             {
                 ForkCompaction = new CompactionSpecification
@@ -182,7 +183,7 @@ public sealed class ProcessLocalDefinitionTests
             "ToolHarnessReference.Dependencies", "ToolHarnessReference.MiddlewareOverrides",
             "ToolHarnessReference.SkillSources", "ToolHarnessReference.SkillStores",
             "ResilienceConfig.FunctionRetryStrategy", "ResilienceConfig.ModelRetryStrategy", "ResilienceConfig.ErrorDetector",
-            "PrivacyConfig.ExternalPIIDetector"
+            "PrivacyConfig.ExternalPIIDetector", "ImageHandlingConfig.Strategy"
         };
 
         Assert.Equal(covered, marked);

@@ -19,28 +19,8 @@ public static class AgentBuilderExtensions
         Action<OpenAIProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for OpenAI provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "openai",
-                Backend = "platform",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "openai:ApiKey" }
-            },
-            ModelName = model
-        };
-
-        var providerConfig = new OpenAIProviderConfig();
-        configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
-
+        builder.Config.WithOpenAI(model, authentication, configure);
         builder.ProviderRegistry.Register(new OpenAIProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -89,24 +69,8 @@ public static class AgentBuilderExtensions
         string? storeKey = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
-
+        builder.Config.WithOpenAICodex(model, accountId, storeKey);
         builder.ProviderRegistry.Register(new OpenAICodexProvider());
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "openai",
-                Backend = "codex",
-                Authentication = new OAuthProviderAuthentication
-                {
-                    AccountId = accountId,
-                    StoreKey = storeKey
-                }
-            },
-            ModelName = model
-        });
         return builder;
     }
 
@@ -174,32 +138,8 @@ public static class AgentBuilderExtensions
         Action<AzureOpenAIProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(endpoint))
-            throw new ArgumentException("Endpoint is required for Azure OpenAI provider.", nameof(endpoint));
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Azure OpenAI provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "azure-openai",
-                Backend = "azure",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "azure-openai:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
-        var providerConfig = new AzureOpenAIProviderConfig();
-        configure?.Invoke(providerConfig);
-        chatConfig.ProviderConfig = providerConfig;
-
+        builder.Config.WithAzureOpenAI(endpoint, model, authentication, configure);
         builder.ProviderRegistry.Register(new AzureOpenAIProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

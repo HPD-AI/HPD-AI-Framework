@@ -21,29 +21,8 @@ public static class AgentBuilderExtensions
         Action<DashScopeProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for DashScope provider.", nameof(model));
-
-        var providerConfig = new DashScopeProviderConfig();
-        configure?.Invoke(providerConfig);
-        ValidateProviderConfig(providerConfig, configure);
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "dashscope",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "dashscope:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithDashScope(model, authentication, endpoint, configure);
         builder.ProviderRegistry.Register(new DashScopeProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-        chatConfig.ProviderConfig = providerConfig;
-
         return builder;
     }
     /// <summary>Configures DashScope chat with a literal runtime-only API key.</summary>
@@ -61,33 +40,8 @@ public static class AgentBuilderExtensions
         Action<DashScopeProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for DashScope embeddings.", nameof(model));
-
-        if (dimensions is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(dimensions), dimensions, "Dimensions must be greater than zero.");
-
-        var providerConfig = new DashScopeProviderConfig();
-        configure?.Invoke(providerConfig);
-        ValidateProviderConfig(providerConfig, configure);
-
-        var embeddingConfig = new EmbeddingsClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "dashscope",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "dashscope:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model,
-            Dimensions = dimensions
-        };
-
+        builder.Config.WithDashScopeEmbeddings(model, authentication, endpoint, dimensions, configure);
         builder.ProviderRegistry.Register(new DashScopeProvider());
-        builder.Config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
-        embeddingConfig.ProviderConfig = providerConfig;
-
         return builder;
     }
     /// <summary>Configures DashScope embeddings with a literal runtime-only API key.</summary>
@@ -101,11 +55,7 @@ public static class AgentBuilderExtensions
         DashScopeChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithDashScopeChatRequestOptions(options);
         return builder;
     }
 
@@ -116,19 +66,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<DashScopeChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new DashScopeChatRequestOptions();
-        configure(options);
-        return builder.WithDashScopeChatRequestOptions(options);
-    }
-
-    private static void ValidateProviderConfig(DashScopeProviderConfig config, Action<DashScopeProviderConfig>? configure)
-    {
-        var errors = new List<ProviderValidationIssue>();
-        DashScopeProvider.ValidateProviderOptions(config, errors);
-
-        if (errors.Count > 0)
-            throw new ArgumentException(string.Join("; ", errors.Select(static issue => issue.Message)), nameof(configure));
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithDashScopeChatRequestOptions(configure);
+        return builder;
     }
 }

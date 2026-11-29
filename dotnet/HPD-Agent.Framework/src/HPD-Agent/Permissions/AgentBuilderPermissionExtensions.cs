@@ -57,8 +57,7 @@ public static class AgentBuilderPermissionExtensions
     /// </example>
     public static AgentBuilder RequirePermissionFor(this AgentBuilder builder, string functionName)
     {
-        (builder.Config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName), requiresPermission: true);
+        builder.Config.RequirePermissionFor(functionName);
         return builder;
     }
 
@@ -78,8 +77,7 @@ public static class AgentBuilderPermissionExtensions
     /// </example>
     public static AgentBuilder DisablePermissionFor(this AgentBuilder builder, string functionName)
     {
-        (builder.Config.Permissions ??= new AgentPermissionsConfig())
-            .Set(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName), requiresPermission: false);
+        builder.Config.DisablePermissionFor(functionName);
         return builder;
     }
 
@@ -91,7 +89,7 @@ public static class AgentBuilderPermissionExtensions
     /// <returns>The agent builder for chaining</returns>
     public static AgentBuilder ClearPermissionOverride(this AgentBuilder builder, string functionName)
     {
-        builder.Config.Permissions?.Clear(new HPD.Agent.Permissions.PermissionOverrideSelector(functionName));
+        builder.Config.ClearPermissionOverride(functionName);
         return builder;
     }
 }

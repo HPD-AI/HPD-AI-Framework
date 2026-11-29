@@ -1,0 +1,101 @@
+using System;
+using HPD.Agent;
+using HPD.Agent.Providers;
+
+namespace HPD.Agent.Providers.Anthropic;
+
+/// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
+/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+public static class AgentConfigExtensions
+{
+    /// <summary>
+    /// Configures the agent to use Anthropic (Claude) as the AI provider.
+    /// </summary>
+    /// <param name="config">The agent definition.</param>
+    /// <param name="model">The model to use (e.g., "claude-sonnet-4-5-20250929")</param>
+    /// <param name="authentication">Optional provider authentication. Defaults to the portable <c>anthropic:ApiKey</c> reference.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The generated provider manifest selects the portable <c>anthropic:ApiKey</c> secret reference.
+    /// Hosts resolve that reference through their configured secret resolver chain.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// // Resolve anthropic:ApiKey from ANTHROPIC_API_KEY or another host secret source.
+    /// await using var agent = await new AgentBuilder()
+    ///     .WithAnthropic("claude-sonnet-4-5-20250929")
+    ///     .BuildAsync();
+    ///
+    /// // Configure Anthropic-specific request options as chat defaults.
+    /// await using var configuredAgent = await new AgentBuilder()
+    ///     .WithAnthropic("claude-sonnet-4-5-20250929")
+    ///     .WithAnthropicChatRequestOptions(opts =>
+    ///     {
+    ///         opts.ServiceTier = AnthropicServiceTier.Auto;
+    ///         opts.ThinkingBudgetTokens = 4096;
+    ///         opts.CacheControl = new AnthropicCacheControlConfig
+    ///         {
+    ///             SystemMessages = AnthropicCacheTtl.OneHour,
+    ///             LastUserMessage = AnthropicCacheTtl.FiveMinutes
+    ///         };
+    ///     })
+    ///     .BuildAsync();
+    /// </code>
+    /// </example>
+    public static AgentConfig WithAnthropic(
+        this AgentConfig config,
+        string model,
+        ProviderAuthentication? authentication = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        if (string.IsNullOrWhiteSpace(model))
+            throw new ArgumentException("Model is required for Anthropic provider.", nameof(model));
+
+        var chatConfig = new ChatClientConfig
+        {
+            Provider = new ProviderReference
+            {
+                Key = "anthropic",
+                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "anthropic:ApiKey" }
+            },
+            ModelName = model
+        };
+
+        config.SetChatClientConfig(chatConfig);
+
+        return config;
+    }
+
+    /// <summary>
+    /// Adds Anthropic-specific runtime chat request options to the chat defaults.
+    /// </summary>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAnthropicChatRequestOptions(
+        this AgentConfig config,
+        AnthropicChatRequestOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var chatConfig = config.EnsureChatClientConfig();
+        options.ApplyTo(chatConfig);
+
+        return config;
+    }
+
+    /// <summary>
+    /// Adds Anthropic-specific runtime chat request options to the chat defaults.
+    /// </summary>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAnthropicChatRequestOptions(
+        this AgentConfig config,
+        Action<AnthropicChatRequestOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var options = new AnthropicChatRequestOptions();
+        configure(options);
+        return config.WithAnthropicChatRequestOptions(options);
+    }
+}

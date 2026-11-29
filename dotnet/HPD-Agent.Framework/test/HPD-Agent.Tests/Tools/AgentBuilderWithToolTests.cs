@@ -11,6 +11,13 @@ namespace HPD.Agent.Tests.Tools;
 
 public class AgentBuilderWithToolTests
 {
+    /// <summary>The harnesses a build selects from the builder's definition.</summary>
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
+    {
+        builder.ResolveConfigToolHarnesses();
+        return builder._selectedToolHarnessFactories;
+    }
+
     [Fact]
     public void ContainerProjection_RetainsContainerAndOnlySelectedQualifiedChildren()
     {
@@ -82,12 +89,10 @@ public class AgentBuilderWithToolTests
         var builder = new AgentBuilder(config)
             .WithToolHarness<NamedWeatherToolHarness>();
 
-        typeof(AgentBuilder)
-            .GetMethod("ResolveConfigToolHarnesses", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(builder, null);
+        builder.ResolveConfigToolHarnesses();
 
         var factory = Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             factory => factory.Name == nameof(NamedWeatherToolHarness));
         Assert.Equal(new[] { "get_forecast" }, builder._toolFunctionFilters[factory.ActivationIdentity]);
     }
@@ -98,9 +103,9 @@ public class AgentBuilderWithToolTests
         var builder = new AgentBuilder()
             .WithTool<NamedWeatherToolHarness>("get_weather");
 
-        Assert.True(builder._toolFunctionFilters.TryGetValue(nameof(NamedWeatherToolHarness), out var filters));
+        var filters = Assert.Single(builder.Config.ToolHarnesses).Functions;
         Assert.Equal(new[] { "get_weather" }, filters);
-        Assert.Contains(builder._selectedToolHarnessFactories, f => f.Name == nameof(NamedWeatherToolHarness));
+        Assert.Contains(SelectedHarnesses(builder), f => f.Name == nameof(NamedWeatherToolHarness));
     }
 
     [Fact]
@@ -109,7 +114,7 @@ public class AgentBuilderWithToolTests
         var builder = new AgentBuilder()
             .WithTool<NamedWeatherToolHarness>("NamedWeatherToolHarness.get_weather");
 
-        Assert.True(builder._toolFunctionFilters.TryGetValue(nameof(NamedWeatherToolHarness), out var filters));
+        var filters = Assert.Single(builder.Config.ToolHarnesses).Functions;
         Assert.Equal(new[] { "get_weather" }, filters);
     }
 
@@ -119,7 +124,7 @@ public class AgentBuilderWithToolTests
         var builder = new AgentBuilder()
             .WithTool("NamedWeatherToolHarness.get_weather");
 
-        Assert.True(builder._toolFunctionFilters.TryGetValue(nameof(NamedWeatherToolHarness), out var filters));
+        var filters = Assert.Single(builder.Config.ToolHarnesses).Functions;
         Assert.Equal(new[] { "get_weather" }, filters);
     }
 
@@ -130,9 +135,9 @@ public class AgentBuilderWithToolTests
             .WithTool<NamedWeatherToolHarness>("get_weather")
             .WithTool<NamedWeatherToolHarness>("get_forecast");
 
-        Assert.True(builder._toolFunctionFilters.TryGetValue(nameof(NamedWeatherToolHarness), out var filters));
+        var filters = Assert.Single(builder.Config.ToolHarnesses).Functions;
         Assert.Equal(new[] { "get_weather", "get_forecast" }, filters);
-        Assert.Single(builder._selectedToolHarnessFactories.Where(f => f.Name == nameof(NamedWeatherToolHarness)));
+        Assert.Single(SelectedHarnesses(builder).Where(f => f.Name == nameof(NamedWeatherToolHarness)));
     }
 
     [Fact]
@@ -144,7 +149,7 @@ public class AgentBuilderWithToolTests
 
         var reference = Assert.Single(builder.Config.ToolHarnesses);
         var selected = Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             factory => factory.Name == nameof(NamedWeatherToolHarness));
         Assert.Equal(selected.ActivationIdentity, reference.Name);
     }
@@ -158,7 +163,7 @@ public class AgentBuilderWithToolTests
 
         var reference = Assert.Single(builder.Config.ToolHarnesses);
         var selected = Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             factory => factory.Name == nameof(NamedWeatherToolHarness));
         Assert.Equal(selected.ActivationIdentity, reference.Name);
         Assert.Equal(["get_weather", "get_forecast"], reference!.Functions);
@@ -231,7 +236,7 @@ public class AgentBuilderWithToolTests
     {
         var builder = new AgentBuilder()
             .WithToolHarness<NamedWeatherToolHarness>();
-        var factory = Assert.Single(builder._selectedToolHarnessFactories);
+        var factory = Assert.Single(SelectedHarnesses(builder));
         var functions = factory.CreateFunctions(new NamedWeatherToolHarness(), null, null);
 
         Assert.Equal(
@@ -250,8 +255,8 @@ public class AgentBuilderWithToolTests
         var builder = new AgentBuilder()
             .WithToolHarness<ReflectionWeatherToolHarness>();
 
-        Assert.Contains(builder._selectedToolHarnessFactories, f => f.Name == nameof(ReflectionWeatherToolHarness));
-        Assert.DoesNotContain(nameof(ReflectionWeatherToolHarness), builder._toolFunctionFilters.Keys);
+        Assert.Contains(SelectedHarnesses(builder), f => f.Name == nameof(ReflectionWeatherToolHarness));
+        Assert.Null(Assert.Single(builder.Config.ToolHarnesses).Functions);
     }
 
     [Fact]
@@ -560,7 +565,7 @@ public class AgentBuilderWithToolTests
     {
         var builder = new AgentBuilder().WithToolHarness<ReflectionAdvancedToolHarness>();
         return Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             factory => factory.Name == nameof(ReflectionAdvancedToolHarness));
     }
 }

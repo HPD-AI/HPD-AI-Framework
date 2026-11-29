@@ -18,7 +18,7 @@ internal sealed class McpConfigurationActivator : IMcpConfigurationActivator
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(context);
-        var options = AgentBuilderMcpExtensions.CreateOptions(context.Builder, null);
+        var options = AgentConfigMcpExtensions.CreateOptions(context.Builder.Config, null);
         options.Validate();
         ValidateServerNames(config);
         var registrations = new List<AgentCapabilitySourceRegistration>(
@@ -39,7 +39,7 @@ internal sealed class McpConfigurationActivator : IMcpConfigurationActivator
 
         foreach (var manifest in config.Manifests)
         {
-            registrations.Add(AgentBuilderMcpExtensions.CreateManifestRegistration(
+            registrations.Add(AgentConfigMcpExtensions.CreateManifestRegistration(
                 manifest.Path,
                 options,
                 context.LoggerFactory,

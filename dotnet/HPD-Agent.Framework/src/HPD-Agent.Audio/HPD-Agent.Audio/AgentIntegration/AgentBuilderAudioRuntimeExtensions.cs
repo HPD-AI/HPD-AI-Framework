@@ -9,28 +9,27 @@ namespace HPD.Agent.Audio;
 
 public static class AgentBuilderAudioRuntimeExtensions
 {
+    /// <summary>Enables Audio with the default configuration.</summary>
+    /// <param name="builder">The agent builder.</param>
+    /// <returns>The same builder.</returns>
     public static AgentBuilder WithAudio(this AgentBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithAudio(_ => { });
+        builder.Config.WithAudio();
+        return builder;
     }
 
+    /// <summary>Enables Audio and updates its configuration.</summary>
+    /// <param name="builder">The agent builder.</param>
+    /// <param name="configure">Updates <see cref="AgentConfig.Audio"/>.</param>
+    /// <returns>The same builder.</returns>
     public static AgentBuilder WithAudio(
         this AgentBuilder builder,
         Action<AudioConfig> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var audio = builder.Config.Audio ?? new AudioConfig();
-        configure(audio);
-        builder.Config.Audio = audio;
-
-        return builder.WithAudioRuntimeAttachment(
-            AudioRuntimeOptionsCompiler.Compile(
-                new AudioRuntimeAttachmentOptions(),
-                audio,
-                textToSpeech: ResolveTextToSpeech(builder)));
+        builder.Config.WithAudio(configure);
+        return builder;
     }
 
     public static AgentBuilder WithAudioRuntimeAttachment(this AgentBuilder builder)
@@ -97,4 +96,35 @@ public static class AgentBuilderAudioRuntimeExtensions
     private static TextToSpeechClientConfig? ResolveTextToSpeech(AgentBuilder builder) =>
         builder.Config.ResolveClientConfig(global::HPD.Agent.Providers.ProviderClientFamily.TextToSpeech)
             as TextToSpeechClientConfig;
+}
+
+/// <summary>Methods that write an agent definition's Audio configuration (<see cref="AgentConfig.Audio"/>).</summary>
+/// <remarks>
+/// When the agent is built, its Audio runtime attachment is derived from the definition, with the configured
+/// text-to-speech client and any registered Audio runtime composition.
+/// </remarks>
+public static class AgentConfigAudioExtensions
+{
+    /// <summary>Enables Audio with the default configuration, keeping settings made earlier.</summary>
+    /// <param name="config">The definition.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAudio(this AgentConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.WithAudio(_ => { });
+    }
+
+    /// <summary>Enables Audio and updates its configuration.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Updates <see cref="AgentConfig.Audio"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAudio(this AgentConfig config, Action<AudioConfig> configure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configure);
+        var audio = config.Audio ?? new AudioConfig();
+        configure(audio);
+        config.Audio = audio;
+        return config;
+    }
 }

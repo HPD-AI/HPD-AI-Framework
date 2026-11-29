@@ -15,7 +15,7 @@ public static class AgentBuilderCommunicationExtensions
         bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Config.EnableParentCommunication = enabled;
+        builder.Config.WithParentCommunication(enabled);
         return builder;
     }
 
@@ -31,7 +31,7 @@ public static class AgentBuilderCommunicationExtensions
         bool enabled = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Config.AllowUserQuestions = enabled;
+        builder.Config.WithUserQuestions(enabled);
         return builder;
     }
 }

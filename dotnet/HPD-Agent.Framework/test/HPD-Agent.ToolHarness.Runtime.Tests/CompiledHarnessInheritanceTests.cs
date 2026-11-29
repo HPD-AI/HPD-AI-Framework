@@ -214,7 +214,6 @@ public sealed class CompiledHarnessInheritanceTests
         var builder = new AgentBuilder(config)
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithAPIConfiguration(new ConfigurationBuilder().Build())
             .WithToolHarness(owner);
         await using var agent = await builder.BuildAsync();
         var tools = agent.DefaultOptions!.Tools!.OfType<AIFunction>().ToArray();
@@ -244,7 +243,6 @@ public sealed class CompiledHarnessInheritanceTests
         await using var agent = await new AgentBuilder(config)
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithAPIConfiguration(new ConfigurationBuilder().Build())
             .WithToolHarness(owner)
             .BuildAsync();
         Assert.Equal(0, producer.GetType("FluentPackage.BaseHarness")!.GetProperty("FactoryCalls")!.GetValue(null));
@@ -470,7 +468,6 @@ public sealed class CompiledHarnessInheritanceTests
         await using (await new AgentBuilder(filteredConfig)
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithAPIConfiguration(new ConfigurationBuilder().Build())
             .WithToolHarness(assembly.GetType("SourceConsumer.TradingHarness")!)
             .BuildAsync())
         {
@@ -635,7 +632,6 @@ public sealed class CompiledHarnessInheritanceTests
         await using (await new AgentBuilder(new AgentConfig())
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithAPIConfiguration(new ConfigurationBuilder().Build())
             .WithToolHarness(owner)
             .BuildAsync())
         {

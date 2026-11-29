@@ -11,6 +11,12 @@ namespace HPD.Agent.Tests;
 
 public sealed class HarnessConfigurationTests
 {
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
+    {
+        builder.ResolveConfigToolHarnesses();
+        return builder._selectedToolHarnessFactories;
+    }
+
     [Fact]
     public async Task JsonAndTypedRunOverrides_UseOneCapturedImmutableContract()
     {
@@ -104,7 +110,7 @@ public sealed class HarnessConfigurationTests
 
         var reference = Assert.Single(builder.Config.ToolHarnesses);
         var selected = Assert.Single(
-            builder._selectedToolHarnessFactories,
+            SelectedHarnesses(builder),
             factory => factory.Name == nameof(ConfiguredHarness));
         Assert.Equal(selected.ActivationIdentity, reference.Name);
         Assert.NotNull(reference.Config);

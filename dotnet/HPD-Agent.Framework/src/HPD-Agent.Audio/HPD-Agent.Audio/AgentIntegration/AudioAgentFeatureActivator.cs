@@ -23,12 +23,14 @@ internal static class AudioAgentFeatureActivator
             return;
         }
 
+        // The attachment is derived from the definition's Audio configuration, with the runtime composition a
+        // transport registered (for example LiveKit), when the agent is built.
         var options = AudioRuntimeOptionsCompiler.Compile(
             new AudioRuntimeAttachmentOptions(),
             builder.Config.Audio,
             textToSpeech: builder.Config.ResolveClientConfig(global::HPD.Agent.Providers.ProviderClientFamily.TextToSpeech)
                 as TextToSpeechClientConfig);
         builder.InsertMiddlewareBefore<ContentLifecycleMiddleware>(
-            new AudioRuntimeAttachment(options));
+            new AudioRuntimeAttachment(AudioRuntimeCompositionRegistry.Apply(builder, options)));
     }
 }

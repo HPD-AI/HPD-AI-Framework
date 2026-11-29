@@ -201,11 +201,6 @@ public partial class AgentBuilder
     /// </summary>
     internal readonly List<ToolHarnessFactory> _selectedToolHarnessFactories = new();
 
-    /// <summary>
-    /// Tracks which toolharnesses were added via builder (not config).
-    /// Used to determine what's an override vs extension.
-    /// </summary>
-    internal readonly HashSet<string> _builderAddedToolHarnesses = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Exact-type activation overrides for ToolHarness-scoped middleware for this build, read from the
@@ -307,6 +302,9 @@ public partial class AgentBuilder
         s_openApiLoader = loader;
     }
 
+    /// <summary>Gets the OpenAPI loader registered by HPD-Agent.OpenApi, or <see langword="null"/> when it is not loaded.</summary>
+    internal static IOpenApiLoader? OpenApiLoader => s_openApiLoader;
+
 
     /// <summary>Registers one protocol-neutral, asynchronously owned capability source.</summary>
     /// <param name="registration">The factory and explicit failure policies.</param>
@@ -317,11 +315,7 @@ public partial class AgentBuilder
     /// </remarks>
     public AgentBuilder AddCapabilitySource(AgentCapabilitySourceRegistration registration)
     {
-        ArgumentNullException.ThrowIfNull(registration);
-        _config.CapabilitySources ??= [];
-        if (_config.CapabilitySources.Any(existing => existing.Factory.Id == registration.Factory.Id))
-            throw new InvalidOperationException($"Capability source '{registration.Factory.Id}' is already registered.");
-        _config.CapabilitySources.Add(registration);
+        _config.AddCapabilitySource(registration);
         return this;
     }
 
@@ -331,15 +325,8 @@ public partial class AgentBuilder
     /// </summary>
     internal AgentBuilder AddOpenApiCapabilitySource(OpenApiSourceRegistration registration)
     {
-        ArgumentNullException.ThrowIfNull(registration);
-        var loader = s_openApiLoader ?? throw new InvalidOperationException(
-            "OpenAPI sources were registered but HPD-Agent.OpenApi is not loaded. Add a reference to HPD-Agent.OpenApi.");
-        var sourceId = CapabilitySourceId.Create($"openapi:{registration.ParentContainer ?? "standalone"}:{registration.Name}");
-        // The source resolves its logger from the agent's services when it is created.
-        return AddCapabilitySource(new AgentCapabilitySourceRegistration(
-            new OpenApiCapabilitySourceFactory(sourceId, registration, loader, null),
-            CapabilitySourceInitialLoadPolicy.Required,
-            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
+        _config.AddOpenApiCapabilitySource(registration);
+        return this;
     }
 
     /// <summary>Adds a capability source this build derives (from the definition, its MCP configuration, or its harnesses).</summary>
@@ -937,7 +924,7 @@ public partial class AgentBuilder
     /// - Builder calls can override (replace same name) or extend (add new)
     /// - Every input is normalized by exact owner identity before common activation.
     /// </summary>
-    private void ResolveConfigToolHarnesses()
+    internal void ResolveConfigToolHarnesses()
     {
         LoadGeneratedRegistries();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -985,6 +972,74 @@ public partial class AgentBuilder
                         $"Harness '{identity}' metadata cannot be null.");
             }
 
+        }
+
+        // Harnesses that a referenced harness's skills use are implied by the definition and selected after every
+        // explicit reference, so an explicit reference keeps its own function selection.
+        for (var index = 0; index < (_config.ToolHarnesses?.Count ?? 0); index++)
+        {
+            if (_availableToolHarnesses.TryGetValue(_config.ToolHarnesses![index].Name, out var factory))
+                SelectSkillDependencies(factory);
+        }
+    }
+
+    /// <summary>
+    /// Selects the harnesses referenced by <paramref name="factory"/>'s skills, transitively, recording the functions
+    /// each skill uses as that harness's function filter. Dependencies are not explicitly registered harnesses.
+    /// </summary>
+    private void SelectSkillDependencies(ToolHarnessFactory factory)
+    {
+        var referencedFunctions = factory.GetReferencedFunctions();
+        foreach (var dependencyName in factory.GetReferencedToolHarnesses())
+        {
+            if (!_availableToolHarnesses.TryGetValue(dependencyName, out var dependency))
+                continue;
+            if (_selectedToolHarnessFactories.Any(selected => selected.ActivationIdentity == dependency.ActivationIdentity) ||
+                _instanceRegistrations.Any(instance => instance.ToolTypeName == dependency.ActivationIdentity))
+                continue;
+
+            _selectedToolHarnessFactories.Add(dependency);
+            if (referencedFunctions.TryGetValue(dependencyName, out var functionNames) && functionNames.Length > 0)
+                _toolFunctionFilters[dependencyName] = functionNames;
+            SelectSkillDependencies(dependency);
+        }
+    }
+
+    /// <summary>
+    /// The generated harnesses the definition selects (its references and their skill dependencies), read without
+    /// activating anything. A reference that does not resolve is reported later, at its configuration path.
+    /// </summary>
+    private IReadOnlyList<ToolHarnessFactory> GetDefinitionHarnessFactories()
+    {
+        LoadGeneratedRegistries();
+        var factories = new List<ToolHarnessFactory>();
+        void Add(ToolHarnessFactory factory)
+        {
+            if (factories.Any(existing => existing.ActivationIdentity == factory.ActivationIdentity))
+                return;
+            factories.Add(factory);
+            foreach (var dependencyName in factory.GetReferencedToolHarnesses())
+                if (TryGetAvailableHarness(dependencyName, out var dependency))
+                    Add(dependency);
+        }
+        foreach (var reference in _config.ToolHarnesses ?? [])
+        {
+            if (reference.Instance is null && TryGetAvailableHarness(reference.Name, out var factory))
+                Add(factory);
+        }
+        return factories;
+    }
+
+    private bool TryGetAvailableHarness(string name, out ToolHarnessFactory factory)
+    {
+        try
+        {
+            return _availableToolHarnesses.TryGetValue(name, out factory);
+        }
+        catch (InvalidOperationException)
+        {
+            factory = null!;
+            return false;
         }
     }
 
@@ -1148,19 +1203,7 @@ public partial class AgentBuilder
     /// </summary>
     public AgentBuilder WithToolHarnessOverride(ToolHarnessReference reference)
     {
-        ArgumentNullException.ThrowIfNull(reference);
-        ArgumentException.ThrowIfNullOrWhiteSpace(reference.Name);
-        ToolHarnessFactory? replacementFactory = null;
-        _ = _availableToolHarnesses.TryGetValue(reference.Name, out replacementFactory);
-        var existingIndex = _config.ToolHarnesses.FindIndex(candidate =>
-            string.Equals(candidate.Name, reference.Name, StringComparison.OrdinalIgnoreCase) ||
-            replacementFactory is not null &&
-            _availableToolHarnesses.TryGetValue(candidate.Name, out var existingFactory) &&
-            existingFactory.ActivationIdentity == replacementFactory.ActivationIdentity);
-        if (existingIndex >= 0)
-            _config.ToolHarnesses[existingIndex] = reference;
-        else
-            _config.ToolHarnesses.Add(reference);
+        _config.WithToolHarnessOverride(reference);
         return this;
     }
 
@@ -1318,7 +1361,7 @@ public partial class AgentBuilder
     /// </summary>
     public AgentBuilder WithInstructions(string instructions)
     {
-        _config.SystemInstructions = instructions ?? throw new ArgumentNullException(nameof(instructions));
+        _config.WithInstructions(instructions);
         return this;
     }
 
@@ -1500,10 +1543,7 @@ public partial class AgentBuilder
     /// <param name="maxTurns">Maximum number of function-calling turns (default: 10)</param>
     public AgentBuilder WithMaxFunctionCallTurns(int maxTurns)
     {
-        if (maxTurns <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxTurns), "Maximum function call turns must be greater than 0");
-
-        _config.MaxAgenticIterations = maxTurns;
+        _config.WithMaxFunctionCallTurns(maxTurns);
         return this;
     }
 
@@ -1513,10 +1553,7 @@ public partial class AgentBuilder
     /// <param name="extensionAmount">Additional turns to allow (default: 3)</param>
     public AgentBuilder WithContinuationExtensionAmount(int extensionAmount)
     {
-        if (extensionAmount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(extensionAmount), "Continuation extension amount must be greater than 0");
-
-        _config.ContinuationExtensionAmount = extensionAmount;
+        _config.WithContinuationExtensionAmount(extensionAmount);
         return this;
     }
 
@@ -1907,30 +1944,7 @@ public partial class AgentBuilder
         IDistributedCache? storage = null,
         Action<DistributedCachingChatClient>? configure = null)
     {
-        this.UseChatClientMiddleware((client, services) =>
-        {
-            var cache = storage ?? services?.GetService<IDistributedCache>();
-            if (cache is null)
-            {
-                throw new InvalidOperationException(
-                    "Distributed caching requires an IDistributedCache registered in the agent service provider " +
-                    "or supplied to WithDistributedCaching.");
-            }
-
-            var cachingClient = new HpdDistributedCachingChatClient(client, cache);
-            var metadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
-            var cacheKeyValues = new List<object>();
-            if (!string.IsNullOrWhiteSpace(metadata?.ProviderName))
-                cacheKeyValues.Add(metadata.ProviderName);
-            if (!string.IsNullOrWhiteSpace(metadata?.DefaultModelId))
-                cacheKeyValues.Add(metadata.DefaultModelId);
-            if (cacheKeyValues.Count > 0)
-                cachingClient.CacheKeyAdditionalValues = cacheKeyValues;
-
-            configure?.Invoke(cachingClient);
-            return cachingClient;
-        });
-
+        _config.WithDistributedCaching(storage, configure);
         return this;
     }
 
@@ -1952,8 +1966,7 @@ public partial class AgentBuilder
     /// </remarks>
     public AgentBuilder WithBackgroundResponses(bool enabled = true)
     {
-        _config.BackgroundResponses ??= new BackgroundResponsesConfig();
-        _config.BackgroundResponses.DefaultAllow = enabled;
+        _config.WithBackgroundResponses(enabled);
         return this;
     }
 
@@ -1977,9 +1990,7 @@ public partial class AgentBuilder
     /// </example>
     public AgentBuilder WithBackgroundResponses(Action<BackgroundResponsesConfig> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-        _config.BackgroundResponses ??= new BackgroundResponsesConfig();
-        configure(_config.BackgroundResponses);
+        _config.WithBackgroundResponses(configure);
         return this;
     }
 
@@ -2000,8 +2011,7 @@ public partial class AgentBuilder
     /// </example>
     public AgentBuilder WithOptionsConfiguration(Action<ChatOptions> configureOptions)
     {
-        ArgumentNullException.ThrowIfNull(configureOptions);
-        _config.EnsureChatClientConfig().ConfigureOptions = configureOptions;
+        _config.WithOptionsConfiguration(configureOptions);
         return this;
     }
 
@@ -2014,12 +2024,7 @@ public partial class AgentBuilder
     /// <returns>The builder instance for chaining</returns>
     public AgentBuilder WithReasoning(ReasoningEffort effort = ReasoningEffort.Medium, ReasoningOutput output = ReasoningOutput.Full)
     {
-        var chatConfig = _config.EnsureChatClientConfig();
-        chatConfig.Reasoning = new ReasoningOptions
-        {
-            Effort = effort,
-            Output = output
-        };
+        _config.WithReasoning(effort, output);
         return this;
     }
 
@@ -2033,7 +2038,7 @@ public partial class AgentBuilder
     /// </summary>
     public AgentBuilder WithReasoningInModelHistory(bool include = true)
     {
-        _config.IncludeReasoningInModelHistory = include;
+        _config.WithReasoningInModelHistory(include);
         return this;
     }
 
@@ -2064,50 +2069,43 @@ public partial class AgentBuilder
     /// </example>
     public AgentBuilder UseChatClientMiddleware(Func<IChatClient, IServiceProvider?, IChatClient> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        _config.EnsureChatClientConfig().Middleware.Add(middleware);
+        _config.UseChatClientMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseTextToSpeechClientMiddleware(Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<TextToSpeechClientConfig>(ProviderClientFamily.TextToSpeech).Middleware.Add(middleware);
+        _config.UseTextToSpeechClientMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseSpeechToTextClientMiddleware(Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<SpeechToTextClientConfig>(ProviderClientFamily.SpeechToText).Middleware.Add(middleware);
+        _config.UseSpeechToTextClientMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseRealtimeClientMiddleware(Func<IRealtimeClient, IServiceProvider?, IRealtimeClient> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<RealtimeClientConfig>(ProviderClientFamily.Realtime).Middleware.Add(middleware);
+        _config.UseRealtimeClientMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseImageGeneratorMiddleware(Func<IImageGenerator, IServiceProvider?, IImageGenerator> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<ImageGenerationClientConfig>(ProviderClientFamily.ImageGeneration).Middleware.Add(middleware);
+        _config.UseImageGeneratorMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseEmbeddingGeneratorMiddleware(Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<EmbeddingsClientConfig>(ProviderClientFamily.Embeddings).Middleware.Add(middleware);
+        _config.UseEmbeddingGeneratorMiddleware(middleware);
         return this;
     }
 
     public AgentBuilder UseHostedFileClientMiddleware(Func<IHostedFileClient, IServiceProvider?, IHostedFileClient> middleware)
     {
-        ArgumentNullException.ThrowIfNull(middleware);
-        EnsureFamily<HostedFilesClientConfig>(ProviderClientFamily.HostedFiles).Middleware.Add(middleware);
+        _config.UseHostedFileClientMiddleware(middleware);
         return this;
     }
 
@@ -2124,29 +2122,11 @@ public partial class AgentBuilder
     /// </remarks>
     public AgentBuilder WithChatClient(IChatClient client)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        _config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.TransferHostOwned(
-            client,
-            new ChatClientDisposalOwner(client),
-            RuntimeOverrideLifetime.Agent);
+        _config.WithChatClient(client);
         return this;
     }
 
-    private TConfig EnsureFamily<TConfig>(ProviderClientFamily family)
-        where TConfig : ProviderClientConfig
-        => (TConfig)_config.EnsureClientConfig(family);
 
-    /// <summary>Disposes a client handed to <see cref="WithChatClient"/> once, when the runtime is disposed.</summary>
-    private sealed class ChatClientDisposalOwner(IChatClient client) : IAsyncDisposable
-    {
-        private IChatClient? _client = client;
-
-        public ValueTask DisposeAsync()
-        {
-            Interlocked.Exchange(ref _client, null)?.Dispose();
-            return ValueTask.CompletedTask;
-        }
-    }
 
     /// <summary>
     /// Sets the agent name
@@ -2174,7 +2154,7 @@ public partial class AgentBuilder
 
     public AgentBuilder WithName(string name)
     {
-        _config.Name = name ?? throw new ArgumentNullException(nameof(name));
+        _config.WithName(name);
         return this;
     }
 
@@ -2184,10 +2164,7 @@ public partial class AgentBuilder
     /// <param name="enableAsync">Whether to perform async validation (network calls)</param>
     public AgentBuilder WithValidation(bool enableAsync)
     {
-        _config.Validation = new ValidationConfig
-        {
-            EnableAsyncValidation = enableAsync
-        };
+        _config.WithValidation(enableAsync);
         return this;
     }
 
@@ -2276,12 +2253,10 @@ public partial class AgentBuilder
         // Communication tools are capabilities, not ambient framework tools. Parent is
         // materialized into child definitions automatically; standalone agents only get it
         // when explicitly requested. AskUser is always an explicit agent/builder opt-in.
-        if (_config.EnableParentCommunication == true &&
-            !_builderAddedToolHarnesses.Contains(nameof(ParentToolHarness)))
-            this.WithToolHarness<ParentToolHarness>();
-        if (_config.AllowUserQuestions &&
-            !_builderAddedToolHarnesses.Contains(nameof(QuestionToolHarness)))
-            this.WithToolHarness<QuestionToolHarness>();
+        if (_config.EnableParentCommunication == true)
+            _config.WithToolHarness<ParentToolHarness>();
+        if (_config.AllowUserQuestions)
+            _config.WithToolHarness<QuestionToolHarness>();
         var hostServices = _serviceProvider;
         _hostServices = hostServices;
         var ownsRuntimeCatalog = _runtimeCatalog is null;
@@ -2296,13 +2271,11 @@ public partial class AgentBuilder
         if (_config.Goals is { Enabled: true } goals)
         {
             _goalMiddleware = new Goals.GoalMiddleware(goals, hostServices);
-            if (!_builderAddedToolHarnesses.Contains(nameof(Goals.AgentGoalToolHarness)))
-                this.WithToolHarness<Goals.AgentGoalToolHarness>();
+            _config.WithToolHarness<Goals.AgentGoalToolHarness>();
         }
         if (_config.PlanMode is { Enabled: true } planMode)
         {
-            if (!_builderAddedToolHarnesses.Contains(nameof(Planning.AgentPlanToolHarness)))
-                this.WithToolHarness<Planning.AgentPlanToolHarness>();
+            _config.WithToolHarness<Planning.AgentPlanToolHarness>();
             this.WithMiddleware(new Planning.AgentPlanAgentMiddleware(
                 planMode,
                 Logger?.CreateLogger<Planning.AgentPlanAgentMiddleware>()));
@@ -2335,6 +2308,10 @@ public partial class AgentBuilder
             strategyRegistry,
             storeRegistry,
             _runtimeCatalog.Resolver);
+        // The agent's logger factory (WithLogging, or the host's) is the one its parts resolve, such as the
+        // capability sources a definition carries.
+        if (_logger is not null)
+            _serviceProvider = ((CompositeServiceProvider)_serviceProvider).With(typeof(ILoggerFactory), _logger);
 
         // Skill sources participate in epoch-zero tool construction, so their infrastructure
         // must be final before BuildDependenciesAsync invokes BuildToolOptionsAsync.
@@ -2350,9 +2327,8 @@ public partial class AgentBuilder
                     "Use .WithContentStore() for persistence (e.g., LocalFileContentStore).");
             }
         }
-        if (_config.ToolOutputs.ContentRetrievalEnabled &&
-            !_builderAddedToolHarnesses.Contains(nameof(ContentToolHarness)))
-            this.WithToolHarness<ContentToolHarness>();
+        if (_config.ToolOutputs.ContentRetrievalEnabled)
+            _config.WithToolHarness<ContentToolHarness>();
         ResolveDefinitionSkillSources();
 
         var buildData = await BuildDependenciesAsync(cancellationToken).ConfigureAwait(false);
@@ -2467,7 +2443,7 @@ public partial class AgentBuilder
                 "The configured session store does not own the selected application event codec.");
         }
 
-        foreach (var factory in _selectedToolHarnessFactories)
+        foreach (var factory in GetDefinitionHarnessFactories())
         {
             var requiredModules = (factory.RequiredEventModules ?? [])
                 .Concat(factory.EventModule is null ? [] : [factory.EventModule])
@@ -3080,8 +3056,9 @@ public partial class AgentBuilder
         // Register ImageMiddleware ALWAYS with default PassThrough strategy
         // Allows images to flow to vision models without processing
         // Users can override with .WithImageHandling() for custom strategies (OCR, Description, etc.)
-        _middlewares.Add(new Middleware.Image.ImageMiddleware(
-            new Middleware.Image.PassThroughImageStrategy()));
+        _middlewares.Add(_config.ImageHandling is { } imageHandling
+            ? new Middleware.Image.ImageMiddleware(imageHandling.CreateStrategy(), imageHandling.Options)
+            : new Middleware.Image.ImageMiddleware(new Middleware.Image.PassThroughImageStrategy()));
 
         RegisterDefinitionMiddleware();
 
@@ -4182,9 +4159,7 @@ public partial class AgentBuilder
     /// </summary>
     public AgentBuilder WithNativeFunction(HPDAIFunctionFactory.HPDAIFunction function)
     {
-        ArgumentNullException.ThrowIfNull(function);
-        _config.Functions ??= [];
-        _config.Functions.Add(function);
+        _config.WithNativeFunction(function);
         return this;
     }
 
@@ -4228,22 +4203,7 @@ public static class AgentBuilderMiddlewareExtensions
     public static AgentBuilder WithMiddleware<T>(this AgentBuilder builder, object config) where T : Middleware.IAgentMiddleware
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(config);
-        var type = typeof(T);
-        var path = $"builder.middlewares[{type.Name}]";
-        builder.LoadMiddlewareRegistryFromAssembly(type.Assembly);
-        var factory = builder._availableMiddlewares.Values.FirstOrDefault(candidate => candidate.MiddlewareType == type);
-        if (factory?.Config is not { } definition)
-            throw new AgentRunConfigurationException("middleware_config_not_supported", path,
-                $"Middleware '{type}' does not take IConfig<T>, or has no generated registration.");
-        if (builder.Config.Middlewares.Any(reference => string.Equals(reference.Name, factory.Name, StringComparison.Ordinal)))
-            throw new InvalidOperationException($"Middleware '{type}' configuration has already been supplied.");
-        definition.Contract.Validate(config);
-        builder.Config.Middlewares.Add(new MiddlewareReference
-        {
-            Name = factory.Name,
-            Config = definition.Contract.Encode(config).Clone()
-        });
+        builder.Config.WithMiddleware<T>(config);
         return builder;
     }
 
@@ -4376,42 +4336,9 @@ public static class AgentBuilderMiddlewareExtensions
         return builder;
     }
 
-    private static CircuitBreakerPolicy CircuitBreakerPolicyFrom(CircuitBreakerMiddleware middleware) => new()
-    {
-        MaxConsecutiveCalls = middleware.MaxConsecutiveCalls,
-        TerminationMessageTemplate = middleware.TerminationMessageTemplate
-    };
 
-    private static ConsecutiveErrorPolicy ConsecutiveErrorPolicyFrom(ErrorTrackingMiddleware middleware) => new()
-    {
-        MaxConsecutiveErrors = middleware.MaxConsecutiveErrors,
-        TerminationMessageTemplate = middleware.TerminationMessageTemplate
-    };
 
-    private static TotalErrorPolicy TotalErrorPolicyFrom(TotalErrorThresholdMiddleware middleware) => new()
-    {
-        MaxTotalErrors = middleware.MaxTotalErrors,
-        TerminationMessageTemplate = middleware.TerminationMessageTemplate
-    };
 
-    private static PIIProtectionPolicy PIIProtectionPolicyFrom(PIIMiddleware middleware) => new()
-    {
-        EmailStrategy = middleware.EmailStrategy,
-        CreditCardStrategy = middleware.CreditCardStrategy,
-        SSNStrategy = middleware.SSNStrategy,
-        PhoneStrategy = middleware.PhoneStrategy,
-        IPAddressStrategy = middleware.IPAddressStrategy,
-        ApplyToInput = middleware.ApplyToInput,
-        ApplyToOutput = middleware.ApplyToOutput,
-        ApplyToToolResults = middleware.ApplyToToolResults,
-        CustomDetectors = middleware.CustomDetectors.Select(static detector => new DeclarativePIIDetector
-        {
-            Name = detector.Name,
-            Pattern = detector.Pattern.ToString(),
-            Strategy = detector.Strategy,
-            Replacement = detector.Replacement
-        }).ToList()
-    };
 
     /// <summary>
     /// Adds circuit breaker middleware to prevent infinite loops from repeated identical tool calls.
@@ -4433,12 +4360,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithCircuitBreaker(this AgentBuilder builder, int maxConsecutiveCalls = 3)
     {
-        var middleware = new CircuitBreakerMiddleware
-        {
-            MaxConsecutiveCalls = maxConsecutiveCalls
-        };
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.CircuitBreaker = CircuitBreakerPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithCircuitBreaker(maxConsecutiveCalls);
         return builder;
     }
 
@@ -4461,10 +4384,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithCircuitBreaker(this AgentBuilder builder, Action<CircuitBreakerMiddleware> configure)
     {
-        var middleware = new CircuitBreakerMiddleware();
-        configure(middleware);
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.CircuitBreaker = CircuitBreakerPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithCircuitBreaker(configure);
         return builder;
     }
 
@@ -4484,12 +4405,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithErrorTracking(this AgentBuilder builder, int maxConsecutiveErrors = 3)
     {
-        var middleware = new ErrorTrackingMiddleware
-        {
-            MaxConsecutiveErrors = maxConsecutiveErrors
-        };
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.ConsecutiveErrors = ConsecutiveErrorPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorTracking(maxConsecutiveErrors);
         return builder;
     }
 
@@ -4514,10 +4431,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithErrorTracking(this AgentBuilder builder, Action<ErrorTrackingMiddleware> configure)
     {
-        var middleware = new ErrorTrackingMiddleware();
-        configure(middleware);
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.ConsecutiveErrors = ConsecutiveErrorPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorTracking(configure);
         return builder;
     }
 
@@ -4546,12 +4461,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithTotalErrorThreshold(this AgentBuilder builder, int maxTotalErrors = 10)
     {
-        var middleware = new TotalErrorThresholdMiddleware
-        {
-            MaxTotalErrors = maxTotalErrors
-        };
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.TotalErrors = TotalErrorPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTotalErrorThreshold(maxTotalErrors);
         return builder;
     }
 
@@ -4576,12 +4487,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithTotalErrorThreshold(this AgentBuilder builder, Action<TotalErrorThresholdMiddleware> configure)
     {
-        var middleware = new TotalErrorThresholdMiddleware();
-        configure(middleware);
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.TotalErrors = TotalErrorPolicyFrom(middleware);
-        if (middleware.CustomErrorDetector is { } detector)
-            builder.Config.Resilience.ErrorDetector = detector;
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTotalErrorThreshold(configure);
         return builder;
     }
 
@@ -4643,8 +4550,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithRetry(this AgentBuilder builder)
     {
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.Retry ??= new RetryPolicySection();
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithRetry();
         return builder;
     }
 
@@ -4673,10 +4580,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithRetry(this AgentBuilder builder, Action<RetryPolicySection> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.Retry ??= new RetryPolicySection();
-        configure(builder.Config.Resilience.Retry);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithRetry(configure);
         return builder;
     }
 
@@ -4723,8 +4628,9 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithFunctionTimeout(this AgentBuilder builder)
     {
-        var timeout = builder.Config.Resilience?.FunctionTimeout ?? TimeSpan.FromSeconds(30);
-        return builder.WithFunctionTimeout(timeout);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithFunctionTimeout();
+        return builder;
     }
 
     /// <summary>
@@ -4742,8 +4648,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithFunctionTimeout(this AgentBuilder builder, TimeSpan timeout)
     {
-        builder.Config.Resilience ??= new ResilienceConfig();
-        builder.Config.Resilience.FunctionTimeout = timeout;
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithFunctionTimeout(timeout);
         return builder;
     }
 
@@ -4801,7 +4707,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithErrorFormatting(this AgentBuilder builder)
     {
-        builder.Config.ErrorHandling ??= new ErrorHandlingConfig();
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorFormatting();
         return builder;
     }
 
@@ -4832,8 +4739,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithErrorFormatting(this AgentBuilder builder, bool includeDetailedErrors)
     {
-        var config = builder.Config.ErrorHandling ??= new ErrorHandlingConfig();
-        config.IncludeDetailedErrorsInChat = includeDetailedErrors;
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorFormatting(includeDetailedErrors);
         return builder;
     }
 
@@ -4895,17 +4802,8 @@ public static class AgentBuilderMiddlewareExtensions
         int maxConsecutiveErrors = 3,
         int maxTotalErrors = 10)
     {
-        // Iteration-level middleware (order matters: circuit breaker → error tracking → total threshold)
-        builder.WithCircuitBreaker(maxConsecutiveCalls);
-        builder.WithErrorTracking(maxConsecutiveErrors);
-        builder.WithTotalErrorThreshold(maxTotalErrors);
-
-        // Function-level middleware (onion pattern: retry → timeout → formatting)
-        // These materialize retry/timeout in Resilience and formatting in ErrorHandling.
-        builder.WithRetry();
-        builder.WithFunctionTimeout();
-        builder.WithErrorFormatting();  // Innermost - sanitizes errors for LLM
-
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorHandling(maxConsecutiveCalls, maxConsecutiveErrors, maxTotalErrors);
         return builder;
     }
 
@@ -4966,39 +4864,8 @@ public static class AgentBuilderMiddlewareExtensions
         TimeSpan? configureFunctionTimeout = null,
         bool? includeDetailedErrorsInChat = null)
     {
-        // Iteration-level middleware
-        if (configureCircuitBreaker != null)
-            builder.WithCircuitBreaker(configureCircuitBreaker);
-        else
-            builder.WithCircuitBreaker(maxConsecutiveCalls: 5);
-
-        if (configureErrorTracking != null)
-            builder.WithErrorTracking(configureErrorTracking);
-        else
-            builder.WithErrorTracking(maxConsecutiveErrors: 3);
-
-        if (configureTotalThreshold != null)
-            builder.WithTotalErrorThreshold(configureTotalThreshold);
-        else
-            builder.WithTotalErrorThreshold(maxTotalErrors: 10);
-
-        // Function-level middleware
-        if (configureRetry != null)
-            builder.WithRetry(configureRetry);
-        else
-            builder.WithRetry();
-
-        if (configureFunctionTimeout.HasValue)
-            builder.WithFunctionTimeout(configureFunctionTimeout.Value);
-        else
-            builder.WithFunctionTimeout();
-
-        // Error formatting (innermost - security boundary)
-        if (includeDetailedErrorsInChat.HasValue)
-            builder.WithErrorFormatting(includeDetailedErrorsInChat.Value);
-        else
-            builder.WithErrorFormatting();
-
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithErrorHandling(configureCircuitBreaker, configureErrorTracking, configureTotalThreshold, configureRetry, configureFunctionTimeout, includeDetailedErrorsInChat);
         return builder;
     }
 
@@ -5030,9 +4897,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithPIIProtection(this AgentBuilder builder)
     {
-        var middleware = new PIIMiddleware();
-        builder.Config.Privacy ??= new PrivacyConfig();
-        builder.Config.Privacy.PII = PIIProtectionPolicyFrom(middleware);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithPIIProtection();
         return builder;
     }
 
@@ -5069,12 +4935,8 @@ public static class AgentBuilderMiddlewareExtensions
     /// </example>
     public static AgentBuilder WithPIIProtection(this AgentBuilder builder, Action<PIIMiddleware> configure)
     {
-        var middleware = new PIIMiddleware();
-        configure(middleware);
-        builder.Config.Privacy ??= new PrivacyConfig();
-        builder.Config.Privacy.PII = PIIProtectionPolicyFrom(middleware);
-        if (middleware.ExternalDetector is { } detector)
-            builder.Config.Privacy.ExternalPIIDetector = detector;
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithPIIProtection(configure);
         return builder;
     }
 
@@ -5117,8 +4979,7 @@ public static class AgentBuilderMiddlewareExtensions
     public static AgentBuilder ConfigureHarnessCollapsing(this AgentBuilder builder, Action<CollapsingConfig> configure)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(configure);
-        configure(builder.Config.Collapsing);
+        builder.Config.ConfigureHarnessCollapsing(configure);
         return builder;
     }
 
@@ -5143,7 +5004,7 @@ public static class AgentBuilderMiddlewareExtensions
     public static AgentBuilder WithoutHarnessCollapsing(this AgentBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Config.Collapsing.Enabled = false;
+        builder.Config.WithoutHarnessCollapsing();
         return builder;
     }
 }
@@ -5186,10 +5047,8 @@ public static class AgentBuilderMemoryExtensions
     /// </example>
     public static AgentBuilder WithCompaction(this AgentBuilder builder, Action<CompactionConfig>? configure = null)
     {
-        var config = builder.Config.Compaction ?? new CompactionConfig();
-        configure?.Invoke(config);
-
-        builder.Config.Compaction = config;
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithCompaction(configure);
         return builder;
     }
 }
@@ -5223,24 +5082,11 @@ public static class AgentBuilderToolHarnessExtensions
     /// </summary>
     /// <exception cref="ArgumentException">Thrown when the function name is empty or the qualified toolharness name does not match <typeparamref name="T"/>.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the toolharness or generated function is not found.</exception>
-    [RequiresUnreferencedCode("Loading generated catalogs from an arbitrary assembly requires the generated registry types to be preserved.")]
     public static AgentBuilder WithTool<T>(this AgentBuilder builder, string functionName, IToolMetadata? context = null) where T : class
     {
-        RuntimeHelpers.RunModuleConstructor(typeof(T).Assembly.ManifestModule.ModuleHandle);
-        builder.LoadToolRegistryFromAssembly(typeof(T).Assembly);
-        builder.LoadGeneratedRegistries();
-
-        var toolharnessName = typeof(T).Name;
-        var (qualifiedToolHarnessName, toolName) = ParseToolReference(functionName, toolharnessName);
-
-        if (!string.Equals(qualifiedToolHarnessName, toolharnessName, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException(
-                $"Tool reference '{functionName}' targets toolharness '{qualifiedToolHarnessName}', but the generic type is '{toolharnessName}'.",
-                nameof(functionName));
-        }
-
-        return builder.WithTool(typeof(T), toolName, context);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTool<T>(functionName, context);
+        return builder;
     }
 
     /// <summary>
@@ -5249,25 +5095,10 @@ public static class AgentBuilderToolHarnessExtensions
     /// </summary>
     /// <exception cref="ArgumentException">Thrown when the function name is empty or the qualified toolharness name does not match <paramref name="toolharnessType"/>.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the toolharness or generated function is not found.</exception>
-    [RequiresUnreferencedCode("Loading generated catalogs from an arbitrary assembly requires the generated registry types to be preserved.")]
     public static AgentBuilder WithTool(this AgentBuilder builder, Type toolharnessType, string functionName, IToolMetadata? context = null)
     {
-        RuntimeHelpers.RunModuleConstructor(toolharnessType.Assembly.ManifestModule.ModuleHandle);
-        builder.LoadToolRegistryFromAssembly(toolharnessType.Assembly);
-        builder.LoadGeneratedRegistries();
-
-        var toolharnessName = toolharnessType.Name;
-        var (qualifiedToolHarnessName, toolName) = ParseToolReference(functionName, toolharnessName);
-
-        if (!string.Equals(qualifiedToolHarnessName, toolharnessName, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException(
-                $"Tool reference '{functionName}' targets toolharness '{qualifiedToolHarnessName}', but the toolharness type is '{toolharnessName}'.",
-                nameof(functionName));
-        }
-
-        var factory = GetToolHarnessFactory(builder, toolharnessType, toolharnessName);
-        RegisterGeneratedTool(builder, factory, toolName, context);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTool(toolharnessType, functionName, context);
         return builder;
     }
 
@@ -5279,11 +5110,8 @@ public static class AgentBuilderToolHarnessExtensions
     /// <exception cref="InvalidOperationException">Thrown when the toolharness or generated function is not found.</exception>
     public static AgentBuilder WithTool(this AgentBuilder builder, string toolReference, IToolMetadata? context = null)
     {
-        builder.LoadGeneratedRegistries();
-
-        var (toolharnessName, toolName) = ParseQualifiedToolReference(toolReference);
-        var factory = GetToolHarnessFactory(builder, toolharnessName);
-        RegisterGeneratedTool(builder, factory, toolName, context);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithTool(toolReference, context);
         return builder;
     }
 
@@ -5296,190 +5124,17 @@ public static class AgentBuilderToolHarnessExtensions
     /// <exception cref="InvalidOperationException">Thrown if toolharness is not found in any loaded registry.</exception>
     public static AgentBuilder WithToolHarness<T>(this AgentBuilder builder, IToolMetadata? context = null) where T : class
     {
-        RuntimeHelpers.RunModuleConstructor(typeof(T).Assembly.ManifestModule.ModuleHandle);
-        builder.LoadGeneratedRegistries();
-        var toolharnessName = typeof(T).Name;
-
-        var factory = GetToolHarnessFactory(builder, typeof(T), toolharnessName);
-
-        RegisterBuilderToolHarness(builder, factory, context);
-
-        // Auto-discover skill dependencies using catalog (zero reflection)
-        AutoRegisterDependenciesFromFactory(builder, factory);
-
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithToolHarness<T>(context);
         return builder;
     }
 
-    private static ToolHarnessFactory GetToolHarnessFactory(AgentBuilder builder, string toolharnessName)
-    {
-        if (!builder._availableToolHarnesses.TryGetValue(toolharnessName, out var factory))
-        {
-            throw new InvalidOperationException(
-                $"ToolHarness '{toolharnessName}' not found in ToolHarnessRegistry.All. " +
-                $"Ensure the toolharness class has [AIFunction], [Skill], or [SubAgent] attributes and the source generator ran successfully.");
-        }
 
-        return factory;
-    }
 
-    private static ToolHarnessFactory GetToolHarnessFactory(AgentBuilder builder, Type toolharnessType, string toolharnessName)
-    {
-        if (builder._availableToolHarnesses.TryGetByType(toolharnessType, out var factory))
-        {
-            return factory;
-        }
 
-        throw new InvalidOperationException(
-            $"ToolHarness '{toolharnessName}' not found in ToolHarnessRegistry.All. Ensure the toolharness class has [AIFunction], [Skill], or [SubAgent] attributes and the source generator ran successfully.");
-    }
 
-    private static void RegisterGeneratedTool(AgentBuilder builder, ToolHarnessFactory factory, string functionName, IToolMetadata? context)
-    {
-        var availableFunctions = factory.FunctionNames ?? Array.Empty<string>();
-        if (!availableFunctions.Contains(functionName, StringComparer.Ordinal))
-        {
-            var availableList = availableFunctions.Length == 0
-                ? "(none)"
-                : string.Join(", ", availableFunctions);
 
-            throw new InvalidOperationException(
-                $"Function '{functionName}' was not found on toolharness '{factory.Name}'. " +
-                $"Available generated functions: {availableList}.");
-        }
 
-        var reference = RegisterBuilderToolHarness(builder, factory, context);
-
-        if (builder.TryGetHarnessFilter(factory, out var existingFilter))
-        {
-            var merged = existingFilter
-                .Concat(new[] { functionName })
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            builder._toolFunctionFilters[factory.Name] = merged;
-            reference.Functions = merged.ToList();
-        }
-        else
-        {
-            builder._toolFunctionFilters[factory.Name] = new[] { functionName };
-            reference.Functions = [functionName];
-        }
-
-        AutoRegisterDependenciesFromFactory(builder, factory);
-    }
-
-    /// <summary>Merges builder-supplied middleware configuration into the harness's composed configuration.</summary>
-    private static void ApplyBuilderMiddlewareConfigs(AgentBuilder builder, ToolHarnessFactory factory, IToolMetadata? context,
-        IReadOnlyDictionary<Type, object> configs)
-    {
-        if (factory.Configuration is not ComposedHarnessConfigurationContract composed)
-            throw new InvalidOperationException($"Harness '{factory.ActivationIdentity}' declares no configurable middleware.");
-        var entries = new System.Text.Json.Nodes.JsonArray();
-        foreach (var (middlewareType, config) in configs)
-        {
-            var definitions = (factory.Middleware ?? []).Concat(factory.EagerMiddleware ?? [])
-                .Where(descriptor => descriptor.MiddlewareType == middlewareType && descriptor.Config is not null)
-                .Select(descriptor => descriptor.Config!).ToArray();
-            if (definitions.Length != 1)
-                throw new InvalidOperationException(
-                    $"Harness '{factory.ActivationIdentity}' does not declare configurable middleware '{middlewareType}'.");
-            var definition = definitions[0];
-            definition.Contract.Validate(config);
-            entries.Add((System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-            {
-                ["name"] = definition.Identity,
-                ["config"] = System.Text.Json.Nodes.JsonNode.Parse(definition.Contract.Encode(config).GetRawText())
-            });
-        }
-        var reference = RegisterBuilderToolHarness(builder, factory, context);
-        var baseline = composed.Encode(composed.CreateDefaults());
-        if (reference.Config is { } existing)
-            baseline = composed.Merge(baseline, existing, false, "config");
-        var patch = System.Text.Json.JsonSerializer.SerializeToElement(
-            new System.Text.Json.Nodes.JsonObject { ["middlewares"] = entries }, HPDJsonContext.Default.JsonObject);
-        var merged = composed.Merge(baseline, patch, false, "config");
-        composed.Validate(composed.Decode(merged));
-        reference.Config = merged.Clone();
-    }
-
-    private static ToolHarnessReference RegisterBuilderToolHarness(
-        AgentBuilder builder,
-        ToolHarnessFactory factory,
-        IToolMetadata? context,
-        bool selectGeneratedOwner = true)
-    {
-        if (selectGeneratedOwner &&
-            !builder._selectedToolHarnessFactories.Any(selected =>
-                selected.ActivationIdentity == factory.ActivationIdentity))
-        {
-            builder._selectedToolHarnessFactories.Add(factory);
-        }
-
-        builder._builderAddedToolHarnesses.Add(factory.Name);
-        builder._builderAddedToolHarnesses.Add(factory.ActivationIdentity);
-        builder._explicitlyRegisteredToolHarnesses.Add(factory.Name);
-
-        var reference = builder.Config.ToolHarnesses.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, factory.Name, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(candidate.Name, factory.ActivationIdentity, StringComparison.Ordinal));
-        if (reference is null)
-        {
-            reference = new ToolHarnessReference { Name = factory.ActivationIdentity };
-            builder.Config.ToolHarnesses.Add(reference);
-        }
-
-        if (context is not null)
-        {
-            // Metadata with a JSON contract is definition data; metadata without one stays a
-            // process-local part of the reference.
-            reference.Context = context;
-            if (factory.SerializeMetadata is null)
-                return reference;
-            try
-            {
-                reference.Metadata = factory.SerializeMetadata(context).Clone();
-                reference.Context = null;
-            }
-            catch (NotSupportedException)
-            {
-            }
-            catch (Exception exception) when (exception is JsonException or InvalidCastException)
-            {
-                throw new AgentRunConfigurationException(
-                    "HarnessMetadataSerializationFailed",
-                    $"toolHarnesses[{reference.Name}].metadata",
-                    $"Metadata for harness '{factory.Name}' does not match its generated metadata contract.",
-                    innerException: exception);
-            }
-        }
-
-        return reference;
-    }
-
-    private static (string ToolHarnessName, string FunctionName) ParseToolReference(string functionName, string defaultToolHarnessName)
-    {
-        if (string.IsNullOrWhiteSpace(functionName))
-            throw new ArgumentException("Function name cannot be empty.", nameof(functionName));
-
-        return functionName.Contains('.')
-            ? ParseQualifiedToolReference(functionName)
-            : (defaultToolHarnessName, functionName);
-    }
-
-    private static (string ToolHarnessName, string FunctionName) ParseQualifiedToolReference(string toolReference)
-    {
-        if (string.IsNullOrWhiteSpace(toolReference))
-            throw new ArgumentException("Tool reference cannot be empty.", nameof(toolReference));
-
-        var parts = toolReference.Split('.');
-        if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
-        {
-            throw new ArgumentException(
-                $"Tool reference '{toolReference}' must use 'ToolHarnessName.FunctionName' format.",
-                nameof(toolReference));
-        }
-
-        return (parts[0], parts[1]);
-    }
 
     /// <summary>
     /// Registers a ToolHarness and configures exact-type execution activation overrides.
@@ -5494,90 +5149,8 @@ public static class AgentBuilderToolHarnessExtensions
     /// </example>
     public static AgentBuilder WithToolHarness<T>(this AgentBuilder builder, Action<ToolHarnessOptions> configure, IToolMetadata? context = null) where T : class
     {
-        // Register the toolharness normally first
-        builder.WithToolHarness<T>(context);
-
-        // Apply per-toolharness options
-        var registeredFactory = GetToolHarnessFactory(builder, typeof(T), typeof(T).Name);
-        var options = new ToolHarnessOptions();
-        configure(options);
-        if (options.Configuration is not null)
-        {
-            var contract = registeredFactory.Configuration ?? throw new InvalidOperationException(
-                $"Harness '{registeredFactory.ActivationIdentity}' has no generated settings contract.");
-            var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            if (contract is ComposedHarnessConfigurationContract composed)
-            {
-                var baseline = composed.Encode(composed.CreateDefaults());
-                if (reference.Config is { } existing)
-                    baseline = composed.Merge(baseline, existing, false, "config");
-                var merged = composed.Merge(baseline, composed.EncodeOwnerConfig(options.Configuration), false, "config");
-                composed.Validate(composed.Decode(merged));
-                reference.Config = merged.Clone();
-            }
-            else
-            {
-                var captured = contract.Decode(contract.Encode(options.Configuration));
-                contract.Validate(captured);
-                reference.Config = contract.Encode(captured).Clone();
-            }
-        }
-        if (options.MiddlewareConfigs.Count > 0)
-            ApplyBuilderMiddlewareConfigs(builder, registeredFactory, context, options.MiddlewareConfigs);
-        if (options.Dependencies.Count > 0)
-        {
-            var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            if (reference.Dependencies is { Count: > 0 })
-                throw new InvalidOperationException(
-                    $"Harness '{registeredFactory.ActivationIdentity}' already has supplied dependencies.");
-            reference.Dependencies = new Dictionary<Type, object>(options.Dependencies);
-        }
-
-        if (options.MiddlewareOverrides.Count > 0)
-        {
-            var toolharnessName = registeredFactory.ActivationIdentity;
-            var factory = GetToolHarnessFactory(builder, typeof(T), toolharnessName);
-            var declared = (factory.Middleware ?? [])
-                .Concat(factory.EagerMiddleware ?? [])
-                .Select(static descriptor => descriptor.MiddlewareType)
-                .ToHashSet();
-            foreach (var middlewareType in options.MiddlewareOverrides.Keys)
-            {
-                if (!declared.Contains(middlewareType))
-                    throw new InvalidOperationException($"ToolHarness '{toolharnessName}' cannot override undeclared middleware '{middlewareType}'.");
-            }
-            var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            var registeredOverrides = reference.MiddlewareOverrides is null
-                ? new Dictionary<Type, ToolHarnessMiddlewareFactory>()
-                : new Dictionary<Type, ToolHarnessMiddlewareFactory>(reference.MiddlewareOverrides);
-            foreach (var pair in options.MiddlewareOverrides)
-            {
-                if (!registeredOverrides.TryAdd(pair.Key, pair.Value))
-                    throw new InvalidOperationException(
-                        $"Duplicate ToolHarness middleware overrides were registered: {toolharnessName}:{pair.Key.FullName}");
-            }
-            reference.MiddlewareOverrides = registeredOverrides;
-        }
-
-        if (options.SkillSources.Count > 0)
-        {
-            var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            reference.SkillSources = [.. reference.SkillSources ?? [], .. options.SkillSources];
-        }
-
-        if (options.StoredSkillSources.Count > 0)
-        {
-            // A selector against the runtime's store is definition data; an explicit store is process-local.
-            var reference = RegisterBuilderToolHarness(builder, registeredFactory, context);
-            var runtimeStore = options.StoredSkillSources.Where(static source => source.Store is null).ToArray();
-            var explicitStores = options.StoredSkillSources.Where(static source => source.Store is not null).ToArray();
-            if (runtimeStore.Length > 0)
-                reference.StoredSkills = [.. reference.StoredSkills ?? [], .. runtimeStore.Select(static source => source.Query)];
-            if (explicitStores.Length > 0)
-                reference.SkillStores = [.. reference.SkillStores ?? [],
-                    .. explicitStores.Select(static source => new ToolHarnessSkillStoreSource(source.Store!, source.Query))];
-        }
-
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithToolHarness<T>(configure, context);
         return builder;
     }
 
@@ -5589,34 +5162,7 @@ public static class AgentBuilderToolHarnessExtensions
     public static AgentBuilder WithToolHarness<T>(this AgentBuilder builder, T instance, IToolMetadata? context = null) where T : class
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(instance);
-        RuntimeHelpers.RunModuleConstructor(typeof(T).Assembly.ManifestModule.ModuleHandle);
-        builder.LoadGeneratedRegistries();
-        var toolharnessName = typeof(T).Name;
-
-        if (!builder._availableToolHarnesses.TryGetByType(typeof(T), out var factory))
-        {
-            throw new InvalidOperationException(
-                $"ToolHarness '{toolharnessName}' not found in ToolHarnessRegistry.All. " +
-                $"Ensure the toolharness class has [AIFunction], [Skill], or [SubAgent] attributes and the source generator ran successfully.");
-        }
-
-        if (builder.Config.ToolHarnesses.Any(reference =>
-                reference.Instance is not null &&
-                (string.Equals(reference.Name, factory.ActivationIdentity, StringComparison.Ordinal) ||
-                 string.Equals(reference.Name, factory.Name, StringComparison.OrdinalIgnoreCase))))
-        {
-            throw new InvalidOperationException(
-                $"Harness '{factory.ActivationIdentity}' is already registered by instance.");
-        }
-
-        // The instance is a process-local part of the harness reference; its functions are created through
-        // the generated ToolHarnessFactory delegate.
-        var reference = RegisterBuilderToolHarness(builder, factory, context, selectGeneratedOwner: false);
-        reference.Instance = instance;
-
-        AutoRegisterDependenciesFromFactory(builder, factory);
-
+        builder.Config.WithToolHarness(instance, context);
         return builder;
     }
 
@@ -5627,21 +5173,10 @@ public static class AgentBuilderToolHarnessExtensions
     /// Auto-registers referenced toolharnesses from skills via GetReferencedToolHarnesses().
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if toolharness is not found in any loaded registry.</exception>
-    [RequiresUnreferencedCode("Loading generated catalogs from an arbitrary assembly requires the generated registry types to be preserved.")]
     public static AgentBuilder WithToolHarness(this AgentBuilder builder, Type toolharnessType, IToolMetadata? context = null)
     {
-        RuntimeHelpers.RunModuleConstructor(toolharnessType.Assembly.ManifestModule.ModuleHandle);
-        builder.LoadToolRegistryFromAssembly(toolharnessType.Assembly);
-        builder.LoadGeneratedRegistries();
-        var toolharnessName = toolharnessType.Name;
-
-        var factory = GetToolHarnessFactory(builder, toolharnessType, toolharnessName);
-
-        RegisterBuilderToolHarness(builder, factory, context);
-
-        // Auto-discover skill dependencies using catalog (zero reflection)
-        AutoRegisterDependenciesFromFactory(builder, factory);
-
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithToolHarness(toolharnessType, context);
         return builder;
     }
 
@@ -5680,129 +5215,12 @@ public static class AgentBuilderToolHarnessExtensions
         return builder;
     }
 
-    /// <summary>
-    /// Auto-registers ToolHarnesses referenced by skills using the ToolHarness catalog (zero reflection).
-    /// Phase 4.5: Also stores function filters for selective registration.
-    /// </summary>
-    private static void AutoRegisterDependenciesFromFactory(AgentBuilder builder, ToolHarnessFactory factory)
-    {
-        var dependencies = factory.GetReferencedToolHarnesses();
-
-        // Phase 4.5: Get function-specific references for selective registration
-        var referencedFunctions = factory.GetReferencedFunctions();
-
-        foreach (var depName in dependencies)
-        {
-            // Check if already selected
-            if (builder._selectedToolHarnessFactories.Any(f => f.Name.Equals(depName, StringComparison.OrdinalIgnoreCase)))
-                continue;
-
-            // Look up in catalog
-            if (builder._availableToolHarnesses!.TryGetValue(depName, out var depFactory))
-            {
-                builder._selectedToolHarnessFactories.Add(depFactory);
-                // Note: Dependencies are NOT added to _explicitlyRegisteredToolHarnesses
-                // This distinction matters for ToolVisibilityManager
-
-                // Phase 4.5: Store function filter if specific functions are referenced
-                if (referencedFunctions.TryGetValue(depName, out var functionNames) && functionNames.Length > 0)
-                {
-                    builder._toolFunctionFilters[depName] = functionNames;
-                }
-
-                // Recurse for transitive dependencies
-                AutoRegisterDependenciesFromFactory(builder, depFactory);
-            }
-        }
-    }
 
 }
 
 
 #endregion
 
-#region Configuration Extensions
-
-public static class AgentBuilderConfigExtensions
-{
-    /// <summary>
-    /// Sets a custom configuration source for reading API keys and other settings.
-    ///
-    ///   OPTIONAL: AgentBuilder automatically loads configuration from:
-    ///    - appsettings.json (in current directory)
-    ///    - Environment variables
-    ///    - User secrets (development only)
-    ///
-    ///  Only use this method if you need to:
-    ///    - Load from a non-standard location
-    ///    - Use custom configuration sources
-    ///    - Override the default configuration behavior
-    ///
-    /// Example (custom configuration):
-    /// <code>
-    /// var config = new AgentConfig();
-    /// var customConfig = new ConfigurationBuilder()
-    ///     .AddJsonFile("custom.json")
-    ///     .AddEnvironmentVariables("MY_APP_")
-    ///     .Build();
-    ///
-    /// await using var agent = await new AgentBuilder(config)
-    ///     .WithAPIConfiguration(customConfig)  // Override default
-    ///     .BuildAsync();
-    /// </code>
-    /// </summary>
-    /// <param name="builder">The agent builder.</param>
-    /// <param name="configuration">Configuration instance (e.g., from appsettings.json)</param>
-    public static AgentBuilder WithAPIConfiguration(this AgentBuilder builder, IConfiguration configuration)
-    {
-        builder._configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        return builder;
-    }
-
-    /// <summary>
-    /// Sets a custom configuration source from a specific JSON file.
-    ///
-    ///   OPTIONAL: AgentBuilder automatically loads appsettings.json from the current directory.
-    ///
-    ///  Only use this method if you need to load from a different file or location.
-    ///
-    /// Example:
-    /// <code>
-    /// var config = new AgentConfig();
-    /// await using var agent = await new AgentBuilder(config)
-    ///     .WithAPIConfiguration("config/production.json")
-    ///     .BuildAsync();
-    /// </code>
-    /// </summary>
-    /// <param name="builder">The agent builder.</param>
-    /// <param name="jsonFilePath">Path to the JSON configuration file (e.g., appsettings.json)</param>
-    /// <param name="optional">Whether the file is optional (default: false)</param>
-    /// <param name="reloadOnChange">Whether to reload configuration when file changes (default: true)</param>
-    public static AgentBuilder WithAPIConfiguration(this AgentBuilder builder, string jsonFilePath, bool optional = false, bool reloadOnChange = true)
-    {
-        if (string.IsNullOrWhiteSpace(jsonFilePath))
-            throw new ArgumentException("JSON file path cannot be null or empty.", nameof(jsonFilePath));
-
-        if (!optional && !File.Exists(jsonFilePath))
-            throw new FileNotFoundException($"Configuration file not found: {jsonFilePath}");
-
-        try
-        {
-            var configuration = new ConfigurationBuilder()
-                .AddJsonFile(jsonFilePath, optional: optional, reloadOnChange: reloadOnChange)
-                .Build();
-
-            builder._configuration = configuration;
-            return builder;
-        }
-        catch (Exception ex) when (!(ex is ArgumentException || ex is FileNotFoundException))
-        {
-            throw new InvalidOperationException($"Failed to load configuration from '{jsonFilePath}': {ex.Message}", ex);
-        }
-    }
-}
-
-#endregion
 
 #region Provider Extensions
 
@@ -5869,10 +5287,11 @@ public static class AgentBuilderProviderExtensions
     /// <param name="modelName">The default model name.</param>
     /// <returns>The builder.</returns>
     public static AgentBuilder WithProvider(this AgentBuilder builder, string providerKey, string modelName)
-        => builder.WithProvider(
-            providerKey,
-            modelName,
-            new ApiKeyProviderAuthentication { SecretKey = $"{providerKey}:ApiKey" });
+        {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithProvider(providerKey, modelName);
+        return builder;
+    }
 
     /// <summary>Configures the default chat provider and model with explicit authentication.</summary>
     /// <param name="builder">The agent builder.</param>
@@ -5887,19 +5306,7 @@ public static class AgentBuilderProviderExtensions
         ProviderAuthentication authentication)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(providerKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
-        ArgumentNullException.ThrowIfNull(authentication);
-
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = providerKey,
-                Authentication = authentication
-            },
-            ModelName = modelName
-        });
+        builder.Config.WithProvider(providerKey, modelName, authentication);
         return builder;
     }
 
@@ -5917,7 +5324,8 @@ public static class AgentBuilderProviderExtensions
         ReadOnlySpan<char> apiKey)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithProvider(providerKey, modelName, builder.RegisterExplicitApiKey(apiKey));
+        builder.Config.WithProvider(providerKey, modelName, builder.RegisterExplicitApiKey(apiKey));
+        return builder;
     }
 }
 

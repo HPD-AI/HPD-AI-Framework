@@ -49,23 +49,8 @@ public static class AgentBuilderExtensions
         ProviderAuthentication? authentication = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Anthropic provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "anthropic",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "anthropic:ApiKey" }
-            },
-            ModelName = model
-        };
-
+        builder.Config.WithAnthropic(model, authentication);
         builder.ProviderRegistry.Register(new AnthropicProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -88,11 +73,7 @@ public static class AgentBuilderExtensions
         AnthropicChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithAnthropicChatRequestOptions(options);
         return builder;
     }
 
@@ -103,10 +84,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<AnthropicChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new AnthropicChatRequestOptions();
-        configure(options);
-        return builder.WithAnthropicChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithAnthropicChatRequestOptions(configure);
+        return builder;
     }
 }

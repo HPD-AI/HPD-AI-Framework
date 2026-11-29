@@ -21,25 +21,7 @@ public static class AgentBuilderExtensions
         Action<OpenAISttOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        var clientConfig = new SpeechToTextClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = OpenAIAudioProvider.Key,
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "openai:ApiKey" }
-            },
-            ModelName = model
-        };
-
-        builder.Config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
-        if (configure is not null)
-        {
-            var providerOptions = new OpenAISttOptions();
-            configure(providerOptions);
-            clientConfig.ProviderOptions = providerOptions;
-        }
-
+        builder.Config.WithOpenAISpeechToText(model, authentication, configure);
         return builder;
     }
     /// <summary>Configures OpenAI speech-to-text with a literal runtime-only API key.</summary>
@@ -57,21 +39,7 @@ public static class AgentBuilderExtensions
         float? speed = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        var clientConfig = new TextToSpeechClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = OpenAIAudioProvider.Key,
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "openai:ApiKey" }
-            },
-            ModelName = model,
-            VoiceId = voice,
-            AudioFormat = outputFormat,
-            Speed = speed
-        };
-
-        builder.Config.SetClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
+        builder.Config.WithOpenAITextToSpeech(model, authentication, voice, outputFormat, speed);
         return builder;
     }
     /// <summary>Configures OpenAI text-to-speech with a literal runtime-only API key.</summary>
@@ -87,23 +55,7 @@ public static class AgentBuilderExtensions
         Action<OpenAIRealtimeConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        var providerConfig = new OpenAIRealtimeConfig();
-        configure?.Invoke(providerConfig);
-
-        var clientConfig = new RealtimeClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = OpenAIAudioProvider.Key,
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "openai:ApiKey" }
-            },
-            ModelName = model
-        };
-
-        builder.Config.SetClientConfig(ProviderClientFamily.Realtime, clientConfig);
-        clientConfig.ProviderConfig = providerConfig;
-
+        builder.Config.WithOpenAIRealtime(model, authentication, configure);
         return builder;
     }
     /// <summary>Configures OpenAI realtime with a literal runtime-only API key.</summary>

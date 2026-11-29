@@ -5,6 +5,8 @@ using HPD.Agent.Providers.OpenRouter;
 using HPD.Agent.Serialization;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.Sandbox;
+using HPD.Agent.Secrets;
+using Microsoft.Extensions.Configuration;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -20,7 +22,9 @@ if (options.ShowHelp)
 }
 
 var agentBuilder = CreateAgentBuilder(options.ConfigPath)
-    .WithAPIConfiguration(appsettingsPath ?? "appsettings.json", optional: true)
+    .AddSecretResolver(new ConfigurationSecretResolver(new ConfigurationBuilder()
+        .AddJsonFile(appsettingsPath ?? "appsettings.json", optional: true, reloadOnChange: true)
+        .Build()))
     .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(Directory.GetCurrentDirectory()))
     .WithPermissions()
     .WithToolHarness<CodingToolHarness>();

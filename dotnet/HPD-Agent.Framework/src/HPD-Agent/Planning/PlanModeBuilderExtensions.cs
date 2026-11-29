@@ -24,10 +24,7 @@ public static class PlanModeBuilderExtensions
     public static AgentBuilder WithPlanMode(this AgentBuilder builder, Action<PlanModeConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        var config = builder.Config.PlanMode ?? new PlanModeConfig();
-        config.Enabled = true;
-        configure?.Invoke(config);
-        builder.Config.PlanMode = config;
+        builder.Config.WithPlanMode(configure);
         return builder;
     }
 }

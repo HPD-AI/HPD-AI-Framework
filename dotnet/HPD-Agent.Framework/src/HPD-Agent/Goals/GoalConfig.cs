@@ -121,10 +121,28 @@ public static class GoalBuilderExtensions
     public static AgentBuilder WithGoals(this AgentBuilder builder, Action<GoalConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        var config = builder.Config.Goals ?? new GoalConfig();
-        config.Enabled = true;
-        configure?.Invoke(config);
-        builder.Config.Goals = config;
+        builder.Config.WithGoals(configure);
         return builder;
+    }
+}
+
+/// <summary>Methods that write an agent definition's persistent Goals (<see cref="AgentConfig.Goals"/>).</summary>
+public static class GoalAgentConfigExtensions
+{
+    /// <summary>
+    /// Enables Goals. When the agent is built, its Goal harness and Goal middleware are derived from the definition;
+    /// no runtime is started.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Optional updates to the single authoritative Goal configuration.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithGoals(this AgentConfig config, Action<GoalConfig>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var goals = config.Goals ?? new GoalConfig();
+        goals.Enabled = true;
+        configure?.Invoke(goals);
+        config.Goals = goals;
+        return config;
     }
 }

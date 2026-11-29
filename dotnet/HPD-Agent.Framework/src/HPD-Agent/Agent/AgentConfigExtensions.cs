@@ -1,0 +1,593 @@
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+using HPD.Agent.Providers;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HPD.Agent;
+
+/// <summary>
+/// Methods that write one agent definition: its identity, instructions, loop limits, chat defaults, client
+/// instances and wrappers, functions, capability sources, and retry and detector strategies.
+/// </summary>
+/// <remarks>
+/// Each method sets members of the <see cref="AgentConfig"/> it is called on and returns it, so calls chain.
+/// Methods that take a live object or delegate set a process-local member (<see cref="ProcessLocalAttribute"/>).
+/// </remarks>
+public static class AgentConfigExtensions
+{
+    /// <summary>Sets the system instructions (persona) of the agent.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="instructions">The system instructions.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithInstructions(this AgentConfig config, string instructions)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.SystemInstructions = instructions ?? throw new ArgumentNullException(nameof(instructions));
+        return config;
+    }
+
+    /// <summary>Sets the agent name.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="name">The agent name.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithName(this AgentConfig config, string name)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.Name = name ?? throw new ArgumentNullException(nameof(name));
+        return config;
+    }
+
+    /// <summary>
+    /// Sets the maximum number of turns the agent can take to call functions before requiring continuation permission.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="maxTurns">Maximum number of function-calling turns (default: 10).</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithMaxFunctionCallTurns(this AgentConfig config, int maxTurns)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (maxTurns <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxTurns), "Maximum function call turns must be greater than 0");
+
+        config.MaxAgenticIterations = maxTurns;
+        return config;
+    }
+
+    /// <summary>Sets how many additional turns to allow when the user chooses to continue beyond the limit.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="extensionAmount">Additional turns to allow (default: 3).</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithContinuationExtensionAmount(this AgentConfig config, int extensionAmount)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (extensionAmount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(extensionAmount), "Continuation extension amount must be greater than 0");
+
+        config.ContinuationExtensionAmount = extensionAmount;
+        return config;
+    }
+
+    /// <summary>Allows or disallows background responses by default for every run.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="enabled">Whether to allow background responses by default.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// Providers that support background mode can return immediately with a continuation token instead of
+    /// blocking until completion. A run overrides this with <see cref="AgentRunConfig.AllowBackgroundResponses"/>.
+    /// </remarks>
+    public static AgentConfig WithBackgroundResponses(this AgentConfig config, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.BackgroundResponses ??= new BackgroundResponsesConfig();
+        config.BackgroundResponses.DefaultAllow = enabled;
+        return config;
+    }
+
+    /// <summary>Configures background responses.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Updates the background responses settings.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithBackgroundResponses(this AgentConfig config, Action<BackgroundResponsesConfig> configure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configure);
+        config.BackgroundResponses ??= new BackgroundResponsesConfig();
+        configure(config.BackgroundResponses);
+        return config;
+    }
+
+    /// <summary>Sets a callback that adjusts <see cref="ChatOptions"/> before each model call.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configureOptions">Modifies the chat options of each request.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The callback is a process-local part of the definition (<see cref="ChatClientConfig.ConfigureOptions"/>).
+    /// Typed provider options are the serializable way to set chat options.
+    /// </remarks>
+    public static AgentConfig WithOptionsConfiguration(this AgentConfig config, Action<ChatOptions> configureOptions)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(configureOptions);
+        config.EnsureChatClientConfig().ConfigureOptions = configureOptions;
+        return config;
+    }
+
+    /// <summary>
+    /// Sets the default reasoning options applied to every model call. A run overrides them through
+    /// <see cref="AgentRunConfig.Chat"/>.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="effort">How much reasoning effort the model should apply.</param>
+    /// <param name="output">Whether reasoning content is returned in the response.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithReasoning(
+        this AgentConfig config,
+        ReasoningEffort effort = ReasoningEffort.Medium,
+        ReasoningOutput output = ReasoningOutput.Full)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.EnsureChatClientConfig().Reasoning = new ReasoningOptions
+        {
+            Effort = effort,
+            Output = output
+        };
+        return config;
+    }
+
+    /// <summary>
+    /// Includes reasoning content when projecting conversation history back to the model, which Anthropic
+    /// extended thinking requires across turns.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="include">Whether reasoning blocks are sent back to the provider.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithReasoningInModelHistory(this AgentConfig config, bool include = true)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.IncludeReasoningInModelHistory = include;
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's chat client on every request.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IChatClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The wrapper is a process-local part of the definition (<see cref="ChatClientConfig.Middleware"/>). Wrappers
+    /// apply in the order added (first added is outermost), and a per-run provider switch is wrapped the same way.
+    /// </remarks>
+    public static AgentConfig UseChatClientMiddleware(
+        this AgentConfig config,
+        Func<IChatClient, IServiceProvider?, IChatClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        config.EnsureChatClientConfig().Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's text-to-speech client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="ITextToSpeechClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseTextToSpeechClientMiddleware(
+        this AgentConfig config,
+        Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<TextToSpeechClientConfig>(config, ProviderClientFamily.TextToSpeech).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's speech-to-text client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="ISpeechToTextClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseSpeechToTextClientMiddleware(
+        this AgentConfig config,
+        Func<ISpeechToTextClient, IServiceProvider?, ISpeechToTextClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<SpeechToTextClientConfig>(config, ProviderClientFamily.SpeechToText).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's realtime client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IRealtimeClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseRealtimeClientMiddleware(
+        this AgentConfig config,
+        Func<IRealtimeClient, IServiceProvider?, IRealtimeClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<RealtimeClientConfig>(config, ProviderClientFamily.Realtime).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's image generator.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IImageGenerator"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseImageGeneratorMiddleware(
+        this AgentConfig config,
+        Func<IImageGenerator, IServiceProvider?, IImageGenerator> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<ImageGenerationClientConfig>(config, ProviderClientFamily.ImageGeneration).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's embedding generator.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IEmbeddingGenerator"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseEmbeddingGeneratorMiddleware(
+        this AgentConfig config,
+        Func<IEmbeddingGenerator, IServiceProvider?, IEmbeddingGenerator> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<EmbeddingsClientConfig>(config, ProviderClientFamily.Embeddings).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Appends a wrapper applied to the agent's hosted file client.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="middleware">Wraps an <see cref="IHostedFileClient"/>.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig UseHostedFileClientMiddleware(
+        this AgentConfig config,
+        Func<IHostedFileClient, IServiceProvider?, IHostedFileClient> middleware)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(middleware);
+        Family<HostedFilesClientConfig>(config, ProviderClientFamily.HostedFiles).Middleware.Add(middleware);
+        return config;
+    }
+
+    /// <summary>Sets an existing chat client to use instead of creating one from a provider.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="client">The chat client. The runtime takes ownership and disposes it once.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The client is a process-local part of the definition: a transferred <see cref="ChatClientConfig.Override"/>
+    /// with the agent's lifetime. The provider configuration is still validated but is not used to create a client.
+    /// </remarks>
+    public static AgentConfig WithChatClient(this AgentConfig config, IChatClient client)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(client);
+        config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.TransferHostOwned(
+            client,
+            new ChatClientDisposalOwner(client),
+            RuntimeOverrideLifetime.Agent);
+        return config;
+    }
+
+    /// <summary>Adds Microsoft's <see cref="DistributedCachingChatClient"/> to the agent's chat-client wrappers.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="storage">
+    /// Optional distributed cache. When omitted, an <see cref="IDistributedCache"/> is resolved from the agent's
+    /// services.
+    /// </param>
+    /// <param name="configure">Optional callback for cache-client behavior such as response coalescing.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// <para>
+    /// Cache expiration and storage policy belong to the registered <see cref="IDistributedCache"/>. This wrapper
+    /// caches model responses only; agent execution, tool execution, events, and thread journal writes run
+    /// normally on cache hits.
+    /// </para>
+    /// <para>
+    /// Stateful requests with <see cref="ChatOptions.ConversationId"/>, background responses, and continuation
+    /// tokens bypass response caching because their provider-side state is external to the serialized request.
+    /// </para>
+    /// </remarks>
+    public static AgentConfig WithDistributedCaching(
+        this AgentConfig config,
+        IDistributedCache? storage = null,
+        Action<DistributedCachingChatClient>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.UseChatClientMiddleware((client, services) =>
+        {
+            var cache = storage ?? services?.GetService<IDistributedCache>();
+            if (cache is null)
+            {
+                throw new InvalidOperationException(
+                    "Distributed caching requires an IDistributedCache registered in the agent service provider " +
+                    "or supplied to WithDistributedCaching.");
+            }
+
+            var cachingClient = new HpdDistributedCachingChatClient(client, cache);
+            var metadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
+            var cacheKeyValues = new List<object>();
+            if (!string.IsNullOrWhiteSpace(metadata?.ProviderName))
+                cacheKeyValues.Add(metadata.ProviderName);
+            if (!string.IsNullOrWhiteSpace(metadata?.DefaultModelId))
+                cacheKeyValues.Add(metadata.DefaultModelId);
+            if (cacheKeyValues.Count > 0)
+                cachingClient.CacheKeyAdditionalValues = cacheKeyValues;
+
+            configure?.Invoke(cachingClient);
+            return cachingClient;
+        });
+    }
+
+    /// <summary>Sets whether provider configuration is validated asynchronously (with network calls) when the agent is built.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="enableAsync">Whether to perform asynchronous validation.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithValidation(this AgentConfig config, bool enableAsync)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.Validation = new ValidationConfig
+        {
+            EnableAsyncValidation = enableAsync
+        };
+        return config;
+    }
+
+    /// <summary>Adds a native function (supplied, for example, through the FFI layer) to the agent.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="function">The function.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>The function is a process-local part of the definition (<see cref="AgentConfig.Functions"/>).</remarks>
+    public static AgentConfig WithNativeFunction(this AgentConfig config, HPDAIFunctionFactory.HPDAIFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(function);
+        config.Functions ??= [];
+        config.Functions.Add(function);
+        return config;
+    }
+
+    /// <summary>Adds one protocol-neutral, asynchronously owned capability source.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="registration">The factory and explicit failure policies.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The registration is a process-local part of the definition (<see cref="AgentConfig.CapabilitySources"/>);
+    /// every agent built from the definition creates its own source from the factory.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A source with the same id is already registered.</exception>
+    public static AgentConfig AddCapabilitySource(this AgentConfig config, AgentCapabilitySourceRegistration registration)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(registration);
+        config.CapabilitySources ??= [];
+        if (config.CapabilitySources.Any(existing => existing.Factory.Id == registration.Factory.Id))
+            throw new InvalidOperationException($"Capability source '{registration.Factory.Id}' is already registered.");
+        config.CapabilitySources.Add(registration);
+        return config;
+    }
+
+    /// <summary>
+    /// Adds an OpenAPI source declared in code as a capability source. Called by the <c>WithOpenApi</c> methods in
+    /// HPD-Agent.OpenApi.
+    /// </summary>
+    internal static AgentConfig AddOpenApiCapabilitySource(this AgentConfig config, OpenApiSourceRegistration registration)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(registration);
+        var loader = AgentBuilder.OpenApiLoader ?? throw new InvalidOperationException(
+            "OpenAPI sources were registered but HPD-Agent.OpenApi is not loaded. Add a reference to HPD-Agent.OpenApi.");
+        var sourceId = CapabilitySourceId.Create($"openapi:{registration.ParentContainer ?? "standalone"}:{registration.Name}");
+        // The source resolves its logger from the agent's services when it is created.
+        return config.AddCapabilitySource(new AgentCapabilitySourceRegistration(
+            new OpenApiCapabilitySourceFactory(sourceId, registration, loader, null),
+            CapabilitySourceInitialLoadPolicy.Required,
+            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
+    }
+
+    /// <summary>
+    /// Adds a harness reference, or replaces the reference to the same harness (matched by name or by generated
+    /// identity).
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="reference">The harness reference.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithToolHarnessOverride(this AgentConfig config, ToolHarnessReference reference)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference.Name);
+        var harnesses = GeneratedAgentCatalog.Harnesses();
+        _ = harnesses.TryGetValue(reference.Name, out var replacementFactory);
+        var existingIndex = config.ToolHarnesses.FindIndex(candidate =>
+            string.Equals(candidate.Name, reference.Name, StringComparison.OrdinalIgnoreCase) ||
+            replacementFactory is not null &&
+            harnesses.TryGetValue(candidate.Name, out var existingFactory) &&
+            existingFactory.ActivationIdentity == replacementFactory.ActivationIdentity);
+        if (existingIndex >= 0)
+            config.ToolHarnesses[existingIndex] = reference;
+        else
+            config.ToolHarnesses.Add(reference);
+        return config;
+    }
+
+    /// <summary>Sets the strategy that chooses the delay before retrying a failed function call.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="strategy">Returns the delay, or <see langword="null"/> to defer to provider-aware handling.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.FunctionRetryStrategy"/>).
+    /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>).
+    /// </remarks>
+    public static AgentConfig WithFunctionRetryStrategy(
+        this AgentConfig config,
+        Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(strategy);
+        (config.Resilience ??= new ResilienceConfig()).FunctionRetryStrategy = strategy;
+        return config;
+    }
+
+    /// <summary>Sets the strategy that chooses the delay before retrying a failed model call.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="strategy">Returns the delay, or <see langword="null"/> to defer to provider-aware handling.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The strategy is a process-local part of the definition (<see cref="ResilienceConfig.ModelRetryStrategy"/>).
+    /// It applies when retry is enabled (<see cref="ResilienceConfig.Retry"/>).
+    /// </remarks>
+    public static AgentConfig WithModelRetryStrategy(
+        this AgentConfig config,
+        Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(strategy);
+        (config.Resilience ??= new ResilienceConfig()).ModelRetryStrategy = strategy;
+        return config;
+    }
+
+    /// <summary>Sets the detector that decides whether a function result counts toward the total-error threshold.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="detector">Returns <see langword="true"/> for a result that is an error.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The detector is a process-local part of the definition (<see cref="ResilienceConfig.ErrorDetector"/>).
+    /// It applies when the total-error threshold is enabled (<see cref="ResilienceConfig.TotalErrors"/>).
+    /// </remarks>
+    public static AgentConfig WithErrorDetector(this AgentConfig config, Func<FunctionResultContent, bool> detector)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(detector);
+        (config.Resilience ??= new ResilienceConfig()).ErrorDetector = detector;
+        return config;
+    }
+
+    /// <summary>Sets a PII detector run in addition to the built-in and declarative detectors.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="detector">Finds PII in a text.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The detector is a process-local part of the definition (<see cref="PrivacyConfig.ExternalPIIDetector"/>).
+    /// It applies when PII protection is enabled (<see cref="PrivacyConfig.PII"/>).
+    /// </remarks>
+    public static AgentConfig WithExternalPIIDetector(
+        this AgentConfig config,
+        Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> detector)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(detector);
+        (config.Privacy ??= new PrivacyConfig()).ExternalPIIDetector = detector;
+        return config;
+    }
+
+    private static TConfig Family<TConfig>(AgentConfig config, ProviderClientFamily family)
+        where TConfig : ProviderClientConfig
+        => (TConfig)config.EnsureClientConfig(family);
+
+    /// <summary>Disposes a client handed to <see cref="WithChatClient"/> once, when the runtime is disposed.</summary>
+    private sealed class ChatClientDisposalOwner(IChatClient client) : IAsyncDisposable
+    {
+        private IChatClient? _client = client;
+
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Exchange(ref _client, null)?.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+/// <summary>Methods that write an agent definition's thread compaction.</summary>
+public static class AgentConfigMemoryExtensions
+{
+    /// <summary>Configures canonical thread compaction.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="configure">Updates the compaction settings.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithCompaction(this AgentConfig config, Action<CompactionConfig>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var compaction = config.Compaction ?? new CompactionConfig();
+        configure?.Invoke(compaction);
+        config.Compaction = compaction;
+        return config;
+    }
+}
+
+/// <summary>Methods that write an agent definition's optional framework communication capabilities.</summary>
+public static class AgentConfigCommunicationExtensions
+{
+    /// <summary>
+    /// Enables or disables the <c>Parent</c> capability. Runtime exposure still requires a controlled subagent
+    /// execution bound to its invoking parent.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="enabled">Whether to include the capability.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithParentCommunication(this AgentConfig config, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.EnableParentCommunication = enabled;
+        return config;
+    }
+
+    /// <summary>
+    /// Enables or disables the <c>AskUser</c> capability. A run can further restrict exposure through
+    /// <see cref="AgentRunConfig.AllowUserQuestions"/>.
+    /// </summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="enabled">Whether to include and expose the capability by default.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithUserQuestions(this AgentConfig config, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        config.AllowUserQuestions = enabled;
+        return config;
+    }
+}
+
+/// <summary>Methods that select an agent definition's chat provider.</summary>
+public static class AgentConfigProviderExtensions
+{
+    /// <summary>Selects the chat provider and model, authenticating with the portable <c>{providerKey}:ApiKey</c> secret.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="providerKey">The provider key.</param>
+    /// <param name="modelName">The model.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithProvider(this AgentConfig config, string providerKey, string modelName)
+        => config.WithProvider(
+            providerKey,
+            modelName,
+            new ApiKeyProviderAuthentication { SecretKey = $"{providerKey}:ApiKey" });
+
+    /// <summary>Selects the chat provider, model, and authentication.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="providerKey">The provider key.</param>
+    /// <param name="modelName">The model.</param>
+    /// <param name="authentication">The provider authentication.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithProvider(
+        this AgentConfig config,
+        string providerKey,
+        string modelName,
+        ProviderAuthentication authentication)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
+        ArgumentNullException.ThrowIfNull(authentication);
+
+        config.SetChatClientConfig(new ChatClientConfig
+        {
+            Provider = new ProviderReference
+            {
+                Key = providerKey,
+                Authentication = authentication
+            },
+            ModelName = modelName
+        });
+        return config;
+    }
+}

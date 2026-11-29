@@ -13,26 +13,8 @@ public static class SiliconFlowAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for SiliconFlow provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "siliconflow",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "siliconflow:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithSiliconFlow(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new SiliconFlowProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures SiliconFlow with a literal runtime-only API key.</summary>

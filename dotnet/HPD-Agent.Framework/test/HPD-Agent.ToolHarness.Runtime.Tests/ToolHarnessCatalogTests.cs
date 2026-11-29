@@ -4,6 +4,12 @@ namespace HPD.Agent.Tests;
 
 public sealed class ToolHarnessCatalogTests
 {
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
+    {
+        builder.ResolveConfigToolHarnesses();
+        return builder._selectedToolHarnessFactories;
+    }
+
     private static ToolHarnessFactory Factory<T>(string? identity = null) where T : new() => new(
         Name: typeof(T).Name,
         ToolHarnessType: typeof(T),
@@ -63,7 +69,7 @@ public sealed class ToolHarnessCatalogTests
         AgentGeneratedRegistry.Register([FirstFactory, SecondFactory]);
         var builder = new AgentBuilder();
         builder.WithToolHarness<Second.CatalogCollisionHarness>();
-        Assert.Same(SecondFactory, Assert.Single(builder._selectedToolHarnessFactories));
+        Assert.Same(SecondFactory, Assert.Single(SelectedHarnesses(builder)));
     }
 
     private static readonly ToolHarnessFactory FirstFactory = Factory<First.CatalogCollisionHarness>();

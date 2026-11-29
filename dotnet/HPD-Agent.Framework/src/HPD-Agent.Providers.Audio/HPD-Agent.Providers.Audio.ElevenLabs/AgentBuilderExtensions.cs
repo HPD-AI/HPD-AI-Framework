@@ -23,26 +23,7 @@ public static class AgentBuilderExtensions
         Action<ElevenLabsSttOptions>? configureOptions = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        var providerConfig = new ElevenLabsSttConfig();
-        configureClient?.Invoke(providerConfig);
-        var providerOptions = new ElevenLabsSttOptions();
-        configureOptions?.Invoke(providerOptions);
-
-        var clientConfig = new SpeechToTextClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = ElevenLabsAudioProvider.Key,
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "elevenlabs:ApiKey" }
-            },
-            ModelName = model,
-            SpeechLanguage = language,
-            ProviderConfig = providerConfig,
-            ProviderOptions = providerOptions
-        };
-
-        builder.Config.SetClientConfig(ProviderClientFamily.SpeechToText, clientConfig);
+        builder.Config.WithElevenLabsSpeechToText(model, authentication, language, configureClient, configureOptions);
         return builder;
     }
 
@@ -64,28 +45,7 @@ public static class AgentBuilderExtensions
         Action<ElevenLabsTtsOptions>? configureOptions = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        var providerConfig = new ElevenLabsTtsConfig();
-        configureClient?.Invoke(providerConfig);
-        var providerOptions = new ElevenLabsTtsOptions();
-        configureOptions?.Invoke(providerOptions);
-
-        var clientConfig = new TextToSpeechClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = ElevenLabsAudioProvider.Key,
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "elevenlabs:ApiKey" }
-            },
-            ModelName = model,
-            VoiceId = voice,
-            AudioFormat = outputFormat,
-            Speed = speed,
-            ProviderConfig = providerConfig,
-            ProviderOptions = providerOptions
-        };
-
-        builder.Config.SetClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
+        builder.Config.WithElevenLabsTextToSpeech(model, authentication, voice, outputFormat, speed, configureClient, configureOptions);
         return builder;
     }
 

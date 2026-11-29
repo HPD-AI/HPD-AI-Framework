@@ -13,26 +13,8 @@ public static class MiniMaxAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for MiniMax provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "minimax",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "minimax:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithMiniMax(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new MiniMaxProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures MiniMax with a literal runtime-only API key.</summary>

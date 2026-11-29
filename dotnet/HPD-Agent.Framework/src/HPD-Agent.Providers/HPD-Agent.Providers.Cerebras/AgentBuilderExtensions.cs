@@ -13,26 +13,8 @@ public static class CerebrasAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Cerebras provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "cerebras",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "cerebras:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithCerebras(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new CerebrasProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

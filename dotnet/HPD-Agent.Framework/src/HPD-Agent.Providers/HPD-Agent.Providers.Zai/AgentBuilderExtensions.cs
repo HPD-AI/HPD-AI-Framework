@@ -13,26 +13,8 @@ public static class ZaiAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Z.AI provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "zai",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "zai:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithZai(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new ZaiProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Z.ai with a literal runtime-only API key.</summary>

@@ -23,20 +23,8 @@ public static class AgentBuilderExtensions
         Action<BedrockProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model ID is required for AWS Bedrock.", nameof(model));
-        if (string.IsNullOrWhiteSpace(credentialName))
-            throw new ArgumentException("Credential registration name is required.", nameof(credentialName));
-
-        var providerConfig = new BedrockProviderConfig
-        {
-            Region = region ?? System.Environment.GetEnvironmentVariable("AWS_REGION")
-                ?? System.Environment.GetEnvironmentVariable("AWS_DEFAULT_REGION")
-        };
-        configure?.Invoke(providerConfig);
-        if (string.IsNullOrWhiteSpace(providerConfig.Region))
-            throw new ArgumentException("AWS region is required.", nameof(region));
-
+        builder.Config.WithBedrock(model, region, credentialName, configure);
+        // The default AWS identity is a runtime-wide registration the definition names.
         if (credentialName == "aws-default")
         {
             builder.AddProviderExternalIdentity(
@@ -45,20 +33,6 @@ public static class AgentBuilderExtensions
                         new Amazon.BedrockRuntime.AmazonBedrockRuntimeConfig())));
         }
         builder.ProviderRegistry.Register(new BedrockProvider());
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "bedrock",
-                Backend = "aws",
-                Authentication = new ExternalIdentityProviderAuthentication
-                {
-                    CredentialName = credentialName
-                }
-            },
-            ModelName = model,
-            ProviderConfig = providerConfig
-        });
         return builder;
     }
 }

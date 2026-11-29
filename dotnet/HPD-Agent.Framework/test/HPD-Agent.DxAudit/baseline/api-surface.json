@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1610,
-  "MethodCount": 6242,
-  "ConstructorCount": 1054,
-  "PropertyCount": 5547,
+  "TypeCount": 1620,
+  "MethodCount": 6305,
+  "ConstructorCount": 1055,
+  "PropertyCount": 5552,
   "FieldCount": 1159,
   "EventCount": 1,
-  "Fingerprint": "7ebd95fbd8c83c5f454a28dabb6f978e5b5d9b7fcfaaea8bb957ff68367c9470",
+  "Fingerprint": "9243e46b9b136a0444c15d66d87c04b1e4f9bfadd4745014c10c8561be5262e3",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -977,20 +977,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.AgentBuilderConfigExtensions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAPIConfiguration(System.String[]HPD.Agent.AgentBuilder builder,System.String[]Microsoft.Extensions.Configuration.IConfiguration configuration)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithAPIConfiguration(System.String[]HPD.Agent.AgentBuilder builder,System.String[]System.String jsonFilePath,System.String[]System.Boolean optional = false,System.String[]System.Boolean reloadOnChange = true)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.AgentBuilderMemoryExtensions",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -1527,6 +1513,7 @@
         "System.String[]HPD.Agent.ErrorHandlingConfig? ErrorHandling { get; set; }",
         "System.String[]HPD.Agent.Goals.GoalConfig? Goals { get; set; }",
         "System.String[]HPD.Agent.MCP.AgentMcpConfig? Mcp { get; set; }",
+        "System.String[]HPD.Agent.Middleware.Image.ImageHandlingConfig? ImageHandling { get; set; }",
         "System.String[]HPD.Agent.ObservabilityConfig? Observability { get; set; }",
         "System.String[]HPD.Agent.Planning.PlanModeConfig? PlanMode { get; set; }",
         "System.String[]HPD.Agent.PrivacyConfig? Privacy { get; set; }",
@@ -1551,6 +1538,150 @@
         "System.String[]System.String Name { get; set; }",
         "System.String[]System.String SystemInstructions { get; set; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigCommunicationExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithParentCommunication(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean enabled = true)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithUserQuestions(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean enabled = true)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig AddCapabilitySource(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.AgentCapabilitySourceRegistration registration)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseChatClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IChatClient,System.IServiceProvider,Microsoft.Extensions.AI.IChatClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseEmbeddingGeneratorMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IEmbeddingGenerator,System.IServiceProvider,Microsoft.Extensions.AI.IEmbeddingGenerator\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseHostedFileClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IHostedFileClient,System.IServiceProvider,Microsoft.Extensions.AI.IHostedFileClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseImageGeneratorMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IImageGenerator,System.IServiceProvider,Microsoft.Extensions.AI.IImageGenerator\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseRealtimeClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IRealtimeClient,System.IServiceProvider,Microsoft.Extensions.AI.IRealtimeClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseSpeechToTextClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.ISpeechToTextClient,System.IServiceProvider,Microsoft.Extensions.AI.ISpeechToTextClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig UseTextToSpeechClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.ITextToSpeechClient,System.IServiceProvider,Microsoft.Extensions.AI.ITextToSpeechClient\u003E middleware)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithBackgroundResponses(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.BackgroundResponsesConfig\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithBackgroundResponses(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean enabled = true)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithChatClient(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.AI.IChatClient client)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithContinuationExtensionAmount(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 extensionAmount)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithDistributedCaching(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.Caching.Distributed.IDistributedCache? storage = null,System.String[]System.Action\u003CMicrosoft.Extensions.AI.DistributedCachingChatClient\u003E? configure = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorDetector(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.FunctionResultContent,System.Boolean\u003E detector)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithExternalPIIDetector(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CSystem.String,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Collections.Generic.IEnumerable\u003CHPD.Agent.PIIMatch\u003E\u003E\u003E detector)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithFunctionRetryStrategy(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E strategy)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithInstructions(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String instructions)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithMaxFunctionCallTurns(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 maxTurns)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithModelRetryStrategy(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CSystem.Exception,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CSystem.Nullable\u003CSystem.TimeSpan\u003E\u003E\u003E strategy)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithName(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String name)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithNativeFunction(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.HPDAIFunctionFactory\u002BHPDAIFunction function)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithOptionsConfiguration(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CMicrosoft.Extensions.AI.ChatOptions\u003E configureOptions)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithReasoning(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.ReasoningEffort effort = Medium,System.String[]HPD.Agent.ReasoningOutput output = Full)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithReasoningInModelHistory(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean include = true)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithToolHarnessOverride(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.ToolHarnessReference reference)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithValidation(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean enableAsync)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigMemoryExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithCompaction(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.CompactionConfig\u003E? configure = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigMiddlewareExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig ConfigureHarnessCollapsing(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.CollapsingConfig\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithCircuitBreaker(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.CircuitBreakerMiddleware\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithCircuitBreaker(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 maxConsecutiveCalls = 3)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorFormatting(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorFormatting(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean includeDetailedErrors)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorHandling(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.CircuitBreakerMiddleware\u003E configureCircuitBreaker,System.String[]System.Action\u003CHPD.Agent.ErrorTrackingMiddleware\u003E? configureErrorTracking = null,System.String[]System.Action\u003CHPD.Agent.TotalErrorThresholdMiddleware\u003E? configureTotalThreshold = null,System.String[]System.Action\u003CHPD.Agent.RetryPolicySection\u003E? configureRetry = null,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? configureFunctionTimeout = null,System.String[]System.Nullable\u003CSystem.Boolean\u003E? includeDetailedErrorsInChat = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorHandling(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 maxConsecutiveCalls = 5,System.String[]System.Int32 maxConsecutiveErrors = 3,System.String[]System.Int32 maxTotalErrors = 10)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorTracking(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.ErrorTrackingMiddleware\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorTracking(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 maxConsecutiveErrors = 3)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithFunctionTimeout(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithFunctionTimeout(System.String[]HPD.Agent.AgentConfig config,System.String[]System.TimeSpan timeout)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithMiddleware\u003CT\u003E where T : HPD.Agent.Middleware.IAgentMiddleware(System.String[]HPD.Agent.AgentConfig agentConfig,System.String[]System.Object config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithPIIProtection(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithPIIProtection(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.PIIMiddleware\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithRetry(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithRetry(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.RetryPolicySection\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithTotalErrorThreshold(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.TotalErrorThresholdMiddleware\u003E configure)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithTotalErrorThreshold(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Int32 maxTotalErrors = 10)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithoutHarnessCollapsing(System.String[]HPD.Agent.AgentConfig config)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigPermissionExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig ClearPermissionOverride(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String functionName)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig DisablePermissionFor(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String functionName)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig RequirePermissionFor(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String functionName)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigProviderExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithProvider(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String providerKey,System.String[]System.String modelName)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithProvider(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String providerKey,System.String[]System.String modelName,System.String[]HPD.Agent.Providers.ProviderAuthentication authentication)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentConfigToolHarnessExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithTool(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String toolReference,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithTool(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Type toolharnessType,System.String[]System.String functionName,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithTool\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentConfig config,System.String[]System.String functionName,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithToolHarness(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Type toolharnessType,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithToolHarness\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithToolHarness\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.ToolHarnessOptions\u003E configure,System.String[]HPD.Agent.IToolMetadata? context = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithToolHarness\u003CT\u003E where T : class(System.String[]HPD.Agent.AgentConfig config,System.String[]T instance,System.String[]HPD.Agent.IToolMetadata? context = null)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -15455,6 +15586,19 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Goals.GoalAgentConfigExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithGoals(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.Goals.GoalConfig\u003E? configure = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Goals.GoalAwaitingInputEvent",
       "Attributes": [
         "[DurableEventAttribute(Required=true)]"
@@ -20741,6 +20885,21 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Middleware.Image.AgentConfigImageExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithImageHandling(System.String[]HPD.Agent.AgentConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithImageHandling(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.Middleware.Image.IImageStrategy strategy,System.String[]HPD.Agent.Middleware.Image.ImageMiddlewareOptions? options = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithImageHandling(System.String[]HPD.Agent.AgentConfig config,System.String[]HPD.Agent.Middleware.Image.ImageMiddlewareOptions options)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Middleware.Image.IImageStrategy",
       "Attributes": [],
       "BaseType": null,
@@ -20750,6 +20909,22 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.Task ProcessImagesAsync(System.String[]HPD.Agent.Middleware.BeforeMessageTurnContext context,System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.ImageContent\u003E images,System.String[]HPD.Agent.Middleware.Image.ImageMiddlewareOptions options,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Middleware.Image.ImageHandlingConfig",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.Middleware.Image.IImageStrategy? Strategy { get; set; }",
+        "System.String[]HPD.Agent.Middleware.Image.ImageMiddlewareOptions Options { get; set; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -23694,6 +23869,19 @@
         "System.String[]System.Boolean Enabled { get; set; }",
         "System.String[]System.String? CustomInstructions { get; set; }"
       ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Planning.PlanModeConfigExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentConfig WithPlanMode(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.Planning.PlanModeConfig\u003E? configure = null)"
+      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
@@ -39040,6 +39228,8 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.MessageTurnStartedEvent\u003E MessageTurnStartedEvent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.MessageTurnUsageSummary\u003E MessageTurnUsageSummary { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.FunctionInvocationSnapshot\u003E FunctionInvocationSnapshot { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.Image.ImageHandlingConfig\u003E ImageHandlingConfig { get; }",
+        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.Image.ImageMiddlewareOptions\u003E ImageMiddlewareOptions { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.LoggingMiddlewareOptions\u003E LoggingMiddlewareOptions { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.StoredContentReferenceContent\u003E StoredContentReferenceContent { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.Middleware.ToolInvocationInfo\u003E ToolInvocationInfo { get; }",

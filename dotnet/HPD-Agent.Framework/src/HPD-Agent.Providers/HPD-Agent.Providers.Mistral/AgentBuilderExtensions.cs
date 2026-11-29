@@ -50,24 +50,8 @@ public static class AgentBuilderExtensions
         ProviderAuthentication? authentication = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Mistral provider.", nameof(model));
-
-        // Build provider config
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "mistral",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "mistral:ApiKey" }
-            },
-            ModelName = model
-        };
-
+        builder.Config.WithMistral(model, authentication);
         builder.ProviderRegistry.Register(new MistralProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -83,10 +67,7 @@ public static class AgentBuilderExtensions
         MistralChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
+        builder.Config.WithMistralChatRequestOptions(options);
         return builder;
     }
 
@@ -97,9 +78,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<MistralChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-        var options = new MistralChatRequestOptions();
-        configure(options);
-        return builder.WithMistralChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithMistralChatRequestOptions(configure);
+        return builder;
     }
 }

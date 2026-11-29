@@ -74,6 +74,8 @@ internal static class AgentConfigCopies
         }
         if (source.Privacy is { } privacy && copy.Privacy is { } privacyCopy)
             privacyCopy.ExternalPIIDetector = privacy.ExternalPIIDetector;
+        if (source.ImageHandling is { } imageHandling && copy.ImageHandling is { } imageHandlingCopy)
+            imageHandlingCopy.Strategy = imageHandling.Strategy;
 
         var harnesses = source.ToolHarnesses ?? [];
         for (var index = 0; index < harnesses.Count && index < copy.ToolHarnesses.Count; index++)
@@ -138,6 +140,8 @@ internal static class AgentConfigCopies
         }
         if (copy.Privacy is { } privacy)
             privacy.ExternalPIIDetector = null;
+        if (copy.ImageHandling is { } imageHandling)
+            imageHandling.Strategy = null;
         return copy;
     }
 
@@ -206,6 +210,8 @@ internal static class AgentConfigCopies
         }
         if (config.Privacy?.ExternalPIIDetector is not null)
             yield return new("privacy.externalPIIDetector", "PII detector");
+        if (config.ImageHandling?.Strategy is not null)
+            yield return new("imageHandling.strategy", "image strategy");
     }
 
     /// <summary>Lists every process-local member that is set on a client-family set.</summary>

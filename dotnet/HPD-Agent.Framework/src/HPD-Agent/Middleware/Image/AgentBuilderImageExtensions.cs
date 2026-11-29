@@ -67,21 +67,8 @@ public static class AgentBuilderImageExtensions
         ImageMiddlewareOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        // Create strategy based on options
-        IImageStrategy strategy = options.ProcessingStrategy switch
-        {
-            ImageProcessingStrategy.PassThrough => new PassThroughImageStrategy(),
-            _ => throw new ArgumentException(
-                $"Unsupported image processing strategy: {options.ProcessingStrategy}. " +
-                $"Use {ImageProcessingStrategy.PassThrough} or supply a custom IImageStrategy.",
-                nameof(options))
-        };
-
-        // Replace auto-registered ImageMiddleware only after the replacement is valid.
-        var middleware = new ImageMiddleware(strategy, options);
-        return builder.ReplaceMiddleware<ImageMiddleware>(middleware);
+        builder.Config.WithImageHandling(options);
+        return builder;
     }
 
     /// <summary>
@@ -108,10 +95,7 @@ public static class AgentBuilderImageExtensions
         ImageMiddlewareOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(strategy);
-
-        // Replace auto-registered ImageMiddleware only after the replacement is valid.
-        var middleware = new ImageMiddleware(strategy, options);
-        return builder.ReplaceMiddleware<ImageMiddleware>(middleware);
+        builder.Config.WithImageHandling(strategy, options);
+        return builder;
     }
 }

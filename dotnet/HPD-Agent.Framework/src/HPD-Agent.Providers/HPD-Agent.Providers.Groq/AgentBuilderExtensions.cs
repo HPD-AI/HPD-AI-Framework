@@ -18,24 +18,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Groq provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "groq",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "groq:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithGroq(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new GroqProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 

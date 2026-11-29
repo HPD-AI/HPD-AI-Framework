@@ -37,24 +37,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model repository ID is required for HuggingFace provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "huggingface",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "huggingface:ApiKey" }
-            },
-            ModelName = model,
-            Endpoint = endpoint
-        };
-
+        builder.Config.WithHuggingFace(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new HuggingFaceProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -97,25 +81,10 @@ public static class AgentBuilderExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentNullException.ThrowIfNull(httpClient);
 
+        builder.Config.WithHuggingFaceOAuth(model, accountId, storeKey, endpoint);
         builder.AddProviderAuthenticationStrategy(
             new HuggingFaceOAuthStrategy(clientId, httpClient, timeProvider));
         builder.ProviderRegistry.Register(new HuggingFaceProvider());
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "huggingface",
-                Backend = "platform",
-                Authentication = new OAuthProviderAuthentication
-                {
-                    AccountId = accountId,
-                    StoreKey = storeKey,
-                    Scopes = ["inference-api"]
-                }
-            },
-            ModelName = model,
-            Endpoint = endpoint
-        });
         return builder;
     }
 
@@ -127,11 +96,7 @@ public static class AgentBuilderExtensions
         HuggingFaceChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithHuggingFaceChatRequestOptions(options);
         return builder;
     }
 
@@ -142,10 +107,8 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<HuggingFaceChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new HuggingFaceChatRequestOptions();
-        configure(options);
-        return builder.WithHuggingFaceChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithHuggingFaceChatRequestOptions(configure);
+        return builder;
     }
 }

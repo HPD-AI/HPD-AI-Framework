@@ -50,7 +50,7 @@ internal sealed class ConsoleProviderContext
             new ConfigurationSecretResolver(configuration));
 
         var registryProbe = new AgentBuilder(composition)
-            .WithAPIConfiguration(configuration);
+            .AddSecretResolver(new ConfigurationSecretResolver(configuration));
 
         var providerState = new HpdModelsDevProviderState(registryProbe.ProviderRegistry, secrets);
         var modelCatalog = new ConsoleModelsDevModelCatalog(
@@ -70,7 +70,7 @@ internal sealed class ConsoleProviderContext
 
     public AgentBuilder CreateAgentBuilder()
         => new AgentBuilder(HPD.Agent.Providers.Generated.GeneratedProviderComposition.Composition)
-            .WithAPIConfiguration(Configuration);
+            .AddSecretResolver(new ConfigurationSecretResolver(Configuration));
 
     private static IConfiguration BuildConfiguration()
     {

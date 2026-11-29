@@ -21,29 +21,8 @@ public static class AgentBuilderExtensions
         Action<AzureAIProviderConfig>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (string.IsNullOrWhiteSpace(endpoint))
-            throw new ArgumentException("Endpoint is required for Azure AI.", nameof(endpoint));
-        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
-            throw new ArgumentException("Endpoint must be an absolute URI.", nameof(endpoint));
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Azure AI.", nameof(model));
-        ArgumentNullException.ThrowIfNull(authentication);
-
-        var providerConfig = new AzureAIProviderConfig();
-        configure?.Invoke(providerConfig);
+        builder.Config.WithAzureAI(endpoint, model, authentication, configure);
         builder.ProviderRegistry.Register(new AzureAIProvider());
-        builder.Config.SetChatClientConfig(new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "azure-ai",
-                Backend = "azure",
-                Authentication = authentication
-            },
-            Endpoint = endpoint,
-            ModelName = model,
-            ProviderConfig = providerConfig
-        });
         return builder;
     }
 

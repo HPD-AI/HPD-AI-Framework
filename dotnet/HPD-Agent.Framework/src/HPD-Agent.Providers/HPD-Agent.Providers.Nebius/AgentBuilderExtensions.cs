@@ -13,26 +13,8 @@ public static class NebiusAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Nebius Token Factory provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "nebius",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "nebius:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithNebius(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new NebiusProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Nebius with a literal runtime-only API key.</summary>

@@ -1,0 +1,49 @@
+using HPD.Agent;
+using HPD.Agent.Providers;
+
+namespace HPD.Agent.Providers.AzureAI;
+
+/// <summary>Methods that select this provider for an agent definition and set its provider options.</summary>
+/// <remarks>Each method writes the <see cref="AgentConfig"/> it is called on and returns it.</remarks>
+public static class AgentConfigExtensions
+{
+    /// <summary>Configures Azure AI chat with an atomic authentication selection.</summary>
+    /// <param name="config">The agent definition.</param>
+    /// <param name="endpoint">The Azure AI Projects or Azure OpenAI endpoint.</param>
+    /// <param name="model">The Azure deployment name.</param>
+    /// <param name="authentication">The API-key secret reference or registered external identity.</param>
+    /// <param name="configure">An optional Azure SDK configuration callback.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAzureAI(
+        this AgentConfig config,
+        string endpoint,
+        string model,
+        ProviderAuthentication authentication,
+        Action<AzureAIProviderConfig>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(endpoint))
+            throw new ArgumentException("Endpoint is required for Azure AI.", nameof(endpoint));
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
+            throw new ArgumentException("Endpoint must be an absolute URI.", nameof(endpoint));
+        if (string.IsNullOrWhiteSpace(model))
+            throw new ArgumentException("Model is required for Azure AI.", nameof(model));
+        ArgumentNullException.ThrowIfNull(authentication);
+
+        var providerConfig = new AzureAIProviderConfig();
+        configure?.Invoke(providerConfig);
+        config.SetChatClientConfig(new ChatClientConfig
+        {
+            Provider = new ProviderReference
+            {
+                Key = "azure-ai",
+                Backend = "azure",
+                Authentication = authentication
+            },
+            Endpoint = endpoint,
+            ModelName = model,
+            ProviderConfig = providerConfig
+        });
+        return config;
+    }
+}

@@ -13,26 +13,8 @@ public static class VeniceAgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new ArgumentException("Model is required for Venice.ai provider.", nameof(model));
-        }
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "venice",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "venice:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithVenice(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new VeniceProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
     /// <summary>Configures Venice with a literal runtime-only API key.</summary>

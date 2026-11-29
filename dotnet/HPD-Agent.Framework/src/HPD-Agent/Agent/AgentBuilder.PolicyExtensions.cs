@@ -15,8 +15,7 @@ public partial class AgentBuilder
     public AgentBuilder WithFunctionRetryStrategy(
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
     {
-        ArgumentNullException.ThrowIfNull(strategy);
-        (_config.Resilience ??= new ResilienceConfig()).FunctionRetryStrategy = strategy;
+        _config.WithFunctionRetryStrategy(strategy);
         return this;
     }
 
@@ -31,8 +30,7 @@ public partial class AgentBuilder
     public AgentBuilder WithModelRetryStrategy(
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> strategy)
     {
-        ArgumentNullException.ThrowIfNull(strategy);
-        (_config.Resilience ??= new ResilienceConfig()).ModelRetryStrategy = strategy;
+        _config.WithModelRetryStrategy(strategy);
         return this;
     }
 
@@ -45,8 +43,7 @@ public partial class AgentBuilder
     /// </remarks>
     public AgentBuilder WithErrorDetector(Func<FunctionResultContent, bool> detector)
     {
-        ArgumentNullException.ThrowIfNull(detector);
-        (_config.Resilience ??= new ResilienceConfig()).ErrorDetector = detector;
+        _config.WithErrorDetector(detector);
         return this;
     }
 
@@ -60,8 +57,7 @@ public partial class AgentBuilder
     public AgentBuilder WithExternalPIIDetector(
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> detector)
     {
-        ArgumentNullException.ThrowIfNull(detector);
-        (_config.Privacy ??= new PrivacyConfig()).ExternalPIIDetector = detector;
+        _config.WithExternalPIIDetector(detector);
         return this;
     }
 }

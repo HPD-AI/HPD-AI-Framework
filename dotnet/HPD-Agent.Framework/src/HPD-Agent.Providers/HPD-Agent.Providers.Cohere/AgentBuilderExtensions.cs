@@ -19,24 +19,8 @@ public static class AgentBuilderExtensions
         string? endpoint = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Cohere provider.", nameof(model));
-
-        var chatConfig = new ChatClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "cohere",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "cohere:ApiKey" }
-            },
-            Endpoint = endpoint,
-            ModelName = model
-        };
-
+        builder.Config.WithCohere(model, authentication, endpoint);
         builder.ProviderRegistry.Register(new CohereProvider());
-        builder.Config.SetChatClientConfig(chatConfig);
-
         return builder;
     }
 
@@ -52,11 +36,7 @@ public static class AgentBuilderExtensions
         CohereChatRequestOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(options);
-
-        var chatConfig = builder.Config.EnsureChatClientConfig();
-        options.ApplyTo(chatConfig);
-
+        builder.Config.WithCohereChatRequestOptions(options);
         return builder;
     }
 
@@ -67,11 +47,9 @@ public static class AgentBuilderExtensions
         this AgentBuilder builder,
         Action<CohereChatRequestOptions> configure)
     {
-        ArgumentNullException.ThrowIfNull(configure);
-
-        var options = new CohereChatRequestOptions();
-        configure(options);
-        return builder.WithCohereChatRequestOptions(options);
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Config.WithCohereChatRequestOptions(configure);
+        return builder;
     }
 
     /// <summary>
@@ -83,22 +61,8 @@ public static class AgentBuilderExtensions
         ProviderAuthentication? authentication = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-
-        if (string.IsNullOrWhiteSpace(model))
-            throw new ArgumentException("Model is required for Cohere embeddings.", nameof(model));
-
-        var embeddingConfig = new EmbeddingsClientConfig
-        {
-            Provider = new ProviderReference
-            {
-                Key = "cohere",
-                Authentication = authentication ?? new ApiKeyProviderAuthentication { SecretKey = "cohere:ApiKey" }
-            },
-            ModelName = model
-        };
-
+        builder.Config.WithCohereEmbeddings(model, authentication);
         builder.ProviderRegistry.Register(new CohereProvider());
-        builder.Config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return builder;
     }
 
