@@ -3,14 +3,14 @@ namespace HPD.Agent;
 /// <summary>
 /// Reads the executions of the runtime's threads. A subagent's executions are the executions of
 /// its child thread. Starting, steering, answering, and cancelling go through
-/// <see cref="Agent.RunAsync(AgentInputEvent, AgentRunOptions?, CancellationToken)"/> with an input event.
+/// <see cref="AgentRuntime.RunAsync(AgentInputEvent, AgentRunOptions?, CancellationToken)"/> with an input event.
 /// </summary>
 public sealed class AgentExecutions
 {
-    private readonly Agent _agent;
+    private readonly AgentRuntime _runtime;
 
-    internal AgentExecutions(Agent agent) =>
-        _agent = agent ?? throw new ArgumentNullException(nameof(agent));
+    internal AgentExecutions(AgentRuntime runtime) =>
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 
     /// <summary>Returns the thread's live execution, or an inactive lookup when nothing runs on it.</summary>
     /// <param name="thread">The thread to inspect.</param>
@@ -20,7 +20,7 @@ public sealed class AgentExecutions
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        return ThreadExecutionControllerRegistry.For(_agent.SessionStore)
+        return ThreadExecutionControllerRegistry.For(_runtime.SessionStore)
             .FindActiveAsync(thread, cancellationToken);
     }
 
@@ -37,7 +37,7 @@ public sealed class AgentExecutions
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        var events = await ThreadExecutionJournal.For(_agent.SessionStore)
+        var events = await ThreadExecutionJournal.For(_runtime.SessionStore)
             .ReadAsync(thread, cancellationToken).ConfigureAwait(false);
         if (events is null)
             return null;
@@ -54,12 +54,12 @@ public sealed class AgentExecutions
             .SelectMany(id => ThreadExecutionProjector.Project(id!, thread.SessionId, thread.ThreadId, events, liveId))
             .ToList();
 
-        if (liveId is not null && live.Agent is { } agent &&
+        if (liveId is not null && live.AgentId is { } liveAgentId &&
             executions.All(execution => execution.ThreadExecutionId != liveId))
         {
             executions.Add(new ThreadExecution(
                 liveId,
-                agent.AgentId,
+                liveAgentId,
                 thread.SessionId,
                 thread.ThreadId,
                 ThreadExecutionStatus.Active,
@@ -85,7 +85,7 @@ public sealed class AgentExecutions
     {
         ArgumentNullException.ThrowIfNull(query);
         var starts = new List<ThreadExecutionStart>();
-        await foreach (var start in _agent.SessionStore.ListExecutionStartsAsync(query, cancellationToken)
+        await foreach (var start in _runtime.SessionStore.ListExecutionStartsAsync(query, cancellationToken)
                            .ConfigureAwait(false))
             starts.Add(start);
 
@@ -134,7 +134,7 @@ public sealed class AgentExecutions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(threadExecutionId);
         ValidateThread(thread);
-        var store = _agent.SessionStore;
+        var store = _runtime.SessionStore;
 
         // Anything committed after this head is observed below; anything before it is in the read.
         var head = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
@@ -166,7 +166,7 @@ public sealed class AgentExecutions
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        return ThreadActivityReader.ReadAsync(_agent.SessionStore, thread, cancellationToken);
+        return ThreadActivityReader.ReadAsync(_runtime.SessionStore, thread, cancellationToken);
     }
 
     /// <summary>
@@ -183,7 +183,7 @@ public sealed class AgentExecutions
     {
         ValidateThread(thread);
         await RecoverInterruptedAsync(thread, cancellationToken).ConfigureAwait(false);
-        var head = await _agent.SessionStore.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
+        var head = await _runtime.SessionStore.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
         if (head is null)
             return null;
         var active = await GetActiveAsync(thread, cancellationToken).ConfigureAwait(false);
@@ -200,7 +200,7 @@ public sealed class AgentExecutions
         CancellationToken cancellationToken = default)
     {
         ValidateThread(thread);
-        var store = _agent.SessionStore;
+        var store = _runtime.SessionStore;
         var controller = ThreadExecutionControllerRegistry.For(store);
         while (true)
         {
@@ -266,8 +266,7 @@ public sealed class AgentExecutions
 
             try
             {
-                await _agent.CommitAndPublishExecutionEventsAsync(
-                        store,
+                await _runtime.CommitAndPublishExecutionEventsAsync(
                         thread,
                         terminalEvents,
                         new ThreadAppendCondition(head.Cursor),

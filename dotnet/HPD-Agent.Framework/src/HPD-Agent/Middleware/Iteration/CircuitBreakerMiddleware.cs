@@ -42,10 +42,8 @@ namespace HPD.Agent;
 /// </remarks>
 /// <example>
 /// <code>
-/// // Register via AgentBuilder
-/// await using var agent = await new AgentBuilder()
-///     .WithMiddleware(new CircuitBreakerMiddleware { MaxConsecutiveCalls = 3 })
-///     .BuildAsync();
+/// // The agent's definition implies the middleware.
+/// var assistant = new AgentConfig().WithCircuitBreaker(maxConsecutiveCalls: 3);
 /// </code>
 /// </example>
 public class CircuitBreakerMiddleware : IAgentMiddleware

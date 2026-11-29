@@ -21,9 +21,8 @@ using HPD.Agent;
 using HPD.Agent.Audio;
 using HPD.Agent.Providers.Audio.ElevenLabs;
 
-var agent = await AgentBuilder.Create()
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
-    .WithContentStore(contentStore)
     .WithElevenLabsSpeechToText(
         model: "scribe_v1",
         language: "en")
@@ -31,7 +30,11 @@ var agent = await AgentBuilder.Create()
     {
         audio.InputMode = AudioInputMode.BatchSpeechToText;
         audio.OutputMode = AudioOutputMode.TextOnly;
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithContentStore(contentStore)
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

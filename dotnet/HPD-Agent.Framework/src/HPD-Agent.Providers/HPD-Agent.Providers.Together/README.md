@@ -5,7 +5,7 @@ Together AI provider package for HPD-Agent. Supports chat completions and embedd
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
+var definition = new AgentConfig()
     .WithTogether(
         model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         configure: options =>
@@ -13,6 +13,10 @@ var agent = new AgentBuilder()
             options.Temperature = 0.7;
             options.MaxOutputTokens = 1024;
         });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Set `TOGETHER_API_KEY` or pass `apiKey` explicitly.

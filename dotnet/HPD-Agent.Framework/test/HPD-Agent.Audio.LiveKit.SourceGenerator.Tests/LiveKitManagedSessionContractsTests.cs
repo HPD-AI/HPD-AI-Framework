@@ -100,9 +100,10 @@ public sealed class LiveKitManagedSessionContractsTests
     [Fact]
     public async Task DirectBuilder_InstallsManagedAuthorityWithoutOpeningTransport()
     {
-        await using var agent = await AgentBuilder.Create()
-            .WithManagedLiveKitAudio(Options())
+        await using var runtime = await new AgentRuntimeBuilder()
+            .AddAgent("HPD-Agent", new AgentConfig().WithManagedLiveKitAudio(Options()))
             .BuildAsync();
+        var agent = await runtime.GetAgentAsync(null);
 
         Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
@@ -128,8 +129,8 @@ public sealed class LiveKitManagedSessionContractsTests
     [Fact]
     public async Task BuilderTransportSelection_RetainsConfigAndOwnsTranscriptWiring()
     {
-        var builder = AgentBuilder.Create();
-        builder.Config.SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
+        var config = new AgentConfig();
+        config.SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
             new SpeechToTextClientConfig
             {
                 ModelName = "retained-stt",
@@ -137,7 +138,7 @@ public sealed class LiveKitManagedSessionContractsTests
                 SpeechSampleRate = 16_000
             });
 
-        builder.WithLiveKitAudioTransport(
+        config.WithLiveKitAudioTransport(
             "wss://livekit.example.test",
             static (_, _) => ValueTask.FromResult("token.value.signature".ToCharArray()))
             .WithAudio(audio =>
@@ -148,20 +149,24 @@ public sealed class LiveKitManagedSessionContractsTests
                 audio.EnablePlayback = true;
             });
 
-        var audio = Assert.IsType<AudioConfig>(builder.Config.Audio);
+        var audio = Assert.IsType<AudioConfig>(config.Audio);
         Assert.Equal(AudioInputMode.StreamingSpeechToText, audio.InputMode);
         Assert.Equal(AudioOutputMode.TextToSpeech, audio.OutputMode);
         Assert.Equal("livekit", audio.Transport?.ComponentInstance);
         Assert.Equal("wss://livekit.example.test", audio.Transport?.Endpoint);
         Assert.Null(typeof(ManagedStreamingSpeechToTextSource).GetMethod("CaptureFrom"));
 
+        // The transport selection is definition data; the credential resolver is a process-local part the
+        // portable definition leaves out.
+        Assert.Throws<AgentRunConfigurationException>(() => HpdAgentConfigSerializer.Serialize(config));
         var retained = HpdAgentConfigSerializer.Deserialize(
-            HpdAgentConfigSerializer.Serialize(builder.Config));
+            HpdAgentConfigSerializer.Serialize(AgentConfigCopies.PortablePart(config)));
         Assert.Equal("livekit", retained?.Audio?.Transport?.ComponentInstance);
         Assert.Equal("wss://livekit.example.test", retained?.Audio?.Transport?.Endpoint);
 
         // The Audio attachment is derived from the definition when the agent is built.
-        await using var agent = await builder.BuildAsync();
+        await using var runtime = await new AgentRuntimeBuilder().AddAgent("HPD-Agent", config).BuildAsync();
+        var agent = await runtime.GetAgentAsync(null);
         Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
 
@@ -169,17 +174,21 @@ public sealed class LiveKitManagedSessionContractsTests
     public async Task ServiceProviderBuilder_UsesTheSameTransportCompositionPath()
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
-        var builder = AgentBuilder.Create().WithServiceProvider(services);
-        builder.Config.SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
+        var config = new AgentConfig();
+        config.SetClientConfig(HPD.Agent.Providers.ProviderClientFamily.SpeechToText,
             new SpeechToTextClientConfig { ModelName = "retained-stt" });
 
-        builder.WithLiveKitAudioTransport(
+        config.WithLiveKitAudioTransport(
                 "wss://livekit.example.test",
                 static (_, _) => ValueTask.FromResult("token.value.signature".ToCharArray()))
             .WithAudio(audio => audio.InputMode = AudioInputMode.StreamingSpeechToText);
 
-        Assert.Equal("livekit", builder.Config.Audio?.Transport?.ComponentInstance);
-        await using var agent = await builder.BuildAsync();
+        Assert.Equal("livekit", config.Audio?.Transport?.ComponentInstance);
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithServiceProvider(services)
+            .AddAgent("HPD-Agent", config)
+            .BuildAsync();
+        var agent = await runtime.GetAgentAsync(null);
         Assert.Single(agent.Middlewares.OfType<HPD.Agent.Audio.AgentIntegration.Middleware.AudioRuntimeAttachment>());
     }
 

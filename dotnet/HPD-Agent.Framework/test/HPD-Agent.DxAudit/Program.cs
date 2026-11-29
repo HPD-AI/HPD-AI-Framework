@@ -36,7 +36,7 @@ evaluationBaselinePath ??= updateEvaluationBaselinePath is null
 
 using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var results = apiOnly ? [] : await AuditSuite.RunAsync(cancellation.Token);
-var surface = ApiSurfaceSnapshot.Capture(typeof(Agent).Assembly);
+var surface = ApiSurfaceSnapshot.Capture(typeof(AgentRuntime).Assembly);
 var multiAgentSurface = ApiSurfaceSnapshot.Capture(
     typeof(AgentWorkflowInstance).Assembly,
     typeof(IHPDMultiAgentWorkflowBackend).Assembly,

@@ -27,7 +27,7 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
             ThreadId = string.IsNullOrWhiteSpace(agentResponse.ThreadId) ? threadId : agentResponse.ThreadId
         });
         // The runtime finds the waiter on whichever of its agents raised the request.
-        var answered = await _host.Agent.RunAsync(new RespondInputEvent { Response = (AgentEvent)scopedResponse }, cancellationToken)
+        var answered = await _host.Runtime.RunAsync(new RespondInputEvent { Response = (AgentEvent)scopedResponse }, cancellationToken)
             .ConfigureAwait(false);
         var result = ((AgentInputResult.Responded)answered).Result;
 
@@ -49,7 +49,7 @@ public sealed class AgentMiddlewareResponseService : IAgentMiddlewareResponseSer
     {
         var journal = await _host.Store.CollectThreadEventsAsync(
             new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) ?? [];
-        var active = await _host.Agent.Executions
+        var active = await _host.Runtime.Executions
             .GetActiveAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
         var activeExecutionId = active.IsActive ? active.ThreadExecutionId : null;
         return AgentRequestProjector.ClassifyResponseAttempt(

@@ -18,7 +18,6 @@ namespace HPD.MultiAgent;
 public sealed class MultiAgent
 {
     private readonly GraphBuilder _graphBuilder;
-    private readonly Dictionary<string, Agent.Agent> _agents = new();
     private readonly Dictionary<string, AgentConfig> _agentConfigs = new();
     private readonly Dictionary<string, AgentNodeOptions> _options = new();
     private readonly HashSet<(string From, string To)> _declaredEdges = new();
@@ -136,27 +135,8 @@ public sealed class MultiAgent
     }
 
     /// <summary>
-    /// Add a pre-built agent to the workflow.
-    /// </summary>
-    public MultiAgent AddAgent(
-        string id,
-        Agent.Agent agent,
-        Action<AgentNodeOptions>? configure = null)
-    {
-        if (string.IsNullOrWhiteSpace(id))
-            throw new ArgumentException("Agent ID cannot be empty", nameof(id));
-
-        _agents[id] = agent ?? throw new ArgumentNullException(nameof(agent));
-
-        var options = new AgentNodeOptions();
-        configure?.Invoke(options);
-        _options[id] = options;
-
-        return this;
-    }
-
-    /// <summary>
-    /// Add an agent via AgentConfig for deferred building.
+    /// Adds a node agent from its definition. The workflow's runtime registers the definition under the node id and
+    /// builds the agent the first time the workflow runs.
     /// </summary>
     public MultiAgent AddAgent(
         string id,
@@ -176,11 +156,12 @@ public sealed class MultiAgent
     }
 
     /// <summary>
-    /// Add an agent via inline builder configuration.
+    /// Adds a node agent whose definition <paramref name="configureAgent"/> writes when the workflow is built. The
+    /// definition may carry process-local parts, so the node cannot be exported to declarative configuration.
     /// </summary>
     public MultiAgent AddAgent(
         string id,
-        Action<AgentBuilder> configureAgent,
+        Action<AgentConfig> configureAgent,
         Action<AgentNodeOptions>? configureNode = null)
     {
         if (string.IsNullOrWhiteSpace(id))
@@ -188,8 +169,7 @@ public sealed class MultiAgent
         if (configureAgent == null)
             throw new ArgumentNullException(nameof(configureAgent));
 
-        // Store the builder action for deferred building at execution time.
-        // Inline builder agents are runtime-only and cannot be exported to declarative config.
+        // Inline definitions are written when the workflow is built and cannot be exported to declarative config.
         _agentConfigs[id] = new AgentConfig();
         _builderActions[id] = configureAgent;
 
@@ -200,7 +180,7 @@ public sealed class MultiAgent
         return this;
     }
 
-    private readonly Dictionary<string, Action<AgentBuilder>> _builderActions = new();
+    private readonly Dictionary<string, Action<AgentConfig>> _builderActions = new();
 
     /// <summary>
     /// Add a router agent that uses handoffs to decide routing.
@@ -214,23 +194,6 @@ public sealed class MultiAgent
             throw new ArgumentException("Agent ID cannot be empty", nameof(id));
 
         _agentConfigs[id] = config ?? throw new ArgumentNullException(nameof(config));
-        _options[id] = new AgentNodeOptions { OutputMode = AgentOutputMode.Handoff };
-
-        return new RouterAgentBuilder(this, id);
-    }
-
-    /// <summary>
-    /// Add a router agent that uses handoffs to decide routing.
-    /// </summary>
-    /// <param name="id">The node ID for this router agent.</param>
-    /// <param name="agent">The pre-built agent.</param>
-    /// <returns>A builder for configuring handoff targets.</returns>
-    public RouterAgentBuilder AddRouterAgent(string id, Agent.Agent agent)
-    {
-        if (string.IsNullOrWhiteSpace(id))
-            throw new ArgumentException("Agent ID cannot be empty", nameof(id));
-
-        _agents[id] = agent ?? throw new ArgumentNullException(nameof(agent));
         _options[id] = new AgentNodeOptions { OutputMode = AgentOutputMode.Handoff };
 
         return new RouterAgentBuilder(this, id);
@@ -286,34 +249,20 @@ public sealed class MultiAgent
         foreach (var (id, opts) in effectiveOptions)
         {
             var identity = new WorkflowNodeIdentity(_workflowName ?? "MultiAgentWorkflow", id);
-            _host?.ValidateNode(identity, _agentConfigs.GetValueOrDefault(id) ?? _agents.GetValueOrDefault(id)?.Config, opts);
+            _host?.ValidateNode(identity, _agentConfigs.GetValueOrDefault(id), opts);
             if (_host is not null) opts.RunConfig = _host.Authorize(opts.RunConfig);
             AgentNodeHandler.ResolveOutput(opts, opts.RunConfig);
             if (opts.HandoffTargets?.Keys.Any(target => !GetAllAgentIds().Contains(target)) == true)
                 throw new InvalidOperationException($"Node '{id}' references an unknown handoff target.");
             if (opts.OutputMode == AgentOutputMode.Handoff && opts.HandoffTargets is not { Count: > 0 })
                 throw new InvalidOperationException($"Node '{id}' requires handoff targets.");
-            if (_host is not null && _agents.TryGetValue(id, out var prebuilt) &&
-                (!ReferenceEquals(prebuilt.Runtime.EventComposition, _host.Events) || !ReferenceEquals(prebuilt.Runtime.SessionStore, _host.SessionStore)))
-                throw new InvalidOperationException($"Prebuilt node '{id}' does not share the host event composition/session store.");
         }
 
-        // Create agent factories for deferred building (agents are built at execution time
-        // so they can inherit the parent's chat client when no provider is configured)
+        // Node definitions are registered on the workflow's runtime, which builds each node agent on first
+        // execution so it can inherit the parent's chat client when no provider is configured.
         var factories = new Dictionary<string, AgentFactory>();
-
-        // Wrap pre-built agents
-        foreach (var (id, agent) in _agents)
-        {
-            factories[id] = new PrebuiltAgentFactory(agent);
-        }
-
-        // Create factories for agents from configs (not yet in _agents)
         foreach (var (id, config) in _agentConfigs)
         {
-            if (factories.ContainsKey(id))
-                continue;
-
             if (_builderActions.TryGetValue(id, out var builderAction))
             {
                 factories[id] = new InlineAgentFactory(builderAction, _host, new WorkflowNodeIdentity(_workflowName ?? "MultiAgentWorkflow", id));
@@ -488,7 +437,7 @@ public sealed class MultiAgent
 
     private IEnumerable<string> GetAllAgentIds()
     {
-        return _agents.Keys.Union(_agentConfigs.Keys).Distinct();
+        return _agentConfigs.Keys;
     }
 
     private static WorkflowCondition MapCondition(ConditionConfig c) => new()

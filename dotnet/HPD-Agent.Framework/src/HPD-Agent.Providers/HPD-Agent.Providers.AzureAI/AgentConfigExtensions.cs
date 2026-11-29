@@ -46,4 +46,19 @@ public static class AgentConfigExtensions
         });
         return config;
     }
+
+    /// <summary>Configures Azure AI with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="endpoint">The Azure AI endpoint.</param>
+    /// <param name="model">The Azure deployment name.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <param name="configure">An optional Azure SDK configuration callback.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAzureAI(
+        this AgentConfig config,
+        string endpoint,
+        string model,
+        ReadOnlySpan<char> apiKey,
+        Action<AzureAIProviderConfig>? configure = null) =>
+        config.WithAzureAI(endpoint, model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
 }

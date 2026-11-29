@@ -29,7 +29,7 @@ namespace HPD.Agent;
 /// Core Agent class implementing agentic behavior with function calling, middleware, and event coordination.
 /// </code>
 /// </summary>
-public sealed partial class Agent : IAsyncDisposable
+internal sealed partial class Agent : IAsyncDisposable
 {
     internal ProviderComposition? ProviderComposition => _chatClientResolver.Composition;
     private SubAgentDeclarationCatalog? _subAgentDeclarationCatalog;
@@ -48,7 +48,6 @@ public sealed partial class Agent : IAsyncDisposable
     private readonly ProviderClientManager<IEmbeddingGenerator> _embeddingGeneratorManager = new();
     private readonly ProviderClientManager<IHostedFileClient> _hostedFileClientManager = new();
     private readonly AgentClientSet? _clientSet;
-    private readonly IAsyncDisposable? _providerRuntimeOwner;
     private readonly string _name;
     private readonly ChatClientMetadata _metadata;
     // OpenTelemetry Activity Source for telemetry
@@ -67,13 +66,11 @@ public sealed partial class Agent : IAsyncDisposable
     private readonly ChatModelTurnExecutor _chatModelTurnExecutor;
     private readonly RealtimeProviderProtocolParticipantV1 _realtimeProviderProtocolParticipant;
     private readonly HPD.Events.IEventCoordinator _eventCoordinator;
-    private readonly StructEventHub _structEvents = new();
+    private readonly StructEventHub _structEvents;
     private readonly IReadOnlyList<IDisposable> _eventSubscriptions;
     // Unified middleware pipeline
     private readonly AgentMiddlewarePipeline _middlewarePipeline;
     private readonly AgentInputDispatcher _inputDispatcher;
-    private readonly object _structHandlerLock = new();
-    private readonly List<RuntimeStructHandlerSubscription> _structHandlerSubscriptions = new();
     private readonly object _runtimeLock = new();
     private Channel<AgentInputEvent>? _runtimeInbox;
     private AgentWorkScheduler? _runtimeWorkScheduler;
@@ -110,18 +107,16 @@ public sealed partial class Agent : IAsyncDisposable
 
     // Store and generated-policy archiver used for event content retention.
     private readonly IContentStore? _contentStore;
-    private bool _ownsSessionStore;
-    private readonly bool _ownsContentStore;
     private readonly IAgentEventContentArchiver _eventContentArchiver;
 
     // Service provider for creating new clients
     private readonly IServiceProvider? _serviceProvider;
 
     // Middleware state factories for cross-assembly state discovery
-    // Passed from AgentBuilder, used for session persistence and schema validation
+    // Passed from the agent build, used for session persistence and schema validation
     private readonly ImmutableDictionary<string, MiddlewareStateFactory> _stateFactories;
 
-    // HttpClients created by AgentBuilder for OpenAPI sources that did not provide their own.
+    // HttpClients created by the agent build for OpenAPI sources that did not provide their own.
     // Disposed when the Agent is disposed.
     private readonly IReadOnlyList<HttpClient>? _ownedHttpClients;
     private AgentCapabilityCatalog? _capabilityCatalog;
@@ -228,46 +223,17 @@ public sealed partial class Agent : IAsyncDisposable
     /// </summary>
     public AgentConfig? Config { get; private set; }
 
-    /// <summary>
-    /// Host-owned runtime state paired with <see cref="Config"/>.
-    /// </summary>
-    internal AgentRuntimeOptions Runtime { get; }
+    /// <summary>The runtime that built this agent and runs it with every other agent it knows.</summary>
+    internal AgentRuntime Runtime { get; }
 
-    /// <summary>The catalog of agents this runtime runs; owned by the agent the user built.</summary>
-    internal AgentRuntimeCatalog? RuntimeCatalog { get; set; }
-    internal bool OwnsRuntimeCatalog { get; set; }
+    /// <summary>The runtime parts this agent was built with, paired with <see cref="Config"/>.</summary>
+    internal AgentRuntimeOptions RuntimeOptions { get; }
 
-    /// <summary>The content store this runtime uses for uploads, artifacts, and archived event content.</summary>
+    /// <summary>The content store this agent uses for uploads, artifacts, and archived event content: the runtime's.</summary>
     internal IContentStore? ContentStore => _contentStore;
 
-    /// <summary>
-    /// The agent definitions this runtime can run: code-owned definitions (this agent and harness
-    /// subagents, read-only) and the agent store (editable).
-    /// </summary>
-    public AgentDefinitions Definitions => _definitions ??= new AgentDefinitions(
-        RuntimeCatalog ?? throw new InvalidOperationException("The agent has no runtime catalog."));
-
-    private AgentDefinitions? _definitions;
-
-    /// <summary>
-    /// The executions of the runtime's threads: the live execution, its activity, and recovery of
-    /// executions that lost their owner. Start, steer, answer, and cancel through <c>RunAsync</c>.
-    /// </summary>
-    public AgentExecutions Executions => _executions ??= new AgentExecutions(this);
-
-    private AgentExecutions? _executions;
-
-    /// <summary>The files users upload to the runtime's threads, kept in its content store.</summary>
-    public AgentContent Content => _content ??= new AgentContent(this);
-
-    private AgentContent? _content;
-
-    /// <summary>
-    /// The session store this agent runs against: the configured store, or the in-memory store the
-    /// agent owns when none was configured. Read, search, and update session and thread data through
-    /// its extensions (<see cref="SessionStoreQueryExtensions"/>).
-    /// </summary>
-    public ISessionStore SessionStore => Runtime.SessionStore
+    /// <summary>The session store this agent runs against: the runtime's.</summary>
+    internal ISessionStore SessionStore => RuntimeOptions.SessionStore
         ?? throw new InvalidOperationException("The agent has no session store.");
 
     private AgentConfig RequireConfig() =>
@@ -291,10 +257,10 @@ public sealed partial class Agent : IAsyncDisposable
     /// Gets or sets the root agent in the current execution chain.
     /// Returns null if no root agent is set (single-agent execution).
     /// </summary>
-    public static Agent? RootAgent
+    internal static Agent? RootAgent
     {
         get => _rootAgent.Value;
-        internal set => _rootAgent.Value = value;
+        set => _rootAgent.Value = value;
     }
 
     //  CurrentSession property removed. Use Session/Thread passed explicitly via RunAsync parameters.
@@ -375,10 +341,11 @@ public sealed partial class Agent : IAsyncDisposable
             .CommitAndPublishAsync(thread, events, condition, cancellationToken);
 
     /// <summary>
-    /// Initializes a new Agent instance from a prepared runtime configuration.
-    /// Applications create agents through <see cref="AgentBuilder"/>.
+    /// Initializes one agent of <paramref name="runtime"/> from a prepared definition. The runtime builds agents
+    /// through <see cref="AgentInstanceBuilder"/>.
     /// </summary>
     internal Agent(
+        AgentRuntime runtime,
         AgentConfig config,
         ChatOptions? mergedOptions,
         IReadOnlyDictionary<string, string>? functionToToolHarnessMap = null,
@@ -387,53 +354,34 @@ public sealed partial class Agent : IAsyncDisposable
         IServiceProvider? serviceProvider = null,
         IEnumerable<Func<HPD.Events.IEventCoordinator, IDisposable>>? eventSubscriptionFactories = null,
         Providers.IProviderRegistry? providerRegistry = null,
-        IContentStore? contentStore = null,
         IReadOnlyDictionary<string, MiddlewareStateFactory>? stateFactories = null,
         IReadOnlyList<HttpClient>? ownedHttpClients = null,
         AgentClientSet? clientSet = null,
-        IAsyncDisposable? providerRuntimeOwner = null,
-        bool ownsSessionStore = false,
-        bool ownsContentStore = false,
         IAsyncDisposable? agentResourceOwner = null,
         AgentRuntimeOptions? runtimeOptions = null,
         IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>>? derivedChatClientMiddleware = null)
     {
+        Runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _providerRegistry = providerRegistry;
-        _contentStore = contentStore;
-        _ownsSessionStore = ownsSessionStore;
-        _ownsContentStore = ownsContentStore;
-        _eventContentArchiver = new AgentEventContentArchiver(
-            contentStore,
-            diagnostic =>
-            {
-                _structEvents.Route<AgentEventArchiveDiagnostic>().CreateEmitter().Emit(in diagnostic);
-                _agentLogger?.LogDebug(
-                    diagnostic.Exception,
-                    "Agent event content archival skipped or failed for {EventType}: {Reason}",
-                    diagnostic.EventType.Name,
-                    diagnostic.Reason);
-            });
+        _contentStore = runtime.ContentStore;
+        _structEvents = runtime.StructEvents;
+        _eventContentArchiver = runtime.EventContentArchiver;
         _serviceProvider = serviceProvider;
         _stateFactories = stateFactories?.ToImmutableDictionary()
             ?? ImmutableDictionary<string, MiddlewareStateFactory>.Empty;
         _ownedHttpClients = ownedHttpClients;
         Config = config ?? throw new ArgumentNullException(nameof(config));
-        Runtime = runtimeOptions ?? new AgentRuntimeOptions();
-        if (Runtime.EventComposition?.Codec is null)
+        RuntimeOptions = runtimeOptions ?? throw new ArgumentNullException(nameof(runtimeOptions));
+        if (RuntimeOptions.EventComposition?.Codec is null)
             throw new InvalidOperationException("Agent runtime event composition must be resolved before Agent construction.");
-        if (Runtime.SessionStore is null)
-        {
-            // Every agent has a session store; without one it owns an in-memory store.
-            Runtime.SessionStore = new InMemorySessionStore(Runtime.EventComposition.Codec);
-            _ownsSessionStore = true;
-        }
+        if (RuntimeOptions.SessionStore is null)
+            throw new InvalidOperationException("Agent session store must be resolved before Agent construction.");
         _clientSet = clientSet;
-        _providerRuntimeOwner = providerRuntimeOwner;
         _agentResources = agentResourceOwner as AgentResourceRegistry ?? new AgentResourceRegistry([]);
         _chatClientResolver = new AgentChatClientResolver(
             providerRegistry,
             serviceProvider,
-            Runtime.ClientOverrides,
+            RuntimeOptions.ClientOverrides,
             ownsOverrideRoots: false);
         _defaultChatClientHandle = _chatClientResolver.InstallDefinitionDefault(config);
         _serverFunctions = (config.Functions ?? []).Cast<AITool>().ToList();
@@ -458,19 +406,19 @@ public sealed partial class Agent : IAsyncDisposable
         // Initialize unified middleware pipeline
         _middlewarePipeline = new AgentMiddlewarePipeline(
             middlewares ?? Array.Empty<IAgentMiddleware>(),
-            Runtime.RuntimeOwnedMiddlewares);
+            RuntimeOptions.RuntimeOwnedMiddlewares);
         _containerMiddleware = middlewares?.OfType<ContainerMiddleware>().SingleOrDefault();
         _toolHarnessExecutionMiddleware = middlewares?.OfType<ToolHarnessExecutionMiddleware>().SingleOrDefault();
         _inputDispatcher = new AgentInputDispatcher(_middlewarePipeline);
 
         // Create event coordinator for Middleware events and human-in-the-loop
         // Direct use of HPD.Events.EventCoordinator (no wrapper)
-        _eventCoordinator = Runtime.RuntimeEventOwner?.CreateChild(HPD.Events.EventChildOwnership.InheritOwner)
+        _eventCoordinator = RuntimeOptions.RuntimeEventOwner?.CreateChild(HPD.Events.EventChildOwnership.InheritOwner)
             ?? new HPD.Events.Core.EventCoordinator();
         AgentEventRoutes.Initialize(_eventCoordinator);
-        var operationThreadEvents = Runtime.SessionStore is null
+        var operationThreadEvents = RuntimeOptions.SessionStore is null
             ? null
-            : CreateEventPublisher(Runtime.SessionStore, _eventCoordinator);
+            : CreateEventPublisher(RuntimeOptions.SessionStore, _eventCoordinator);
         _operationRegistry = new AgentOperationRegistry(
             new AgentOperationEventSink(_eventCoordinator, operationThreadEvents),
             Config.OperationRetention);
@@ -518,7 +466,7 @@ public sealed partial class Agent : IAsyncDisposable
     /// Stable agent identity used for store lookup, hosted routing, and observability.
     /// Falls back to <see cref="Name"/> for non-store-backed agents.
     /// </summary>
-    public string AgentId => Runtime.AgentId ?? _name;
+    public string AgentId => RuntimeOptions.AgentId ?? _name;
 
     /// <summary>
     /// Agent name
@@ -696,28 +644,6 @@ public sealed partial class Agent : IAsyncDisposable
 
     /// <summary>Gets the currently published complete capability epoch.</summary>
     public long CapabilityEpoch => _capabilityCatalog?.CurrentEpoch ?? -1;
-
-    /// <summary>Inspects the capabilities of <paramref name="agentId"/>, any agent this runtime can run.</summary>
-    /// <param name="agentId">A code-owned or stored definition this runtime knows.</param>
-    /// <param name="cancellationToken">Cancels building the agent and projecting its capabilities.</param>
-    public async ValueTask<AgentCapabilityInspectionSnapshot> InspectCapabilitiesAsync(
-        string agentId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
-        if (string.Equals(agentId, AgentId, StringComparison.Ordinal) || RuntimeCatalog is not { } catalog)
-            return await InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-        Agent agent;
-        try
-        {
-            agent = await catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not (OperationCanceledException or KeyNotFoundException))
-        {
-            throw new AgentBuildFailedException(agentId, exception);
-        }
-        return await agent.InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-    }
 
     /// <summary>Projects the exact currently published capability graph without creating another catalog or store.</summary>
     /// <param name="cancellationToken">Cancels deferred source loading and projection.</param>
@@ -971,33 +897,6 @@ public sealed partial class Agent : IAsyncDisposable
             _stateFactories);
     }
 
-    private sealed class RuntimeStructHandlerSubscription(
-        Agent agent,
-        IDisposable innerSubscription,
-        CancellationTokenSource drainCts) : IDisposable
-    {
-        private int _disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-
-            innerSubscription.Dispose();
-            drainCts.Cancel();
-            drainCts.Dispose();
-            agent.RemoveStructHandlerSubscription(this);
-        }
-    }
-
-    private void RemoveStructHandlerSubscription(RuntimeStructHandlerSubscription subscription)
-    {
-        lock (_structHandlerLock)
-        {
-            _structHandlerSubscriptions.Remove(subscription);
-        }
-    }
-
     // ── Span ID helpers ───────────────────────────────────────────────────────
 
     /// <summary>Generates a 128-bit OTel-compatible trace ID (32 lowercase hex chars).</summary>
@@ -1064,7 +963,7 @@ public sealed partial class Agent : IAsyncDisposable
         if (threadHistoryMessages.Length > 0)
             thread.AddMessages(threadHistoryMessages);
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store == null)
             return;
 
@@ -1166,7 +1065,7 @@ public sealed partial class Agent : IAsyncDisposable
 
         thread.LastActivity = DateTime.UtcNow;
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store == null)
             return;
 
@@ -1273,7 +1172,7 @@ public sealed partial class Agent : IAsyncDisposable
         if (thread == null)
             throw new InvalidOperationException("Turn events are committed to a thread, and this turn has none. Work always runs in a session.");
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store == null)
         {
             throw new InvalidOperationException("Turn events require the agent's session store.");
@@ -1439,7 +1338,7 @@ public sealed partial class Agent : IAsyncDisposable
         var threadEvent = CreateAgentThreadEvent(
             thread, evt, messageTurnId, conversationId, iteration,
             inputMessageCount, isResume, turnMessageCount);
-        var publisher = CreateEventPublisher(Runtime.SessionStore!, eventCoordinator);
+        var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         return await publisher.StageAndPublishDeltaAsync(
             new ThreadKey(thread.SessionId, thread.Id), threadEvent, cancellationToken).ConfigureAwait(false);
     }
@@ -1459,7 +1358,7 @@ public sealed partial class Agent : IAsyncDisposable
         var threadEvent = CreateAgentThreadEvent(
             thread, evt, messageTurnId, conversationId, iteration,
             inputMessageCount, isResume, turnMessageCount);
-        var publisher = CreateEventPublisher(Runtime.SessionStore!, eventCoordinator);
+        var publisher = CreateEventPublisher(RuntimeOptions.SessionStore!, eventCoordinator);
         var result = await publisher.FinalizeAndPublishDeltasAsync(
             new ThreadKey(thread.SessionId, thread.Id), threadEvent, cancellationToken).ConfigureAwait(false);
         return result.CommittedEvents[^1];
@@ -1477,7 +1376,7 @@ public sealed partial class Agent : IAsyncDisposable
         int turnMessageCount,
         HPD.Events.IEventCoordinator eventCoordinator)
     {
-        if (thread is null || Runtime.SessionStore is null)
+        if (thread is null || RuntimeOptions.SessionStore is null)
             return;
 
         foreach (var messageId in stagedTextMessages.ToArray())
@@ -1749,7 +1648,7 @@ public sealed partial class Agent : IAsyncDisposable
                 result.Add(evt);
             }
 
-            if (Runtime.SessionStoreOptions?.PersistAfterTurn == true)
+            if (RuntimeOptions.SessionStoreOptions?.PersistAfterTurn == true)
             {
                 await SaveSessionAndThreadAsync(session, thread, cancellationToken).ConfigureAwait(false);
             }
@@ -1871,7 +1770,7 @@ public sealed partial class Agent : IAsyncDisposable
         }
 
         if (registration.RoutingClass != AgentInputRoutingClass.Work ||
-            Runtime.SessionStore is not { } executionStore ||
+            RuntimeOptions.SessionStore is not { } executionStore ||
             input.SessionId is not { Length: > 0 } executionSessionId ||
             input.ThreadId is not { Length: > 0 } executionThreadId)
         {
@@ -1941,7 +1840,7 @@ public sealed partial class Agent : IAsyncDisposable
             AgentId = AgentId,
             AgentName = _name,
             Config = Config ?? throw new InvalidOperationException("Agent configuration is not available."),
-            RuntimeOptions = Runtime,
+            RuntimeOptions = RuntimeOptions,
             EventCoordinator = eventCoordinator,
             Services = _serviceProvider,
             ClientSet = _clientSet,
@@ -2077,7 +1976,7 @@ public sealed partial class Agent : IAsyncDisposable
             session: session,
             thread: thread,
             cancellationToken: cancellationToken,
-            threadEvents: Runtime.SessionStore is { } store
+            threadEvents: RuntimeOptions.SessionStore is { } store
                 ? CreateEventPublisher(store, eventCoordinator)
                 : null,
             effectiveChatClient: _defaultChatClientHandle,
@@ -2088,9 +1987,9 @@ public sealed partial class Agent : IAsyncDisposable
             threadExecutionId: threadExecutionId,
             agentId: AgentId,
             parentAgentMetadata: AgentMetadata,
-            parentAgentStore: Runtime.AgentStore,
+            parentAgentStore: RuntimeOptions.AgentStore,
             config: config ?? Config,
-            runtimeOptions: Runtime,
+            runtimeOptions: RuntimeOptions,
             clientSet: clientSet ?? _clientSet,
             contentStore: contentStore ?? _contentStore,
             structEvents: structEvents ?? GetActiveStructEvents(),
@@ -2302,7 +2201,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(evt.SessionId) || string.IsNullOrWhiteSpace(evt.ThreadId))
         {
-            var codec = Runtime.EventComposition?.Codec
+            var codec = RuntimeOptions.EventComposition?.Codec
                 ?? throw new InvalidOperationException("Agent runtime has no event composition authority.");
             if (!codec.TryGetByType(evt.GetType(), out _))
                 throw new InvalidOperationException($"Agent event type '{evt.GetType().FullName}' is not present in codec '{codec.Digest}'.");
@@ -2311,14 +2210,14 @@ public sealed partial class Agent : IAsyncDisposable
             return live;
         }
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store is null)
         {
             var stateless = ThreadEventValidation.PrepareForAppend(
                 evt.SessionId,
                 evt.ThreadId,
                 evt) with { ThreadSequenceNumber = 0 };
-            var codec = Runtime.EventComposition?.Codec
+            var codec = RuntimeOptions.EventComposition?.Codec
                 ?? throw new InvalidOperationException("Agent runtime has no event composition authority.");
             if (!codec.TryGetByType(stateless.GetType(), out _))
                 throw new InvalidOperationException($"Agent event type '{stateless.GetType().FullName}' is not present in codec '{codec.Digest}'.");
@@ -2596,31 +2495,19 @@ public sealed partial class Agent : IAsyncDisposable
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        // Control input targets the thread's running execution; whichever agent runs it handles it,
-        // so the agent the input names does not matter.
-        if (AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
-            input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread &&
-            Runtime.SessionStore is { } controlStore)
-        {
-            var running = await ThreadExecutionControllerRegistry.For(controlStore)
-                .FindActiveAsync(new ThreadKey(controlSession, controlThread), cancellationToken).ConfigureAwait(false);
-            if (running is { IsActive: true, Agent: { } owner })
-            {
-                input = input with { AgentId = null };
-                if (!ReferenceEquals(owner, this))
-                    return await owner.RunCoreAsync(input, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        // An input addressed to another agent runs on that agent's instance, in the same stores,
-        // under the same execution owner per thread.
-        if (input.AgentId is { Length: > 0 } targetId &&
-            !string.Equals(targetId, AgentId, StringComparison.Ordinal) &&
-            RuntimeCatalog is { } catalog)
-        {
-            var target = await catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
-            if (!ReferenceEquals(target, this))
-                return await target.RunCoreAsync(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
-        }
+        // The runtime chooses the agent: the thread's running execution for control input, the named agent, or this one.
+        var target = await Runtime.ResolveTargetAsync(input, this, cancellationToken).ConfigureAwait(false);
+        if (!ReferenceEquals(target, this))
+            return await target.RunInputAsync(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
+        // The input runs here unchanged: a coordinator-assigned reservation proof covers its agent id.
+        return await RunInputAsync(input, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs <paramref name="input"/> on this agent; the runtime has already chosen it.</summary>
+    internal async Task<AgentInputResult> RunInputAsync(
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
         try
         {
             return await RunCapturedInputAsync(
@@ -2716,7 +2603,7 @@ public sealed partial class Agent : IAsyncDisposable
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("Work requires the agent's session store.");
         var controller = ThreadExecutionControllerRegistry.For(store);
         var executionId = Guid.NewGuid().ToString("N");
@@ -2954,14 +2841,10 @@ public sealed partial class Agent : IAsyncDisposable
         // Choose it before anything is committed, so the response is committed once, by its owner.
         // A coordinator's pending requests include its children's, so the runtime's default agent sees every
         // request; the most specific agent that holds it is the one whose turn raised it.
-        var owner = this;
-        if (RuntimeCatalog is { } catalog)
-        {
-            var holders = catalog.LiveAgents.Where(agent => agent.HasPendingRequest(response.RequestId)).ToList();
-            owner = holders.LastOrDefault(agent => !ReferenceEquals(agent, catalog.DefaultAgent))
-                ?? holders.FirstOrDefault()
-                ?? this;
-        }
+        var holders = Runtime.Catalog.LiveAgents.Where(agent => agent.HasPendingRequest(response.RequestId)).ToList();
+        var owner = holders.LastOrDefault(agent => !ReferenceEquals(agent, this))
+            ?? holders.FirstOrDefault()
+            ?? this;
         return await owner.CompleteRequestResponseAsync(response, input.Response, cancellationToken).ConfigureAwait(false);
     }
 
@@ -2990,7 +2873,7 @@ public sealed partial class Agent : IAsyncDisposable
 
         if (string.IsNullOrWhiteSpace(input.SessionId) || string.IsNullOrWhiteSpace(input.ThreadId))
             throw new ArgumentException("Cancelling an execution requires its SessionId and ThreadId.", nameof(input));
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("Cancelling an execution requires the agent's session store.");
         var result = await ThreadExecutionControllerRegistry.For(store).CancelAsync(
             new ThreadKey(input.SessionId!, input.ThreadId!),
@@ -3050,7 +2933,7 @@ public sealed partial class Agent : IAsyncDisposable
             return coordinator.Respond(response.RequestId, responseEvent).ToAgentResult();
         }
 
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException(
                 "A scoped response requires the configured session store so it can commit before request completion.");
         var publisher = CreateEventPublisher(store, coordinator);
@@ -3216,23 +3099,23 @@ public sealed partial class Agent : IAsyncDisposable
     private void ValidateCommunicationRunConfig(AgentRunConfig runConfig)
     {
         if (runConfig.AllowUserQuestions == true &&
-            Runtime.ExplicitlyRegisteredToolHarnesses.Contains(
+            RuntimeOptions.ExplicitlyRegisteredToolHarnesses.Contains(
                 nameof(QuestionToolHarness)) != true)
         {
             throw new AgentRunConfigurationException(
                 "user_questions_not_enabled",
                 "allowUserQuestions",
-                "AskUser must be enabled in AgentConfig or through AgentBuilder.WithUserQuestions before a run can expose it.");
+                "AskUser must be enabled in the agent definition (AgentConfig.WithUserQuestions) before a run can expose it.");
         }
 
         if (runConfig.EnableParentCommunication == true &&
-            Runtime.ExplicitlyRegisteredToolHarnesses.Contains(
+            RuntimeOptions.ExplicitlyRegisteredToolHarnesses.Contains(
                 nameof(ParentToolHarness)) != true)
         {
             throw new AgentRunConfigurationException(
                 "parent_communication_not_enabled",
                 "enableParentCommunication",
-                "Parent communication must be enabled in AgentConfig or through AgentBuilder.WithParentCommunication before a run can expose it.");
+                "Parent communication must be enabled in the agent definition (AgentConfig.WithParentCommunication) before a run can expose it.");
         }
     }
 
@@ -3488,7 +3371,7 @@ public sealed partial class Agent : IAsyncDisposable
                 conversationId: conversationId,
                 initialState: state,
                 eventCoordinator: eventCoordinator,
-                threadEvents: Runtime.SessionStore is { } turnStore
+                threadEvents: RuntimeOptions.SessionStore is { } turnStore
                     ? CreateEventPublisher(turnStore, eventCoordinator)
                     : null,
                 session: session,
@@ -3502,9 +3385,9 @@ public sealed partial class Agent : IAsyncDisposable
                 threadExecutionId: sourceInput?.ThreadExecutionId ?? activeInput?.ThreadExecutionId,
                 agentId: AgentId,
                 parentAgentMetadata: AgentMetadata,
-                parentAgentStore: Runtime.AgentStore,
+                parentAgentStore: RuntimeOptions.AgentStore,
                 config: Config,
-                runtimeOptions: Runtime,
+                runtimeOptions: RuntimeOptions,
                 clientSet: effectiveClientSet,
                 contentStore: _contentStore,
                 structEvents: GetActiveStructEvents(),
@@ -5093,7 +4976,7 @@ public sealed partial class Agent : IAsyncDisposable
                 // the same commit-before-publish path and may not disappear on append failure.
                 state.MiddlewareState.SaveToThread(thread, _stateFactories);
 
-                if (Runtime.SessionStore != null && thread.MiddlewareState.Count > 0)
+                if (RuntimeOptions.SessionStore != null && thread.MiddlewareState.Count > 0)
                 {
                     await CommitAndPublishThreadEventAsync(
                         thread,
@@ -5279,6 +5162,9 @@ public sealed partial class Agent : IAsyncDisposable
     /// <summary>Returns immutable snapshots of all operations currently known to this agent.</summary>
     public IReadOnlyList<AgentOperationSnapshot> ListOperations() => _operationRegistry.Snapshot();
 
+    /// <summary>Whether this agent knows <paramref name="operationId"/>.</summary>
+    internal bool HasOperation(string operationId) => _operationRegistry.TryGet(operationId, out _);
+
     /// <summary>Requests provider cancellation for one operation without conflating it with observation shutdown.</summary>
     internal ValueTask CancelOperationAsync(
         string operationId,
@@ -5310,10 +5196,6 @@ public sealed partial class Agent : IAsyncDisposable
             await StopAsync(gracefulDrain.Token).ConfigureAwait(false);
         }).ConfigureAwait(false);
 
-        // Agents the runtime built for other definitions stop after the work that used them.
-        if (OwnsRuntimeCatalog && RuntimeCatalog is { } catalog)
-            await AttemptAsync(() => catalog.DisposeAsync()).ConfigureAwait(false);
-
         _skillWatchCancellation?.Cancel();
         if (_skillWatchTasks.Count > 0)
         {
@@ -5322,16 +5204,6 @@ public sealed partial class Agent : IAsyncDisposable
             catch (Exception ex) { failures.Add(ex); }
         }
         _skillWatchCancellation?.Dispose();
-
-        RuntimeStructHandlerSubscription[] structSubscriptions;
-        lock (_structHandlerLock)
-        {
-            structSubscriptions = _structHandlerSubscriptions.ToArray();
-            _structHandlerSubscriptions.Clear();
-        }
-
-        foreach (var subscription in structSubscriptions)
-            try { subscription.Dispose(); } catch (Exception ex) { failures.Add(ex); }
 
         foreach (var subscription in _eventSubscriptions)
             try { subscription.Dispose(); } catch (Exception ex) { failures.Add(ex); }
@@ -5364,15 +5236,9 @@ public sealed partial class Agent : IAsyncDisposable
         }
         foreach (var source in _capabilitySources)
             await AttemptAsync(source.DisposeAsync).ConfigureAwait(false);
-        if (_providerRuntimeOwner is not null)
-            await AttemptAsync(_providerRuntimeOwner.DisposeAsync).ConfigureAwait(false);
         if (_clientSet != null)
             await AttemptAsync(_clientSet.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_chatClientResolver.DisposeAsync).ConfigureAwait(false);
-        // The runtime's default agent owns the transferred clients every agent of the runtime installed;
-        // the agents it built were disposed with its catalog above.
-        if (OwnsRuntimeCatalog || RuntimeCatalog is null)
-            await AttemptAsync(Runtime.ClientOverrides.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_textToSpeechClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_speechToTextClientManager.DisposeAsync).ConfigureAwait(false);
         await AttemptAsync(_realtimeClientManager.DisposeAsync).ConfigureAwait(false);
@@ -5387,21 +5253,8 @@ public sealed partial class Agent : IAsyncDisposable
             await AttemptAsync(asyncEventCoordinator.DisposeAsync).ConfigureAwait(false);
         else
             try { (_eventCoordinator as IDisposable)?.Dispose(); } catch (Exception ex) { failures.Add(ex); }
-        if (_ownsContentStore)
-            await AttemptAsync(() => DisposeOwnedStoreAsync(_contentStore)).ConfigureAwait(false);
-        if (_ownsSessionStore)
-            await AttemptAsync(() => DisposeOwnedStoreAsync(Runtime.SessionStore)).ConfigureAwait(false);
-
         if (failures.Count > 0)
             throw new AggregateException("Agent shutdown encountered one or more cleanup failures.", failures);
-    }
-
-    private static async ValueTask DisposeOwnedStoreAsync(object? store)
-    {
-        if (store is IAsyncDisposable asyncDisposable)
-            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-        else
-            (store as IDisposable)?.Dispose();
     }
 
     private void ThrowIfShutdownStarted() =>
@@ -5685,7 +5538,7 @@ public sealed partial class Agent : IAsyncDisposable
         if (thread is null)
         {
             var sessionId = session?.Id
-                ?? await CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                ?? await Runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             (session, thread) = await LoadSessionAndThreadAsync(sessionId, null, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -5933,7 +5786,7 @@ public sealed partial class Agent : IAsyncDisposable
                 stagedReasoningMessages.Add(reasoningStart.MessageId);
             }
 
-            var useStagedDeltaLifecycle = thread is not null && Runtime.SessionStore is not null;
+            var useStagedDeltaLifecycle = thread is not null && RuntimeOptions.SessionStore is not null;
             AgentEvent outputEvent;
             if (useStagedDeltaLifecycle &&
                 (evt is TextDeltaEvent textDelta && stagedTextMessages.Contains(textDelta.MessageId) ||
@@ -6025,7 +5878,7 @@ public sealed partial class Agent : IAsyncDisposable
                 messageTurnId, conversationId, currentIteration,
                 inputMessages.Count, isResume, turnHistory.Count,
                 eventCoordinator).ConfigureAwait(false);
-            if (thread is not null && sourceInput is not null && Runtime.SessionStore is { } goalStore &&
+            if (thread is not null && sourceInput is not null && RuntimeOptions.SessionStore is { } goalStore &&
                 _middlewarePipeline.Middlewares.OfType<Goals.GoalMiddleware>().SingleOrDefault() is { } goals)
             {
                 bool stopping;
@@ -7258,7 +7111,7 @@ public sealed partial class Agent : IAsyncDisposable
         }
 
         // Auto-save if configured
-        if (Runtime.SessionStoreOptions?.PersistAfterTurn == true)
+        if (RuntimeOptions.SessionStoreOptions?.PersistAfterTurn == true)
         {
             await SaveSessionAndThreadAsync(session, thread, cancellationToken);
         }
@@ -7302,7 +7155,7 @@ public sealed partial class Agent : IAsyncDisposable
         }
 
         // Auto-save if configured
-        if (Runtime.SessionStoreOptions?.PersistAfterTurn == true)
+        if (RuntimeOptions.SessionStoreOptions?.PersistAfterTurn == true)
         {
             await SaveSessionAndThreadAsync(session, thread, cancellationToken);
         }
@@ -7334,7 +7187,7 @@ public sealed partial class Agent : IAsyncDisposable
         AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("Work requires the agent's session store.");
 
         // A run on attached Session/Thread objects uses them for the turn; admission makes sure
@@ -7362,7 +7215,7 @@ public sealed partial class Agent : IAsyncDisposable
 
         if (string.IsNullOrWhiteSpace(input.SessionId))
         {
-            var sessionId = await CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var sessionId = await Runtime.CreateSessionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             return input with { SessionId = sessionId, ThreadId = "main" };
         }
 
@@ -7384,9 +7237,9 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException(
-                "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
+                "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
         var session = await store.LoadSessionAsync(sessionId, cancellationToken)
             ?? throw new SessionNotFoundException(sessionId);
@@ -7471,9 +7324,9 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(thread);
 
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException(
-                "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
+                "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
         await store.SaveSessionAsync(session, cancellationToken);
 
@@ -7505,7 +7358,7 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store == null)
             return null;
 
@@ -7528,7 +7381,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store == null)
             return [];
 
@@ -7549,7 +7402,7 @@ public sealed partial class Agent : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(thread);
 
-        var store = Runtime.SessionStore;
+        var store = RuntimeOptions.SessionStore;
         if (store != null)
         {
             await store.DeleteThreadAsync(thread.SessionId, thread.Id, cancellationToken);
@@ -7599,9 +7452,9 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(sourceThread);
         ArgumentNullException.ThrowIfNull(forkOptions);
         ArgumentException.ThrowIfNullOrWhiteSpace(newThreadId);
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException(
-                "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
+                "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
         var fromMessageIndex = string.IsNullOrWhiteSpace(fromMessageId)
             ? (int?)null
@@ -7782,7 +7635,7 @@ public sealed partial class Agent : IAsyncDisposable
                     conversationId: sourceThread.SessionId,
                     initialState: forkState,
                     eventCoordinator: forkEventCoordinator,
-                    threadEvents: Runtime.SessionStore is { } forkStore
+                    threadEvents: RuntimeOptions.SessionStore is { } forkStore
                         ? CreateEventPublisher(forkStore, forkEventCoordinator)
                         : null,
                     session: sourceThread.Session,
@@ -7794,9 +7647,9 @@ public sealed partial class Agent : IAsyncDisposable
                     runtimeCapabilities: _runtimeContext?.RuntimeCapabilities,
                     agentId: AgentId,
                     parentAgentMetadata: AgentMetadata,
-                    parentAgentStore: Runtime.AgentStore,
+                    parentAgentStore: RuntimeOptions.AgentStore,
                     config: Config,
-                    runtimeOptions: Runtime,
+                    runtimeOptions: RuntimeOptions,
                     clientSet: _clientSet,
                     contentStore: _contentStore,
                     structEvents: GetActiveStructEvents());
@@ -7977,9 +7830,9 @@ public sealed partial class Agent : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceThreadId);
         ArgumentException.ThrowIfNullOrWhiteSpace(newThreadId);
 
-        var store = Runtime.SessionStore
+        var store = RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException(
-                "No session store configured. Use WithSessionStore() on AgentBuilder to configure persistence.");
+                "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
         // Load session and source thread
         var session = await store.LoadSessionAsync(sessionId, cancellationToken)

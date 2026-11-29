@@ -70,33 +70,33 @@ public class ConfigSerializationTests
     }
 
     [Fact]
-    public void AgentBuilder_DefaultsHarnessCollapsingToEnabled()
+    public void Runtime_DefaultsHarnessCollapsingToEnabled()
     {
-        var builder = new AgentBuilder();
+        var builder = new AgentConfig();
 
-        Assert.True(builder.Config.Collapsing.Enabled);
+        Assert.True(builder.Collapsing.Enabled);
     }
 
     [Fact]
     public void ConfigureHarnessCollapsing_CustomizesWithoutEnabling()
     {
-        var builder = new AgentBuilder(new AgentConfig
+        var builder = new AgentConfig
         {
             Collapsing = new CollapsingConfig { Enabled = false }
-        });
+        };
 
         builder.ConfigureHarnessCollapsing(config => config.NeverCollapse.Add("SmallHarness"));
 
-        Assert.False(builder.Config.Collapsing.Enabled);
-        Assert.Contains("SmallHarness", builder.Config.Collapsing.NeverCollapse);
+        Assert.False(builder.Collapsing.Enabled);
+        Assert.Contains("SmallHarness", builder.Collapsing.NeverCollapse);
     }
 
     [Fact]
     public void WithoutHarnessCollapsing_DisablesDefault()
     {
-        var builder = new AgentBuilder().WithoutHarnessCollapsing();
+        var builder = new AgentConfig().WithoutHarnessCollapsing();
 
-        Assert.False(builder.Config.Collapsing.Enabled);
+        Assert.False(builder.Collapsing.Enabled);
     }
 
     [Fact]

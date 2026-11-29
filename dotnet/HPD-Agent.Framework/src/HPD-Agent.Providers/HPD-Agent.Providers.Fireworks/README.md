@@ -6,8 +6,11 @@ Chat provider for Fireworks AI using the shared OpenAI-compatible chat-completio
 using HPD.Agent;
 using HPD.Agent.Providers.Fireworks;
 
-var agent = await new AgentBuilder()
-    .WithFireworks(model: "accounts/fireworks/models/llama-v3p1-8b-instruct")
+var definition = new AgentConfig()
+    .WithFireworks(model: "accounts/fireworks/models/llama-v3p1-8b-instruct");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

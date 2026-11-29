@@ -105,18 +105,16 @@ public sealed class CommunicationToolConfigurationTests
     [Fact]
     public void BuilderMethods_ConfigureCommunicationCapabilities()
     {
-        var builder = new AgentBuilder()
-            .WithParentCommunication()
-            .WithUserQuestions();
+        var builder = new AgentConfig().WithParentCommunication().WithUserQuestions();
 
-        Assert.True(builder.Config.EnableParentCommunication);
-        Assert.True(builder.Config.AllowUserQuestions);
+        Assert.True(builder.EnableParentCommunication);
+        Assert.True(builder.AllowUserQuestions);
 
         builder
             .WithParentCommunication(false)
             .WithUserQuestions(false);
 
-        Assert.False(builder.Config.EnableParentCommunication);
-        Assert.False(builder.Config.AllowUserQuestions);
+        Assert.False(builder.EnableParentCommunication);
+        Assert.False(builder.AllowUserQuestions);
     }
 }

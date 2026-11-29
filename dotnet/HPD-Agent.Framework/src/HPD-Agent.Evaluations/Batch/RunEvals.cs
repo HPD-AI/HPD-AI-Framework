@@ -24,6 +24,9 @@ public class RunEvalsOptions
     /// </summary>
     public AgentRunConfig? BaseRunConfig { get; init; }
 
+    /// <summary>The agent the evaluation runs; null runs the runtime's default agent.</summary>
+    public string? AgentId { get; init; }
+
     /// <summary>Number of cases to run concurrently. Default: 1 (sequential).</summary>
     public int Concurrency { get; init; } = 1;
 
@@ -98,7 +101,7 @@ public static class RunEvals
     /// Execute a batch evaluation run.
     /// </summary>
     public static async Task<EvaluationReport> ExecuteAsync<TInput>(
-        HPD.Agent.Agent agent,
+        HPD.Agent.AgentRuntime agent,
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator>? evaluators = null,
         RunEvalsOptions<TInput>? options = null,
@@ -108,6 +111,8 @@ public static class RunEvals
     {
         options ??= new();
         evaluators ??= [];
+        ArgumentNullException.ThrowIfNull(agent);
+        var evaluated = await agent.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
 
         if (options.RegisterDatasetVersion &&
             options.DatasetStore is not null &&
@@ -150,7 +155,7 @@ public static class RunEvals
                     try
                     {
                         var reportCase = await RunSingleCaseAsync(
-                            agent, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
+                            agent, evaluated, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
                             dataset.DatasetId, dataset.Version,
                             judgeConfig, options, experimentName, ct).ConfigureAwait(false);
 
@@ -213,7 +218,8 @@ public static class RunEvals
     }
 
     private static async Task<ReportCase> RunSingleCaseAsync<TInput>(
-        HPD.Agent.Agent agent,
+        HPD.Agent.AgentRuntime agent,
+        HPD.Agent.Agent evaluated,
         EvalCase<TInput> evalCase,
         string caseInput,
         string caseName,
@@ -233,7 +239,7 @@ public static class RunEvals
         // Build the case-level AgentRunConfig with DisableEvaluators to prevent
         // live double-firing. Each retry attempt clones this config before the
         // capture middleware adds per-attempt request state.
-        var caseRunConfig = CloneRunConfig(agent, options.BaseRunConfig);
+        var caseRunConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
         caseRunConfig.SuppressEvaluation(EvaluationSuppressionReason.BatchExecution);
 
         if (evalCase.GroundTruth is not null)
@@ -248,9 +254,9 @@ public static class RunEvals
             turnCtx = await ExecuteWithRetryAsync(
                 () =>
                 {
-                    var attemptRunConfig = CloneRunConfig(agent, caseRunConfig);
+                    var attemptRunConfig = CloneRunConfig(evaluated, caseRunConfig);
                     runConfig = attemptRunConfig;
-                    return RunAgentAndCaptureAsync(agent, caseInput, attemptRunConfig, ct);
+                    return RunAgentAndCaptureAsync(agent, evaluated.AgentId, caseInput, attemptRunConfig, ct);
                 },
                 options.TaskRetryPolicy,
                 ct).ConfigureAwait(false);
@@ -274,7 +280,7 @@ public static class RunEvals
         var taskDuration = DateTimeOffset.UtcNow - taskStart;
         turnCtx = NormalizeBatchContext(
             turnCtx,
-            agent.GetType().Name,
+            typeof(HPD.Agent.Agent).Name,
             experimentName,
             caseName,
             caseInput,
@@ -312,7 +318,7 @@ public static class RunEvals
             try
             {
                 var output = await RunEvaluatorAsync(
-                    agent,
+                    evaluated,
                     evaluator,
                     messages,
                     agentResponse,
@@ -400,7 +406,8 @@ public static class RunEvals
     }
 
     private static async Task<TurnEvaluationContext> RunAgentAndCaptureAsync(
-        HPD.Agent.Agent agent,
+        HPD.Agent.AgentRuntime agent,
+        string agentId,
         string input,
         AgentRunConfig runConfig,
         CancellationToken ct)
@@ -418,6 +425,7 @@ public static class RunEvals
             Messages = [
                 new ChatMessage(ChatRole.User, input)
             ],
+            AgentId = agentId,
             RunConfig = runConfig,
         }, ct).ConfigureAwait(false);
 

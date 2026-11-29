@@ -4,25 +4,25 @@ A middleware-driven agentic AI framework built on Microsoft.Extensions.AI for bu
 
 ## Thread-scoped event subscriptions
 
-Subscriptions without a thread key observe only events owned by that `Agent` instance. They include
-the agent's per-run coordinators, but exclude events originating in independently owned subagents:
+Subscriptions without a thread key observe the events the runtime owns, including every agent's
+runs, but exclude events originating in independently owned subagents:
 
 ```csharp
-using var local = agent.Subscribe<TextDeltaEvent>(evt => Console.Write(evt.Text));
+using var local = runtime.Subscribe<TextDeltaEvent>(evt => Console.Write(evt.Text));
 ```
 
 Use the complete `(SessionId, ThreadId)` key to observe one concrete child invocation:
 
 ```csharp
 var child = new ThreadKey(childSessionId, childThreadId);
-using var exact = agent.Subscribe<TextDeltaEvent>(child, evt => Console.Write(evt.Text));
+using var exact = runtime.Subscribe<TextDeltaEvent>(child, evt => Console.Write(evt.Text));
 ```
 
 Request hierarchy explicitly to supervise an entire branch at every depth. Sibling branches are
 excluded, and each delivery retains its root-to-origin route:
 
 ```csharp
-using var subtree = agent.Subscribe<AgentEvent>(
+using var subtree = runtime.Subscribe<AgentEvent>(
     child,
     AgentEventHierarchy.ThreadAndDescendants,
     evt => Observe(evt));
@@ -57,8 +57,8 @@ Provider and integration packages stay optional:
 
 ## Configuration model
 
-Use `AgentConfig` for the portable agent definition and `AgentBuilder` for
-host-owned construction inputs:
+Use `AgentConfig` for an agent's definition and `AgentRuntimeBuilder` for what
+every agent of the runtime shares:
 
 ```csharp
 var definition = new AgentConfig
@@ -67,16 +67,23 @@ var definition = new AgentConfig
     SystemInstructions = "Resolve support requests accurately."
 };
 
-await using var agent = await new AgentBuilder(definition)
-    .WithChatClient(chatClient)
+definition.WithChatClient(chatClient);
+
+await using var runtime = await new AgentRuntimeBuilder()
     .WithFileSessionStore("./sessions")
     .WithServiceProvider(services)
+    .AddAgent("support", definition)
     .BuildAsync();
+
+var reply = await runtime.RunAsync("Where is my order?");
 ```
 
-`AgentConfig` can be serialized, stored, replayed, and shared with generated
-clients. Stores, concrete clients, service providers, callbacks, and event
-authority are supplied through `AgentBuilder`.
+`AgentConfig` data can be serialized, stored, replayed, and shared with generated
+clients; concrete clients, callbacks, and other code-only parts set on a definition
+are process-local and are not stored. Stores, service providers, secrets, shared
+middleware, and event authority are supplied through `AgentRuntimeBuilder`. A code
+agent registered with `AddAgent` is read-only and is never written to the agent
+store; each agent is built the first time it runs.
 
 Use `AgentRunConfig` for one invocation:
 
@@ -90,7 +97,7 @@ var invocation = new AgentRunConfig
     RuntimeMiddleware = [new RequestAuditMiddleware()]
 };
 
-await agent.RunAsync(
+await runtime.RunAsync(
     "Where is order 1042?",
     sessionId: "support-1042",
     threadId: "main",
@@ -141,11 +148,14 @@ Executable policies are process-local parts of the definition: delegates that
 only code can supply. They apply when the matching policy section is enabled:
 
 ```csharp
-await using var agent = await new AgentBuilder(definition)
+definition
     .WithRetry()
     .WithFunctionRetryStrategy(
         (exception, attempt, cancellationToken) =>
-            productionPolicy.GetDelayAsync(exception, attempt, cancellationToken))
+            productionPolicy.GetDelayAsync(exception, attempt, cancellationToken));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
@@ -184,9 +194,12 @@ public sealed class RequestAuditMiddleware : IAgentMiddleware
     }
 }
 
-await using var agent = await new AgentBuilder(new AgentConfig())
-    .WithChatClient(chatClient)
+var definition = new AgentConfig()
+    .WithChatClient(chatClient);
+
+await using var runtime = await new AgentRuntimeBuilder()
     .WithMiddleware(new RequestAuditMiddleware())
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
@@ -250,14 +263,14 @@ usually do not configure this manually:
 - An executable or a project with `HpdAgentApplication=true` generates and
   auto-registers one complete application composition.
 - A library generates and auto-registers its own event module. When no full
-  application composition is present, `AgentBuilder` composes the loaded
+  application composition is present, `AgentRuntimeBuilder` composes the loaded
   generated modules automatically.
 - Select with `WithEventApplicationIdentity(...)` only when multiple generated
   applications are loaded into one process.
 - Supply `WithEventComposition(...)` for a custom or intentionally core-only
   event surface.
 
-Use the builder's session-store helpers, such as
+Use the runtime builder's session-store helpers, such as
 `WithInMemorySessionStore()` or `WithFileSessionStore(path)`, so the store is
 created with the selected composition's codec. A manually created store must use
 that same codec.
@@ -278,10 +291,13 @@ Agent-scoped services. Invalid constructor shapes and dependency defaults fail
 compilation with `HPDHIN009` through `HPDHIN013`.
 
 ```csharp
-var agent = await new AgentBuilder(agentConfig)
+agentConfig
     .WithToolHarness<SearchHarness>(options =>
         options.Configure(new SearchSettings { MaxResults = 20 })
-            .UseDependency(searchClient))
+            .UseDependency(searchClient));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
 
@@ -309,8 +325,11 @@ public sealed partial class DataTools
         SkillInstructions.FromText("Validate the dataset before analysis."));
 }
 
-await using var agent = await new AgentBuilder(new AgentConfig { Name = "data-agent" })
-    .WithToolHarness<DataTools>()
+var definition = new AgentConfig { Name = "data-agent" }
+    .WithToolHarness<DataTools>();
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("data-agent", definition)
     .BuildAsync();
 ```
 

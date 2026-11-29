@@ -5,13 +5,13 @@ using Microsoft.Extensions.AI;
 namespace HPD.Agent;
 
 /// <summary>Requests exclusive in-process ownership of one durable thread execution.</summary>
-public sealed record ThreadExecutionStartRequest(
+internal sealed record ThreadExecutionStartRequest(
     ThreadKey Thread,
     string ThreadExecutionId,
     Agent Agent);
 
 /// <summary>Represents an acquired exclusive thread execution.</summary>
-public sealed record ThreadExecutionLease(
+internal sealed record ThreadExecutionLease(
     ThreadKey Thread,
     string ThreadExecutionId,
     Agent Agent,
@@ -22,17 +22,25 @@ public sealed record ThreadExecutionLease(
 }
 
 /// <summary>Reports whether execution ownership was acquired.</summary>
-public sealed record ThreadExecutionLeaseResult(
+internal sealed record ThreadExecutionLeaseResult(
     bool Acquired,
     ThreadExecutionLease? Lease,
     string? ActiveThreadExecutionId);
 
 /// <summary>Describes the active execution for one thread.</summary>
+/// <param name="IsActive">Whether an execution runs on the thread.</param>
+/// <param name="ThreadExecutionId">The live execution, when one runs.</param>
+/// <param name="AgentId">The agent that runs the live execution, when one runs.</param>
+/// <param name="StartedAt">When the live execution acquired the thread.</param>
 public sealed record ActiveThreadExecutionLookup(
     bool IsActive,
     string? ThreadExecutionId,
-    Agent? Agent = null,
-    DateTimeOffset? StartedAt = null);
+    string? AgentId = null,
+    DateTimeOffset? StartedAt = null)
+{
+    /// <summary>The built agent that runs the live execution; control input for the thread routes to it.</summary>
+    internal Agent? Owner { get; init; }
+}
 
 /// <summary>Reports exact-execution steering.</summary>
 public sealed record ThreadExecutionSteerResult(
@@ -60,7 +68,7 @@ public sealed record ThreadExecutionObservation(
     AgentEvent Event);
 
 /// <summary>Owns one active execution per durable <see cref="ThreadKey"/>.</summary>
-public interface IThreadExecutionController
+internal interface IThreadExecutionController
 {
     /// <summary>Attempts to acquire exclusive execution authority.</summary>
     ValueTask<ThreadExecutionLeaseResult> TryAcquireAsync(
@@ -148,7 +156,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(_active.TryGetValue(thread, out var active)
-            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId, active.Agent, active.StartedAt)
+            ? new ActiveThreadExecutionLookup(true, active.ThreadExecutionId, active.Agent.AgentId, active.StartedAt) { Owner = active.Agent }
             : new ActiveThreadExecutionLookup(false, null));
     }
 

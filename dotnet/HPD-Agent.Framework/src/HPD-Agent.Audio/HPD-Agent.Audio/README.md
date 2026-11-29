@@ -1,6 +1,6 @@
 # HPD-Agent.Audio
 
-HPD-owned audio contracts, deterministic runtime coordination, and `AgentBuilder`
+HPD-owned audio contracts, deterministic runtime coordination, and `AgentConfig`
 integration for speech-to-text, text-to-speech, realtime audio, voice activity,
 interruptions, and transport-backed live sessions.
 
@@ -54,10 +54,8 @@ using HPD.Agent;
 using HPD.Agent.Audio;
 using HPD.Agent.Providers.Audio.OpenAI;
 
-var agent = await AgentBuilder.Create()
-    .WithEventApplicationIdentity("Contoso.AudioApp")
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
-    .WithContentStore(contentStore)
     .WithOpenAITextToSpeech(
         model: "gpt-4o-mini-tts",
         voice: "alloy")
@@ -67,7 +65,12 @@ var agent = await AgentBuilder.Create()
         audio.AssistantOutputMode = AssistantOutputSynthesisMode.FinalText;
         audio.ArtifactCapturePolicy =
             AssistantAudioArtifactCapturePolicy.ContentStoreArtifact;
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithEventApplicationIdentity("Contoso.AudioApp")
+    .WithContentStore(contentStore)
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

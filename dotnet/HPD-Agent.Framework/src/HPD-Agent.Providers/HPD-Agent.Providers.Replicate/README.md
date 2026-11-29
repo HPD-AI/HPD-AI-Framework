@@ -15,7 +15,7 @@ The HPD provider intentionally registers only the image generation family. Repli
 using HPD.Agent;
 using HPD.Agent.Providers.Replicate;
 
-var agent = await new AgentBuilder()
+var definition = new AgentConfig()
     .WithReplicateImageGeneration(
         model: "black-forest-labs/flux-schnell",
         configure: options =>
@@ -25,7 +25,10 @@ var agent = await new AgentBuilder()
                 ["aspect_ratio"] = "16:9",
                 ["num_inference_steps"] = 4
             };
-        })
+        });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

@@ -46,10 +46,7 @@ namespace HPD.Agent.Middleware.Function;
 /// <para><b>Example Usage:</b></para>
 /// <code>
 /// // Default - detailed exception messages
-/// var config = new AgentConfig();
-/// await using var secureAgent = await new AgentBuilder(config)
-///     .WithErrorFormatting()
-///     .BuildAsync();
+/// var secureAssistant = new AgentConfig().WithErrorFormatting();
 ///
 /// // Allow detailed errors (use only in trusted environments)
 /// var detailedConfig = new AgentConfig
@@ -59,9 +56,7 @@ namespace HPD.Agent.Middleware.Function;
 ///         IncludeDetailedErrorsInChat = true
 ///     }
 /// };
-/// await using var detailedAgent = await new AgentBuilder(detailedConfig)
-///     .WithErrorFormatting()
-///     .BuildAsync();
+/// detailedConfig.WithErrorFormatting();
 /// </code>
 /// </remarks>
 public class ErrorFormattingMiddleware : IAgentMiddleware

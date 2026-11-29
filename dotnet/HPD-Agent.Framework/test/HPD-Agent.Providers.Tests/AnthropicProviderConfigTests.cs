@@ -51,7 +51,7 @@ public class AnthropicProviderConfigTests
     [Fact]
     public void WithAnthropicChatRequestOptions_ShouldStoreOptionsInChatConfig()
     {
-        var builder = new AgentBuilder()
+        var config = new AgentConfig()
             .WithAnthropic("claude-sonnet-4-5-20250929")
             .WithAnthropicChatRequestOptions(opts =>
             {
@@ -59,7 +59,7 @@ public class AnthropicProviderConfigTests
                 opts.ThinkingBudgetTokens = 4096;
             });
 
-        var chatConfig = builder.Config.EnsureChatClientConfig();
+        var chatConfig = config.EnsureChatClientConfig();
 
         chatConfig.Should().NotBeNull();
         var providerOptions = chatConfig!.ProviderOptions.Should().BeOfType<AnthropicChatRequestOptions>().Subject;

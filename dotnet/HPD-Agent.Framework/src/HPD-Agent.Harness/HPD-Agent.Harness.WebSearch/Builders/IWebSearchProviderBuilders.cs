@@ -10,13 +10,6 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 public interface IWebSearchProviderBuilder<T> where T : IWebSearchProviderBuilder<T>
 {
     /// <summary>
-    /// Sets the API key for the provider
-    /// </summary>
-    /// <param name="apiKey">The API key</param>
-    /// <returns>The builder instance for chaining</returns>
-    T WithApiKey(string apiKey);
-    
-    /// <summary>
     /// Sets the timeout for search requests
     /// </summary>
     /// <param name="timeout">Request timeout</param>
@@ -52,6 +45,14 @@ public interface IWebSearchProviderBuilder<T> where T : IWebSearchProviderBuilde
 /// </summary>
 public interface ITavilyWebSearchBuilder : IWebSearchProviderBuilder<ITavilyWebSearchBuilder>
 {
+    /// <summary>
+    /// Names the secret that holds the Tavily API key (default <c>Tavily:ApiKey</c>). The key is resolved from the
+    /// runtime's secrets for each agent built with the connector; it is never part of the definition.
+    /// </summary>
+    /// <param name="secretName">The secret name, in <c>{scope}:{name}</c> form.</param>
+    /// <returns>The builder instance for chaining</returns>
+    ITavilyWebSearchBuilder WithApiKeySecret(string secretName);
+
     /// <summary>
     /// Sets the search depth (affects API credit usage)
     /// </summary>
@@ -183,6 +184,8 @@ public interface ITavilyWebSearchBuilder : IWebSearchProviderBuilder<ITavilyWebS
 /// </summary>
 internal interface IBraveWebSearchBuilder : IWebSearchProviderBuilder<IBraveWebSearchBuilder>
 {
+    IBraveWebSearchBuilder WithApiKey(string apiKey);
+
     /// <summary>
     /// Sets the safe search level
     /// </summary>
@@ -247,6 +250,8 @@ internal interface IBraveWebSearchBuilder : IWebSearchProviderBuilder<IBraveWebS
 /// </summary>
 internal interface IBingWebSearchBuilder : IWebSearchProviderBuilder<IBingWebSearchBuilder>
 {
+    IBingWebSearchBuilder WithApiKey(string apiKey);
+
     /// <summary>
     /// Sets the Bing Search API endpoint
     /// </summary>

@@ -13,15 +13,17 @@ public sealed class AudioSessionInputRuntimeTests
     public async Task AgentRunAsync_DelegatesAudioSessionCommandToConfiguredAuthority()
     {
         var authority = new RecordingSessionAuthority();
-        await using var agent = await AgentBuilder.Create()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 SessionControlAuthority = authority
-            })
+            }))
             .BuildAsync();
 
-        await agent.StartAsync();
+        // The default agent is built, and its Audio attachment attached, on first use.
+        await agent.GetAgentAsync(null);
         var input = new AudioSessionInputEvent { Command = new AudioSessionCommand.Start() };
 
         var result = await agent.RunAsync(input);
@@ -38,13 +40,14 @@ public sealed class AudioSessionInputRuntimeTests
         var services = new ServiceCollection()
             .AddSingleton<IAudioSessionControlAuthority>(authority)
             .BuildServiceProvider();
-        await using var agent = await AgentBuilder.Create()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
             .WithServiceProvider(services)
-            .WithAudioRuntimeAttachment()
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
 
-        await agent.StartAsync();
+        // The default agent is built, and its Audio attachment attached, on first use.
+        await agent.GetAgentAsync(null);
         var input = new AudioSessionInputEvent
         {
             Command = new AudioSessionCommand.SetInputEnabled("audio-1", false)
@@ -63,20 +66,22 @@ public sealed class AudioSessionInputRuntimeTests
         var backend = new RecordingManagedBackend();
         var authority = new ManagedAudioSessionAuthority(backend);
         var chat = new CapturingChatClient();
-        await using var agent = await AgentBuilder.Create()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithChatClient(chat)
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(chat)
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 SessionControlAuthority = authority
-            })
+            }))
             .BuildAsync();
-        await agent.StartAsync();
+        // The default agent is built, and its Audio attachment attached, on first use.
+        await agent.GetAgentAsync(null);
         await agent.CreateSessionAsync("session");
         var started = Assert.IsType<AgentInputResult.AudioSession>(await agent.RunAsync(
             new AudioSessionInputEvent
             {
-                AgentId = agent.AgentId,
+                AgentId = "HPD-Agent",
                 SessionId = "session",
                 ThreadId = "main",
                 Command = new AudioSessionCommand.Start()
@@ -93,7 +98,7 @@ public sealed class AudioSessionInputRuntimeTests
         var committed = Assert.IsType<AgentInputResult.AudioSession>(await agent.RunAsync(
             new AudioSessionInputEvent
             {
-                AgentId = agent.AgentId,
+                AgentId = "HPD-Agent",
                 SessionId = "session",
                 ThreadId = "main",
                 Command = new AudioSessionCommand.CommitInputTurn(
@@ -111,19 +116,21 @@ public sealed class AudioSessionInputRuntimeTests
         var backend = new RecordingManagedBackend();
         var authority = new ManagedAudioSessionAuthority(backend);
         var chat = new CapturingChatClient();
-        await using var agent = await AgentBuilder.Create()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithChatClient(chat)
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(chat)
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 SessionControlAuthority = authority
-            })
+            }))
             .BuildAsync();
-        await agent.StartAsync();
+        // The default agent is built, and its Audio attachment attached, on first use.
+        await agent.GetAgentAsync(null);
         await agent.CreateSessionAsync("session");
         await agent.RunAsync(new AudioSessionInputEvent
         {
-            AgentId = agent.AgentId,
+            AgentId = "HPD-Agent",
             SessionId = "session",
             ThreadId = "main",
             Command = new AudioSessionCommand.Start()
@@ -249,10 +256,11 @@ public sealed class AudioSessionInputRuntimeTests
         var backend = new RecordingManagedBackend();
         var authority = new ManagedAudioSessionAuthority(backend);
         var textToSpeech = new RecordingTextToSpeechClient();
-        await using var agent = await AgentBuilder.Create()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithChatClient(new CapturingChatClient())
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(new CapturingChatClient())
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 SessionControlAuthority = authority,
                 AssistantOutputSynthesisMode = AssistantOutputSynthesisMode.FinalText,
@@ -262,13 +270,14 @@ public sealed class AudioSessionInputRuntimeTests
                 AssistantOutputFormat = "pcm_16000",
                 AssistantOutputArtifactCapturePolicy = AssistantAudioArtifactCapturePolicy.Disabled,
                 EnableAssistantOutputPlayback = true
-            })
+            }))
             .BuildAsync();
-        await agent.StartAsync();
+        // The default agent is built, and its Audio attachment attached, on first use.
+        await agent.GetAgentAsync(null);
         await agent.CreateSessionAsync("session");
         await agent.RunAsync(new AudioSessionInputEvent
         {
-            AgentId = agent.AgentId,
+            AgentId = "HPD-Agent",
             SessionId = "session",
             ThreadId = "main",
             Command = new AudioSessionCommand.Start()

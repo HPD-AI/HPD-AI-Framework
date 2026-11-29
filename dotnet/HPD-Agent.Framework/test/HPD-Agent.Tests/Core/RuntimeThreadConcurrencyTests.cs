@@ -39,13 +39,14 @@ public sealed class RuntimeThreadConcurrencyTests
         Assert.Equal(1, client.MaxConcurrent);
     }
 
-    private static Task<Agent> BuildAsync(IChatClient client) =>
-        new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
+        new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("concurrency", new AgentConfig
             {
                 Name = "concurrency",
                 Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
-            }, TestChatProviderComposition.Create(client))
-            .WithEventComposition(TestEventApplication.Composition)
+            })
             .BuildAsync();
 
     /// <summary>Holds each call until <c>expected</c> calls are in flight, and records the peak.</summary>

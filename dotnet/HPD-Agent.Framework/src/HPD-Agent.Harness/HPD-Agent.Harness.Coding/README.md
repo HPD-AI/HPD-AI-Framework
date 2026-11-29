@@ -15,9 +15,12 @@ Use this package when you need this HPD Agent capability in an agent application
 ## Add the coding harness
 
 ```csharp
-var agent = await new AgentBuilder(agentConfig)
+agentConfig
     .WithToolHarness<CodingToolHarness>(options =>
-        options.Configure(new CodingHarnessConfig()))
+        options.Configure(new CodingHarnessConfig()));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
 

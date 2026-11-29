@@ -37,4 +37,8 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures DeepInfra with a literal runtime-only API key.</summary>
+    public static AgentConfig WithDeepInfra(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) =>
+        config.WithDeepInfra(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

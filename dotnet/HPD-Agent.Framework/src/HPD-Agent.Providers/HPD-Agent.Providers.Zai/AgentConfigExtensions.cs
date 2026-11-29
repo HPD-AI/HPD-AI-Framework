@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Z.ai with a literal runtime-only API key.</summary>
+    public static AgentConfig WithZai(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithZai(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

@@ -12,7 +12,7 @@ namespace HPD.Agent.MCP;
 
 /// <summary>
 /// Source-generated integration surface for creating an MCP capability source.
-/// Application code should use <see cref="AgentBuilderMcpExtensions.WithMcp"/>.
+/// Application code should use <see cref="AgentConfigMcpExtensions.WithMcp"/>.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class McpCapabilitySourceFactory : IAgentCapabilitySourceFactory

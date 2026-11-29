@@ -214,9 +214,9 @@ public sealed class AgentEventSubscriptionTests
         }
     }
 
-    internal static void EmitForFfi(HPD.Agent.Agent agent, ThreadKey key, string text) => Emit(agent, key, text);
+    internal static void EmitForFfi(HPD.Agent.AgentRuntime agent, ThreadKey key, string text) => Emit(agent, key, text);
 
-    private static void Emit(HPD.Agent.Agent agent, ThreadKey key, string text)
+    private static void Emit(HPD.Agent.AgentRuntime agent, ThreadKey key, string text)
     {
         var evt = EventFor(key, text);
         agent.EventCoordinator.Emit(evt, AgentEventRoutes.Create(agent.EventCoordinator, evt));
@@ -229,12 +229,13 @@ public sealed class AgentEventSubscriptionTests
             ThreadId = key.ThreadId
         };
 
-    internal static Task<HPD.Agent.Agent> BuildAgentForFfiAsync() => BuildAgentAsync();
+    internal static Task<HPD.Agent.AgentRuntime> BuildAgentForFfiAsync() => BuildAgentAsync();
 
-    private static Task<HPD.Agent.Agent> BuildAgentAsync() =>
-        new AgentBuilder(new AgentConfig { Name = "event-routing-test" })
-            .WithChatClient(new MinimalChatClient())
+    private static Task<HPD.Agent.AgentRuntime> BuildAgentAsync() =>
+        new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("event-routing-test", new AgentConfig { Name = "event-routing-test" }
+                .WithChatClient(new MinimalChatClient()))
             .BuildAsync();
 
     private sealed class MinimalChatClient : IChatClient

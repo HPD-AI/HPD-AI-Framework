@@ -442,7 +442,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             {
                 try
                 {
-                    inspected = await manager.Agent.InspectCapabilitiesAsync(summary.Id, cancellationToken)
+                    inspected = await manager.Runtime.InspectCapabilitiesAsync(summary.Id, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)

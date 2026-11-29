@@ -7,12 +7,14 @@ public sealed class CapabilityInspectionTests
     [Fact]
     public async Task Published_capability_epoch_exposes_action_schemas_and_resolved_policies()
     {
-        await using Agent agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("capability-inspection", new AgentConfig
         {
             Name = "capability-inspection"
-        }).BuildAsync();
+        })
+            .BuildAsync();
 
-        AgentCapabilityInspectionSnapshot snapshot = await agent.InspectCapabilitiesAsync();
+        AgentCapabilityInspectionSnapshot snapshot = await agent.InspectCapabilitiesAsync(agent.DefaultAgentId!);
         AgentCapabilityInspection content = Assert.Single(
             snapshot.Functions,
             function => function.Name == "Content");
@@ -36,14 +38,15 @@ public sealed class CapabilityInspectionTests
     [Fact]
     public async Task Snapshot_lists_the_harnesses_attached_to_this_agent()
     {
-        await using Agent agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("capability-harnesses", new AgentConfig
         {
             Name = "capability-harnesses"
-        })
-            .WithToolHarness<CapabilityInspectionOrdersHarness>()
+        }
+                .WithToolHarness<CapabilityInspectionOrdersHarness>())
             .BuildAsync();
 
-        AgentCapabilityInspectionSnapshot snapshot = await agent.InspectCapabilitiesAsync();
+        AgentCapabilityInspectionSnapshot snapshot = await agent.InspectCapabilitiesAsync(agent.DefaultAgentId!);
 
         AgentToolHarnessInspection orders = Assert.Single(
             snapshot.Harnesses,

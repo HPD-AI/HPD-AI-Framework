@@ -121,7 +121,7 @@ public record ToolHarnessFactory(
     /// <summary>
     /// Whether this toolharness has [McpServer] methods.
     /// When true, the generated Registration class has a static MCPServers property
-    /// containing McpServerSource descriptors that AgentBuilder processes at build time.
+    /// containing McpServerSource descriptors that the agent build processes.
     /// </summary>
     bool HasMcpServers = false,
 

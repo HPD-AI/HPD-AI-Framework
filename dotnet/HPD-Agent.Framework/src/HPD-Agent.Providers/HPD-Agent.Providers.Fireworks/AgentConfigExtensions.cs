@@ -37,4 +37,8 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Fireworks with a literal runtime-only API key.</summary>
+    public static AgentConfig WithFireworks(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) =>
+        config.WithFireworks(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

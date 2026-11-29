@@ -12,7 +12,7 @@ using Xunit;
 namespace HPD.Agent.Tests.Observability;
 
 /// <summary>
-/// Integration tests for <see cref="AgentBuilder.WithTracing"/>.
+/// Integration tests for <see cref="AgentRuntimeBuilder.WithTracing"/>.
 /// Verifies that calling WithTracing() wires the TracingObserver so that real agent
 /// runs produce OTel Activity spans, and that it coexists with WithTelemetry().
 /// </summary>
@@ -110,9 +110,10 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
 
         var config = DefaultConfig();
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.WithTracing(sourceName: customSource);
-        var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
+        builderRuntime.WithTracing(sourceName: customSource);
+        var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         await RunTurnAsync(agent);
 
@@ -134,11 +135,12 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
 
         var config = DefaultConfig();
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.WithTracing(sourceName: _testSourceName);
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
+        builderRuntime.WithTracing(sourceName: _testSourceName);
         // WithTelemetry also uses ActivitySource so we use our listener to verify it doesn't interfere.
-        builder.WithTelemetry(sourceName: _testSourceName);
-        var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        builderRuntime.WithTelemetry(sourceName: _testSourceName);
+        var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         // Must not throw
         Func<Task> act = () => RunTurnAsync(agent);
@@ -165,8 +167,9 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
 
         var config = DefaultConfig();
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.WithTracing(
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
+        builderRuntime.WithTracing(
             sourceName: _testSourceName,
             sanitizerOptions: new SpanSanitizerOptions { MaxStringLength = 50 });
         var tools = new[] { bigTool };
@@ -174,8 +177,8 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
         config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
         config.EnsureChatClientConfig().ModelName = "test-model";
         foreach (var tool in tools)
-            builder.Config.Functions.Add((AIFunction)tool);
-        var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+            builder.Functions.Add((AIFunction)tool);
+        var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         await RunTurnAsync(agent);
 
@@ -210,9 +213,10 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
 
         var config = DefaultConfig();
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.WithTracing(sourceName: unlistenedSource);
-        var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
+        builderRuntime.WithTracing(sourceName: unlistenedSource);
+        var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
         Func<Task> act = () => RunTurnAsync(agent);
         await act.Should().NotThrowAsync(
@@ -221,7 +225,7 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private Agent BuildTracingAgent(FakeChatClient fakeLLM, params AIFunction[] tools)
+    private AgentRuntime BuildTracingAgent(FakeChatClient fakeLLM, params AIFunction[] tools)
     {
         var config = DefaultConfig();
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(fakeLLM, "test", "local", "test.chat");
@@ -232,18 +236,19 @@ public class WithTracingBuilderTests : AgentTestBase, IDisposable
         config.EnsureChatClientConfig().ModelName = "test-model";
         }
 
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
         foreach (var tool in tools)
-            builder.Config.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction
+            builder.Functions.Add(tool is HPDAIFunctionFactory.HPDAIFunction
                 ? (AIFunction)tool
                 : HPDAIFunctionFactory.Import((AIFunction)tool, explicitlyUngoverned: true));
-        builder.WithTracing(sourceName: _testSourceName);
-        return builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        builderRuntime.WithTracing(sourceName: _testSourceName);
+        return builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
-    private async Task RunTurnAsync(Agent agent)
+    private async Task RunTurnAsync(AgentRuntime agent)
     {
-        await foreach (var _ in agent.RunAgenticLoopAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "Hello")],
             cancellationToken: TestCancellationToken))
         { }

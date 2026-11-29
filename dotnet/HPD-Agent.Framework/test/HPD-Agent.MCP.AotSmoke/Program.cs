@@ -90,13 +90,14 @@ try
     using var inlineHttp = new HttpClient(handler, disposeHandler: false);
     using var externalHttp = new HttpClient(handler, disposeHandler: false);
     var client = new SmokeMcpChatClient();
-    await using (var agent = await new AgentBuilder(agentConfig)
+    await using (var agent = await new AgentRuntimeBuilder()
         .WithEventApplicationIdentity(typeof(Program).Assembly.GetName().Name!)
-        .WithChatClient(client)
         .WithPermissions()
-        .WithMcpOptions(options => options.HttpClientFactory = server => server.Name == "inline"
+        .AddAgent(agentConfig.Name, agentConfig
+            .WithChatClient(client)
+            .WithMcpOptions(options => options.HttpClientFactory = server => server.Name == "inline"
             ? inlineHttp
-            : externalHttp)
+            : externalHttp))
         .BuildAsync())
     {
         using var interaction = agent.Subscribe<PermissionRequestEvent>(async request =>

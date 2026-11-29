@@ -14,13 +14,12 @@ public sealed class ProviderErrorHandlerWiringTests
         {
             Provider = new ProviderReference { Key = "test" }
         };
-        var builder = new AgentBuilder(config, new TestProviderRegistry())
-            .WithChatClient(new FakeChatClient())
-            .WithRetry();
+        var builder = config.WithChatClient(new FakeChatClient()).WithRetry();
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry());
 
-        await using var agent = await builder.BuildAsync();
+        await using var agent = await builderRuntime.AddAgent(builder.Name, builder).BuildAsync();
 
-        var retry = Assert.Single(builder.Middlewares.OfType<RetryMiddleware>());
+        var retry = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<RetryMiddleware>());
         Assert.IsType<TestErrorHandler>(retry.ProviderErrorHandler);
     }
 }

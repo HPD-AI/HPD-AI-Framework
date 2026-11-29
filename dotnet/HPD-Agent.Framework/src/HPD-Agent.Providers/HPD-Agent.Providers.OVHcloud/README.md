@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for OVHcloud AI Endpoints.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithOVHcloud(model: "gpt-oss-120b")
-    .Build();
+var definition = new AgentConfig()
+    .WithOVHcloud(model: "gpt-oss-120b");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

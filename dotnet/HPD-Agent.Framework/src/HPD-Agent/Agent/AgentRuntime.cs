@@ -1,0 +1,554 @@
+#pragma warning disable MEAI001 // HPD pins Microsoft.Extensions.AI 10.11 while adopting its experimental realtime and media contracts.
+using System.Collections.Immutable;
+using HPD.Agent.Serialization;
+using System.Reflection;
+using System.Text.Json;
+using HPD.Agent.Middleware;
+using HPD.Agent.Providers;
+using HPD.Agent.Secrets;
+using HPD.Agent.Validation;
+using HPD.Events.Struct;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace HPD.Agent;
+
+/// <summary>
+/// Runs agents. One runtime holds what every agent shares (the session, agent, and content stores, the
+/// providers and secrets, the event composition, and the shared middleware) and answers every runtime-wide
+/// question: which agents it runs, their executions and content, and the events of every agent.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Build a runtime with <see cref="AgentRuntimeBuilder"/>. Agents are <see cref="AgentConfig"/> definitions:
+/// code agents registered with <see cref="AgentRuntimeBuilder.AddAgent(string, AgentConfig, bool)"/> and stored
+/// agents in the agent store (<see cref="Agents"/>). An input names its agent with
+/// <see cref="AgentInputEvent.AgentId"/>; an input that names none runs the default agent.
+/// </para>
+/// <para>
+/// No agent is built when the runtime is built. Each agent is built from its definition and the runtime's
+/// shared parts the first time it runs or is inspected, and cached; updating or deleting a stored agent retires
+/// its cached instance. Disposing the runtime drains and disposes every agent it built, then what it owns.
+/// </para>
+/// </remarks>
+public sealed partial class AgentRuntime : IAsyncDisposable
+{
+    private readonly HPD.Events.Core.EventCoordinator _eventCoordinator = new();
+    private readonly StructEventHub _structEvents = new();
+    private readonly IReadOnlyList<IDisposable> _eventSubscriptions;
+    private readonly IAgentEventContentArchiver _eventContentArchiver;
+    private readonly bool _ownsSessionStore;
+    private readonly bool _ownsContentStore;
+    private readonly ILogger? _logger;
+    private int _disposeState;
+    private readonly TaskCompletionSource _disposeCompletion =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
+    {
+        ArgumentNullException.ThrowIfNull(composition);
+        ProviderRegistry = composition.ProviderRegistry;
+        HostServices = composition.HostServices;
+        LoggerFactory = composition.LoggerFactory;
+        SecretResolver = composition.SecretResolver;
+        SecretRegistry = composition.SecretRegistry;
+        EventComposition = composition.EventComposition;
+        SessionStore = composition.SessionStore;
+        SessionStoreOptions = composition.SessionStoreOptions;
+        ContentStore = composition.ContentStore;
+        _ownsSessionStore = composition.OwnsSessionStore;
+        _ownsContentStore = composition.OwnsContentStore;
+        ValidationLimits = composition.ValidationLimits;
+        SkillStore = composition.SkillStore;
+        ToolSerializerOptions = composition.ToolSerializerOptions;
+        RuntimeRunConfig = composition.RuntimeRunConfig;
+        SharedMiddlewares = composition.SharedMiddlewares;
+        StateFactories = composition.StateFactories;
+        CatalogAssemblies = composition.CatalogAssemblies;
+        ChatClientMiddleware = composition.ChatClientMiddleware;
+        Logging = composition.Logging;
+        SensitiveLogging = composition.SensitiveLogging;
+        _logger = LoggerFactory?.CreateLogger<AgentRuntime>();
+
+        Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits);
+        foreach (var registration in composition.Agents)
+            Catalog.RegisterCode(registration.Id, registration.Config, AgentRuntimeCatalog.RuntimeOwner, registration.SourceDirectory);
+        Catalog.DefaultAgentId = composition.DefaultAgentId;
+
+        Services = composition.CreateServices(Catalog.Resolver);
+        AgentEventRoutes.Initialize(_eventCoordinator);
+        _eventContentArchiver = new AgentEventContentArchiver(
+            ContentStore,
+            diagnostic =>
+            {
+                _structEvents.Route<AgentEventArchiveDiagnostic>().CreateEmitter().Emit(in diagnostic);
+                _logger?.LogDebug(
+                    diagnostic.Exception,
+                    "Agent event content archival skipped or failed for {EventType}: {Reason}",
+                    diagnostic.EventType.Name,
+                    diagnostic.Reason);
+            });
+        _eventSubscriptions = composition.EventSubscriptionFactories
+            .Select(factory => factory(_eventCoordinator))
+            .ToList();
+
+        Agents = new AgentDefinitions(Catalog);
+        Executions = new AgentExecutions(this);
+        Content = new AgentContent(this);
+    }
+
+    /// <summary>
+    /// The agents this runtime runs: code agents (registered on the runtime builder and by harness subagents,
+    /// read-only) and the agent store (editable).
+    /// </summary>
+    public AgentDefinitions Agents { get; }
+
+    /// <summary>
+    /// The executions of the runtime's threads: the live execution, its activity, and recovery of
+    /// executions that lost their owner. Start, steer, answer, and cancel through <c>RunAsync</c>.
+    /// </summary>
+    public AgentExecutions Executions { get; }
+
+    /// <summary>The files users upload to the runtime's threads, kept in its content store.</summary>
+    public AgentContent Content { get; }
+
+    /// <summary>
+    /// The session store the runtime runs against: the configured store, or the in-memory store the
+    /// runtime owns when none was configured. Read, search, and update session and thread data through
+    /// its extensions (<see cref="SessionStoreQueryExtensions"/>).
+    /// </summary>
+    public ISessionStore SessionStore { get; }
+
+    internal IProviderRegistry ProviderRegistry { get; }
+
+    /// <summary>The generated provider composition the runtime's providers come from, when it has one.</summary>
+    internal ProviderComposition? ProviderComposition => (ProviderRegistry as ProviderRegistry)?.Composition;
+
+    /// <summary>The services the application supplied, before the runtime added its own contracts.</summary>
+    internal IServiceProvider? HostServices { get; }
+
+    /// <summary>The application services overlaid with the runtime's narrow contracts (secrets, credentials, the agent resolver).</summary>
+    internal IServiceProvider Services { get; }
+
+    internal ILoggerFactory? LoggerFactory { get; }
+
+    internal ISecretResolver SecretResolver { get; }
+
+    /// <summary>The process-local literal credentials of the runtime's definitions; the runtime clears them when disposed.</summary>
+    internal ProviderRuntimeSecretRegistry SecretRegistry { get; }
+
+    internal AgentEventComposition EventComposition { get; }
+
+    internal SessionStoreOptions SessionStoreOptions { get; }
+
+    internal IContentStore ContentStore { get; }
+
+    internal IAgentStore AgentStore => Catalog.Store;
+
+    internal AgentConfigValidationLimits? ValidationLimits { get; }
+
+    internal ISkillStore? SkillStore { get; }
+
+    internal JsonSerializerOptions? ToolSerializerOptions { get; }
+
+    internal AgentRunConfig? RuntimeRunConfig { get; }
+
+    /// <summary>Middleware instances shared by every agent the runtime builds, in order.</summary>
+    internal IReadOnlyList<IAgentMiddleware> SharedMiddlewares { get; }
+
+    /// <summary>Middleware state types registered explicitly on the runtime builder; every agent persists them.</summary>
+    internal IReadOnlyDictionary<string, MiddlewareStateFactory> StateFactories { get; }
+
+    /// <summary>Assemblies whose generated harness, middleware, and state catalogs the runtime builder loaded.</summary>
+    internal IReadOnlyList<Assembly> CatalogAssemblies { get; }
+
+    /// <summary>Chat client wrappers the runtime applies to every agent's chat client (for example telemetry).</summary>
+    internal IReadOnlyList<Func<IChatClient, IServiceProvider?, IChatClient>> ChatClientMiddleware { get; }
+
+    /// <summary>The logging every agent uses when its definition sets none.</summary>
+    internal LoggingMiddlewareOptions? Logging { get; }
+
+    internal bool SensitiveLogging { get; }
+
+    /// <summary>
+    /// The transferred chat clients of the runtime's definitions. Shared by every agent the runtime builds, so a
+    /// code definition copied to several agents installs its client once; the runtime disposes them.
+    /// </summary>
+    internal AgentChatOverrideRoots ClientOverrides { get; } = new();
+
+    internal AgentRuntimeCatalog Catalog { get; }
+
+    /// <summary>The runtime's root event coordinator. Every agent's coordinator is its child.</summary>
+    internal HPD.Events.IEventCoordinator EventCoordinator => _eventCoordinator;
+
+    /// <summary>The process-local struct event hub every agent of the runtime publishes to.</summary>
+    internal StructEventHub StructEvents => _structEvents;
+
+    internal IAgentEventContentArchiver EventContentArchiver => _eventContentArchiver;
+
+    /// <summary>The agent that runs inputs naming no agent, or null when the runtime has no default agent.</summary>
+    internal string? DefaultAgentId => Catalog.DefaultAgentId;
+
+    // ── Running ──────────────────────────────────────────────────────────────
+
+    /// <summary>Runs a semantic input event. Await the returned run for its result.</summary>
+    public AgentRun RunAsync(AgentInputEvent input, CancellationToken cancellationToken = default) =>
+        RunAsync(input, null, cancellationToken);
+
+    /// <summary>
+    /// Runs a semantic input event on the agent it names (<see cref="AgentInputEvent.AgentId"/>), or on the default
+    /// agent when it names none. Await the returned run for its result; its <see cref="AgentRun.Started"/> reports
+    /// the execution as soon as the run owns its thread.
+    /// </summary>
+    public AgentRun RunAsync(
+        AgentInputEvent input,
+        AgentRunOptions? options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ThrowIfDisposed();
+        var signal = new AgentRunStartSignal();
+        var completion = RouteAsync(
+            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+            cancellationToken);
+        _ = completion.ContinueWith(
+            static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
+            signal,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return new AgentRun(signal.Task, completion);
+    }
+
+    /// <summary>Sends user text input to an agent and returns the completed turn.</summary>
+    /// <param name="userMessage">The user message to process.</param>
+    /// <param name="sessionId">Optional durable session identifier.</param>
+    /// <param name="threadId">
+    /// Optional durable thread identifier. When omitted, the session's sole thread is selected.
+    /// If the session has no threads, a default <c>main</c> thread is created. Multiple threads are ambiguous.
+    /// </param>
+    /// <param name="agentId">
+    /// The agent that answers: a code or stored agent this runtime knows. Omitted, the default agent answers.
+    /// A thread keeps one history whichever agent answers each turn.
+    /// </param>
+    /// <param name="runConfig">Per-invocation configuration for the agent.</param>
+    /// <param name="subAgentRunConfigs">Shared and exact-target configurations for direct children invoked by this input.</param>
+    /// <param name="cancellationToken">Cancels input admission or execution.</param>
+    /// <returns>The completed turn result, including final text, emitted events, and completion metadata.</returns>
+    public async Task<AgentTurnResult> RunAsync(
+        string userMessage,
+        string? sessionId = null,
+        string? threadId = null,
+        string? agentId = null,
+        AgentRunConfig? runConfig = null,
+        IReadOnlyList<SubAgentRunConfig>? subAgentRunConfigs = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
+        var result = await RunAsync(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, userMessage)],
+            SessionId = sessionId,
+            ThreadId = threadId,
+            AgentId = agentId,
+            RunConfig = runConfig,
+            SubAgentRunConfigs = subAgentRunConfigs
+        }, cancellationToken).ConfigureAwait(false);
+        return result is AgentInputResult.Completed completed
+            ? completed.TurnResult
+            : throw new InvalidOperationException("Queued user input did not complete as a turn.");
+    }
+
+    /// <summary>Sends a process-local struct event to the default agent's struct event path.</summary>
+    public async ValueTask RunAsync<TEvent>(
+        TEvent input,
+        CancellationToken cancellationToken = default)
+        where TEvent : struct, AgentStructEvent
+    {
+        ThrowIfDisposed();
+        var agent = await GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+        await agent.RunAsync(input, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs structured output from a text input and returns the completed typed value.</summary>
+    /// <param name="userMessage">The user message to process.</param>
+    /// <param name="sessionId">Optional durable session identifier.</param>
+    /// <param name="threadId">Optional durable thread identifier.</param>
+    /// <param name="agentId">The agent that answers; omitted, the default agent answers.</param>
+    /// <param name="runConfig">Per-invocation configuration for the agent.</param>
+    /// <param name="cancellationToken">Cancels execution.</param>
+    /// <returns>The final deserialized value.</returns>
+    public Task<T> RunStructuredAsync<T>(
+        string userMessage,
+        string? sessionId = null,
+        string? threadId = null,
+        string? agentId = null,
+        AgentRunConfig? runConfig = null,
+        CancellationToken cancellationToken = default) where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
+        return RunStructuredAsync<T>(new UserMessagesInputEvent
+        {
+            Messages = [new ChatMessage(ChatRole.User, userMessage)],
+            SessionId = sessionId,
+            ThreadId = threadId,
+            AgentId = agentId,
+            RunConfig = runConfig
+        }, cancellationToken);
+    }
+
+    /// <summary>Runs structured output from an input event and returns the completed typed value.</summary>
+    /// <returns>The final deserialized value.</returns>
+    public async Task<T> RunStructuredAsync<T>(
+        AgentInputEvent input,
+        CancellationToken cancellationToken = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ThrowIfDisposed();
+        var agent = await GetAgentAsync(input.AgentId, cancellationToken).ConfigureAwait(false);
+        return await agent.RunStructuredAsync<T>(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AgentInputResult> RouteAsync(AgentInputEvent input, CancellationToken cancellationToken)
+    {
+        var target = await ResolveTargetAsync(input, caller: null, cancellationToken).ConfigureAwait(false);
+        // An input that names its agent keeps the name (a coordinator-assigned reservation proof covers it); an input
+        // routed to the thread's running execution or to the default agent runs without one.
+        if (!string.Equals(input.AgentId, target.AgentId, StringComparison.Ordinal))
+            input = input with { AgentId = null };
+        return await target.RunInputAsync(input, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Chooses the agent that runs <paramref name="input"/>. Control input targets the thread's running execution,
+    /// so the agent that runs it handles it, whichever agent the input names. Otherwise the input runs on the agent
+    /// it names; an input that names none runs on <paramref name="caller"/>, or on the default agent.
+    /// </summary>
+    internal async ValueTask<Agent> ResolveTargetAsync(
+        AgentInputEvent input,
+        Agent? caller,
+        CancellationToken cancellationToken)
+    {
+        if (AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
+            input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread)
+        {
+            var running = await ThreadExecutionControllerRegistry.For(SessionStore)
+                .FindActiveAsync(new ThreadKey(controlSession, controlThread), cancellationToken).ConfigureAwait(false);
+            if (running is { IsActive: true, Owner: { } owner })
+                return owner;
+        }
+        if (input.AgentId is { Length: > 0 } targetId)
+        {
+            if (caller is not null && string.Equals(targetId, caller.AgentId, StringComparison.Ordinal))
+                return caller;
+            return await Catalog.GetOrBuildAsync(targetId, cancellationToken).ConfigureAwait(false);
+        }
+        return caller ?? await GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns the built agent for <paramref name="agentId"/>, building it on first use; null resolves the default agent.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No id was given and the runtime has no default agent.</exception>
+    internal Task<Agent> GetAgentAsync(string? agentId = null, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var id = agentId is { Length: > 0 }
+            ? agentId
+            : DefaultAgentId ?? throw new InvalidOperationException(
+                "The input names no agent and the runtime has no default agent. Name an agent with AgentId, or " +
+                "register a default agent with AgentRuntimeBuilder.AddAgent(id, config, isDefault: true).");
+        return Catalog.GetOrBuildAsync(id, cancellationToken);
+    }
+
+    // ── Capabilities ─────────────────────────────────────────────────────────
+
+    /// <summary>Inspects the capabilities of <paramref name="agentId"/>, any agent this runtime can run.</summary>
+    /// <param name="agentId">A code or stored agent this runtime knows.</param>
+    /// <param name="cancellationToken">Cancels building the agent and projecting its capabilities.</param>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    /// <exception cref="AgentBuildFailedException">The agent's definition could not be built.</exception>
+    public async ValueTask<AgentCapabilityInspectionSnapshot> InspectCapabilitiesAsync(
+        string agentId,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await GetAgentForInspectionAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return await agent.InspectCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Rereads every dynamic capability source of <paramref name="agentId"/> and atomically publishes a complete
+    /// validated catalog for that agent.
+    /// </summary>
+    /// <param name="agentId">A code or stored agent this runtime knows.</param>
+    /// <param name="cancellationToken">Cancels building the agent and the refresh.</param>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
+    /// <exception cref="AgentBuildFailedException">The agent's definition could not be built.</exception>
+    public async ValueTask<AgentCapabilityRefreshResult> RefreshCapabilitiesAsync(
+        string agentId,
+        CancellationToken cancellationToken = default)
+    {
+        var agent = await GetAgentForInspectionAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return await agent.RefreshCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Agent> GetAgentForInspectionAsync(string agentId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        ThrowIfDisposed();
+        try
+        {
+            return await Catalog.GetOrBuildAsync(agentId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or KeyNotFoundException or ObjectDisposedException))
+        {
+            throw new AgentBuildFailedException(agentId, exception);
+        }
+    }
+
+    // ── Operations ───────────────────────────────────────────────────────────
+
+    /// <summary>Returns immutable snapshots of every operation the runtime's agents currently know.</summary>
+    public IReadOnlyList<AgentOperationSnapshot> ListOperations() =>
+        Catalog.LiveAgents.SelectMany(static agent => agent.ListOperations()).ToArray();
+
+    /// <summary>Supplies protocol-neutral input to an operation currently awaiting provider input.</summary>
+    /// <exception cref="KeyNotFoundException">No agent of the runtime knows the operation.</exception>
+    public ValueTask SupplyOperationInputAsync(
+        string operationId,
+        AgentOperationInput input,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ArgumentNullException.ThrowIfNull(input);
+        var owner = Catalog.LiveAgents.FirstOrDefault(agent => agent.HasOperation(operationId))
+            ?? throw new KeyNotFoundException($"Operation '{operationId}' was not found.");
+        return owner.SupplyOperationInputAsync(operationId, input, cancellationToken);
+    }
+
+    /// <summary>Requests provider cancellation for one operation, on the agent that knows it.</summary>
+    /// <exception cref="KeyNotFoundException">No agent of the runtime knows the operation.</exception>
+    internal ValueTask CancelOperationAsync(string operationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        var owner = Catalog.LiveAgents.FirstOrDefault(agent => agent.HasOperation(operationId))
+            ?? throw new KeyNotFoundException($"Operation '{operationId}' was not found.");
+        return owner.CancelOperationAsync(operationId, cancellationToken);
+    }
+
+    // ── Agents ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Builds one agent from its definition and the runtime's shared parts. The catalog calls this the first time
+    /// an agent id is used and caches the result.
+    /// </summary>
+    private async Task<Agent> BuildAgentAsync(
+        AgentConfig config,
+        string agentId,
+        string? sourceDirectory,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        var agent = await new AgentInstanceBuilder(config, this, agentId, sourceDirectory)
+            .BuildAsync(cancellationToken)
+            .ConfigureAwait(false);
+        AgentEventRoutes.AttachCoordinator(agent.EventCoordinator, _eventCoordinator);
+        return agent;
+    }
+
+    /// <summary>
+    /// Conditionally commits execution lifecycle events to the runtime's session store and publishes the committed
+    /// values to the runtime's live subscribers.
+    /// </summary>
+    internal ValueTask<ThreadEventAppendResult> CommitAndPublishExecutionEventsAsync(
+        ThreadKey thread,
+        IReadOnlyList<AgentEvent> events,
+        ThreadAppendCondition condition,
+        CancellationToken cancellationToken) =>
+        new AgentEventPublisher(SessionStore, _eventCoordinator, _eventContentArchiver)
+            .CommitAndPublishAsync(thread, events, condition, cancellationToken);
+
+    // ── Disposal ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Drains and disposes every agent the runtime built, then releases what the runtime owns: the shared
+    /// middleware, the transferred clients, the literal credentials, the event infrastructure, and the stores it
+    /// created.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+        {
+            await _disposeCompletion.Task.ConfigureAwait(false);
+            return;
+        }
+        try
+        {
+            await DisposeCoreAsync().ConfigureAwait(false);
+            _disposeCompletion.TrySetResult();
+        }
+        catch (Exception exception)
+        {
+            _disposeCompletion.TrySetException(exception);
+            throw;
+        }
+    }
+
+    private async ValueTask DisposeCoreAsync()
+    {
+        var failures = new List<Exception>();
+        async ValueTask AttemptAsync(Func<ValueTask> cleanup)
+        {
+            try { await cleanup().ConfigureAwait(false); }
+            catch (Exception ex) { failures.Add(ex); }
+        }
+
+        // Agents stop after the work that used them; then the shared middleware stops, once, and is disposed.
+        await AttemptAsync(() => Catalog.DisposeAsync()).ConfigureAwait(false);
+        await StopSharedMiddlewareAsync(failures).ConfigureAwait(false);
+        foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
+            await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
+        _runtimeCancellation.Dispose();
+
+        RuntimeStructHandlerSubscription[] structSubscriptions;
+        lock (_structHandlerLock)
+        {
+            structSubscriptions = _structHandlerSubscriptions.ToArray();
+            _structHandlerSubscriptions.Clear();
+        }
+        foreach (var subscription in structSubscriptions)
+            try { subscription.Dispose(); } catch (Exception ex) { failures.Add(ex); }
+        foreach (var subscription in _eventSubscriptions)
+            try { subscription.Dispose(); } catch (Exception ex) { failures.Add(ex); }
+
+        await AttemptAsync(ClientOverrides.DisposeAsync).ConfigureAwait(false);
+        // A code definition's transferred chat client belongs to the runtime even when no agent ever installed it.
+        foreach (var (_, config, _) in Catalog.CodeDefinitions)
+        {
+            if (config.Clients.Chat?.Override is ClientOverride<IChatClient>.Transferred transfer && transfer.TryConsume())
+                await AttemptAsync(transfer.Owner.DisposeAsync).ConfigureAwait(false);
+        }
+        await AttemptAsync(SecretRegistry.DisposeAsync).ConfigureAwait(false);
+        try { _eventCoordinator.Dispose(); } catch (Exception ex) { failures.Add(ex); }
+        try { _structEvents.Dispose(); } catch (Exception ex) { failures.Add(ex); }
+        if (_ownsContentStore)
+            await AttemptAsync(() => DisposeOwnedAsync(ContentStore)).ConfigureAwait(false);
+        if (_ownsSessionStore)
+            await AttemptAsync(() => DisposeOwnedAsync(SessionStore)).ConfigureAwait(false);
+
+        if (failures.Count > 0)
+            throw new AggregateException("Agent runtime shutdown encountered one or more cleanup failures.", failures);
+    }
+
+    private static async ValueTask DisposeOwnedAsync(object? owned)
+    {
+        if (owned is IAsyncDisposable asyncDisposable)
+            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+        else
+            (owned as IDisposable)?.Dispose();
+    }
+
+    private void ThrowIfDisposed() =>
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeState) != 0, this);
+}

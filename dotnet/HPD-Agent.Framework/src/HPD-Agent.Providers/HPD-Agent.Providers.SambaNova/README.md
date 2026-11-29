@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for SambaNova.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithSambaNova(model: "Meta-Llama-3.3-70B-Instruct")
-    .Build();
+var definition = new AgentConfig()
+    .WithSambaNova(model: "Meta-Llama-3.3-70B-Instruct");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

@@ -11,9 +11,10 @@ public sealed class ControlInputTests
     public async Task CancelInput_CancelsARunningExecutionById()
     {
         var client = new BlockingChatClient();
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "cancel-input-test" })
-            .WithChatClient(client)
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("cancel-input-test", new AgentConfig { Name = "cancel-input-test" }
+                .WithChatClient(client))
             .BuildAsync();
         var sessionId = await agent.CreateSessionAsync();
         var started = new TaskCompletionSource<MessageTurnStartedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,9 +41,10 @@ public sealed class ControlInputTests
     [Fact]
     public async Task CancelInput_RequiresExactlyOneTarget()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "cancel-target-test" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("cancel-target-test", new AgentConfig { Name = "cancel-target-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(new CancelInputEvent()));
@@ -58,9 +60,10 @@ public sealed class ControlInputTests
     [Fact]
     public async Task RespondInput_ForUnknownRequest_ReportsItWasNotAccepted()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "respond-input-test" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("respond-input-test", new AgentConfig { Name = "respond-input-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         var result = await agent.RunAsync(new RespondInputEvent
@@ -76,9 +79,10 @@ public sealed class ControlInputTests
     [Fact]
     public async Task RespondInput_RejectsAnEventThatIsNotAResponse()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "respond-type-test" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("respond-type-test", new AgentConfig { Name = "respond-type-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAsync<ArgumentException>(async () => await agent.RunAsync(new RespondInputEvent

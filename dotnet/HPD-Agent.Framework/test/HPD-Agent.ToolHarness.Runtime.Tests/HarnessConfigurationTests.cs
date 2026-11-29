@@ -11,17 +11,12 @@ namespace HPD.Agent.Tests;
 
 public sealed class HarnessConfigurationTests
 {
-    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
-    {
-        builder.ResolveConfigToolHarnesses();
-        return builder._selectedToolHarnessFactories;
-    }
 
     [Fact]
     public async Task JsonAndTypedRunOverrides_UseOneCapturedImmutableContract()
     {
         await using var agent = await Builder().WithToolHarness<ConfiguredHarness>(options => options.Configure(
-            new HarnessTestSettings { MaxItems = 20, Nested = new() { Label = "agent" } })).BuildAsync();
+            new HarnessTestSettings { MaxItems = 20, Nested = new() { Label = "agent" } })).BuildAgentAsync();
         var json = HpdAgentConfigSerializer.DeserializeRunConfig("""
             {"harnesses":[{"name":"ConfiguredHarness","config":{"maxItems":3}}]}
             """)!;
@@ -41,7 +36,7 @@ public sealed class HarnessConfigurationTests
     public async Task RunOverrides_RoundTrip_AndResetUsesLibraryBaseline(HpdConfigFormat format)
     {
         await using var agent = await Builder().WithToolHarness<ConfiguredHarness>(options =>
-            options.Configure(new HarnessTestSettings { MaxItems = 20 })).BuildAsync();
+            options.Configure(new HarnessTestSettings { MaxItems = 20 })).BuildAgentAsync();
         var original = new AgentRunConfig();
         original.Harnesses.For<ConfiguredHarness>().Override(new HarnessTestSettingsOverrides(), "/maxItems");
         var document = HpdAgentConfigSerializer.Serialize(original, format);
@@ -82,7 +77,7 @@ public sealed class HarnessConfigurationTests
     [InlineData("{\"maxItems\":0}", "invalid_test_settings")]
     public async Task InvalidRunOverrides_FailBeforeExecution(string patch, string code)
     {
-        await using var agent = await Builder().WithToolHarness<ConfiguredHarness>().BuildAsync();
+        await using var agent = await Builder().WithToolHarness<ConfiguredHarness>().BuildAgentAsync();
         var input = new AgentRunConfig { Harnesses = [new() { Name = nameof(ConfiguredHarness), Config = JsonDocument.Parse(patch).RootElement.Clone() }] };
         var error = Assert.Throws<AgentRunConfigurationException>(() => agent.CaptureRunConfig(input));
         Assert.Equal(code, error.Code);
@@ -94,7 +89,7 @@ public sealed class HarnessConfigurationTests
         var config = HpdAgentConfigSerializer.Deserialize("""
             {"toolHarnesses":[{"name":"ConfiguredHarness","config":{"maxItems":15}}]}
             """)!;
-        await using var agent = await Builder(config).WithToolHarness<ConfiguredHarness>().BuildAsync();
+        await using var agent = await Builder(config).WithToolHarness<ConfiguredHarness>().BuildAgentAsync();
         Assert.Equal("15:library", await Invoke(agent, agent.CaptureRunConfig(null)));
     }
 
@@ -108,9 +103,9 @@ public sealed class HarnessConfigurationTests
                 Nested = new HarnessNestedSettings { Label = "roundtrip" }
             }));
 
-        var reference = Assert.Single(builder.Config.ToolHarnesses);
+        var reference = Assert.Single(builder.ToolHarnesses);
         var selected = Assert.Single(
-            SelectedHarnesses(builder),
+            await BuiltAgent.SelectedHarnessesAsync(builder),
             factory => factory.Name == nameof(ConfiguredHarness));
         Assert.Equal(selected.ActivationIdentity, reference.Name);
         Assert.NotNull(reference.Config);
@@ -121,14 +116,14 @@ public sealed class HarnessConfigurationTests
         }
 
         // The chat client supplied in code is process-local; the harness settings are portable.
-        var portable = builder.Config.Clone();
+        var portable = builder.Clone();
         portable.Clients.Chat!.Override = null;
         var document = HpdAgentConfigSerializer.Serialize(
             portable,
             HpdConfigFormat.Json);
         var restored = HpdAgentConfigSerializer.Deserialize(document) ??
             throw new InvalidOperationException("Agent configuration did not round-trip.");
-        await using var agent = await Builder(restored).BuildAsync();
+        await using var agent = await Builder(restored).BuildAgentAsync();
 
         Assert.Equal("20:roundtrip", await Invoke(agent, agent.CaptureRunConfig(null)));
     }
@@ -141,7 +136,7 @@ public sealed class HarnessConfigurationTests
             {"toolHarnesses":[{"name":"ConfiguredHarness","config":{"maxItems":"three"}}]}
             """)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config).WithToolHarness<ConfiguredHarness>().BuildAsync());
+            Builder(config).WithToolHarness<ConfiguredHarness>().BuildAgentAsync());
         Assert.Equal("HarnessConfigInvalidValue", error.Code);
         Assert.Equal("toolHarnesses[0].config.maxItems", error.Path);
         Assert.Equal(1, error.LineNumber);
@@ -151,8 +146,8 @@ public sealed class HarnessConfigurationTests
     public async Task HandlesRejectOtherBuiltAgent_DespiteSameTypeAndDisplayName()
     {
         var captured = new HandleCapture();
-        await using var first = await Builder().WithToolHarness<ConfiguredHarness>(options => options.UseDependency(captured)).BuildAsync();
-        await using var second = await Builder().WithToolHarness<ConfiguredHarness>().BuildAsync();
+        await using var first = await Builder().WithToolHarness<ConfiguredHarness>(options => options.UseDependency(captured)).BuildAgentAsync();
+        await using var second = await Builder().WithToolHarness<ConfiguredHarness>().BuildAgentAsync();
         var context = Context(second, second.CaptureRunConfig(null));
         var error = Assert.Throws<AgentRunConfigurationException>(() => captured.Handle!.For(context));
         Assert.Equal("HarnessConfigurationOwnerMismatch", error.Code);
@@ -164,7 +159,7 @@ public sealed class HarnessConfigurationTests
         await using var child = await Builder()
             .WithToolHarness<ConfiguredHarness>(options => options.Configure(
                 new HarnessTestSettings { MaxItems = 20 }))
-            .BuildAsync();
+            .BuildAgentAsync();
         var original = new SubAgentRunConfig();
         original.Harnesses.For<ConfiguredHarness>().Override(
             new HarnessTestSettingsOverrides { MaxItems = 5 });
@@ -183,7 +178,7 @@ public sealed class HarnessConfigurationTests
         await using var child = await Builder()
             .WithToolHarness<ConfiguredHarness>(options => options.Configure(
                 new HarnessTestSettings { MaxItems = 20 }))
-            .BuildAsync();
+            .BuildAgentAsync();
         var defaults = new SubAgentRunDefaults();
         defaults.Harnesses.For<ConfiguredHarness>().Override(
             new HarnessTestSettingsOverrides { MaxItems = 3 });
@@ -231,7 +226,7 @@ public sealed class HarnessConfigurationTests
     {
         await using var child = await Builder()
             .WithToolHarness<ConfiguredHarness>()
-            .BuildAsync();
+            .BuildAgentAsync();
         var run = new AgentRunConfig
         {
             Harnesses = [new() { Name = "MissingChildHarness" }],
@@ -250,7 +245,7 @@ public sealed class HarnessConfigurationTests
     [InlineData(HpdConfigFormat.Yaml, "harnesses:\n  - name: ConfiguredHarness\n    config:\n      maxItems: \"3\"\n")]
     public async Task DeferredBinding_PreservesDocumentLocation_AndDoesNotCoerceStrings(HpdConfigFormat format, string text)
     {
-        await using var agent = await Builder().WithToolHarness<ConfiguredHarness>().BuildAsync();
+        await using var agent = await Builder().WithToolHarness<ConfiguredHarness>().BuildAgentAsync();
         var loaded = HpdAgentConfigSerializer.DeserializeRunConfig(text, format)!;
         var error = Assert.Throws<AgentRunConfigurationException>(() => agent.CaptureRunConfig(loaded));
         Assert.Equal("harnesses[0].config.maxItems", error.Path);
@@ -264,9 +259,8 @@ public sealed class HarnessConfigurationTests
     public void DuplicateKeys_FailBeforeLossyNormalization(string json)
         => Assert.Throws<JsonException>(() => HpdAgentConfigSerializer.DeserializeRunConfig(json));
 
-    private static AgentBuilder Builder(AgentConfig? config = null) => new AgentBuilder(config ?? new())
-        .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-        .WithEventComposition(TestEventComposition.Current);
+    private static AgentConfig Builder(AgentConfig? config = null) =>
+        (config ?? new AgentConfig()).WithChatClient(new MiddlewareTestHelpers.TestChatClient());
     private static FunctionExecutionContext Context(Agent agent, AgentRunConfig config)
     {
         var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), tool => tool.Name == "ReadSettings");

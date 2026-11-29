@@ -267,20 +267,18 @@ public sealed class SubAgentCreationCrashRecoveryTests
         });
     }
 
-    private sealed class FixedResolver : IAgentRuntimeResolver
+    /// <summary>Resolves every agent id to one worker agent, built by a runtime over the test store.</summary>
+    private sealed class FixedResolver(ISessionStore store) : IAgentRuntimeResolver
     {
-        private readonly Agent _agent;
-        public FixedResolver(ISessionStore store) => _agent = new Agent(new AgentConfig
-        {
-            Name = "worker-agent"
-        }, mergedOptions: null, runtimeOptions: new AgentRuntimeOptions
-        {
-            SessionStore = store,
-            EventComposition = CoreAgentEventComposition.Instance
-        });
-        public Task<IAgentRuntimeLease> GetOrBuildAsync(
+        private readonly Lazy<Task<AgentRuntime>> _runtime = new(() => new AgentRuntimeBuilder()
+            .WithSessionStore(store, persistAfterTurn: false)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("worker-agent", new AgentConfig { Name = "worker-agent" })
+            .BuildAsync());
+        public async Task<IAgentRuntimeLease> GetOrBuildAsync(
             string agentId, string sessionId, string threadId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IAgentRuntimeLease>(new Lease(_agent));
+            new Lease(await (await _runtime.Value.ConfigureAwait(false))
+                .GetAgentAsync("worker-agent", cancellationToken).ConfigureAwait(false));
         private sealed class Lease(Agent agent) : IAgentRuntimeLease
         {
             public Agent Agent { get; } = agent;

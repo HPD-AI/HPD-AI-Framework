@@ -3,7 +3,7 @@ using HPD.Agent.Goals;
 
 namespace HPD.Agent;
 
-public sealed partial class Agent
+internal sealed partial class Agent
 {
     // Only threads explicitly restored into this agent participate in startup recovery.
     // This is a set of known scopes, not a second Goal state store or work scheduler.
@@ -27,7 +27,7 @@ public sealed partial class Agent
     {
         if (_middlewarePipeline.Middlewares.OfType<GoalMiddleware>().SingleOrDefault() is not { } goals) return;
         _restoredGoalThreads.TryAdd(new(thread.SessionId, thread.Id), 0);
-        if (!IsRunning || Runtime.SessionStore is not { } store) return;
+        if (!IsRunning || RuntimeOptions.SessionStore is not { } store) return;
         await goals.ReconcileAsync(store, new AgentEventPublisher(store, GetActiveEventCoordinator()), thread,
             _runtimeContext?.RunConfig, async input =>
             {
@@ -42,7 +42,7 @@ public sealed partial class Agent
 
     private async ValueTask ReconcileRestoredGoalsOnStartAsync(CancellationToken cancellationToken)
     {
-        if (Runtime.SessionStore is not { } store) return;
+        if (RuntimeOptions.SessionStore is not { } store) return;
         foreach (var key in _restoredGoalThreads.Keys)
         {
             cancellationToken.ThrowIfCancellationRequested();

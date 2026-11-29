@@ -12,10 +12,11 @@ public sealed class SkillHotReloadTests
     public async Task ManualReload_PublishesValidReplacementAndRetainsInvalidEpoch()
     {
         var source = new InMemorySkillSource([RuntimeSkill("runtime_one")]);
-        var agent = await new AgentBuilder(new AgentConfig { Name = "reload-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("reload-test", new AgentConfig { Name = "reload-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
         var rejectedObserved = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,20 +29,20 @@ public sealed class SkillHotReloadTests
         });
         try
         {
-            Assert.Equal(0, agent.CapabilityEpoch);
+            Assert.Equal(0, (await agent.GetAgentAsync()).CapabilityEpoch);
 
         source.Replace([RuntimeSkill("runtime_two")]);
-        var published = await agent.RefreshCapabilitiesAsync();
+        var published = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
 
         Assert.True(published.Published);
-        Assert.Equal(1, agent.CapabilityEpoch);
+        Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
 
         source.Replace([RuntimeSkill("DataAnalysis")]);
-        var rejected = await agent.RefreshCapabilitiesAsync();
+        var rejected = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
             await rejectedObserved.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
             Assert.False(rejected.Published);
-            Assert.Equal(1, agent.CapabilityEpoch);
+            Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
             Assert.Contains("Duplicate model-facing", rejected.Error);
             Assert.Contains(events, @event => @event is AgentCapabilityRefreshPublishedEvent published &&
                 published.PreviousEpoch == 0 && published.NewEpoch == 1);
@@ -60,24 +61,25 @@ public sealed class SkillHotReloadTests
         var skillPath = Path.Combine(path, "SKILL.md");
         await File.WriteAllTextAsync(skillPath, SkillDocument("Version one."));
         var source = new DirectorySkillSource(path, SkillDirectoryImportMode.Compatibility);
-        var agent = await new AgentBuilder(new AgentConfig { Name = "directory-reload-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("directory-reload-test", new AgentConfig { Name = "directory-reload-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             await File.WriteAllTextAsync(skillPath, "---\nname: watched_skill\ndescription: Watched.\n---\n");
-            var rejected = await agent.RefreshCapabilitiesAsync();
+            var rejected = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
 
             Assert.False(rejected.Published);
-            Assert.Equal(0, agent.CapabilityEpoch);
+            Assert.Equal(0, (await agent.GetAgentAsync()).CapabilityEpoch);
             Assert.Contains("no instructions", rejected.Error, StringComparison.OrdinalIgnoreCase);
 
             await File.WriteAllTextAsync(skillPath, SkillDocument("Version two."));
-            var published = await agent.RefreshCapabilitiesAsync();
+            var published = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
 
             Assert.True(published.Published);
-            Assert.Equal(1, agent.CapabilityEpoch);
+            Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
         }
         finally
         {
@@ -115,18 +117,19 @@ public sealed class SkillHotReloadTests
             .AddSingleton<ISkillScriptRunner, SuccessfulScriptRunner>()
             .BuildServiceProvider();
         var source = new DirectorySkillSource(path);
-        var agent = await new AgentBuilder(new AgentConfig { Name = "sidecar-reload-test" })
+        var agent = await new AgentRuntimeBuilder()
             .WithServiceProvider(services)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("sidecar-reload-test", new AgentConfig { Name = "sidecar-reload-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             await File.WriteAllTextAsync(contractPath, """{"type":"object","properties":""");
-            var rejected = await agent.RefreshCapabilitiesAsync();
+            var rejected = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
 
             Assert.False(rejected.Published);
-            Assert.Equal(0, agent.CapabilityEpoch);
+            Assert.Equal(0, (await agent.GetAgentAsync()).CapabilityEpoch);
             Assert.Contains("not valid JSON", rejected.Error);
 
             await File.WriteAllTextAsync(contractPath, """
@@ -137,10 +140,10 @@ public sealed class SkillHotReloadTests
                   "additionalProperties": false
                 }
                 """);
-            var published = await agent.RefreshCapabilitiesAsync();
+            var published = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
 
             Assert.True(published.Published);
-            Assert.Equal(1, agent.CapabilityEpoch);
+            Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
         }
         finally
         {
@@ -154,18 +157,19 @@ public sealed class SkillHotReloadTests
     public async Task WatchableSource_AutomaticallyPublishesReplacementEpoch()
     {
         var source = new InMemorySkillSource([RuntimeSkill("runtime_one")]);
-        var agent = await new AgentBuilder(new AgentConfig { Name = "watch-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("watch-test", new AgentConfig { Name = "watch-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             source.Replace([RuntimeSkill("runtime_two")]);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (agent.CapabilityEpoch == 0)
+            while ((await agent.GetAgentAsync()).CapabilityEpoch == 0)
                 await Task.Delay(25, timeout.Token);
-            Assert.Equal(1, agent.CapabilityEpoch);
+            Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
         }
         finally { await agent.DisposeAsync(); }
     }
@@ -174,24 +178,26 @@ public sealed class SkillHotReloadTests
     public async Task SharedWatchableSource_ReloadsEveryAttachedAgent()
     {
         var source = new InMemorySkillSource([RuntimeSkill("runtime_one")]);
-        var first = await new AgentBuilder(new AgentConfig { Name = "first-watch-agent" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var first = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
-        var second = await new AgentBuilder(new AgentConfig { Name = "second-watch-agent" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+            .AddAgent("first-watch-agent", new AgentConfig { Name = "first-watch-agent" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
+        var second = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("second-watch-agent", new AgentConfig { Name = "second-watch-agent" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             source.Replace([RuntimeSkill("runtime_two")]);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (first.CapabilityEpoch == 0 || second.CapabilityEpoch == 0)
+            while ((await first.GetAgentAsync()).CapabilityEpoch == 0 || (await second.GetAgentAsync()).CapabilityEpoch == 0)
                 await Task.Delay(25, timeout.Token);
 
-            Assert.Equal(1, first.CapabilityEpoch);
-            Assert.Equal(1, second.CapabilityEpoch);
+            Assert.Equal(1, (await first.GetAgentAsync()).CapabilityEpoch);
+            Assert.Equal(1, (await second.GetAgentAsync()).CapabilityEpoch);
         }
         finally
         {
@@ -205,15 +211,18 @@ public sealed class SkillHotReloadTests
     {
         var first = new InMemorySkillSource([RuntimeSkill("duplicate_skill")]);
         var second = new InMemorySkillSource([RuntimeSkill("duplicate_skill")]);
-        var builder = new AgentBuilder(new AgentConfig { Name = "duplicate-source-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options =>
+        var builder = new AgentConfig { Name = "duplicate-source-test" }.WithToolHarness<CombinedCapabilitiesTools>(options =>
             {
                 options.AddSkillSource(first);
                 options.AddSkillSource(second);
-            })
-            .WithHostAutoApproval();
+            });
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithHostAutoApproval()
+            .AddAgent(builder.Name, builder)
+            .BuildAsync();
 
-        var exception = await Assert.ThrowsAsync<CapabilityGraphValidationException>(() => builder.BuildAsync());
+        // The definition is built, and its skill sources validated, when the agent is first used.
+        var exception = await Assert.ThrowsAsync<CapabilityGraphValidationException>(() => runtime.GetAgentAsync());
 
         Assert.Contains("Duplicate capability ID", exception.Message);
     }
@@ -222,10 +231,11 @@ public sealed class SkillHotReloadTests
     public async Task WatchableSource_DebouncesBurstIntoOneReconciledEpoch()
     {
         var source = new InMemorySkillSource([RuntimeSkill("runtime_one")]);
-        var agent = await new AgentBuilder(new AgentConfig { Name = "watch-debounce-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("watch-debounce-test", new AgentConfig { Name = "watch-debounce-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             source.Replace([RuntimeSkill("runtime_intermediate")]);
@@ -233,11 +243,11 @@ public sealed class SkillHotReloadTests
             source.Replace([RuntimeSkill("runtime_two")]);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (agent.CapabilityEpoch == 0)
+            while ((await agent.GetAgentAsync()).CapabilityEpoch == 0)
                 await Task.Delay(25, timeout.Token);
             await Task.Delay(350, timeout.Token);
 
-            Assert.Equal(1, agent.CapabilityEpoch);
+            Assert.Equal(1, (await agent.GetAgentAsync()).CapabilityEpoch);
         }
         finally { await agent.DisposeAsync(); }
     }
@@ -258,11 +268,14 @@ public sealed class SkillHotReloadTests
                     SkillScriptInput.Empty)
             ]);
         var source = new InMemorySkillSource([scriptSkill]);
-        var builder = new AgentBuilder(new AgentConfig { Name = "runner-test" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
-            .WithHostAutoApproval();
+        var builder = new AgentConfig { Name = "runner-test" }.WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source));
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithHostAutoApproval()
+            .AddAgent(builder.Name, builder)
+            .BuildAsync();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+        // The definition is built, and its skill scripts checked, when the agent is first used.
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.GetAgentAsync());
 
         Assert.Contains("exactly one compatible runner", exception.Message);
     }
@@ -277,13 +290,14 @@ public sealed class SkillHotReloadTests
             [SkillCapabilities.Function<NamedWeatherToolHarness>(nameof(NamedWeatherToolHarness.GetWeather))]);
         var source = new InMemorySkillSource([skill]);
 
-        var agent = await new AgentBuilder(new AgentConfig { Name = "cross-harness-runtime-skill" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("cross-harness-runtime-skill", new AgentConfig { Name = "cross-harness-runtime-skill" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
-            var functions = agent.DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>().ToArray();
+            var functions = (await agent.GetAgentAsync()).DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>().ToArray();
             Assert.Contains(functions, function => function.Name == "runtime_weather");
             Assert.Contains(functions, function => function.Name == "get_weather");
         }
@@ -306,10 +320,12 @@ public sealed class SkillHotReloadTests
             }
         };
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
-        var agent = await new AgentBuilder(config, new TestProviderRegistry(client))
-            .WithToolHarness<CombinedCapabilitiesTools>()
+        var agent = await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(client))
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent(config.Name, config
+                .WithToolHarness<CombinedCapabilitiesTools>())
+            .BuildWithDefaultAgentAsync();
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
         using var subscription = agent.Subscribe<AgentEvent>(@event =>
         {
@@ -364,11 +380,13 @@ public sealed class SkillHotReloadTests
             }
         };
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
-        var agent = await new AgentBuilder(config, new TestProviderRegistry(client))
+        var agent = await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(client))
             .WithServiceProvider(services)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent(config.Name, config
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
         using var subscription = agent.Subscribe<AgentEvent>(@event =>
         {
@@ -410,17 +428,19 @@ public sealed class SkillHotReloadTests
             }
         };
         config.Clients.Chat!.Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
-        var agent = await new AgentBuilder(config, new TestProviderRegistry(client))
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
+        var agent = await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(client))
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent(config.Name, config
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source)))
+            .BuildWithDefaultAgentAsync();
         try
         {
             var run = agent.RunAsync("Use the runtime guidance.");
             await client.FirstRequestEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             source.Replace([RuntimeSkill("runtime_two")]);
-            var reload = await agent.RefreshCapabilitiesAsync();
+            var reload = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
             Assert.True(reload.Published);
             client.ReleaseFirstResponse.TrySetResult();
             await run;

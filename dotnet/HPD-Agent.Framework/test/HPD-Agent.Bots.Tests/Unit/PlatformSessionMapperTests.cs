@@ -141,7 +141,7 @@ public class PlatformSessionMapperTests : IDisposable
     public async Task ResolveAsync_SessionWithMissingPlatformKey_NotMatchedCreatesNew()
     {
         // Create a session without any platformKey metadata
-        await _host.Agent.CreateSessionAsync();
+        await _host.Runtime.CreateSessionAsync();
         var sessionCount = (await _store.ListSessionIdsAsync()).Count;
 
         // Resolve with a key that no session has

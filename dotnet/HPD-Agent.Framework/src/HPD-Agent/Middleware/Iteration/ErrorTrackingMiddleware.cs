@@ -26,10 +26,8 @@ namespace HPD.Agent;
 /// </remarks>
 /// <example>
 /// <code>
-/// // Register via AgentBuilder
-/// await using var agent = await new AgentBuilder()
-///     .WithMiddleware(new ErrorTrackingMiddleware { MaxConsecutiveErrors = 3 })
-///     .BuildAsync();
+/// // The agent's definition implies the middleware.
+/// var assistant = new AgentConfig().WithErrorTracking(maxConsecutiveErrors: 3);
 /// </code>
 /// </example>
 public class ErrorTrackingMiddleware : IAgentMiddleware

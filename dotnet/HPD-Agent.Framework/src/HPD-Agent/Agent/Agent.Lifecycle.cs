@@ -24,7 +24,7 @@ using IClientToolOperationRegistry = HPD.Agent.ClientTools.IClientToolOperationR
 namespace HPD.Agent;
 
 // Runtime start, stop, and disposal.
-public sealed partial class Agent
+internal sealed partial class Agent
 {
     /// <summary>
     /// Starts the agent's continuous runtime input loop.
@@ -58,7 +58,7 @@ public sealed partial class Agent
             runtimeCts = new CancellationTokenSource();
             runtimeCoordinator = _eventCoordinator.CreateChild(HPD.Events.EventChildOwnership.InheritOwner);
             AgentEventRoutes.AttachCoordinator(runtimeCoordinator, _eventCoordinator);
-            runtimeThreadEvents = Runtime.SessionStore is { } store
+            runtimeThreadEvents = RuntimeOptions.SessionStore is { } store
                 ? CreateEventPublisher(store, runtimeCoordinator)
                 : null;
             runtimeStructEvents = new StructEventHub();
@@ -73,7 +73,7 @@ public sealed partial class Agent
                 _name,
                 AgentId,
                 Config ?? throw new InvalidOperationException("Agent configuration is not available."),
-                Runtime,
+                RuntimeOptions,
                 _serviceProvider,
                 runtimeCoordinator,
                 runtimeStructEvents,

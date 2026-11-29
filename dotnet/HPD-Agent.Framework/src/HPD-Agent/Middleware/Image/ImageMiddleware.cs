@@ -29,10 +29,9 @@ namespace HPD.Agent.Middleware.Image;
 /// <para>
 /// <b>Usage:</b>
 /// <code>
-/// await using var agent = await new AgentBuilder()
+/// var assistant = new AgentConfig()
 ///     .WithChatClient(client)
-///     .WithImageHandling()  // Default: PassThrough strategy
-///     .BuildAsync();
+///     .WithImageHandling();  // Default: PassThrough strategy
 /// </code>
 /// </para>
 /// </remarks>

@@ -43,4 +43,19 @@ public static class AgentConfigExtensions
         });
         return config;
     }
+
+    /// <summary>Configures OpenRouter with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="model">The OpenRouter model identifier.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <param name="endpoint">An optional OpenRouter-compatible endpoint.</param>
+    /// <param name="configure">Optional OpenRouter client configuration.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithOpenRouter(
+        this AgentConfig config,
+        string model,
+        ReadOnlySpan<char> apiKey,
+        string? endpoint = null,
+        Action<OpenRouterProviderConfig>? configure = null) =>
+        config.WithOpenRouter(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint, configure);
 }

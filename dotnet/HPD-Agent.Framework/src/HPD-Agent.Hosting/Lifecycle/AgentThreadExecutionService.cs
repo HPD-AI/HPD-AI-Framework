@@ -16,7 +16,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var executions = await _host.Agent.Executions
+        var executions = await _host.Runtime.Executions
             .ListAsync(new ThreadKey(sessionId, threadId), cancellationToken)
             .ConfigureAwait(false);
         return executions is null
@@ -37,7 +37,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             return AgentServiceResult<IReadOnlyList<ThreadExecutionDto>>.Validation(
                 "ExecutionQueryLimitInvalid", "The limit must be positive.");
 
-        var executions = await _host.Agent.Executions
+        var executions = await _host.Runtime.Executions
             .QueryAsync(
                 new ThreadExecutionQuery(
                     agentId,
@@ -54,7 +54,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         string threadExecutionId,
         CancellationToken cancellationToken = default)
     {
-        var execution = await _host.Agent.Executions
+        var execution = await _host.Runtime.Executions
             .GetAsync(new ThreadKey(sessionId, threadId), threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         return execution is null
@@ -69,7 +69,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
         CancellationToken cancellationToken = default)
     {
         var thread = new ThreadKey(sessionId, threadId);
-        var execution = await _host.Agent.Executions
+        var execution = await _host.Runtime.Executions
             .GetAsync(thread, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         if (execution is null)
@@ -78,7 +78,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
             return AgentServiceResult<ThreadExecutionCancellationDto>.Success(
                 new ThreadExecutionCancellationDto(threadExecutionId, execution.Status, CancellationApplied: false));
 
-        var cancelled = await _host.Agent.RunAsync(
+        var cancelled = await _host.Runtime.RunAsync(
                 new CancelInputEvent
                 {
                     SessionId = sessionId,
@@ -95,7 +95,7 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 "ThreadExecutionNotActive",
                 $"The execution no longer owns the thread: {disposition}.");
 
-        var finished = await _host.Agent.Executions
+        var finished = await _host.Runtime.Executions
             .WaitForFinishAsync(thread, threadExecutionId, cancellationToken)
             .ConfigureAwait(false);
         return finished is null

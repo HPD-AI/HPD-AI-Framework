@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures NVIDIA NIM with a literal runtime-only API key.</summary>
+    public static AgentConfig WithNvidiaNim(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithNvidiaNim(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

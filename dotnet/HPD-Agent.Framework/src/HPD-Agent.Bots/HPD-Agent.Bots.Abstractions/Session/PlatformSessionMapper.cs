@@ -66,7 +66,7 @@ public sealed class PlatformSessionMapper
                     .ConfigureAwait(false);
                 var threadId = threads.Count > 0
                     ? threads[0].Key.ThreadId
-                    : await _host.Agent.CreateThreadAsync(sessionId, "main", cancellationToken: ct).ConfigureAwait(false);
+                    : await _host.Runtime.CreateThreadAsync(sessionId, "main", cancellationToken: ct).ConfigureAwait(false);
                 return (sessionId, threadId);
             }
         }
@@ -77,7 +77,7 @@ public sealed class PlatformSessionMapper
             [PlatformKeyMetadataField] = platformKey,
         };
 
-        var createdSessionId = await _host.Agent.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
+        var createdSessionId = await _host.Runtime.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
         return (createdSessionId, "main");
     }
 
@@ -132,7 +132,7 @@ public sealed class PlatformSessionMapper
             var session = await _host.Store.LoadSessionAsync(sessionId, ct);
             if (session?.Metadata != null && MetadataContainsPlatformKey(session.Metadata, platformKey))
             {
-                await _host.Agent.DeleteSessionAsync(sessionId, ct).ConfigureAwait(false);
+                await _host.Runtime.DeleteSessionAsync(sessionId, ct).ConfigureAwait(false);
                 break;
             }
         }
@@ -143,7 +143,7 @@ public sealed class PlatformSessionMapper
             [PlatformKeyMetadataField] = platformKey,
         };
 
-        var createdSessionId = await _host.Agent.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
+        var createdSessionId = await _host.Runtime.CreateSessionAsync(metadata: metadata, cancellationToken: ct).ConfigureAwait(false);
         return (createdSessionId, "main");
     }
 

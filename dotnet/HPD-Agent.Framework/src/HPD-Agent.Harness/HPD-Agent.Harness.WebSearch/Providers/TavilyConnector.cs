@@ -13,11 +13,12 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 /// <summary>
 /// Tavily web search connector that provides AI-powered search with answers
 /// </summary>
-public class TavilyConnector : IWebSearchConnector
+public class TavilyConnector : IWebSearchConnector, ISecretBoundWebSearchConnector
 {
     private readonly TavilyConfig _config;
     private readonly HttpClient _httpClient;
     private readonly ILogger _logger;
+    private readonly HPD.Agent.Secrets.ISecretResolver? _secrets;
     private const string ApiEndpoint = "https://api.tavily.com/search";
     
     /// <inheritdoc />
@@ -36,7 +37,17 @@ public class TavilyConnector : IWebSearchConnector
     /// <param name="httpClient">HTTP client for API requests</param>
     /// <param name="logger">Logger instance</param>
     public TavilyConnector(TavilyConfig config, HttpClient? httpClient = null, ILogger? logger = null)
+        : this(config, httpClient, logger, secrets: null)
     {
+    }
+
+    private TavilyConnector(
+        TavilyConfig config,
+        HttpClient? httpClient,
+        ILogger? logger,
+        HPD.Agent.Secrets.ISecretResolver? secrets)
+    {
+        _secrets = secrets;
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _httpClient = httpClient ?? new HttpClient();
         _logger = logger ?? NullLogger.Instance;
@@ -187,6 +198,22 @@ public class TavilyConnector : IWebSearchConnector
         return SearchAsync(query, count, cancellationToken);
     }
     
+    /// <inheritdoc />
+    IWebSearchConnector ISecretBoundWebSearchConnector.Bind(HPD.Agent.Secrets.ISecretResolver secrets) =>
+        new TavilyConnector(_config, _httpClient, _logger, secrets ?? throw new ArgumentNullException(nameof(secrets)));
+
+    private async ValueTask<string> ResolveApiKeyAsync(CancellationToken cancellationToken)
+    {
+        if (_secrets is null)
+            throw new InvalidOperationException(
+                $"The Tavily API key secret '{_config.ApiKeySecret}' is resolved by the agent runtime; run the connector through an agent.");
+        var secret = await _secrets.ResolveAsync(_config.ApiKeySecret, cancellationToken).ConfigureAwait(false);
+        return secret?.Value is { Length: > 0 } value
+            ? value
+            : throw new InvalidOperationException(
+                $"The Tavily API key secret '{_config.ApiKeySecret}' was not found in the runtime's secrets.");
+    }
+
     /// <summary>
     /// Executes the search request against the Tavily API
     /// </summary>
@@ -199,7 +226,9 @@ public class TavilyConnector : IWebSearchConnector
         
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, ApiEndpoint);
         httpRequest.Content = content;
-        httpRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _config.ApiKey);
+        httpRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            await ResolveApiKeyAsync(cancellationToken).ConfigureAwait(false));
         
         var startTime = DateTime.UtcNow;
         var response = await _httpClient.SendAsync(httpRequest, cancellationToken);

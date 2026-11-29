@@ -31,16 +31,23 @@ public class WorkflowHostBinding
 
     /// <summary>Hosts can resolve preserved/AOT-known types without reflective discovery.</summary>
     public virtual Type? ResolveType(string name) => WorkflowTypeResolver.Resolve(name);
-    public virtual void ConfigureAgent(WorkflowNodeIdentity identity, AgentBuilder builder) { }
+    /// <summary>Adjusts one node's definition (a copy the workflow owns) before the workflow's runtime registers it.</summary>
+    public virtual void ConfigureAgent(WorkflowNodeIdentity identity, AgentConfig definition) { }
+
+    /// <summary>
+    /// Configures the workflow's runtime: what every node agent shares (secrets, shared middleware, stores the host
+    /// adds). The host's event composition, session store, and services are applied afterwards.
+    /// </summary>
+    public virtual void ConfigureRuntime(string workflowName, AgentRuntimeBuilder builder) { }
     public virtual void ValidateNode(WorkflowNodeIdentity identity, AgentConfig? definition, AgentNodeOptions options) { }
 
     /// <summary>Creates attempt-owned context and resources. The lease is disposed on every exit path.</summary>
     public virtual ValueTask<WorkflowRunBinding> BindAttemptAsync(WorkflowNodeIdentity identity, AgentRunConfig intent, CancellationToken cancellationToken)
         => ValueTask.FromResult(new WorkflowRunBinding(intent));
 
-    internal void Apply(WorkflowNodeIdentity identity, AgentBuilder builder)
+    internal void Apply(string workflowName, AgentRuntimeBuilder builder)
     {
-        ConfigureAgent(identity, builder);
+        ConfigureRuntime(workflowName, builder);
         builder.WithEventComposition(Events).WithSessionStore(SessionStore);
         if (Services is not null) builder.WithServiceProvider(Services);
     }

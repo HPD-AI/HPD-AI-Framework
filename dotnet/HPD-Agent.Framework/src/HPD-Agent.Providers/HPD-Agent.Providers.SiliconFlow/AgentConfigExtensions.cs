@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures SiliconFlow with a literal runtime-only API key.</summary>
+    public static AgentConfig WithSiliconFlow(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithSiliconFlow(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

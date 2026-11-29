@@ -26,15 +26,13 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _sessionManager.DisposeAsync();
 
-    private Agent CreateExecutionAgent(string agentId) => new(
-        new AgentConfig { Name = agentId },
-        mergedOptions: null,
-        runtimeOptions: new AgentRuntimeOptions
-        {
-            AgentId = agentId,
-            SessionStore = _sessionStore,
-            EventComposition = CoreAgentEventComposition.Instance
-        });
+    /// <summary>The hosted runtime's agent for <paramref name="agentId"/>, stored first when the runtime does not know it.</summary>
+    private async Task<Agent> ExecutionAgentAsync(string agentId)
+    {
+        if (await _sessionManager.Runtime.Agents.GetAsync(agentId) is null)
+            await _sessionManager.Runtime.Agents.CreateAsync(agentId, new AgentConfig { Name = agentId });
+        return await _sessionManager.Runtime.GetAgentAsync(agentId);
+    }
 
     private async Task<ThreadExecutionLease> AcquireExecutionAsync(Agent agent, string sessionId, string threadId)
     {
@@ -202,7 +200,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     public async Task GetThreadStateAsync_ReportsTheActiveExecutionOfWhicheverAgentRuns()
     {
         var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-other-agent");
-        await using var otherAgent = CreateExecutionAgent("agent-2");
+        var otherAgent = await ExecutionAgentAsync("agent-2");
         var lease = await AcquireExecutionAsync(otherAgent, sessionId, threadId);
 
         var result = await _service.GetThreadStateAsync(sessionId, threadId);
@@ -222,17 +220,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
     {
         var (sessionId, threadId) = await _sessionManager.CreateSessionAsync("session-live-child");
         var route = new ThreadKey(sessionId, threadId);
-        await using var childAgent = new Agent(
-            new AgentConfig
-            {
-                Name = "child-agent"
-            },
-            mergedOptions: null,
-            runtimeOptions: new AgentRuntimeOptions
-            {
-                SessionStore = _sessionStore,
-                EventComposition = CoreAgentEventComposition.Instance
-            });
+var childAgent = await ExecutionAgentAsync("child-agent");
         var controller = ThreadExecutionControllerRegistry.For(_sessionStore);
         var acquired = await controller.TryAcquireAsync(
             new ThreadExecutionStartRequest(route, "child-run-1", childAgent));
@@ -276,7 +264,7 @@ public sealed class AgentStreamingServiceTests : IAsyncLifetime
                     }
                 }
             });
-        await using var executionAgent = CreateExecutionAgent(stored.Id);
+        var executionAgent = await ExecutionAgentAsync(stored.Id);
         var execution = await AcquireExecutionAsync(executionAgent, sessionId, threadId);
         var request = new PermissionRequestEvent(
             "permission-1",

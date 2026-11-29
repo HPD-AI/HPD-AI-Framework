@@ -1,6 +1,6 @@
 # Planning
 
-Plan mode is part of the agent definition: `AgentConfig.PlanMode` (`planMode: { enabled: true, customInstructions: ... }` in YAML or JSON). `.WithPlanMode()` on `AgentBuilder` sets the same value. When enabled, the builder adds the plan tool and plan middleware. The model sees one synchronous `plan` tool. Its `operation` argument is a discriminated action object:
+Plan mode is part of the agent definition: `AgentConfig.PlanMode` (`planMode: { enabled: true, customInstructions: ... }` in YAML or JSON). `.WithPlanMode()` on `AgentConfig` sets the same value. When enabled, every agent built from the definition gets the plan tool and plan middleware. The model sees one synchronous `plan` tool. Its `operation` argument is a discriminated action object:
 
 ```json
 {"operation":{"action":"create","goal":"Verify the migration","steps":["Inspect","Test"]}}

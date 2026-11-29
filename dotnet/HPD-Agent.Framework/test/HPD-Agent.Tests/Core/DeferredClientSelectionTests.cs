@@ -10,11 +10,12 @@ public sealed class DeferredClientSelectionTests
     [Fact]
     public async Task OpenAIMissingModel_ReturnsStructuredProviderIssue()
     {
-        var builder = new AgentBuilder()
-            .WithOpenAI("placeholder")
-            .WithEventComposition(TestEventApplication.Composition);
-        builder.Config.Clients.Chat!.ModelName = null;
-        await using var agent = await builder.BuildAsync();
+        var definition = new AgentConfig().WithOpenAI("placeholder");
+        definition.Clients.Chat!.ModelName = null;
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(definition.Name, definition)
+            .BuildAsync();
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
 
@@ -32,12 +33,12 @@ public sealed class DeferredClientSelectionTests
     [Fact]
     public async Task MissingCredential_ReturnsSafeProviderGuidanceToCallerAndEvent()
     {
-        var builder = new AgentBuilder()
-            .WithOpenAI(
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", new AgentConfig().WithOpenAI(
                 "test-model",
-                authentication: new ApiKeyProviderAuthentication { SecretKey = "missing:ApiKey" })
-            .WithEventComposition(TestEventApplication.Composition);
-        await using var agent = await builder.BuildAsync();
+                authentication: new ApiKeyProviderAuthentication { SecretKey = "missing:ApiKey" }))
+            .BuildAsync();
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
 
@@ -55,8 +56,9 @@ public sealed class DeferredClientSelectionTests
     [Fact]
     public async Task MissingChatProvider_ExposesSameDiagnosticToCallerAndTurnEvent()
     {
-        await using var agent = await new AgentBuilder()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
         var events = new List<MessageTurnErrorEvent>();
         using var subscription = agent.Subscribe<MessageTurnErrorEvent>(events.Add);
@@ -78,7 +80,7 @@ public sealed class DeferredClientSelectionTests
     [Fact]
     public async Task UnknownProvider_ReturnsStableRegistrationDiagnostic()
     {
-        var builder = new AgentBuilder(new AgentConfig
+        var definition = new AgentConfig
         {
             Name = "unknown-provider",
             Clients = new AgentClientsConfig
@@ -89,8 +91,11 @@ public sealed class DeferredClientSelectionTests
                     ModelName = "test-model"
                 }
             }
-        }).WithEventComposition(TestEventApplication.Composition);
-        await using var agent = await builder.BuildAsync();
+        };
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(definition.Name, definition)
+            .BuildAsync();
 
         var exception = await Assert.ThrowsAsync<ClientSetupException>(async () => await agent.RunAsync("hello"));
 
@@ -105,8 +110,9 @@ public sealed class DeferredClientSelectionTests
     {
         var client = new FakeChatClient();
         client.EnqueueTextResponse("selected at run time");
-        await using var agent = await new AgentBuilder()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
 
         var result = await agent.RunAsync("hello", runConfig: new AgentRunConfig

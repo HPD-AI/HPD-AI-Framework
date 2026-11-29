@@ -180,8 +180,8 @@ public class EndpointComposabilityTests
         hostASessions.Should().ContainSingle(session => session.Id == created!.Id);
         hostBSessions.Should().BeEmpty();
 
-        var hostASessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-a").Agent;
-        var hostBSessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-b").Agent;
+        var hostASessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-a").Runtime;
+        var hostBSessionManager = server.Services.GetRequiredKeyedService<HPD.Agent.Hosting.Lifecycle.HPDAgentHost>("host-b").Runtime;
         hostASessionManager.Should().NotBeSameAs(hostBSessionManager);
     }
 

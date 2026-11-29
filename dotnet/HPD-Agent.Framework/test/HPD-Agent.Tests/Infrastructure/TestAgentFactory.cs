@@ -6,8 +6,8 @@ using HPD.Agent.Middleware;
 namespace HPD.Agent.Tests.Infrastructure;
 
 /// <summary>
-/// Factory for creating Agent instances in tests with minimal setup.
-/// Uses AgentBuilder with a test-friendly provider registry.
+/// Factory for creating agent runtimes in tests with minimal setup: one default agent built from the test definition,
+/// with a test-friendly provider registry.
 /// </summary>
 public static class TestAgentFactory
 {
@@ -19,14 +19,14 @@ public static class TestAgentFactory
     /// <param name="circuitBreakerThreshold">Circuit breaker threshold (null = disabled, default = 5)</param>
     /// <param name="tools">Optional tools to register</param>
     /// <returns>Configured Agent instance ready for testing</returns>
-    internal static Agent Create(
+    internal static AgentRuntime Create(
         AgentConfig? config = null,
         IChatClient? chatClient = null,
         int? circuitBreakerThreshold = 5,
         params AIFunction[] tools)
         => CreateCore(config, chatClient, middlewares: null, circuitBreakerThreshold, sessionStore: null, tools);
 
-    internal static Agent CreateWithSessionStore(
+    internal static AgentRuntime CreateWithSessionStore(
         AgentConfig? config,
         ISessionStore sessionStore,
         IChatClient? chatClient = null,
@@ -34,7 +34,7 @@ public static class TestAgentFactory
         params AIFunction[] tools)
         => CreateCore(config, chatClient, middlewares: null, circuitBreakerThreshold, sessionStore, tools);
 
-    internal static Agent CreateWithMiddlewares(
+    internal static AgentRuntime CreateWithMiddlewares(
         AgentConfig? config = null,
         IChatClient? chatClient = null,
         IEnumerable<IAgentMiddleware>? middlewares = null,
@@ -42,7 +42,7 @@ public static class TestAgentFactory
         params AIFunction[] tools)
         => CreateCore(config, chatClient, middlewares, circuitBreakerThreshold, sessionStore: null, tools);
 
-    internal static Agent CreateWithMiddlewaresAndSessionStore(
+    internal static AgentRuntime CreateWithMiddlewaresAndSessionStore(
         AgentConfig? config,
         ISessionStore sessionStore,
         IChatClient? chatClient = null,
@@ -51,7 +51,21 @@ public static class TestAgentFactory
         params AIFunction[] tools)
         => CreateCore(config, chatClient, middlewares, circuitBreakerThreshold, sessionStore, tools);
 
-    private static Agent CreateCore(
+    /// <summary>
+    /// The test definition: <paramref name="config"/> (or the default test configuration) with
+    /// <paramref name="chatClient"/> as its borrowed chat client. Use it where an <see cref="AgentConfig"/> is
+    /// registered elsewhere, such as a multi-agent workflow node.
+    /// </summary>
+    internal static AgentConfig CreateDefinition(AgentConfig? config = null, IChatClient? chatClient = null)
+    {
+        config ??= CreateDefaultConfig();
+        config.Clients.Chat ??= new ChatClientConfig();
+        config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(
+            chatClient ?? new FakeChatClient(), "test", "local", "test.chat");
+        return config;
+    }
+
+    private static AgentRuntime CreateCore(
         AgentConfig? config,
         IChatClient? chatClient,
         IEnumerable<IAgentMiddleware>? middlewares,
@@ -65,34 +79,32 @@ public static class TestAgentFactory
         config.Clients.Chat ??= new ChatClientConfig();
         config.Clients.Chat.Override = ClientOverride<IChatClient>.Borrow(chatClient, "test", "local", "test.chat");
 
-        // Create builder with test provider registry that knows about our chat client
-        var builder = new AgentBuilder(config, new TestProviderRegistry(chatClient))
-            .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition);
-
-        builder.RuntimeOptions.SessionStore = sessionStore;
-        var configuredTools = builder.Config.Functions;
+        var configuredTools = config.Functions;
         for (var index = 0; index < configuredTools.Count; index++)
             configuredTools[index] = (AIFunction)NormalizeTool(configuredTools[index]);
         foreach (var tool in tools)
             configuredTools.Add((AIFunction)NormalizeTool(tool));
 
-        // Register standard iteration middlewares for loop protection
-        // These are essential for preventing infinite loops in tests
+        // Standard iteration middleware for loop protection, which tests rely on to prevent infinite loops.
         if (circuitBreakerThreshold.HasValue && circuitBreakerThreshold.Value > 0)
-        {
-            builder.WithCircuitBreaker(circuitBreakerThreshold.Value);
-        }
-        builder.WithErrorTracking(maxConsecutiveErrors: 3);
+            config.WithCircuitBreaker(circuitBreakerThreshold.Value);
+        config.WithErrorTracking(maxConsecutiveErrors: 3);
 
+        // A runtime with a test provider registry that knows about our chat client.
+        var builder = new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(chatClient))
+            .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition);
+        if (sessionStore is not null)
+            builder.WithSessionStore(sessionStore, persistAfterTurn: false);
         if (middlewares is not null)
         {
             foreach (var middleware in middlewares)
                 builder.WithMiddleware(middleware);
         }
 
-        // Build and return core agent (not protocol-wrapped)
-        // Use the internal BuildCoreAsync method to get the core agent directly
-        return builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        return builder
+            .AddAgent(config.Name, config)
+            .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private static Microsoft.Extensions.AI.AITool NormalizeTool(Microsoft.Extensions.AI.AITool tool) =>

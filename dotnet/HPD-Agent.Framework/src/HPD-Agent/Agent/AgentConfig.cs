@@ -56,6 +56,25 @@ public class AgentConfig
     [JsonIgnore]
     public List<AgentCapabilitySourceRegistration> CapabilitySources { get; set; } = [];
 
+    /// <summary>
+    /// Code-supplied MCP runtime policy (the MCP package's options, including live process and HTTP providers) for
+    /// the MCP sources this definition registers in code and the MCP servers it declares (<see cref="Mcp"/>). Set by
+    /// the MCP package's <c>WithMcpOptions</c>.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    internal object? McpOptions { get; set; }
+
+    /// <summary>
+    /// Code-supplied Audio runtime parts (the Audio package's runtime attachment options: sinks, session control
+    /// authorities, and live transport credentials). Set by the Audio package's <c>WithAudioRuntimeAttachment</c>
+    /// and transport methods; the agent's Audio attachment is derived from them and from <see cref="Audio"/> when it
+    /// is built. Supplying them does not change the definition's Audio settings.
+    /// </summary>
+    [ProcessLocal]
+    [JsonIgnore]
+    internal object? AudioRuntimeParts { get; set; }
+
     /// <summary>Permission decisions that belong to this agent.</summary>
     public AgentPermissionsConfig? Permissions { get; set; }
 
@@ -371,33 +390,13 @@ public class AgentConfig
     /// </remarks>
     public bool CoalesceDeltas { get; set; } = false;
 
-    /// <summary>
-    /// Loads a JSON or YAML configuration file and builds an agent.
-    /// </summary>
-    public static async Task<Agent> BuildFromFileAsync(
-        string filePath,
-        CancellationToken cancellationToken = default)
-    {
-        var loaded = await HpdAgentConfigSerializer.ReadFileWithSourceAsync(filePath, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Failed to deserialize AgentConfig from {filePath}");
-
-        return await new AgentBuilder(loaded).BuildAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Loads a JSON or YAML configuration file and builds an agent.
-    /// </summary>
-    public static Agent BuildFromFile(string filePath)
-        => BuildFromFileAsync(filePath).ConfigureAwait(false).GetAwaiter().GetResult();
-
 }
 
 #region Supporting Configuration Classes
 
 /// <summary>
 /// Configuration for AI provider settings.
-/// Based on existing patterns in AgentBuilder.
+/// The provider selection of one client family.
 /// </summary>
 public class ProviderClientConfig
 {

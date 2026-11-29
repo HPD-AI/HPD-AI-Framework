@@ -421,7 +421,7 @@ internal static class SubAgentRuntime
             }
             if (admission.Creation.AgentOperationId is { } invokeOperationId)
             {
-                await (agent.Runtime.SessionStore
+                await (agent.RuntimeOptions.SessionStore
                     ?? throw new InvalidOperationException("subagent_unavailable: no durable parent session store is configured."))
                     .AppendThreadEventsAsync(new(route.SessionId, route.ThreadId),
                     [new SubAgentParentOperationEvent(threadExecutionId, invokeOperationId)
@@ -437,7 +437,7 @@ internal static class SubAgentRuntime
                 threadExecutionId,
                 cancellationToken).ConfigureAwait(false);
 
-            var text = await SubAgentResults.ReadReportAsync(agent.Runtime.SessionStore!,
+            var text = await SubAgentResults.ReadReportAsync(agent.RuntimeOptions.SessionStore!,
                 new(route.SessionId, route.ThreadId), threadExecutionId, cancellationToken).ConfigureAwait(false);
             if (request.ParentContext is not null)
             {
@@ -1069,7 +1069,7 @@ internal static class SubAgentRuntime
         };
         var reservation = new CoordinatorWorkReservation(
             childAgent.AgentId, childThread.SessionId, childThread.ThreadId, threadExecutionId);
-        var executionStore = controllingContext?.GetParentSessionStore() ?? childAgent.Runtime.SessionStore
+        var executionStore = controllingContext?.GetParentSessionStore() ?? childAgent.RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("subagent_unavailable: no durable child session store is configured.");
         BindExecutionOwnership(reservation, executionStore, childAgent, childThread, threadExecutionId);
         await childAgent.RunAsync(
@@ -1446,7 +1446,7 @@ internal static class SubAgentRuntime
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
 
-        var store = agent.Runtime.SessionStore
+        var store = agent.RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
 
         var session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
@@ -1560,7 +1560,7 @@ internal static class SubAgentRuntime
         var parent = new ThreadKey(
             functionContext?.SessionId ?? throw new InvalidOperationException("subagent_creation_requires_parent_context"),
             functionContext.ThreadId ?? throw new InvalidOperationException("subagent_creation_requires_parent_context"));
-        var exactStore = agent.Runtime.SessionStore
+        var exactStore = agent.RuntimeOptions.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         if (await exactStore.GetThreadAsync(route, cancellationToken).ConfigureAwait(false) is { } existing)
         {

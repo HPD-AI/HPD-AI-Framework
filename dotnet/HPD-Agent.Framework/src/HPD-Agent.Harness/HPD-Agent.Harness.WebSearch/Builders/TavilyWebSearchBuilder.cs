@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Configuration;
 using System;
 
 namespace HPD.Agent.ToolHarness.WebSearch;
@@ -9,19 +8,13 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 public class TavilyWebSearchBuilder : ITavilyWebSearchBuilder
 {
     private readonly TavilyConfig _config = new();
-    private readonly IConfiguration? _configuration;
 
-    public TavilyWebSearchBuilder(IConfiguration? configuration = null)
-    {
-        _configuration = configuration;
-    }
-    
     /// <inheritdoc />
-    public ITavilyWebSearchBuilder WithApiKey(string apiKey)
+    public ITavilyWebSearchBuilder WithApiKeySecret(string secretName)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new ArgumentException("API key cannot be empty", nameof(apiKey));
-        _config.ApiKey = apiKey;
+        if (string.IsNullOrWhiteSpace(secretName))
+            throw new ArgumentException("The API key secret name cannot be empty", nameof(secretName));
+        _config.ApiKeySecret = secretName;
         return this;
     }
     
@@ -207,16 +200,8 @@ public class TavilyWebSearchBuilder : ITavilyWebSearchBuilder
     /// <inheritdoc />
     IWebSearchConnector IWebSearchProviderBuilder<ITavilyWebSearchBuilder>.Build()
     {
-        // If no API key was provided manually, try to resolve it from configuration
-        if (string.IsNullOrWhiteSpace(_config.ApiKey))
-        {
-            _config.ApiKey = _configuration?["Tavily:ApiKey"] ?? string.Empty;
-        }
-
         // Apply the fixed defaults
         ApplyDefaults();
-        
-        // Validate configuration (this will now throw if the key is missing from both manual and auto-resolution)
         _config.Validate();
         
         // Create and return the connector

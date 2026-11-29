@@ -19,8 +19,9 @@ namespace HPD.Agent;
 /// as events on the currently-open Activity rather than becoming their own spans.
 ///
 /// Usage:
-///   await using var agent = await new AgentBuilder()
-///       .WithTracing()          // registers this observer
+///   await using var runtime = await new AgentRuntimeBuilder()
+///       .WithTracing()          // registers this observer on the runtime's events
+///       .AddAgent("assistant", assistant)
 ///       .BuildAsync();
 ///
 /// The host application is responsible for wiring an OTLP exporter:

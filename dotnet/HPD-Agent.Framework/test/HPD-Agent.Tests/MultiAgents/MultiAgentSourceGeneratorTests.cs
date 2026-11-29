@@ -242,12 +242,12 @@ public class MultiAgentSourceGeneratorTests
 [Collapse("Test multi-agent capabilities")]
 public class TestMultiAgentToolHarness
 {
-    private static HPD.Agent.Agent CreateTestAgent(string name)
+    private static AgentConfig CreateTestAgent(string name)
     {
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueTextResponse("Test response from " + name);
         // Use null config to get TestAgentFactory's default config with proper provider setup
-        return TestAgentFactory.Create(null, fakeClient);
+        return TestAgentFactory.CreateDefinition(null, fakeClient);
     }
 
     [MultiAgent("Simple workflow for testing")]
@@ -323,7 +323,7 @@ public class TestMultiAgentToolHarness
         var fakeClient = new FakeChatClient();
         fakeClient.EnqueueTextResponse("Test response from StaticAgent");
         // Use null config to get TestAgentFactory's default config with proper provider setup
-        var agent = TestAgentFactory.Create(null, fakeClient);
+        var agent = TestAgentFactory.CreateDefinition(null, fakeClient);
 
         return AgentWorkflow.Create()
             .WithName("StaticWorkflow")

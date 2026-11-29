@@ -376,7 +376,7 @@ public static class AgentConfigExtensions
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(registration);
-        var loader = AgentBuilder.OpenApiLoader ?? throw new InvalidOperationException(
+        var loader = AgentInstanceBuilder.OpenApiLoader ?? throw new InvalidOperationException(
             "OpenAPI sources were registered but HPD-Agent.OpenApi is not loaded. Add a reference to HPD-Agent.OpenApi.");
         var sourceId = CapabilitySourceId.Create($"openapi:{registration.ParentContainer ?? "standalone"}:{registration.Name}");
         // The source resolves its logger from the agent's services when it is created.
@@ -590,4 +590,21 @@ public static class AgentConfigProviderExtensions
         });
         return config;
     }
+
+    /// <summary>Selects the chat provider and model with a literal API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="providerKey">The provider key.</param>
+    /// <param name="modelName">The model.</param>
+    /// <param name="apiKey">The API key, copied immediately (<see cref="ExplicitApiKeyProviderAuthentication.FromLiteral"/>).</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>
+    /// The key is a process-local part of the definition: the runtime registers it in its secret registry when it
+    /// builds the agent, and the definition cannot be stored. Stored agents name secrets instead.
+    /// </remarks>
+    public static AgentConfig WithProvider(
+        this AgentConfig config,
+        string providerKey,
+        string modelName,
+        ReadOnlySpan<char> apiKey) =>
+        config.WithProvider(providerKey, modelName, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey));
 }

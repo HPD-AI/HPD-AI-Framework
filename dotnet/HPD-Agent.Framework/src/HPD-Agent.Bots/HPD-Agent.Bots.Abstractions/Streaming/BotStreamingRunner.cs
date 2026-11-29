@@ -47,7 +47,7 @@ public sealed class BotStreamingCallbacks<TContext>
     public required Func<TContext, CardElement, CancellationToken, Task> CompleteCardAsync { get; init; }
 
     /// <summary>Handles an agent permission request, if the platform supports it.</summary>
-    public Func<TContext, Agent, PermissionRequestEvent, CancellationToken, Task>? HandlePermissionAsync { get; init; }
+    public Func<TContext, AgentRuntime, PermissionRequestEvent, CancellationToken, Task>? HandlePermissionAsync { get; init; }
 }
 
 /// <summary>
@@ -76,7 +76,7 @@ public sealed class BotStreamingRunner(HPDAgentHost host)
             if (callbacks.InitializeAsync is not null)
                 await callbacks.InitializeAsync(request.Context, ct);
 
-            var agent = host.Agent;
+            var agent = host.Runtime;
             var buffer = new StringBuilder();
             var assistantMessageIds = new HashSet<string>(StringComparer.Ordinal);
             var lastUpdatedText = string.Empty;
@@ -148,7 +148,7 @@ public sealed class BotStreamingRunner(HPDAgentHost host)
     }
 
     private static async Task RunAgentAsync<TContext>(
-        Agent agent,
+        AgentRuntime agent,
         BotStreamingRequest<TContext> request,
         CancellationToken ct)
     {

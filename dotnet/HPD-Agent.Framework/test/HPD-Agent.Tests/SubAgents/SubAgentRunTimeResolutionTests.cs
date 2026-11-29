@@ -82,7 +82,6 @@ public sealed class SubAgentRunTimeResolutionTests
         harness.Client.EnqueueTextResponse("Parent finished again.");
 
         await using var parent = await harness.BuildParentAsync(literalKey: false, childClient: "definition-model");
-        await parent.StartAsync();
         await harness.RunParentAsync(parent, RunModel("first-model"));
         Assert.Equal("first-model", Assert.Single(harness.CallsOn("child")).Model);
 
@@ -104,7 +103,6 @@ public sealed class SubAgentRunTimeResolutionTests
         harness.EnqueueChildReport("direct");
 
         await using var parent = await harness.BuildParentAsync(literalKey: false, childClient: "definition-model");
-        await parent.StartAsync();
         await harness.RunParentAsync(parent, RunModel("run-model"));
         Assert.Equal("run-model", Assert.Single(harness.CallsOn("child")).Model);
 
@@ -160,7 +158,7 @@ public sealed class SubAgentRunTimeResolutionTests
                 }
             });
 
-        internal async Task<Agent> BuildParentAsync(bool literalKey, string? childClient)
+        internal async Task<AgentRuntime> BuildParentAsync(bool literalKey, string? childClient)
         {
             var childConfig = new AgentConfig
             {
@@ -194,28 +192,27 @@ public sealed class SubAgentRunTimeResolutionTests
                 return "continued";
             }, new HPDAIFunctionFactoryOptions { Name = "continue_worker" });
 
-            var builder = new AgentBuilder(
-                new AgentConfig { Name = "parent", SystemInstructions = "Parent agent." },
-                RecordingComposition.Create(Client, _calls));
-            builder.Config.Clients.Chat = new ChatClientConfig
+            var parentConfig = new AgentConfig { Name = "parent", SystemInstructions = "Parent agent." };
+            parentConfig.Clients.Chat = new ChatClientConfig
             {
                 Provider = new ProviderReference
                 {
                     Key = "test",
-                    Authentication = literalKey ? builder.RegisterExplicitApiKey(LiteralKey) : null
+                    Authentication = literalKey ? ExplicitApiKeyProviderAuthentication.FromLiteral(LiteralKey) : null
                 },
                 ModelName = "runtime-model"
             };
-            builder.Config.Functions = [(AIFunction)invoke, (AIFunction)resume];
-            var parent = await builder
+            parentConfig.Functions = [(AIFunction)invoke, (AIFunction)resume];
+            var parent = await new AgentRuntimeBuilder(RecordingComposition.Create(Client, _calls))
                 .WithEventComposition(TestEventApplication.Composition)
                 .WithSessionStore(store)
+                .AddAgent(parentConfig.Name, parentConfig)
                 .BuildAsync();
             await parent.CreateSessionAsync(ParentSession);
             return parent;
         }
 
-        internal async Task RunParentAsync(Agent parent, SubAgentRunConfig? childRun = null)
+        internal async Task RunParentAsync(AgentRuntime parent, SubAgentRunConfig? childRun = null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await parent.RunAsync(new UserMessagesInputEvent

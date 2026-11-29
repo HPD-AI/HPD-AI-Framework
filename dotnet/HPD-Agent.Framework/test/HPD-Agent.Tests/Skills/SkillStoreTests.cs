@@ -1,3 +1,4 @@
+using HPD.Agent.Tests.Infrastructure;
 using System.Text;
 using HPD.Agent.Tests.TestToolHarnesses;
 using Microsoft.Extensions.DependencyInjection;
@@ -137,14 +138,15 @@ public sealed class SkillStoreTests
         var store = new ContentStoreSkillStore(content, ContentStoreScopes.Skills);
         await store.InstallAsync(CreatePackage("runtime", "1", "Runtime instructions."));
 
-        var agent = await new AgentBuilder(new AgentConfig { Name = "stored-skill-test" })
+        var agent = await new AgentRuntimeBuilder()
             .WithSkillStore(store)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore())
             .WithHostAutoApproval()
+            .AddAgent("stored-skill-test", new AgentConfig { Name = "stored-skill-test" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore()))
             .BuildAsync();
         try
         {
-            Assert.Contains(agent.DefaultOptions!.Tools!, tool =>
+            Assert.Contains((await agent.GetAgentAsync()).DefaultOptions!.Tools!, tool =>
                 tool is Microsoft.Extensions.AI.AIFunction function && function.Name == "runtime_skill");
         }
         finally { await agent.DisposeAsync(); }
@@ -153,10 +155,10 @@ public sealed class SkillStoreTests
     [Fact]
     public async Task AddSkillsFromStore_WithoutConfiguredStore_FailsClearly()
     {
-        var builder = new AgentBuilder(new AgentConfig { Name = "missing-skill-store" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore());
+        var builder = new AgentConfig { Name = "missing-skill-store" }.WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore());
+        var builderRuntime = new AgentRuntimeBuilder();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builderRuntime.AddAgent(builder.Name, builder).BuildWithDefaultAgentAsync());
         Assert.Contains("no content-backed ISkillStore", error.Message);
     }
 
@@ -182,14 +184,15 @@ public sealed class SkillStoreTests
         await provider.GetRequiredService<ISkillStore>()
             .InstallAsync(CreatePackage("di", "1", "DI instructions."));
 
-        var agent = await new AgentBuilder(new AgentConfig { Name = "di-skill-store" })
+        var agent = await new AgentRuntimeBuilder()
             .WithServiceProvider(provider)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore())
             .WithHostAutoApproval()
+            .AddAgent("di-skill-store", new AgentConfig { Name = "di-skill-store" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore()))
             .BuildAsync();
         try
         {
-            Assert.Contains(agent.DefaultOptions!.Tools!, tool =>
+            Assert.Contains((await agent.GetAgentAsync()).DefaultOptions!.Tools!, tool =>
                 tool is Microsoft.Extensions.AI.AIFunction function && function.Name == "di_skill");
         }
         finally { await agent.DisposeAsync(); }
@@ -207,15 +210,16 @@ public sealed class SkillStoreTests
         var explicitStore = new ContentStoreSkillStore(explicitContent, ContentStoreScopes.Skills);
         await explicitStore.InstallAsync(CreatePackage("explicit", "1", "Explicit instructions."));
 
-        var agent = await new AgentBuilder(new AgentConfig { Name = "explicit-skill-store" })
+        var agent = await new AgentRuntimeBuilder()
             .WithServiceProvider(provider)
             .WithSkillStore(explicitStore)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore())
             .WithHostAutoApproval()
+            .AddAgent("explicit-skill-store", new AgentConfig { Name = "explicit-skill-store" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore()))
             .BuildAsync();
         try
         {
-            var names = agent.DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>()
+            var names = (await agent.GetAgentAsync()).DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>()
                 .Select(function => function.Name).ToArray();
             Assert.Contains("explicit_skill", names);
             Assert.DoesNotContain("di_skill", names);
@@ -247,17 +251,18 @@ public sealed class SkillStoreTests
         await store.InstallAsync(data);
         await store.InstallAsync(support);
 
-        var agent = await new AgentBuilder(new AgentConfig { Name = "selected-skill-store" })
+        var agent = await new AgentRuntimeBuilder()
             .WithSkillStore(store)
-            .WithToolHarness<CombinedCapabilitiesTools>(options =>
-                options.AddSkillsFromStore(SkillQuery.WithTag("domain", "data")))
-            .WithToolHarness<NamedWeatherToolHarness>(options =>
-                options.AddSkillsFromStore(SkillQuery.WithTag("domain", "support")))
             .WithHostAutoApproval()
+            .AddAgent("selected-skill-store", new AgentConfig { Name = "selected-skill-store" }
+                .WithToolHarness<CombinedCapabilitiesTools>(options =>
+                options.AddSkillsFromStore(SkillQuery.WithTag("domain", "data")))
+                .WithToolHarness<NamedWeatherToolHarness>(options =>
+                options.AddSkillsFromStore(SkillQuery.WithTag("domain", "support"))))
             .BuildAsync();
         try
         {
-            var names = agent.DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>()
+            var names = (await agent.GetAgentAsync()).DefaultOptions!.Tools!.OfType<Microsoft.Extensions.AI.AIFunction>()
                 .Select(function => function.Name).ToArray();
             Assert.Contains("data_skill", names);
             Assert.Contains("support_skill", names);
@@ -270,12 +275,10 @@ public sealed class SkillStoreTests
     {
         var content = new InMemoryContentStore();
         var store = new ContentStoreSkillStore(content, ContentStoreScopes.Skills);
-        var builder = new AgentBuilder(new AgentConfig { Name = "ambiguous-skill-store" })
-            .WithSkillStore(store)
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore())
-            .WithToolHarness<NamedWeatherToolHarness>(options => options.AddSkillsFromStore());
+        var builder = new AgentConfig { Name = "ambiguous-skill-store" }.WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore()).WithToolHarness<NamedWeatherToolHarness>(options => options.AddSkillsFromStore());
+        var builderRuntime = new AgentRuntimeBuilder().WithSkillStore(store);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builderRuntime.AddAgent(builder.Name, builder).BuildWithDefaultAgentAsync());
         Assert.Contains("SkillQuery.WithTag", error.Message);
     }
     [Fact]

@@ -32,7 +32,7 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 /// </summary>
 public sealed class LiveEvaluationMiddlewareFlagTests
 {
-    private static async Task RunAgentAsync(Agent agent, string input, AgentRunConfig? runConfig = null)
+    private static async Task RunAgentAsync(AgentRuntime agent, string input, AgentRunConfig? runConfig = null)
     {
         await agent.RunAsync(input, runConfig: runConfig ?? new AgentRunConfig());
     }
@@ -55,7 +55,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         client.EnqueueText("Done.");
         var evaluator = new StubDeterministicEvaluator("FlagTest");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(evaluator);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -78,7 +78,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         client.EnqueueText("Done.");
         var evaluator = new StubDeterministicEvaluator("FlagTest");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(evaluator);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -99,7 +99,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var registered = new StubDeterministicEvaluator("Registered");
         var additional = new StubDeterministicEvaluator("Additional");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(registered, samplingRate: 0.0);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -124,7 +124,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var registered = new StubDeterministicEvaluator("Registered");
         var additional = new StubDeterministicEvaluator("Additional");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(registered, samplingRate: 1.0);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -148,7 +148,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         client.EnqueueText("Done.");
         var evaluator = new StubDeterministicEvaluator("SamplingOverride");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(evaluator, samplingRate: 0.0);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -171,7 +171,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         client.EnqueueText("Done.");
         var evaluator = new StubDeterministicEvaluator("SamplingOverride");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(evaluator, samplingRate: 1.0);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -195,7 +195,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var registered = new StubDeterministicEvaluator("Registered");
         var additional = new StubDeterministicEvaluator("Additional");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder.AddEvaluator(registered, samplingRate: 1.0);
         var agent = await builder.BuildAsync(CancellationToken.None);
@@ -225,7 +225,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var runJudge = new FakeJudgeChatClient();
         runJudge.EnqueueResponse("<S0>ok</S0><S1>run override</S1><S2>true</S2>");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .AddEvaluator(
@@ -259,7 +259,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var globalJudge = new FakeJudgeChatClient();
         perEvaluatorJudge.EnqueueResponse("<S0>ok</S0><S1>per evaluator</S1><S2>true</S2>");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .AddEvaluator(
@@ -293,7 +293,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var judge = new FakeJudgeChatClient();
         judge.EnqueueResponse("<S0>ok</S0><S1>online captured</S1><S2>true</S2>");
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .UseScoreStore(store)
@@ -323,7 +323,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         var persistenceFailure = new TaskCompletionSource<EvalPersistenceFailedEvent>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .UseScoreStore(store)

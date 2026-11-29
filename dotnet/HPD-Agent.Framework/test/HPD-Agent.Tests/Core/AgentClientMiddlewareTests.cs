@@ -25,10 +25,11 @@ public class AgentClientMiddlewareTests
                 "test",
                 "local",
                 "test.chat");
-        var agent = await new AgentBuilder(config)
+        var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
-            .UseChatClientMiddleware((client, _) => new RecordingChatClient(client, calls, "first"))
-            .UseChatClientMiddleware((client, _) => new RecordingChatClient(client, calls, "second"))
+            .AddAgent(config.Name, config
+                .UseChatClientMiddleware((client, _) => new RecordingChatClient(client, calls, "first"))
+                .UseChatClientMiddleware((client, _) => new RecordingChatClient(client, calls, "second")))
             .BuildAsync();
 
         await agent.RunAsync("hello");

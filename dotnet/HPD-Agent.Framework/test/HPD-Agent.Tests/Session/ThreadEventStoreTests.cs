@@ -662,7 +662,7 @@ public class ThreadEventStoreTests : AgentTestBase
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            await foreach (var _ in agent.RunTurnStreamAsync(
+            await foreach (var _ in (await agent.GetAgentAsync()).RunTurnStreamAsync(
                 [new ChatMessage(ChatRole.User, "fail please")],
                 session,
                 thread,
@@ -698,7 +698,7 @@ public class ThreadEventStoreTests : AgentTestBase
         await store.SaveSessionAsync(session);
         await store.SaveInitialThreadAsync(session.Id, thread);
 
-        await foreach (var _ in agent.RunTurnStreamAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunTurnStreamAsync(
             [new ChatMessage(ChatRole.User, "think then answer")],
             session,
             thread,
@@ -732,7 +732,7 @@ public class ThreadEventStoreTests : AgentTestBase
         Assert.Equal("protected-reasoning", committedReasoning.ProtectedData);
         Assert.Equal("public answer", assistantMessage.Text);
 
-        await foreach (var _ in agent.RunTurnStreamAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunTurnStreamAsync(
             [new ChatMessage(ChatRole.User, "second turn")],
             session,
             thread,
@@ -760,7 +760,7 @@ public class ThreadEventStoreTests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, thread);
 
         var live = new List<AgentEvent>();
-        await foreach (var evt in agent.RunTurnStreamAsync(
+        await foreach (var evt in (await agent.GetAgentAsync()).RunTurnStreamAsync(
             [new ChatMessage(ChatRole.User, "say hello")],
             session,
             thread,
@@ -796,7 +796,7 @@ public class ThreadEventStoreTests : AgentTestBase
         await store.SaveSessionAsync(session);
         await store.SaveInitialThreadAsync(session.Id, thread);
 
-        await using (var stream = agent.RunTurnStreamAsync(
+        await using (var stream = (await agent.GetAgentAsync()).RunTurnStreamAsync(
             [new ChatMessage(ChatRole.User, "start")],
             session,
             thread,
@@ -837,7 +837,7 @@ public class ThreadEventStoreTests : AgentTestBase
         await store.SaveSessionAsync(session);
         await store.SaveInitialThreadAsync(session.Id, thread);
 
-        await foreach (var _ in agent.RunTurnStreamAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunTurnStreamAsync(
             [new ChatMessage(ChatRole.User, "what is 2+2?")],
             session,
             thread,

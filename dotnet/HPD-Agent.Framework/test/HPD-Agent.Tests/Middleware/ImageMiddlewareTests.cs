@@ -32,10 +32,10 @@ public class ImageMiddlewareTests
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithImageHandling_AddsMiddleware()
+    public void AgentConfigExtension_WithImageHandling_AddsMiddleware()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = new AgentConfig();
 
         // Act
         var result = builder.WithImageHandling();
@@ -45,10 +45,10 @@ public class ImageMiddlewareTests
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithCustomOptions_UsesPassThroughByDefault()
+    public void AgentConfigExtension_WithCustomOptions_UsesPassThroughByDefault()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = new AgentConfig();
         var options = new ImageMiddlewareOptions
         {
             ProcessingStrategy = ImageProcessingStrategy.PassThrough
@@ -62,34 +62,30 @@ public class ImageMiddlewareTests
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithNullOptions_ThrowsBeforeMutatingBuilder()
+    public void AgentConfigExtension_WithNullOptions_ThrowsBeforeMutatingDefinition()
     {
-        var builder = new AgentBuilder();
-        var middleware = new MarkerMiddleware();
-        builder.WithMiddleware(middleware);
+        var builder = new AgentConfig();
 
         Assert.Throws<ArgumentNullException>(() =>
             builder.WithImageHandling((ImageMiddlewareOptions)null!));
-        Assert.Contains(middleware, builder.Middlewares);
+        Assert.Null(builder.ImageHandling);
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithNullStrategy_ThrowsBeforeMutatingBuilder()
+    public void AgentConfigExtension_WithNullStrategy_ThrowsBeforeMutatingDefinition()
     {
-        var builder = new AgentBuilder();
-        var middleware = new MarkerMiddleware();
-        builder.WithMiddleware(middleware);
+        var builder = new AgentConfig();
 
         Assert.Throws<ArgumentNullException>(() =>
             builder.WithImageHandling((IImageStrategy)null!));
-        Assert.Contains(middleware, builder.Middlewares);
+        Assert.Null(builder.ImageHandling);
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithUnknownStrategy_ThrowsArgumentException()
+    public void AgentConfigExtension_WithUnknownStrategy_ThrowsArgumentException()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = new AgentConfig();
         var options = new ImageMiddlewareOptions
         {
             ProcessingStrategy = "UnknownStrategy"
@@ -101,10 +97,10 @@ public class ImageMiddlewareTests
     }
 
     [Fact]
-    public void AgentBuilderExtension_WithCustomStrategy_AddsMiddleware()
+    public void AgentConfigExtension_WithCustomStrategy_AddsMiddleware()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = new AgentConfig();
         var customStrategy = new PassThroughImageStrategy();
 
         // Act

@@ -25,16 +25,15 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
             var workspace = Directory.CreateDirectory(Path.Combine(root.FullName, "workspace"));
             var client = new ScriptedClient(invocationMode);
             // Mirrors a provider configured with an inline key, such as WithOpenAI(model, apiKey: literal).
-            await using var agent = await new AgentBuilder(
-                    new AgentConfig { Name = "coding-parent", MaxAgenticIterations = 8 },
-                    ScriptedProvider.Composition(client))
-                .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-literal-coding-subagent-key")
+            await using var agent = await new AgentRuntimeBuilder(ScriptedProvider.Composition(client))
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
-                .WithPlanMode()
                 .WithPermissions(AuthorizationMode.Bypass)
                 .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(workspace.FullName))
-                .WithToolHarness<CodingToolHarness>()
+                .AddAgent("coding-parent", new AgentConfig { Name = "coding-parent", MaxAgenticIterations = 8 }
+                    .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-literal-coding-subagent-key")
+                    .WithPlanMode()
+                    .WithToolHarness<CodingToolHarness>())
                 .BuildAsync();
 
             var sessionId = await agent.CreateSessionAsync();

@@ -37,4 +37,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures xAI with a literal runtime-only API key.</summary>
+    public static AgentConfig WithXai(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithXai(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

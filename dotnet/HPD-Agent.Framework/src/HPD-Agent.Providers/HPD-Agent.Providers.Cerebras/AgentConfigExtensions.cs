@@ -36,4 +36,8 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Cerebras with a literal runtime-only API key.</summary>
+    public static AgentConfig WithCerebras(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) =>
+        config.WithCerebras(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

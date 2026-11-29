@@ -18,15 +18,12 @@ public static class AgentConfigExtensions
     /// <remarks>The canonical <c>huggingface:ApiKey</c> secret reference is resolved at acquisition time.</remarks>
     /// <example>
     /// <code>
-    /// await using var agent = await new AgentBuilder()
-    ///     .WithHuggingFace(
-    ///         model: "meta-llama/Meta-Llama-3-8B-Instruct")
-    ///     .BuildAsync();
+    /// var assistant = new AgentConfig()
+    ///     .WithHuggingFace(model: "meta-llama/Meta-Llama-3-8B-Instruct");
     ///
-    /// await using var configuredAgent = await new AgentBuilder()
+    /// var configured = new AgentConfig()
     ///     .WithHuggingFace(model: "mistralai/Mistral-7B-Instruct-v0.2")
-    ///     .WithHuggingFaceChatRequestOptions(options => options.Logprobs = true)
-    ///     .BuildAsync();
+    ///     .WithHuggingFaceChatRequestOptions(options => options.Logprobs = true);
     /// </code>
     /// </example>
     public static AgentConfig WithHuggingFace(
@@ -128,4 +125,17 @@ public static class AgentConfigExtensions
         configure(options);
         return config.WithHuggingFaceChatRequestOptions(options);
     }
+
+    /// <summary>Configures Hugging Face with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="model">The model repository identifier.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <param name="endpoint">An optional inference endpoint override.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithHuggingFace(
+        this AgentConfig config,
+        string model,
+        ReadOnlySpan<char> apiKey,
+        string? endpoint = null) =>
+        config.WithHuggingFace(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

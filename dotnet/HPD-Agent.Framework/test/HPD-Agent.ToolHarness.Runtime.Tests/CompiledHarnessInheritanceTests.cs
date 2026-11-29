@@ -95,11 +95,13 @@ public sealed class CompiledHarnessInheritanceTests
         using var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
             .AddSingleton<System.IFormatProvider>(new System.Globalization.CultureInfo("fr-FR"))
             .BuildServiceProvider();
-        await using var agent = await new AgentBuilder(new AgentConfig())
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
             .WithServiceProvider(services)
-            .WithToolHarness(owner).BuildAsync();
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness(owner))
+            .BuildAsync().ForDefaultAgentAsync();
         var function = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(
             Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), function => function.Name == "Culture"));
         var request = MiddlewareTestHelpers.CreateFunctionRequest(function);
@@ -161,11 +163,12 @@ public sealed class CompiledHarnessInheritanceTests
                 }
             ]
         };
-        await using var agent = await new AgentBuilder(agentConfig)
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithToolHarness(owner)
-            .BuildAsync();
+            .AddAgent(agentConfig.Name, agentConfig
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness(owner))
+            .BuildAsync().ForDefaultAgentAsync();
 
         var functions = agent.DefaultOptions!.Tools!.OfType<AIFunction>().ToArray();
         var baseValue = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(
@@ -211,11 +214,10 @@ public sealed class CompiledHarnessInheritanceTests
             {
                 Name = $"{owner.Assembly.GetName().Name}:{owner.Namespace}:{owner.Name}", Functions = ["Research", "Backtest"]
             }];
-        var builder = new AgentBuilder(config)
+        await using var agent = await config
             .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-            .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithToolHarness(owner);
-        await using var agent = await builder.BuildAsync();
+            .WithToolHarness(owner)
+            .BuildAgentAsync();
         var tools = agent.DefaultOptions!.Tools!.OfType<AIFunction>().ToArray();
         var skill = Assert.Single(tools, function => function.Name == "research-live");
         var metadata = (HPDCapabilityMetadata)skill.AdditionalProperties[HPDCapabilityMetadata.AdditionalPropertiesKey]!;
@@ -240,11 +242,12 @@ public sealed class CompiledHarnessInheritanceTests
                 Name = $"{owner.Assembly.GetName().Name}:{owner.Namespace}:{owner.Name}", Functions = empty ? [] : ["Backtest"]
             }]
         };
-        await using var agent = await new AgentBuilder(config)
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithToolHarness(owner)
-            .BuildAsync();
+            .AddAgent(config.Name, config
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness(owner))
+            .BuildAsync().ForDefaultAgentAsync();
         Assert.Equal(0, producer.GetType("FluentPackage.BaseHarness")!.GetProperty("FactoryCalls")!.GetValue(null));
         Assert.DoesNotContain(
             agent.DefaultOptions?.Tools ?? [],
@@ -465,11 +468,12 @@ public sealed class CompiledHarnessInheritanceTests
                 }
             ]
         };
-        await using (await new AgentBuilder(filteredConfig)
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using (await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithToolHarness(assembly.GetType("SourceConsumer.TradingHarness")!)
-            .BuildAsync())
+            .AddAgent(filteredConfig.Name, filteredConfig
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness(assembly.GetType("SourceConsumer.TradingHarness")!))
+            .BuildAsync().ForDefaultAgentAsync())
         {
         }
         Assert.Equal(0, providerState.GetField("McpCalls")!.GetValue(null));
@@ -629,11 +633,12 @@ public sealed class CompiledHarnessInheritanceTests
         var assembly = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(Emit(generated)));
         var owner = assembly.GetType("LifecycleConsumer.DerivedHarness")!;
 
-        await using (await new AgentBuilder(new AgentConfig())
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using (await new AgentRuntimeBuilder()
             .WithEventComposition(Infrastructure.TestEventComposition.Current)
-            .WithToolHarness(owner)
-            .BuildAsync())
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness(owner))
+            .BuildAsync().ForDefaultAgentAsync())
         {
         }
 

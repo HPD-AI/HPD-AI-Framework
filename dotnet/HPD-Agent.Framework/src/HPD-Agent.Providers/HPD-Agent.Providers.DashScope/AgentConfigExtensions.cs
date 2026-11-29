@@ -128,4 +128,10 @@ public static class AgentConfigExtensions
         if (errors.Count > 0)
             throw new ArgumentException(string.Join("; ", errors.Select(static issue => issue.Message)), nameof(configure));
     }
+
+    /// <summary>Configures DashScope chat with a literal runtime-only API key.</summary>
+    public static AgentConfig WithDashScope(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null, Action<DashScopeProviderConfig>? configure = null) => config.WithDashScope(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint, configure);
+
+    /// <summary>Configures DashScope embeddings with a literal runtime-only API key.</summary>
+    public static AgentConfig WithDashScopeEmbeddings(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null, int? dimensions = null, Action<DashScopeProviderConfig>? configure = null) => config.WithDashScopeEmbeddings(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint, dimensions, configure);
 }

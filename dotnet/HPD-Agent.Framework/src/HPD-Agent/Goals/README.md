@@ -8,26 +8,28 @@ so automatic continuation is available for the agent's whole lifetime.
 using HPD.Agent;
 using HPD.Agent.Goals;
 
-// Add your normal provider/client and event composition to this builder.
-await using var agent = await builder.WithGoals().BuildAsync();
-await agent.CreateSessionAsync("work");
-using var subscription = agent.Subscribe<GoalCompletedEvent>(completed =>
+// Add your normal provider/client to the definition and event composition to the runtime builder.
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("planner", definition.WithGoals())
+    .BuildAsync();
+await runtime.CreateSessionAsync("work");
+using var subscription = runtime.Subscribe<GoalCompletedEvent>(completed =>
 {
     Console.WriteLine(completed.AcceptedProposal?.Summary);
     return ValueTask.CompletedTask;
 });
-await agent.RunAsync(new CreateGoalInputEvent
+await runtime.RunAsync(new CreateGoalInputEvent
 {
     SessionId = "work",
     ThreadId = "main",
     Objective = "Implement the requested change and verify the acceptance checks."
 });
 // RunAsync covers this submitted input. Observe Goal events for overall completion.
-// Keep the agent alive for automatic continuation; disposing it stops the runtime.
+// Keep the runtime alive for automatic continuation; disposing it stops continuation.
 ```
 
-Continuation runs only while the agent is alive: disposing it before a successful unfinished turn
-continues leaves the Goal active with no reserved continuation. Call `await agent.RestoreThreadAsync(sessionId, threadId)` to load an existing thread into
+Continuation runs only while the runtime is alive: disposing it before a successful unfinished turn
+continues leaves the Goal active with no reserved continuation. Call `await runtime.RestoreThreadAsync(sessionId, threadId, agentId)` to load an existing thread into
 an agent for reconciliation;
 recovery does not scan unrelated threads.
 

@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Hyperbolic with a literal runtime-only API key.</summary>
+    public static AgentConfig WithHyperbolic(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithHyperbolic(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

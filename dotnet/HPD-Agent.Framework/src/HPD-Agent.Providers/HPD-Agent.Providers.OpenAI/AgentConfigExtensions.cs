@@ -146,4 +146,33 @@ public static class AgentConfigExtensions
         string model,
         Action<AzureOpenAIProviderConfig>? configure = null) =>
         config.WithAzureOpenAI(endpoint, model, authentication: null, configure);
+
+    /// <summary>Configures OpenAI with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="model">The OpenAI model identifier.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <param name="configure">Optional provider configuration.</param>
+    /// <returns>The same definition.</returns>
+    /// <remarks>The literal is represented only by a non-serializable runtime registration.</remarks>
+    public static AgentConfig WithOpenAI(
+        this AgentConfig config,
+        string model,
+        ReadOnlySpan<char> apiKey,
+        Action<OpenAIProviderConfig>? configure = null) =>
+        config.WithOpenAI(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
+
+    /// <summary>Configures Azure OpenAI with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="endpoint">The Azure OpenAI endpoint.</param>
+    /// <param name="model">The deployment or model identifier.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <param name="configure">Optional provider configuration.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAzureOpenAI(
+        this AgentConfig config,
+        string endpoint,
+        string model,
+        ReadOnlySpan<char> apiKey,
+        Action<AzureOpenAIProviderConfig>? configure = null) =>
+        config.WithAzureOpenAI(endpoint, model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
 }

@@ -17,7 +17,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
     [Fact]
     public async Task EvaluateAsync_Prompts_BuildsStringDatasetAndRunsEvaluators()
     {
-        var agent = CreateAgent();
+        await using var agent = await CreateAgentAsync();
 
         var report = await agent.EvaluateAsync(
             ["alpha", "beta"],
@@ -33,7 +33,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
     [Fact]
     public async Task EvaluateAsync_GroundTruthCases_StoresGroundTruthOnRunConfig()
     {
-        var agent = CreateAgent();
+        await using var agent = await CreateAgentAsync();
         var store = new InMemoryScoreStore();
 
         var report = await agent.EvaluateAsync(
@@ -60,7 +60,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
     [Fact]
     public async Task CheckAsync_RunsSinglePrompt()
     {
-        var agent = CreateAgent();
+        await using var agent = await CreateAgentAsync();
 
         var report = await agent.CheckAsync(
             "alpha",
@@ -111,13 +111,14 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
         Eval.Meteor("reference").Should().NotBeNull();
     }
 
-    private static HPD.Agent.Agent CreateAgent()
+    private static Task<AgentRuntime> CreateAgentAsync()
     {
         var chatClient = new EchoChatClient();
-        var options = new ChatOptions();
 
-        return new HPD.Agent.Agent(
-            new AgentConfig
+        return new AgentRuntimeBuilder()
+            .WithProviderRegistry(new EchoProviderRegistry(chatClient))
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .AddAgent("EvalConvenienceAgent", new AgentConfig
             {
                 Name = "EvalConvenienceAgent",
                 Clients = new AgentClientsConfig
@@ -129,13 +130,8 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
                         Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(chatClient),
                     },
                 },
-            },
-            options,
-            providerRegistry: new EchoProviderRegistry(chatClient),
-            runtimeOptions: new AgentRuntimeOptions
-            {
-                EventComposition = HPD.Agent.Serialization.CoreAgentEventComposition.Instance
-            });
+            })
+            .BuildAsync();
     }
 
     private sealed class EchoChatClient : IChatClient

@@ -302,11 +302,12 @@ internal sealed class MultiAgentConversationRuntime : IMultiAgentConversationRun
                 rootThreadId,
                 threadId,
                 forkPoint,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                ThreadForkOptions.FromMetadata(null),
+                cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await context.Agent.CreateThreadAsync(
+            await context.Agent.Runtime.CreateThreadAsync(
                 _sessionId,
                 threadId,
                 context.NodeId,

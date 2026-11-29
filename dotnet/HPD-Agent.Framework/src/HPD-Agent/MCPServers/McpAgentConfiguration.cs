@@ -59,7 +59,7 @@ internal sealed record ResolvedAgentMcpConfig
 internal sealed class McpConfigurationActivationContext
 {
     /// <summary>Gets the builder requesting MCP source registration.</summary>
-    public required AgentBuilder Builder { get; init; }
+    public required AgentInstanceBuilder Builder { get; init; }
     /// <summary>Gets application services available during source construction.</summary>
     public IServiceProvider? Services { get; init; }
     /// <summary>Gets the application logger factory.</summary>

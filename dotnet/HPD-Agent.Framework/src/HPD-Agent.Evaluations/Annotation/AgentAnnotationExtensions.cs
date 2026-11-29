@@ -12,7 +12,7 @@ namespace HPD.Agent.Evaluations.Annotation;
 public static class AgentAnnotationExtensions
 {
     public static Task SendAnnotationResponseAsync(
-        this global::HPD.Agent.Agent agent,
+        this HPD.Agent.AgentRuntime agent,
         string annotationId,
         string reviewerId,
         string label,
@@ -36,14 +36,16 @@ public static class AgentAnnotationExtensions
         }, cancellationToken);
     }
 
-    public static Task SendAnnotationResponseAsync(
-        this global::HPD.Agent.Agent agent,
+    public static async Task SendAnnotationResponseAsync(
+        this HPD.Agent.AgentRuntime agent,
         AnnotationResponseEvent response,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(response);
 
-        return agent.AnswerRequestAsync(response, cancellationToken);
+        // The runtime's default agent routes the response to the agent whose turn holds the request.
+        var target = await agent.GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+        await target.AnswerRequestAsync(response, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -16,7 +16,7 @@ internal class CompositeServiceProvider : IServiceProvider
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075",
-        Justification = "Every overlay service is instantiated by AgentBuilder, so its concrete type and interface metadata are statically reachable.")]
+        Justification = "Every overlay service is instantiated by the runtime builder, so its concrete type and interface metadata are statically reachable.")]
     public CompositeServiceProvider(IServiceProvider? inner, params object[] services)
     {
         _inner = inner ?? new ServiceCollection().BuildServiceProvider();

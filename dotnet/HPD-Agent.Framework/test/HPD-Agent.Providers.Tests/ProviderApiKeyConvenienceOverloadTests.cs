@@ -8,19 +8,19 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
     public void OpenAI_StringLiteralOverload_RegistersRuntimeOnlyAuthentication()
     {
         var apiKey = "openai-literal-that-must-not-enter-config";
-        var builder = HPD.Agent.Providers.OpenAI.AgentBuilderExtensions.WithOpenAI(
-            new AgentBuilder(), "gpt-5", apiKey);
+        var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAI(
+            new AgentConfig(), "gpt-5", apiKey);
 
-        AssertRuntimeOnly(builder, "openai", "platform");
+        AssertRuntimeOnly(config, "openai", "platform");
     }
 
     [Fact]
     public void OpenAICodex_AuthorsPortableOAuthAccountSelection()
     {
-        var builder = HPD.Agent.Providers.OpenAI.AgentBuilderExtensions.WithOpenAICodex(
-            new AgentBuilder(), "gpt-5-codex", "personal", "desktop");
+        var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAICodex(
+            new AgentConfig(), "gpt-5-codex", "personal", "desktop");
 
-        var chat = Assert.IsType<ChatClientConfig>(builder.Config.Clients.Chat);
+        var chat = Assert.IsType<ChatClientConfig>(config.Clients.Chat);
         var provider = Assert.IsType<ProviderReference>(chat.Provider);
         Assert.Equal("openai", provider.Key);
         Assert.Equal("codex", provider.Backend);
@@ -33,12 +33,16 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
     [Fact]
     public async Task OpenAICodex_DisconnectedAccountReferenceBuildsWithoutAuthorization()
     {
-        var builder = HPD.Agent.Providers.OpenAI.AgentBuilderExtensions.WithOpenAICodex(
-                new AgentBuilder().WithEventApplicationIdentity("HPD-Agent.Providers.Tests"),
+        var config = HPD.Agent.Providers.OpenAI.AgentConfigExtensions.WithOpenAICodex(
+                new AgentConfig(),
                 "gpt-5-codex",
                 "personal");
 
-        await using var agent = await builder.BuildAsync(CancellationToken.None);
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity("HPD-Agent.Providers.Tests")
+            .AddAgent("codex", config)
+            .BuildAsync(CancellationToken.None);
+        var agent = await runtime.GetAgentAsync("codex");
 
         Assert.NotNull(agent);
     }
@@ -47,39 +51,39 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
     public void Groq_StringLiteralOverload_CannotBindAsEndpoint()
     {
         var apiKey = "groq-literal-that-must-not-be-an-endpoint";
-        var builder = HPD.Agent.Providers.Groq.AgentBuilderExtensions.WithGroq(
-            new AgentBuilder(), "llama-3.3-70b-versatile", apiKey);
+        var config = HPD.Agent.Providers.Groq.AgentConfigExtensions.WithGroq(
+            new AgentConfig(), "llama-3.3-70b-versatile", apiKey);
 
-        AssertRuntimeOnly(builder, "groq", null);
-        Assert.Null(builder.Config.Clients.Chat!.Endpoint);
+        AssertRuntimeOnly(config, "groq", null);
+        Assert.Null(config.Clients.Chat!.Endpoint);
     }
 
     [Fact]
     public void AzureAI_LiteralOverload_PreservesBackendAndEndpoint()
     {
-        var builder = HPD.Agent.Providers.AzureAI.AgentBuilderExtensions.WithAzureAI(
-            new AgentBuilder(), "https://example.openai.azure.com", "deployment", "azure-literal");
+        var config = HPD.Agent.Providers.AzureAI.AgentConfigExtensions.WithAzureAI(
+            new AgentConfig(), "https://example.openai.azure.com", "deployment", "azure-literal");
 
-        AssertRuntimeOnly(builder, "azure-ai", "azure");
-        Assert.Equal("https://example.openai.azure.com", builder.Config.Clients.Chat!.Endpoint);
+        AssertRuntimeOnly(config, "azure-ai", "azure");
+        Assert.Equal("https://example.openai.azure.com", config.Clients.Chat!.Endpoint);
     }
 
     [Fact]
     public void OpenRouter_LiteralOverload_UsesCanonicalSelection()
     {
-        var builder = HPD.Agent.Providers.OpenRouter.AgentBuilderExtensions.WithOpenRouter(
-            new AgentBuilder(), "deepseek/deepseek-v4-pro", "openrouter-literal");
+        var config = HPD.Agent.Providers.OpenRouter.AgentConfigExtensions.WithOpenRouter(
+            new AgentConfig(), "deepseek/deepseek-v4-pro", "openrouter-literal");
 
-        AssertRuntimeOnly(builder, "openrouter", "platform");
+        AssertRuntimeOnly(config, "openrouter", "platform");
     }
 
     [Fact]
     public void GenericProvider_LiteralOverload_RegistersRuntimeOnlyAuthentication()
     {
-        var builder = new AgentBuilder()
+        var config = new AgentConfig()
             .WithProvider("custom-provider", "custom-model", "custom-literal");
 
-        AssertRuntimeOnly(builder, "custom-provider", null);
+        AssertRuntimeOnly(config, "custom-provider", null);
     }
 
     [Fact]
@@ -91,10 +95,10 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
             Scopes = ["custom.scope"]
         };
 
-        var builder = new AgentBuilder()
+        var config = new AgentConfig()
             .WithProvider("custom-provider", "custom-model", authentication);
 
-        var selection = Assert.IsType<ProviderReference>(builder.Config.Clients.Chat!.Provider);
+        var selection = Assert.IsType<ProviderReference>(config.Clients.Chat!.Provider);
         Assert.Same(authentication, selection.Authentication);
     }
 
@@ -125,12 +129,15 @@ public sealed class ProviderApiKeyConvenienceOverloadTests
         Assert.Equal("authentication", exception.ParamName);
     }
 
-    private static void AssertRuntimeOnly(AgentBuilder builder, string provider, string? backend)
+    private static void AssertRuntimeOnly(AgentConfig config, string provider, string? backend)
     {
-        var selection = Assert.IsType<ProviderReference>(builder.Config.Clients.Chat!.Provider);
+        var selection = Assert.IsType<ProviderReference>(config.Clients.Chat!.Provider);
         Assert.Equal(provider, selection.Key);
         Assert.Equal(backend, selection.Backend);
         var authentication = Assert.IsType<ExplicitApiKeyProviderAuthentication>(selection.Authentication);
         Assert.False(string.IsNullOrWhiteSpace(authentication.RuntimeRegistrationName));
+        Assert.False(authentication.Literal.IsEmpty, "the literal travels with the definition until the runtime registers it");
+        var portable = Assert.Throws<AgentRunConfigurationException>(() => config.ToPortable());
+        Assert.Equal("clients.Chat.provider.authentication", portable.Path);
     }
 }

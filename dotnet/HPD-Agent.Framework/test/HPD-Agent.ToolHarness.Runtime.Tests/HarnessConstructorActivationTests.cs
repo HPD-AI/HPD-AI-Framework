@@ -18,9 +18,9 @@ public sealed class HarnessConstructorActivationTests
             .AddSingleton(application)
             .AddSingleton<ConstructorActivationHarness>(_ => throw new Exception("DI owner must not be selected"))
             .BuildServiceProvider();
-        await using (var agent = await Builder().WithServiceProvider(services)
+        await using (var agent = await Builder()
             .WithToolHarness<ConstructorActivationHarness>(options => options.UseDependency(local))
-            .BuildAsync())
+            .BuildAgentAsync(runtime => runtime.WithServiceProvider(services)))
         {
             var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), function => function.Name == "Probe");
             Assert.Equal("local", (await InvokeAsync(tool))?.ToString());
@@ -38,7 +38,7 @@ public sealed class HarnessConstructorActivationTests
         var builder = Builder()
             .WithToolHarness<ConstructorActivationHarness>(options => options.UseDependency(probe))
             .WithToolHarness<MissingDependencyHarness>();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAgentAsync());
         Assert.Contains(nameof(IMissingActivationDependency), error.ToString());
         Assert.Equal(1, probe.HarnessDisposals);
         Assert.Equal(0, probe.ServiceDisposals);
@@ -49,7 +49,7 @@ public sealed class HarnessConstructorActivationTests
     {
         var probe = new ActivationProbe("borrowed");
         var instance = new ConstructorActivationHarness(probe);
-        await using (var agent = await Builder().WithToolHarness(instance).BuildAsync())
+        await using (var agent = await Builder().WithToolHarness(instance).BuildAgentAsync())
             Assert.Contains(agent.DefaultOptions!.Tools!, function => function.Name == "Probe");
         Assert.Equal(0, probe.HarnessDisposals);
         instance.Dispose();
@@ -82,7 +82,7 @@ public sealed class HarnessConstructorActivationTests
         var instance = new ConfigurableExplicitHarness(
             new FixedHarnessConfig<ConfigurableExplicitSettings>(new() { Value = 7 }));
 
-        await using var agent = await Builder().WithToolHarness(instance).BuildAsync();
+        await using var agent = await Builder().WithToolHarness(instance).BuildAgentAsync();
 
         var tool = Assert.Single(
             agent.DefaultOptions!.Tools!.OfType<AIFunction>(),
@@ -114,7 +114,7 @@ public sealed class HarnessConstructorActivationTests
         };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Builder(config).WithToolHarness(instance).BuildAsync());
+            Builder(config).WithToolHarness(instance).BuildAgentAsync());
 
         var rejection = Assert.IsType<InvalidOperationException>(error.InnerException);
         Assert.Contains("cannot replace constructor configuration or dependencies", rejection.Message);
@@ -125,7 +125,7 @@ public sealed class HarnessConstructorActivationTests
     {
         var probe = new ActivationProbe("default");
         await using (var agent = await Builder()
-            .WithToolHarness<DefaultActivationHarness>(options => options.UseDependency(probe)).BuildAsync())
+            .WithToolHarness<DefaultActivationHarness>(options => options.UseDependency(probe)).BuildAgentAsync())
         {
             var tool = Assert.Single(agent.DefaultOptions!.Tools!.OfType<AIFunction>(), function => function.Name == "DefaultProbe");
             Assert.Equal("default", (await InvokeAsync(tool))?.ToString());
@@ -143,9 +143,8 @@ public sealed class HarnessConstructorActivationTests
                 new DefaultActivationService(new ActivationProbe("application")))
             .BuildServiceProvider();
         await using var agent = await Builder()
-            .WithServiceProvider(services)
             .WithToolHarness<DefaultActivationHarness>(options => options.UseDependency(probe))
-            .BuildAsync();
+            .BuildAgentAsync(runtime => runtime.WithServiceProvider(services));
 
         var tool = Assert.Single(
             agent.DefaultOptions!.Tools!.OfType<AIFunction>(),
@@ -162,9 +161,8 @@ public sealed class HarnessConstructorActivationTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Builder()
-                .WithServiceProvider(services)
                 .WithToolHarness<ScopedConstructorHarness>()
-                .BuildAsync());
+                .BuildAgentAsync(runtime => runtime.WithServiceProvider(services)));
 
         Assert.Contains("Cannot resolve scoped service", error.ToString());
     }
@@ -180,9 +178,8 @@ public sealed class HarnessConstructorActivationTests
             .InvokeAsync(arguments, context);
     }
 
-    private static AgentBuilder Builder(AgentConfig? config = null) => new AgentBuilder(config ?? new AgentConfig())
-        .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-        .WithEventComposition(TestEventComposition.Current);
+    private static AgentConfig Builder(AgentConfig? config = null) =>
+        (config ?? new AgentConfig()).WithChatClient(new MiddlewareTestHelpers.TestChatClient());
 }
 
 public sealed class ActivationProbe(string value) : IDisposable

@@ -12,7 +12,8 @@ public static class AgentConfigExtensions
     /// Configures the agent to use Mistral AI as the AI provider.
     /// </summary>
     /// <param name="agentConfig">The agent definition.</param>
-    /// <param name="model">The model ID to use (e.g., "mistral-large-latest", "mistral-small-latest", "open-mixtral-8x7b")</param>    /// <returns>The same definition.</returns>
+    /// <param name="model">The model ID to use (e.g., "mistral-large-latest", "mistral-small-latest", "open-mixtral-8x7b")</param>
+    /// <returns>The same definition.</returns>
     /// <remarks>
     /// <para>
     /// The Mistral provider targets net10.0 because the generated Mistral SDK package targets net10.0.
@@ -30,17 +31,15 @@ public static class AgentConfigExtensions
     /// <example>
     /// <code>
     /// // Option 1: Simple configuration with API key
-    /// await using var agent = await new AgentBuilder()
+    /// var assistant = new AgentConfig()
     ///     .WithMistral(
     ///         model: "mistral-large-latest",
-    ///         apiKey: "your-api-key")
-    ///     .BuildAsync();
+    ///         apiKey: "your-api-key");
     ///
     /// // Option 2: Auto-resolve API key from environment
     /// // Set MISTRAL_API_KEY environment variable first
-    /// await using var autoConfiguredAgent = await new AgentBuilder()
-    ///     .WithMistral(model: "mistral-large-latest")
-    ///     .BuildAsync();
+    /// var autoConfigured = new AgentConfig()
+    ///     .WithMistral(model: "mistral-large-latest");
     /// </code>
     /// </example>
     public static AgentConfig WithMistral(
@@ -98,4 +97,8 @@ public static class AgentConfigExtensions
         configure(options);
         return config.WithMistralChatRequestOptions(options);
     }
+
+    /// <summary>Configures Mistral with a literal runtime-only API key.</summary>
+    public static AgentConfig WithMistral(this AgentConfig config, string model, ReadOnlySpan<char> apiKey) =>
+        config.WithMistral(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey));
 }

@@ -9,7 +9,6 @@ public sealed class OpenApiPublicApiSurfaceTests
     {
         var expected = new[]
         {
-            "HPD.Agent.OpenApi.AgentBuilderOpenApiExtensions",
             "HPD.Agent.OpenApi.AgentConfigOpenApiExtensions",
             "HPD.Agent.OpenApi.OpenApiConfig",
             "HPD.Agent.OpenApi.ResponseOptimizationConfig"

@@ -18,10 +18,7 @@ journal through `hpd.trace_id`, `hpd.span_id`, and `hpd.parent_span_id`. Enable 
 when you want Activity evidence:
 
 ```csharp
-builder.Services.AddHPDAgentHost(cfg =>
-{
-    cfg.ConfigureEachAgentBuilder = agent => agent.WithTracing();
-});
+builder.Services.AddHPDAgent(definition, runtime => runtime.WithTracing());
 
 builder.Services.AddHPDAIPlatform()
     .AddAgentStudio();

@@ -41,7 +41,7 @@ public sealed class DistributedCachingChatClientTests
     }
 
     [Fact]
-    public async Task AgentBuilder_DistributedCaching_ReusesMatchingResponse()
+    public async Task Runtime_DistributedCaching_ReusesMatchingResponse()
     {
         var storage = new InMemoryDistributedCache();
         var innerClient = new FakeChatClient();
@@ -57,9 +57,10 @@ public sealed class DistributedCachingChatClientTests
             "local",
             "test.chat");
 
-        await using var agent = await new AgentBuilder(config)
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
-            .WithDistributedCaching(storage)
+            .AddAgent(config.Name, config
+                .WithDistributedCaching(storage))
             .BuildAsync();
 
         await agent.RunAsync("hello");

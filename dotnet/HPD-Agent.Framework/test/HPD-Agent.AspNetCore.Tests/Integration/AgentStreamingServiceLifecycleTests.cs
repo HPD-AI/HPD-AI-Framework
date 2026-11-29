@@ -43,7 +43,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
         _factory.FakeChatClient.Clear();
         _factory.FakeChatClient.EnqueueTextResponse("done");
         const string selectedAgent = "selected-executor";
-        await _host.Agent.Definitions.CreateAsync(selectedAgent, TestAgentDefinitions.Create(selectedAgent));
+        await _host.Runtime.Agents.CreateAsync(selectedAgent, TestAgentDefinitions.Create(selectedAgent));
         var sessionId = await CreateSessionAsync("sc1-session");
 
         var inputJson = InputCodec.Serialize(new UserMessagesInputEvent
@@ -325,7 +325,7 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
 
     private async Task<ThreadExecutionLease> AcquireExecutionAsync(string agentId, string sessionId)
     {
-        var agent = _host.Agent;
+        var agent = await _host.Runtime.GetAgentAsync(null);
         var acquired = await ThreadExecutionControllerRegistry.For(_host.Store).TryAcquireAsync(
             new ThreadExecutionStartRequest(new ThreadKey(sessionId, Thread), Guid.NewGuid().ToString("N"), agent));
         acquired.Acquired.Should().BeTrue();

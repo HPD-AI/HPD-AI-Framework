@@ -51,18 +51,21 @@ var errorHandling = new ErrorHandlingConfig
     IncludeDetailedErrorsInChat = false
 };
 
-await using var agent = await new AgentBuilder(new AgentConfig())
-    .WithChatClient(chatClient)
+var definition = new AgentConfig()
+    .WithChatClient(chatClient);
+
+await using var runtime = await new AgentRuntimeBuilder()
     .WithMiddleware(new RetryMiddleware(retry))
     .WithMiddleware(new FunctionTimeoutMiddleware(TimeSpan.FromSeconds(10)))
     .WithMiddleware(new ErrorFormattingMiddleware(errorHandling))
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
-The builder helpers are equivalent:
+Middleware added with `WithMiddleware(instance)` on the runtime builder is shared by every agent. The definition methods give one agent the same policy; each agent built from the definition gets its own middleware:
 
 ```csharp
-var agent = await new AgentBuilder(new AgentConfig())
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
     .WithRetry(config =>
     {
@@ -70,7 +73,10 @@ var agent = await new AgentBuilder(new AgentConfig())
         config.FunctionRetries.MaxRetries = 2;
     })
     .WithFunctionTimeout(TimeSpan.FromSeconds(10))
-    .WithErrorFormatting()
+    .WithErrorFormatting();
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
@@ -129,11 +135,15 @@ Executable strategies are process-local parts of the agent definition. They appl
 when retry is enabled:
 
 ```csharp
-var builder = new AgentBuilder(config)
+config
     .WithRetry()
     .WithFunctionRetryStrategy(
         async (error, attempt, cancellationToken) =>
             await policy.GetRetryDelayAsync(error, attempt, cancellationToken));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", config)
+    .BuildAsync();
 ```
 
 `WithModelRetryStrategy`, `WithErrorDetector`, and `WithExternalPIIDetector` set the
@@ -170,9 +180,12 @@ var config = new AgentConfig
     }
 };
 
-var agent = await new AgentBuilder(config)
+config
     .WithChatClient(chatClient)
-    .WithErrorFormatting()
+    .WithErrorFormatting();
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", config)
     .BuildAsync();
 ```
 
@@ -191,7 +204,7 @@ application. It provides an immutable, serialization-safe shape with:
 - provider request ID and retry delay when available.
 
 ```csharp
-using var subscription = agent.Subscribe<UserAudioTranscriptFailedEvent>(evt =>
+using var subscription = runtime.Subscribe<UserAudioTranscriptFailedEvent>(evt =>
 {
     if (evt.ErrorCode == "rate_limit_exceeded" && evt.IsRetryable)
     {
@@ -211,10 +224,13 @@ provider-specific metadata to decide whether an operation is retryable.
 middleware state and can terminate the run when their thresholds are reached.
 
 ```csharp
-var agent = await new AgentBuilder(new AgentConfig())
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
     .WithCircuitBreaker(maxConsecutiveCalls: 3)
-    .WithErrorTracking(maxConsecutiveErrors: 3)
+    .WithErrorTracking(maxConsecutiveErrors: 3);
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

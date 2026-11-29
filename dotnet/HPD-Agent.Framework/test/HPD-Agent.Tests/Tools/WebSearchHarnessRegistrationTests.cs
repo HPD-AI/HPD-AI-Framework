@@ -5,21 +5,24 @@ namespace HPD.Agent.Tests.Tools;
 public class WebSearchHarnessRegistrationTests
 {
     [Fact]
-    public void WithTavilyWebSearch_WithExplicitApiKey_RegistersConfiguredHarness()
+    public void WithTavilyWebSearch_WithApiKeySecret_RegistersConfiguredHarness()
     {
-        var exception = Record.Exception(() => new AgentBuilder()
-            .WithTavilyWebSearch(tavily => tavily.WithApiKey("tvly-test")));
+        var exception = Record.Exception(() => new AgentConfig()
+            .WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey")));
 
         Assert.Null(exception);
     }
 
     [Fact]
-    public void WithTavilyWebSearch_WithoutApiKey_FailsOnMissingApiKey()
+    public void WithTavilyWebSearch_WithoutApiKeySecret_ReadsTheDefaultSecretFromTheRuntime()
     {
-        var exception = Assert.Throws<InvalidOperationException>(() => new AgentBuilder()
-            .WithTavilyWebSearch());
+        var builder = new TavilyWebSearchBuilder();
+        Assert.Equal("Tavily:ApiKey", builder.GetConfig().ApiKeySecret);
+        Assert.Throws<ArgumentException>(() => builder.WithApiKeySecret(" "));
 
-        Assert.Contains("Tavily API key is required", exception.Message);
+        var definition = new AgentConfig().WithTavilyWebSearch();
+
+        Assert.IsType<WebSearchTools>(Assert.Single(definition.ToolHarnesses).Instance);
     }
 
     [Fact]

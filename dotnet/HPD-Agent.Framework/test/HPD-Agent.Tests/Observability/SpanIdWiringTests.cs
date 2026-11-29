@@ -30,14 +30,14 @@ public class SpanIdWiringTests : AgentTestBase
         var agent = CreateAgent(client: fakeLLM);
 
         var turn1Events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "First")], cancellationToken: TestCancellationToken))
         {
             turn1Events.Add(evt);
         }
 
         var turn2Events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "Second")], cancellationToken: TestCancellationToken))
         {
             turn2Events.Add(evt);
@@ -312,12 +312,13 @@ public class SpanIdWiringTests : AgentTestBase
         fakeLLM.EnqueueToolCall("guarded_tool", "call-1");
         fakeLLM.EnqueueStreamingResponse("Done.");
 
-        var builder = new AgentBuilder(config, new TestProviderRegistry(fakeLLM));
-        builder.Config.Functions = [(AIFunction)guardedTool];
-        builder.WithPermissions();
-        var agent = builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(fakeLLM));
+        builder.Functions = [(AIFunction)guardedTool];
+        builderRuntime.WithPermissions();
+        var agent = builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
 
-        var eventStream = agent.RunAgenticLoopAsync(
+        var eventStream = (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "go")], cancellationToken: TestCancellationToken);
 
         using var permHandler = new MockPermissionHandler(agent, eventStream).AutoApproveAll();
@@ -333,10 +334,10 @@ public class SpanIdWiringTests : AgentTestBase
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private async Task<List<AgentEvent>> RunTurnAsync(Agent agent)
+    private async Task<List<AgentEvent>> RunTurnAsync(AgentRuntime agent)
     {
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             [new ChatMessage(ChatRole.User, "Hello")],
             cancellationToken: TestCancellationToken))
         {

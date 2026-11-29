@@ -5,9 +5,12 @@ DeepInfra OpenAI-compatible chat provider for HPD-Agent.
 ## Usage
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithDeepInfra("meta-llama/Meta-Llama-3-8B-Instruct")
-    .Build();
+var definition = new AgentConfig()
+    .WithDeepInfra("meta-llama/Meta-Llama-3-8B-Instruct");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 If `apiKey` is not supplied, HPD resolves `deepinfra:ApiKey` from configuration or `DEEPINFRA_API_KEY` from the environment.

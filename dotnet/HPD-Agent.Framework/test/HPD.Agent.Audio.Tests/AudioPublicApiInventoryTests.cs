@@ -7,7 +7,7 @@ public sealed class AudioPublicApiInventoryTests
     [Fact]
     public void Exported_type_surface_matches_reviewed_baseline()
     {
-        var assembly = typeof(AgentBuilderAudioRuntimeExtensions).Assembly;
+        var assembly = typeof(AgentConfigAudioExtensions).Assembly;
         var actual = assembly.GetExportedTypes()
             .Select(static type => type.FullName)
             .Where(static name => name is not null)
@@ -25,7 +25,7 @@ public sealed class AudioPublicApiInventoryTests
     [Fact]
     public void Runtime_infrastructure_and_fakes_are_not_exported()
     {
-        var exported = typeof(AgentBuilderAudioRuntimeExtensions).Assembly
+        var exported = typeof(AgentConfigAudioExtensions).Assembly
             .GetExportedTypes()
             .Select(static type => type.FullName!)
             .ToHashSet(StringComparer.Ordinal);
@@ -44,7 +44,7 @@ public sealed class AudioPublicApiInventoryTests
     [Fact]
     public void Exported_type_names_do_not_carry_contract_version_suffixes()
     {
-        var exported = typeof(AgentBuilderAudioRuntimeExtensions).Assembly
+        var exported = typeof(AgentConfigAudioExtensions).Assembly
             .GetExportedTypes()
             .Select(static type => type.Name);
 

@@ -72,7 +72,12 @@ public class PlanJournalSnapshotTests
         source.Messages.Add(message);
         await store.AppendThreadEventsAsync(new("session", "main"),
             ThreadMessageEventConverter.ToThreadEvents("session", "main", message), ThreadAppendCondition.Any);
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .WithSessionStore(store)
+            .BuildAsync();
         await using var agent = new Agent(
+            runtime,
             new AgentConfig { Name = "agent" },
             mergedOptions: null,
             runtimeOptions: new AgentRuntimeOptions

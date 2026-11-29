@@ -9,7 +9,7 @@ namespace HPD.Agent.Providers;
 /// <para>
 /// A source-emitted <c>[ModuleInitializer]</c> (see <c>ProviderCompositionSourceGenerator</c>)
 /// registers the assembly's closed composition here once at module load, so that
-/// <c>new AgentBuilder()</c> can pick it up without any manual registration. This restores
+/// <c>new AgentRuntimeBuilder()</c> can pick it up without any manual registration. This restores
 /// implicit provider registration while remaining strict-Native-AOT-safe: discovery is fully
 /// compile-time and there is no runtime reflection.
 /// </para>

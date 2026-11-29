@@ -22,12 +22,11 @@ public static class AgentConfigExtensions
     /// <example>
     /// <code>
     /// // Resolve anthropic:ApiKey from ANTHROPIC_API_KEY or another host secret source.
-    /// await using var agent = await new AgentBuilder()
-    ///     .WithAnthropic("claude-sonnet-4-5-20250929")
-    ///     .BuildAsync();
+    /// var assistant = new AgentConfig()
+    ///     .WithAnthropic("claude-sonnet-4-5-20250929");
     ///
     /// // Configure Anthropic-specific request options as chat defaults.
-    /// await using var configuredAgent = await new AgentBuilder()
+    /// var configured = new AgentConfig()
     ///     .WithAnthropic("claude-sonnet-4-5-20250929")
     ///     .WithAnthropicChatRequestOptions(opts =>
     ///     {
@@ -38,8 +37,7 @@ public static class AgentConfigExtensions
     ///             SystemMessages = AnthropicCacheTtl.OneHour,
     ///             LastUserMessage = AnthropicCacheTtl.FiveMinutes
     ///         };
-    ///     })
-    ///     .BuildAsync();
+    ///     });
     /// </code>
     /// </example>
     public static AgentConfig WithAnthropic(
@@ -98,4 +96,15 @@ public static class AgentConfigExtensions
         configure(options);
         return config.WithAnthropicChatRequestOptions(options);
     }
+
+    /// <summary>Configures Anthropic with a literal runtime-only API key.</summary>
+    /// <param name="config">The definition.</param>
+    /// <param name="model">The Anthropic model identifier.</param>
+    /// <param name="apiKey">The API key copied immediately into the definition as a process-local credential.</param>
+    /// <returns>The same definition.</returns>
+    public static AgentConfig WithAnthropic(
+        this AgentConfig config,
+        string model,
+        ReadOnlySpan<char> apiKey) =>
+        config.WithAnthropic(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey));
 }

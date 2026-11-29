@@ -85,12 +85,35 @@ public sealed record AnonymousProviderAuthentication : ProviderAuthentication;
 /// Selects an HPD-owned process-local API-key registration. This type is deliberately absent
 /// from the JSON derived-type table and cannot be used as portable configuration.
 /// </summary>
+/// <remarks>
+/// <see cref="FromLiteral"/> copies a literal key into the selection; the runtime registers it in its process-local
+/// secret registry under <see cref="RuntimeRegistrationName"/> when an agent with the definition is built, and
+/// clears its copy when the runtime is disposed. A definition carrying a literal key cannot be stored.
+/// </remarks>
 public sealed record ExplicitApiKeyProviderAuthentication : ProviderAuthentication
 {
     /// <summary>Gets the opaque process-local registration name; it is never serialized.</summary>
     [ProcessLocal]
     [JsonIgnore]
     public required string RuntimeRegistrationName { get; init; }
+
+    /// <summary>The literal key this selection carries, registered by the runtime under its registration name.</summary>
+    [JsonIgnore]
+    internal ReadOnlyMemory<char> Literal { get; init; }
+
+    /// <summary>Creates a selection that carries <paramref name="apiKey"/>, copied immediately.</summary>
+    /// <param name="apiKey">The API key characters; HPD keeps its own copy and never clears the caller's.</param>
+    /// <returns>A process-local authentication selection with a new opaque registration name.</returns>
+    public static ExplicitApiKeyProviderAuthentication FromLiteral(ReadOnlySpan<char> apiKey)
+    {
+        if (apiKey.IsEmpty)
+            throw new ArgumentException("A provider API key cannot be empty.", nameof(apiKey));
+        return new ExplicitApiKeyProviderAuthentication
+        {
+            RuntimeRegistrationName = $"runtime-secret:{Guid.NewGuid():N}",
+            Literal = apiKey.ToArray()
+        };
+    }
 }
 
 /// <summary>A portable authoring reference to a provider, backend, and authentication mechanism.</summary>

@@ -101,4 +101,13 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures OpenAI speech-to-text with a literal runtime-only API key.</summary>
+    public static AgentConfig WithOpenAISpeechToText(this AgentConfig config, string? model, ReadOnlySpan<char> apiKey, Action<OpenAISttOptions>? configure = null) => config.WithOpenAISpeechToText(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
+
+    /// <summary>Configures OpenAI text-to-speech with a literal runtime-only API key.</summary>
+    public static AgentConfig WithOpenAITextToSpeech(this AgentConfig config, string? model, ReadOnlySpan<char> apiKey, string? voice = null, string? outputFormat = null, float? speed = null) => config.WithOpenAITextToSpeech(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), voice, outputFormat, speed);
+
+    /// <summary>Configures OpenAI realtime with a literal runtime-only API key.</summary>
+    public static AgentConfig WithOpenAIRealtime(this AgentConfig config, string? model, ReadOnlySpan<char> apiKey, Action<OpenAIRealtimeConfig>? configure = null) => config.WithOpenAIRealtime(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
 }

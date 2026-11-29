@@ -7,9 +7,10 @@ public sealed class SessionDeletionContentTests
     [Fact]
     public async Task DeletingASession_RemovesItsContent()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "deletion-test" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("deletion-test", new AgentConfig { Name = "deletion-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
         var sessionId = await agent.CreateSessionAsync();
         var thread = new ThreadKey(sessionId, "main");
@@ -24,9 +25,10 @@ public sealed class SessionDeletionContentTests
     [Fact]
     public async Task DeletingAThread_RemovesOnlyItsContent()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "thread-deletion-test" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("thread-deletion-test", new AgentConfig { Name = "thread-deletion-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
         var sessionId = await agent.CreateSessionAsync();
         await agent.CreateThreadAsync(sessionId, "side");

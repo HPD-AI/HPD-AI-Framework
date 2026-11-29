@@ -55,9 +55,10 @@ public sealed class SessionStoreQueryExtensionsTests
         Assert.Null(await agent.SessionStore.UpdateThreadAsync(session, "missing", name: "x"));
     }
 
-    private static Task<Agent> BuildAsync() =>
-        new AgentBuilder(new AgentConfig { Name = "store-query-test" })
-            .WithChatClient(new FakeChatClient())
+    private static Task<AgentRuntime> BuildAsync() =>
+        new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("store-query-test", new AgentConfig { Name = "store-query-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 }

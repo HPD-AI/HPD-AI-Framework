@@ -734,7 +734,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         var capture = SubscribeEvents(agent);
         using var continuationResponder = agent.Subscribe<ContinuationRequestEvent>(async ValueTask (ContinuationRequestEvent request) =>
         {
-            await agent.AnswerRequestAsync(
+            await (await agent.GetAgentAsync()).AnswerRequestAsync(
                 new ContinuationResponseEvent(request.ContinuationId, request.SourceName, Approved: false),
                 TestCancellationToken);
         });
@@ -1025,7 +1025,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
             _ => result.Result.ToString() ?? string.Empty
         };
 
-    private static EventCapture SubscribeEvents(Agent agent)
+    private static EventCapture SubscribeEvents(AgentRuntime agent)
         => new(agent);
 
     private static IEnumerable<TContent> SentContents<TContent>(ScriptedRealtimeSession session)
@@ -1041,7 +1041,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         private readonly List<AgentEvent> _events = [];
         private readonly IDisposable _subscription;
 
-        public EventCapture(Agent agent)
+        public EventCapture(AgentRuntime agent)
         {
             _subscription = agent.Subscribe<AgentEvent>(evt =>
             {

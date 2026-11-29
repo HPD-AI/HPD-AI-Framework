@@ -11,7 +11,6 @@ public sealed class McpPublicApiSurfaceTests
     {
         var expected = new[]
         {
-            "HPD.Agent.MCP.AgentBuilderMcpExtensions",
             "HPD.Agent.MCP.AgentConfigMcpExtensions",
             "HPD.Agent.MCP.IMcpAuthorizationStore",
             "HPD.Agent.MCP.IMcpInputAuthorizer",

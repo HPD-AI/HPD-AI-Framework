@@ -17,23 +17,22 @@ public class PermissionTests : AgentTestBase
     /// <summary>
     /// Helper to create agent with permission filtering enabled.
     /// </summary>
-    private Agent CreateAgentWithPermissions(FakeChatClient client, params AIFunction[] tools)
+    private AgentRuntime CreateAgentWithPermissions(FakeChatClient client, params AIFunction[] tools)
     {
         var config = DefaultConfig();
         config.EnsureChatClientConfig();
         config.EnsureChatClientConfig().Provider = new HPD.Agent.Providers.ProviderReference { Key = "test" };
         config.EnsureChatClientConfig().ModelName = "test-model";
         config.EnsureChatClientConfig().Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(client));
-        builder.Config.Functions.AddRange(tools);
-        builder.WithEventComposition(TestEventApplication.Composition)
-            .WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec))
-            .WithPermissions();
-        return builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(client));
+        builder.Functions.AddRange(tools);
+        builderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(new InMemorySessionStore(TestEventApplication.Codec)).WithPermissions();
+        return builderRuntime.AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private static async IAsyncEnumerable<AgentEvent> RunWithJournal(
-        Agent agent, IEnumerable<ChatMessage> messages,
+        AgentRuntime agent, IEnumerable<ChatMessage> messages,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var sessionId = await agent.CreateSessionAsync(cancellationToken: cancellationToken);

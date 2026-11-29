@@ -21,17 +21,7 @@ public sealed class CodingAgentShutdownTests
         var events = new ConcurrentQueue<string>();
         var workspaces = new ShutdownTrackingWorkspaceRegistry(events, failExecutionCleanup);
         var client = new BlockingCodingHarnessClient(events);
-        var builder = new AgentBuilder(new AgentConfig
-            {
-                Name = "coding-shutdown-order",
-                MaxAgenticIterations = 5,
-                Shutdown = new AgentShutdownOptions
-                {
-                    GracefulDrainTimeout = TimeSpan.FromMilliseconds(10),
-                    CancellationDrainTimeout = TimeSpan.FromSeconds(2)
-                }
-            })
-            .WithChatClient(client)
+        await using var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithSessionStore(new InMemorySessionStore(CodingEventTestCodec.Codec))
             .WithSandbox(new HostProcessProviderModule(), new SandboxSessionRequest
@@ -44,11 +34,25 @@ public sealed class CodingAgentShutdownTests
                         : ProcessIsolationMode.Disabled,
                 },
             })
-            .WithToolHarness<CodingToolHarness>()
-            .WithPermissions();
-        ReplaceWorkspaceResource(builder, workspaces);
-        var agent = await builder.BuildAsync();
-        var sessionId = await agent.CreateSessionAsync();
+            .WithPermissions()
+            .BuildAsync();
+        var definition = new AgentConfig
+            {
+                Name = "coding-shutdown-order",
+                MaxAgenticIterations = 5,
+                Shutdown = new AgentShutdownOptions
+                {
+                    GracefulDrainTimeout = TimeSpan.FromMilliseconds(10),
+                    CancellationDrainTimeout = TimeSpan.FromSeconds(2)
+                }
+            }
+            .WithChatClient(client)
+            .WithToolHarness<CodingToolHarness>();
+        // The test swaps the harness's workspace resource, so it drives the runtime's internal agent build directly.
+        var build = new AgentInstanceBuilder(definition, runtime, "coding-shutdown-order", sourceDirectory: null);
+        ReplaceWorkspaceResource(build, workspaces);
+        var agent = await build.BuildAsync();
+        var sessionId = await runtime.CreateSessionAsync();
         var run = agent.RunAsync("activate-coding", sessionId, runConfig: new AgentRunConfig
         {
             Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
@@ -61,6 +65,8 @@ public sealed class CodingAgentShutdownTests
         else
             await disposal;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        // The runtime owns the transferred chat client and disposes it after its agents.
+        await runtime.DisposeAsync();
 
         Assert.Equal(1, workspaces.AcquireCount);
         Assert.Equal(1, workspaces.ReleaseCount);
@@ -72,7 +78,7 @@ public sealed class CodingAgentShutdownTests
     }
 
     private static void ReplaceWorkspaceResource(
-        AgentBuilder builder,
+        AgentInstanceBuilder builder,
         ILanguageServerWorkspaceRegistry replacement)
     {
         builder.ResolveConfigToolHarnesses();

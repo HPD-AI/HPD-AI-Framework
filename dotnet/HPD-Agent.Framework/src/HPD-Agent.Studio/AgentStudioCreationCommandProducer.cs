@@ -131,7 +131,7 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
         }
         if (config is null) return null;
         HPDAgentHost? host = services.GetService<HPDAgentHost>();
-        var errors = host is null ? AgentConfigValidator.Validate(config) : host.Agent.Definitions.Validate(config);
+        var errors = host is null ? AgentConfigValidator.Validate(config) : host.Runtime.Agents.Validate(config);
         return errors.Count == 0 ? config : null;
     }
 

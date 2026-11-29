@@ -30,7 +30,13 @@ public sealed class MockPermissionHandler : IDisposable
         string? DenialReason = null,
         string? ChoiceId = null);
 
-        internal MockPermissionHandler(Agent agent, IAsyncEnumerable<AgentEvent> eventStream)
+    /// <summary>Handles the requests of the runtime's default agent, which the caller has already built.</summary>
+    internal MockPermissionHandler(AgentRuntime runtime, IAsyncEnumerable<AgentEvent> eventStream)
+        : this(runtime.GetAgentAsync().GetAwaiter().GetResult(), eventStream)
+    {
+    }
+
+    internal MockPermissionHandler(Agent agent, IAsyncEnumerable<AgentEvent> eventStream)
     {
         _agent = agent;
         _subscriptions.Add(agent.EventCoordinator.Subscribe<PermissionRequestEvent>(

@@ -27,7 +27,7 @@ public sealed class AgentContentService : IAgentContentService
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<ContentDto>.NotFound;
 
-        var stored = await _host.Agent.Content.UploadAsync(thread, content, fileName, contentType, cancellationToken)
+        var stored = await _host.Runtime.Content.UploadAsync(thread, content, fileName, contentType, cancellationToken)
             .ConfigureAwait(false);
         return AgentServiceResult<ContentDto>.Success(ToDto(stored));
     }
@@ -44,7 +44,7 @@ public sealed class AgentContentService : IAgentContentService
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<IReadOnlyList<ContentDto>>.NotFound;
 
-        var content = await _host.Agent.Content.ListAsync(thread, cancellationToken).ConfigureAwait(false);
+        var content = await _host.Runtime.Content.ListAsync(thread, cancellationToken).ConfigureAwait(false);
         return AgentServiceResult<IReadOnlyList<ContentDto>>.Success(content.Select(ToDto).ToList());
     }
 
@@ -62,7 +62,7 @@ public sealed class AgentContentService : IAgentContentService
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult<AgentContentDownload>.NotFound;
 
-        var file = await _host.Agent.Content.DownloadAsync(thread, contentId, cancellationToken).ConfigureAwait(false);
+        var file = await _host.Runtime.Content.DownloadAsync(thread, contentId, cancellationToken).ConfigureAwait(false);
         return file is null
             ? AgentServiceResult<AgentContentDownload>.NotFound
             : AgentServiceResult<AgentContentDownload>.Success(
@@ -83,7 +83,7 @@ public sealed class AgentContentService : IAgentContentService
         if (await _host.Store.GetThreadAsync(thread, cancellationToken) == null)
             return AgentServiceResult.NotFound;
 
-        return await _host.Agent.Content.DeleteAsync(thread, contentId, cancellationToken).ConfigureAwait(false)
+        return await _host.Runtime.Content.DeleteAsync(thread, contentId, cancellationToken).ConfigureAwait(false)
             ? AgentServiceResult.Success
             : AgentServiceResult.NotFound;
     }

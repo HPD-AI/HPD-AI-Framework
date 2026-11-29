@@ -65,6 +65,8 @@ internal static class AgentConfigCopies
         copy.Compaction = CloneCompaction(source.Compaction);
         copy.Functions = [.. source.Functions ?? []];
         copy.CapabilitySources = [.. source.CapabilitySources ?? []];
+        copy.McpOptions = source.McpOptions;
+        copy.AudioRuntimeParts = source.AudioRuntimeParts;
 
         if (source.Resilience is { } resilience && copy.Resilience is { } resilienceCopy)
         {
@@ -123,6 +125,8 @@ internal static class AgentConfigCopies
             ClearFamily(summarizer.Config);
         copy.Functions = [];
         copy.CapabilitySources = [];
+        copy.McpOptions = null;
+        copy.AudioRuntimeParts = null;
         foreach (var reference in copy.ToolHarnesses)
         {
             reference.Instance = null;
@@ -181,6 +185,10 @@ internal static class AgentConfigCopies
             yield return new("functions", "function");
         if (config.CapabilitySources is { Count: > 0 })
             yield return new("capabilitySources", "capability source");
+        if (config.McpOptions is not null)
+            yield return new("mcpOptions", "MCP runtime policy");
+        if (config.AudioRuntimeParts is not null)
+            yield return new("audioRuntimeParts", "Audio runtime parts");
         var harnesses = config.ToolHarnesses ?? [];
         for (var index = 0; index < harnesses.Count; index++)
         {
@@ -212,6 +220,22 @@ internal static class AgentConfigCopies
             yield return new("privacy.externalPIIDetector", "PII detector");
         if (config.ImageHandling?.Strategy is not null)
             yield return new("imageHandling.strategy", "image strategy");
+    }
+
+    /// <summary>Lists every literal credential a definition's client families carry.</summary>
+    internal static IEnumerable<ExplicitApiKeyProviderAuthentication> LiteralCredentials(AgentConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        IEnumerable<ProviderClientConfig> Families(AgentClientsConfig? clients) =>
+            clients is null
+                ? []
+                : AgentConfigCopies.Families.Select(clients.GetFamilyConfig).OfType<ProviderClientConfig>();
+        var configs = Families(config.Clients)
+            .Concat((config.ProviderProfiles ?? []).SelectMany(profile => Families(profile.Clients)))
+            .Concat(Summarizers(config.Compaction).Select(static summarizer => summarizer.Config));
+        foreach (var family in configs)
+            if (family.Provider?.Authentication is ExplicitApiKeyProviderAuthentication { Literal.IsEmpty: false } literal)
+                yield return literal;
     }
 
     /// <summary>Lists every process-local member that is set on a client-family set.</summary>

@@ -67,7 +67,7 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
         var agentId = $"agent-{Guid.NewGuid():N}";
         var first = await CreateTestSession();
         var second = await CreateTestSession();
-        var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Agent.SessionStore;
+        var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime.SessionStore;
         var t0 = DateTimeOffset.UtcNow.AddMinutes(-10);
         await StartAsync(store, new ThreadKey(first, "main"), "run-1", agentId, t0);
         await StartAsync(store, new ThreadKey(first, "side"), "run-2", "other", t0.AddMinutes(1));

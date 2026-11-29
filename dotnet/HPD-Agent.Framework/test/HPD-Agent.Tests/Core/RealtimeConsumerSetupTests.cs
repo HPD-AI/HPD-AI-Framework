@@ -9,7 +9,7 @@ namespace HPD.Agent.Tests.Core;
 public sealed class RealtimeConsumerSetupTests
 {
     [Fact]
-    public async Task AgentBuilder_WithRunConfigRealtimeClient_RunsPackageStyleRealtimeTurn()
+    public async Task Runtime_WithRunConfigRealtimeClient_RunsPackageStyleRealtimeTurn()
     {
         var realtimeSession = new ConsumerRealtimeSession(
             [
@@ -24,9 +24,9 @@ public sealed class RealtimeConsumerSetupTests
                 }
             ]);
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var agent = await AgentBuilder
-            .Create()
+        var agent = await new AgentRuntimeBuilder()
             .WithSessionStore(store)
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
 
         try

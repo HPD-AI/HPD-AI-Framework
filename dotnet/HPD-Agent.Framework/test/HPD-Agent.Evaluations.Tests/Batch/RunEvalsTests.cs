@@ -41,7 +41,7 @@ public sealed class RunEvalsTests
         };
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             dataset,
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string> { BaseRunConfig = baseConfig },
@@ -78,7 +78,7 @@ public sealed class RunEvalsTests
         };
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string> { Cases = [evalCase] },
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string>
@@ -112,7 +112,7 @@ public sealed class RunEvalsTests
         var validTo = DateTimeOffset.Parse("2026-02-01T00:00:00Z");
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "support-bench",
@@ -173,7 +173,7 @@ public sealed class RunEvalsTests
         var datasetStore = new InMemoryDatasetStore();
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "support-bench",
@@ -223,7 +223,7 @@ public sealed class RunEvalsTests
         });
 
         var act = async () => await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "support-bench",
@@ -246,7 +246,7 @@ public sealed class RunEvalsTests
         var datasetStore = new InMemoryDatasetStore();
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string> { DatasetStore = datasetStore },
@@ -267,7 +267,7 @@ public sealed class RunEvalsTests
         var store = new InMemoryScoreStore();
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "support-bench",
@@ -335,7 +335,7 @@ public sealed class RunEvalsTests
         var store = new InMemoryScoreStore();
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string>
@@ -368,7 +368,7 @@ public sealed class RunEvalsTests
         var v2From = DateTimeOffset.Parse("2026-02-01T00:00:00Z");
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "support-bench",
@@ -425,7 +425,7 @@ public sealed class RunEvalsTests
             .Single();
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new Dataset<string>
             {
                 DatasetId = "redteam",
@@ -466,7 +466,7 @@ public sealed class RunEvalsTests
         };
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string>
@@ -496,7 +496,7 @@ public sealed class RunEvalsTests
         overrideJudge.EnqueueResponse("<S0>ok</S0><S1>override</S1><S2>true</S2>");
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new AspectCriticEvaluator("passes")],
             new RunEvalsOptions<string>
@@ -520,7 +520,7 @@ public sealed class RunEvalsTests
         judge.EnqueueResponse("<S0>ok</S0><S1>captured</S1><S2>true</S2>");
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new AspectCriticEvaluator("passes")],
             new RunEvalsOptions<string>
@@ -561,7 +561,7 @@ public sealed class RunEvalsTests
         judge.ThrowOn(new InvalidOperationException("judge boom"));
 
         await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new AspectCriticEvaluator("passes")],
             new RunEvalsOptions<string>
@@ -597,7 +597,7 @@ public sealed class RunEvalsTests
         var agent = new CapturingAgent();
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
             new RunEvalsOptions<string>(),
@@ -626,7 +626,7 @@ public sealed class RunEvalsTests
         var store = new InMemoryScoreStore();
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("read /tmp/a.txt"),
             [
                 new ToolWasCalledEvaluator("ReadFile"),
@@ -676,7 +676,7 @@ public sealed class RunEvalsTests
         var eval2 = new ProbeEvaluator("Probe 2", probe);
 
         var runTask = RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [eval1, eval2],
             new RunEvalsOptions<string> { EvaluatorConcurrency = 2 },
@@ -712,7 +712,7 @@ public sealed class RunEvalsTests
         };
 
         var report = await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             dataset,
             [new OutputContainsEvaluator("response to cats:3")],
             new RunEvalsOptions<SearchRequest>
@@ -741,7 +741,7 @@ public sealed class RunEvalsTests
         };
 
         var act = async () => await RunEvals.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             dataset,
             [new OutputContainsEvaluator("response")]);
 
@@ -777,41 +777,38 @@ public sealed class RunEvalsTests
         public IReadOnlyList<ToolCallRecord> ToolCalls { get; init; } = [];
 
         private readonly CapturingChatClient _chatClient;
-        private readonly HPD.Agent.Agent _agent;
+        private AgentRuntime? _runtime;
 
         public CapturingAgent()
         {
             _chatClient = new CapturingChatClient(this);
-            var options = new ChatOptions
-            {
-                Tools =
-                [
-                    HPDAIFunctionFactory.Import(
-                        AIFunctionFactory.Create((string path) => "contents", "ReadFile"),
-                        explicitlyUngoverned: true),
-                ],
-            };
-
-            _agent = new HPD.Agent.Agent(
-                new AgentConfig
-                {
-                    Name = nameof(CapturingAgent),
-                    Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
-                        Provider = TestProviderSelections.Anonymous("openai"),
-                        ModelName = "gpt-test",
-                        Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(_chatClient),
-                    } },
-                },
-                options,
-                middlewares: [new RecordingMiddleware(this)],
-                providerRegistry: new CapturingProviderRegistry(_chatClient),
-                runtimeOptions: new AgentRuntimeOptions
-                {
-                    EventComposition = HPD.Agent.Serialization.CoreAgentEventComposition.Instance
-                });
         }
 
-        public static implicit operator HPD.Agent.Agent(CapturingAgent agent) => agent._agent;
+        /// <summary>The runtime that runs this capturing agent, built on first use.</summary>
+        public async Task<AgentRuntime> BuildAsync()
+        {
+            if (_runtime is not null)
+                return _runtime;
+            var definition = new AgentConfig
+            {
+                Name = nameof(CapturingAgent),
+                Clients = new AgentClientsConfig { Chat = new ChatClientConfig {
+                    Provider = TestProviderSelections.Anonymous("openai"),
+                    ModelName = "gpt-test",
+                    Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(_chatClient),
+                } },
+            };
+            definition.Functions.Add(HPDAIFunctionFactory.Import(
+                AIFunctionFactory.Create((string path) => "contents", "ReadFile"),
+                explicitlyUngoverned: true));
+            _runtime = await new AgentRuntimeBuilder()
+                .WithProviderRegistry(new CapturingProviderRegistry(_chatClient))
+                .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+                .WithMiddleware(new RecordingMiddleware(this))
+                .AddAgent(nameof(CapturingAgent), definition)
+                .BuildAsync();
+            return _runtime;
+        }
 
         private sealed class RecordingMiddleware(CapturingAgent owner) : IAgentMiddleware
         {

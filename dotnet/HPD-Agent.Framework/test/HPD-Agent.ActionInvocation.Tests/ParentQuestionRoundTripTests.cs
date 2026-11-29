@@ -20,7 +20,7 @@ public sealed class ParentQuestionRoundTripTests
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var models = new ModelRouter();
-        Agent parent = null!;
+        AgentRuntime parent = null!;
         var childKey = new ThreadKey("session", "child");
         string? requestedExecution = null;
         var childClient = new ScriptedClient(step => step switch
@@ -38,7 +38,7 @@ public sealed class ParentQuestionRoundTripTests
             if (step == 1)
             {
                 var child = RuntimeAgent(parent, "worker");
-                var request = Assert.Single(child.GetPendingRequests(childKey).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
+                var request = Assert.Single(PendingRequests(parent, child, childKey).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
                 requestedExecution = request.ThreadExecutionId;
                 Assert.Equal(new ThreadKey("session", "main"), request.Parent);
                 Assert.Equal("waiting for parent", ThreadActivityReader.ReadAsync(store, childKey).GetAwaiter().GetResult().Status);
@@ -47,12 +47,12 @@ public sealed class ParentQuestionRoundTripTests
             if (step == 2) return Call("WaitChild", "wait", "{}");
             return new(ChatRole.Assistant, "Done.");
         });
-        var builder = new AgentBuilder(new AgentConfig { Name = "parent" }, Composition(models))
-            .WithAgentId("parent")
+        var definition = new AgentConfig { Name = "parent" }.WithChatClient(parentClient);
+        var builder = new AgentRuntimeBuilder(Composition(models))
             .WithSessionStore(store)
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(parentClient);
+            .WithEventComposition(CoreAgentEventComposition.Instance);
         if (initial)
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
+            definition.WithNativeFunction(HPDAIFunctionFactory.Create(async (AIFunctionArguments _, FunctionExecutionContext context, CancellationToken token) =>
             {
                 var result = await SubAgentRuntime.InvokeAsync(new()
                 {
@@ -71,13 +71,13 @@ public sealed class ParentQuestionRoundTripTests
                 InvocationModeHandling = AgentInvocationModeHandling.ToolBody,
                 SchemaProvider = () => JsonDocument.Parse("""{"type":"object","properties":{},"additionalProperties":false}""").RootElement.Clone()
             }));
-        else builder.WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}""", background));
-        builder.WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
-        await using var runtime = parent = await builder.BuildAsync();
+        else definition.WithNativeFunction(Control("StartChild", "continue", """{"child":"worker-1","input":"Do work"}""", background));
+        definition.WithNativeFunction(Control("WaitChild", "wait", """{"children":["worker-1"],"mode":"all","timeoutSeconds":5}"""));
+        await using var runtime = parent = await builder.AddAgent("parent", definition).BuildAsync();
         await parent.CreateSessionAsync("session");
         if (!initial)
         {
-        await parent.Definitions.CreateAsync("worker", Worker("worker"));
+        await parent.Agents.CreateAsync("worker", Worker("worker"));
         await store.AppendThreadEventsAsync(childKey,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main")]);
         await new SubAgentChildRegistry(store).RegisterAsync(new("session", "main"), new SubAgentChildReference
@@ -87,7 +87,6 @@ public sealed class ParentQuestionRoundTripTests
             CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
         });
         }
-        await parent.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await parent.RunAsync(
             "Delegate",
@@ -101,7 +100,7 @@ public sealed class ParentQuestionRoundTripTests
         Assert.Equal("staging", Assert.Single(history.OfType<QuestionResponseEvent>()).Answers[0].CustomText);
         Assert.Single(history.OfType<ThreadExecutionStartedEvent>());
         Assert.Equal("completed", (await ThreadActivityReader.ReadAsync(store, childKey)).Status);
-        Assert.Empty(RuntimeAgent(parent, "worker").GetPendingRequests(childKey));
+        Assert.Empty(PendingRequests(parent, RuntimeAgent(parent, "worker"), childKey));
     }
 
     [Fact]
@@ -109,7 +108,7 @@ public sealed class ParentQuestionRoundTripTests
     {
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var models = new ModelRouter();
-        Agent root = null!;
+        AgentRuntime root = null!;
         var supervisorKey = new ThreadKey("nested", "supervisor");
         var workerKey = new ThreadKey("nested", "worker");
         const string ask = """{"request":{"action":"ask","questions":[{"id":"choice","text":"Which environment?"}]}}""";
@@ -120,29 +119,30 @@ public sealed class ParentQuestionRoundTripTests
         {
             0 => Call("SubAgents", "start", """{"arguments":{"request":{"action":"continue","child":"worker-1","input":"Work"}},"invocation":{"mode":"synchronous"}}"""),
             1 => Call("Parent", "ask-up", ask),
-            2 => Answer(RuntimeAgent(root, "worker"), workerKey, "worker-1"),
+            2 => Answer(root, RuntimeAgent(root, "worker"), workerKey, "worker-1"),
             3 => Call("SubAgents", "wait", """{"arguments":{"request":{"action":"wait","children":["worker-1"],"mode":"all","timeoutSeconds":5}}}"""),
             _ => Call("Parent", "complete", complete)
         });
         var rootClient = new ScriptedClient(step => step switch
         {
             0 => Call("StartChild", "start", "{}"),
-            1 => Answer(RuntimeAgent(root, "supervisor"), supervisorKey, "supervisor-1"),
+            1 => Answer(root, RuntimeAgent(root, "supervisor"), supervisorKey, "supervisor-1"),
             2 => Call("WaitChild", "wait", "{}"),
             _ => new(ChatRole.Assistant, "Done")
         });
-        await using var runtime = root = await new AgentBuilder(new AgentConfig { Name = "root" }, Composition(models))
-            .WithAgentId("root")
+        await using var runtime = root = await new AgentRuntimeBuilder(Composition(models))
             .WithSessionStore(store)
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(rootClient)
-            .WithNativeFunction(Control("StartChild", "continue", """{"child":"supervisor-1","input":"Delegate work"}"""))
-            .WithNativeFunction(Control("WaitChild", "wait", """{"children":["supervisor-1"],"mode":"all","timeoutSeconds":5}""")).BuildAsync();
-        await root.Definitions.CreateAsync("supervisor", Worker("supervisor"));
-        await root.Definitions.CreateAsync("worker", Worker("worker"));
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("root", new AgentConfig { Name = "root" }
+                .WithChatClient(rootClient)
+                .WithNativeFunction(Control("StartChild", "continue", """{"child":"supervisor-1","input":"Delegate work"}"""))
+                .WithNativeFunction(Control("WaitChild", "wait", """{"children":["supervisor-1"],"mode":"all","timeoutSeconds":5}""")))
+            .BuildAsync();
+        await root.Agents.CreateAsync("supervisor", Worker("supervisor"));
+        await root.Agents.CreateAsync("worker", Worker("worker"));
         await root.CreateSessionAsync("nested");
         await Register(new("nested", "main"), supervisorKey, "supervisor");
         await Register(supervisorKey, workerKey, "worker");
-        await root.StartAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await root.RunAsync(
             "Delegate",
@@ -168,9 +168,9 @@ public sealed class ParentQuestionRoundTripTests
                 CreationInvocationId = "seed", ParentToolCallId = "seed", CreatedAt = DateTimeOffset.UtcNow
             });
         }
-        static ChatMessage Answer(Agent child, ThreadKey key, string localId)
+        static ChatMessage Answer(AgentRuntime runtime, Agent child, ThreadKey key, string localId)
         {
-            var pending = Assert.Single(child.GetPendingRequests(key).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
+            var pending = Assert.Single(PendingRequests(runtime, child, key).Select(p => p.Request).OfType<ParentQuestionRequestEvent>());
             return Call("SubAgents", "answer", """{"arguments":{"request":{"action":"answer","child":"CHILD","requestId":"REQUEST","outcome":"Answered","answers":[{"questionId":"choice","selectedOptionIds":[],"customText":"staging"}]}}}""".Replace("CHILD", localId).Replace("REQUEST", pending.RequestId));
         }
     }
@@ -191,8 +191,17 @@ public sealed class ParentQuestionRoundTripTests
     private static ChatClientConfig Model(string id) => new() { Provider = new() { Key = "test" }, ModelName = id };
 
     /// <summary>The instance the runtime built for <paramref name="agentId"/>, which owns that agent's requests.</summary>
-    private static Agent RuntimeAgent(Agent runtime, string agentId)
-        => runtime.RuntimeCatalog!.GetOrBuildAsync(agentId, CancellationToken.None).GetAwaiter().GetResult();
+    private static Agent RuntimeAgent(AgentRuntime runtime, string agentId)
+        => runtime.GetAgentAsync(agentId).GetAwaiter().GetResult();
+
+    /// <summary>The requests pending on <paramref name="key"/>, read from the runtime; they are raised by <paramref name="owner"/>.</summary>
+    private static IEnumerable<HPD.Events.PendingRequestSnapshot> PendingRequests(AgentRuntime runtime, Agent owner, ThreadKey key)
+    {
+        var pending = runtime.GetPendingRequests(key);
+        Assert.All(pending, snapshot => Assert.True(
+            owner.EventCoordinator.GetPendingRequests().Any(own => ReferenceEquals(own.Request, snapshot.Request))));
+        return pending;
+    }
 
     private sealed class SummaryDescriptor : IProviderDescriptor
     {

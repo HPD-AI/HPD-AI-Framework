@@ -25,7 +25,7 @@ internal static class SkillCodeGenerator
         var sb = new StringBuilder();
         sb.AppendLine("        /// <summary>");
         sb.AppendLine("        /// Gets the list of ToolHarnesses referenced by skills in this class");
-        sb.AppendLine("        /// Used by AgentBuilder for auto-registration");
+        sb.AppendLine("        /// Used by the agent build for auto-registration");
         sb.AppendLine("        /// </summary>");
         sb.AppendLine("        public static string[] GetReferencedToolHarnesses()");
 
@@ -84,7 +84,7 @@ internal static class SkillCodeGenerator
         var sb = new StringBuilder();
         sb.AppendLine("        /// <summary>");
         sb.AppendLine("        /// Gets the specific functions referenced by skills (for selective registration)");
-        sb.AppendLine("        /// Used by AgentBuilder to register only needed functions from each ToolHarness");
+        sb.AppendLine("        /// Used by the agent build to register only needed functions from each ToolHarness");
         sb.AppendLine("        /// </summary>");
         sb.AppendLine("        public static Dictionary<string, string[]> GetReferencedFunctions()");
 

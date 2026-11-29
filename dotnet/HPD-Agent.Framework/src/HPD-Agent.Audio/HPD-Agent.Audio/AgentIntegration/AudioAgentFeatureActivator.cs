@@ -14,23 +14,16 @@ internal static class AudioAgentFeatureActivator
         AgentFeatureActivatorRegistry.Register("HPD.Agent.Audio", Activate);
     }
 
-    private static void Activate(AgentBuilder builder)
+    private static void Activate(AgentInstanceBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         if (builder.Middlewares.Any(middleware => middleware is AudioRuntimeAttachment))
-        {
             return;
-        }
 
-        // The attachment is derived from the definition's Audio configuration, with the runtime composition a
-        // transport registered (for example LiveKit), when the agent is built.
-        var options = AudioRuntimeOptionsCompiler.Compile(
-            new AudioRuntimeAttachmentOptions(),
-            builder.Config.Audio,
-            textToSpeech: builder.Config.ResolveClientConfig(global::HPD.Agent.Providers.ProviderClientFamily.TextToSpeech)
-                as TextToSpeechClientConfig);
+        // The attachment is derived from the definition when the agent is built: its Audio configuration, its
+        // text-to-speech client, and the Audio runtime parts it carries (for example a LiveKit transport).
         builder.InsertMiddlewareBefore<ContentLifecycleMiddleware>(
-            new AudioRuntimeAttachment(AudioRuntimeCompositionRegistry.Apply(builder, options)));
+            new AudioRuntimeAttachment(AudioRuntimeParts.Compile(builder)));
     }
 }

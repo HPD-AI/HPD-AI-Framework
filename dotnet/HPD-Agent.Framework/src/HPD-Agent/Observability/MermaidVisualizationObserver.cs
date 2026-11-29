@@ -19,12 +19,12 @@ namespace HPD.Agent;
 /// <code>
 /// var vizObserver = new MermaidVisualizationObserver();
 ///
-/// await using var agent = await new AgentBuilder()
-///     .WithChatClient(model)
+/// await using var runtime = await new AgentRuntimeBuilder()
 ///     .WithEventSubscription(coordinator => coordinator.Subscribe&lt;AgentEvent&gt;(vizObserver.HandleAsync))
+///     .AddAgent("assistant", new AgentConfig().WithChatClient(model))
 ///     .BuildAsync();
 ///
-/// await agent.RunAsync("Analyze the request.");
+/// await runtime.RunAsync("Analyze the request.");
 ///
 /// // Generate Mermaid diagram
 /// var diagram = vizObserver.GenerateMermaid();

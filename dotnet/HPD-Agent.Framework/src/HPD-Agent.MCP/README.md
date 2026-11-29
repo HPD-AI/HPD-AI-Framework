@@ -9,7 +9,7 @@ dotnet add package HPD-Agent.MCP
 dotnet add package HPD-Agent.Providers.OpenAI
 ```
 
-`HPD-Agent.MCP` brings in `HPD-Agent.Framework`; install a provider package or supply an `IChatClient` through `AgentBuilder.WithChatClient`.
+`HPD-Agent.MCP` brings in `HPD-Agent.Framework`; install a provider package or supply an `IChatClient` through `AgentConfig.WithChatClient`.
 
 ## Quick start
 
@@ -39,20 +39,23 @@ using HPD.Agent.MCP;
 
 var config = new AgentConfig { Name = "assistant" };
 
-await using var agent = await new AgentBuilder(config)
+config
     .WithChatClient(chatClient)
-    .WithMcp("mcp.json")
+    .WithMcp("mcp.json");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", config)
     .BuildAsync();
 
-var sessionId = await agent.CreateSessionAsync();
-var result = await agent.RunAsync(
+var sessionId = await runtime.CreateSessionAsync();
+var result = await runtime.RunAsync(
     "List the files available through the MCP tools.",
     sessionId);
 
 Console.WriteLine(result.Text);
 ```
 
-The first example explicitly disables permission so it can run without an approval UI. Leave permission enabled for real use and register approval handling with `AgentBuilder.WithPermissions()` plus a `PermissionRequestEvent` subscriber.
+The first example explicitly disables permission so it can run without an approval UI. Leave permission enabled for real use and register approval handling with `AgentRuntimeBuilder.WithPermissions()` plus a `PermissionRequestEvent` subscriber.
 
 Required MCP sources fail agent construction when they cannot load. Set `options.Catalog.LoadMode = McpCatalogLoadMode.Deferred` to load at the first capability boundary, or `options.FailOnServerError = false` to retain successful servers when one server fails.
 
@@ -88,7 +91,7 @@ Use `allowedTools` to admit an exact allowlist of original MCP tool names. Permi
 ## Registration
 
 ```csharp
-await using var agent = await new AgentBuilder(config)
+config
     .WithChatClient(chatClient)
     .WithMcp("mcp.json", options =>
     {
@@ -97,7 +100,10 @@ await using var agent = await new AgentBuilder(config)
         options.Protocol.DiscoveryTimeout = TimeSpan.FromSeconds(5);
         options.Catalog.LoadMode = McpCatalogLoadMode.Eager;
         options.Subscriptions.EnableCatalogInvalidation = true;
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", config)
     .BuildAsync();
 ```
 

@@ -14,7 +14,7 @@ public sealed class AgentThreadService : IAgentThreadService
     }
 
     private async Task<bool> CanResolveAgentAsync(string agentId, CancellationToken cancellationToken) =>
-        await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is not null;
+        await _host.Runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is not null;
 
     public async Task<AgentServiceResult<IReadOnlyList<ThreadDto>>> ListThreadsAsync(
         string sessionId,
@@ -38,7 +38,7 @@ public sealed class AgentThreadService : IAgentThreadService
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        var graph = await _host.Agent.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var graph = await _host.Runtime.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (graph is null)
             return AgentServiceResult<ThreadGraphDto>.NotFound;
 
@@ -80,7 +80,7 @@ public sealed class AgentThreadService : IAgentThreadService
 
         try
         {
-            await _host.Agent.CreateThreadAsync(
+            await _host.Runtime.CreateThreadAsync(
                     sessionId,
                     threadId,
                     request.Name ?? threadId,
@@ -130,7 +130,7 @@ public sealed class AgentThreadService : IAgentThreadService
         ThreadForkResult forkResult;
         try
         {
-            forkResult = await _host.Agent.ForkThreadAsync(
+            forkResult = await _host.Runtime.ForkThreadAsync(
                 sessionId,
                 threadId,
                 newThreadId,
@@ -199,7 +199,7 @@ public sealed class AgentThreadService : IAgentThreadService
         var deleteSubtree = recursive && _host.Options.AllowRecursiveThreadDelete;
         try
         {
-            await _host.Agent.DeleteThreadAsync(sessionId, threadId, deleteSubtree, cancellationToken).ConfigureAwait(false);
+            await _host.Runtime.DeleteThreadAsync(sessionId, threadId, deleteSubtree, cancellationToken).ConfigureAwait(false);
             return AgentServiceResult.Success;
         }
         catch (KeyNotFoundException)

@@ -6,7 +6,7 @@ namespace HPD.Agent;
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AgentDefinitionSource>))]
 public enum AgentDefinitionSource
 {
-    /// <summary>Declared in code: the builder's agent or a harness subagent. Read-only.</summary>
+    /// <summary>Declared in code: registered on the runtime builder or declared by a harness subagent. Read-only.</summary>
     Code,
 
     /// <summary>Saved in the agent store. Editable.</summary>
@@ -17,7 +17,10 @@ public enum AgentDefinitionSource
 /// <param name="Id">The agent id passed to <c>RunAsync(agentId:)</c>.</param>
 /// <param name="Source">Where the definition comes from.</param>
 /// <param name="Config">A snapshot of the definition.</param>
-/// <param name="Owner">For code definitions, what declares it: <c>default</c> or the harness capability.</param>
+/// <param name="Owner">
+/// For code definitions, what declares it: <c>runtime</c> for an agent registered on the runtime builder, or the
+/// harness capability that declares a subagent.
+/// </param>
 public sealed record AgentDefinitionInfo(
     string Id,
     AgentDefinitionSource Source,
@@ -200,22 +203,19 @@ public sealed class AgentDefinitions
 
     private IEnumerable<AgentDefinitionInfo> CodeDefinitions()
     {
-        if (_catalog.DefaultAgent is { Config: { } defaultConfig } && _catalog.DefaultAgentId is { } defaultId)
-            yield return new AgentDefinitionInfo(defaultId, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(defaultConfig), "default")
+        // The default agent first, then every other code definition in id order.
+        var definitions = _catalog.CodeDefinitions;
+        foreach (var (id, config, owner) in definitions.Where(definition => definition.Id == _catalog.DefaultAgentId))
+            yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner)
             {
                 IsDefault = true
             };
-        foreach (var (id, config, owner) in _catalog.CodeDefinitions)
-        {
-            if (id != _catalog.DefaultAgentId)
-                yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner);
-        }
+        foreach (var (id, config, owner) in definitions.Where(definition => definition.Id != _catalog.DefaultAgentId))
+            yield return new AgentDefinitionInfo(id, AgentDefinitionSource.Code, AgentConfigCopies.PortablePart(config), owner);
     }
 
     private void ThrowIfReserved(string id)
     {
-        if (id == _catalog.DefaultAgentId)
-            throw new AgentDefinitionReadOnlyException(id, "default");
         if (_catalog.IsCodeOwned(id, out var owner))
             throw new AgentDefinitionReadOnlyException(id, owner);
     }

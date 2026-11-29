@@ -27,30 +27,29 @@ internal static class CodingMode
 
         var providers = ConsoleProviderContext.Create();
 
-        var agent = await providers.CreateAgentBuilder()
-            .WithAgentId(agentId)
-            .WithName("TUI Coding Agent")
-            .WithInstructions("You are a coding agent. Be concise, inspect before editing, and explain code changes clearly.")
-            .WithProvider("openrouter", model)
+        const string agentName = "TUI Coding Agent";
+        await using var agent = await providers.CreateRuntimeBuilder()
             .WithSandbox(new HostProcessProviderModule(), new SandboxSessionRequest
             {
                 Isolation = ProcessIsolationPolicy.Default,
                 Workspaces = [SandboxWorkspaceRequest.HostDirectory(workspacePath)],
             })
             .WithPermissions()
-            .WithToolHarness<CodingToolHarness>()
+            .AddAgent(agentId, new AgentConfig { Name = agentName }
+                .WithInstructions("You are a coding agent. Be concise, inspect before editing, and explain code changes clearly.")
+                .WithProvider("openrouter", model)
+                .WithToolHarness<CodingToolHarness>())
             .BuildAsync();
 
         if (options.Has("list-tools"))
         {
-            var tools = agent.DefaultOptions?.Tools?
-                .OfType<AIFunction>()
+            var tools = (await agent.InspectCapabilitiesAsync(agentId)).Functions
                 .Select(tool => tool.Name)
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
-                .ToArray() ?? [];
+                .ToArray();
 
-            global::System.Console.WriteLine($"Agent: {agent.Name}");
+            global::System.Console.WriteLine($"Agent: {agentName}");
             global::System.Console.WriteLine("Coding tools:");
             foreach (var tool in tools)
                 global::System.Console.WriteLine($"- {tool}");

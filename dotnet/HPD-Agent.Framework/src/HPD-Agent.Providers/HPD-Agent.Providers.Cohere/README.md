@@ -5,9 +5,12 @@ Cohere provider package for HPD-Agent.
 ## Usage
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithCohere("command-r-plus", apiKey: "your-api-key")
-    .Build();
+var definition = new AgentConfig()
+    .WithCohere("command-r-plus", apiKey: "your-api-key");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 If `apiKey` is not supplied, HPD resolves `cohere:ApiKey` from configuration or `COHERE_API_KEY` from the environment.

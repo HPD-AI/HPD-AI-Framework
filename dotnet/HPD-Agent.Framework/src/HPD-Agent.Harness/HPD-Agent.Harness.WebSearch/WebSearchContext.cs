@@ -32,6 +32,11 @@ public class WebSearchContext : IToolMetadata
         InitializeProperties(defaultProvider);
     }
 
+    /// <summary>A context whose connectors resolve their credentials through <paramref name="secrets"/>.</summary>
+    internal WebSearchContext BindSecrets(HPD.Agent.Secrets.ISecretResolver secrets) =>
+        new(Connectors.Select(connector => connector is ISecretBoundWebSearchConnector bound ? bound.Bind(secrets) : connector),
+            RequestedDefaultProvider);
+
     /// <summary>The configured connectors, in the order they were added.</summary>
     internal IReadOnlyList<IWebSearchConnector> Connectors { get; }
 

@@ -46,9 +46,9 @@ internal static class ServerMode
                     }
                 }
             },
-            agent => agent
+            runtime => runtime
                 .WithFileSessionStore(Path.Combine(dataRoot, "sessions"))
-                .WithAgentStore(new JsonAgentStore(Path.Combine(dataRoot, "agents")), persistOnBuild: false));
+                .WithAgentStore(new JsonAgentStore(Path.Combine(dataRoot, "agents"))));
 
         await using var server = builder.Build();
         server.MapGet("/", () => "HPD Agent TUI console server is running.");

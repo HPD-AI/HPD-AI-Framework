@@ -17,18 +17,21 @@ await skillStore.InstallAsync(new SkillPackage
 });
 var reconstructedStore = new ContentStoreSkillStore(contentStore, ContentStoreScopes.Skills);
 
-var agent = await new AgentBuilder(new AgentConfig { Name = "skill-aot-smoke" })
+var agent = await new AgentRuntimeBuilder()
     .WithSkillStore(reconstructedStore)
-    .WithToolHarness<SkillAotSmokeHarness>(options => options.AddSkillsFromStore())
+    .AddAgent("skill-aot-smoke", new AgentConfig { Name = "skill-aot-smoke" }
+        .WithToolHarness<SkillAotSmokeHarness>(options => options.AddSkillsFromStore()))
     .BuildAsync();
 
-var functions = agent.DefaultOptions?.Tools?.OfType<AIFunction>().ToArray() ?? [];
+// The agent's published capabilities; a function without capability metadata is reported under the fallback id
+// runtime:{owner}:{name}.
+var functions = (await agent.InspectCapabilitiesAsync("skill-aot-smoke")).Functions;
 var exitCode = !functions.Any(function => function.Name == "aot_guidance") ? 1
     : !functions.Any(function => function.Name == nameof(SkillAotSmokeHarness.Inspect)) ? 2
     : !functions.Any(function => function.Name == "aot_guide") ? 3
     : !functions.Any(function => function.Name == "runtime_aot_guidance") ? 4
-    : functions.Any(function => function.AdditionalProperties?.ContainsKey(
-        HPDCapabilityMetadata.AdditionalPropertiesKey) != true) ? 5
+    : functions.Any(function => function.Id.Value ==
+        $"runtime:{function.OwnerHarnessIdentity ?? "agent"}:{function.Name}") ? 5
     : 0;
 await agent.DisposeAsync();
 return exitCode;

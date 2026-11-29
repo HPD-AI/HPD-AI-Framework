@@ -18,7 +18,7 @@ dotnet add package HPD-Agent.Evaluations
 using HPD.Agent.Evaluations;
 using HPD.Agent.Evaluations.Integration;
 
-var report = await agent.CheckAsync(
+var report = await runtime.CheckAsync(
     "Return a JSON object with a title and summary.",
     Eval.Contains("\"title\""),
     Eval.Contains("\"summary\""));
@@ -35,7 +35,7 @@ Deterministic evaluators default to `EvalPolicy.MustAlwaysPass`. Call
 ```csharp
 using HPD.Agent.Evaluations.Batch;
 
-var report = await agent.EvaluateAsync(
+var report = await runtime.EvaluateAsync(
     [
         ("Summarize the incident.", "Short incident summary"),
         ("List the mitigating controls.", "Controls list"),
@@ -122,7 +122,7 @@ using HPD.Agent.Evaluations.Storage;
 
 var scores = new InMemoryScoreStore();
 
-await using var agent = await new AgentBuilder(config)
+await using var runtime = await new AgentRuntimeBuilder()
     .AddEvaluator(Eval.Contains("refund"))
     .AddEvaluator(
         new HPD.Agent.Evaluations.Evaluators.LlmJudge.TaskSuccessEvaluator(),
@@ -133,6 +133,7 @@ await using var agent = await new AgentBuilder(config)
         Timeout = TimeSpan.FromSeconds(45),
     })
     .UseScoreStore(scores)
+    .AddAgent("assistant", config)
     .BuildAsync();
 ```
 

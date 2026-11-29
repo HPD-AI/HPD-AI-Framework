@@ -116,12 +116,13 @@ public class SubAgentRuntimeTests
     [Fact]
     public async Task BuiltAgent_AdmitsStableDeclaredTargetsBeforeInvocation()
     {
-        await using var agent = await new AgentBuilder()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
             .WithHostAutoApproval()
-            .WithToolHarness<TestIntegrationSubAgents>()
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithToolHarness<TestIntegrationSubAgents>())
             .BuildAsync();
-        var catalog = agent.SubAgentDeclarationCatalog;
+        var catalog = (await agent.GetAgentAsync()).SubAgentDeclarationCatalog;
         catalog.Should().NotBeNull();
         var target = SubAgentTarget.Declared<TestIntegrationSubAgents>(
             nameof(TestIntegrationSubAgents.WeatherExpert));
@@ -186,12 +187,10 @@ public class SubAgentRuntimeTests
         }, new HPDAIFunctionFactoryOptions { Name = "invoke_configured_reviewer" });
         var parentConfig = MinimalConfig();
         parentConfig.Name = "ParentAgent";
-        var parentBuilder = new AgentBuilder(parentConfig, TestChatProviderComposition.Create(client));
-        parentBuilder.Config.Functions = [(AIFunction)invoke];
-        await using var parent = await parentBuilder
-            .WithEventComposition(TestEventApplication.Composition)
-            .WithSessionStore(store)
-            .BuildAsync();
+        var parentBuilder = parentConfig;
+        var parentBuilderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
+        parentBuilder.Functions = [(AIFunction)invoke];
+        await using var parent = await parentBuilderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(parentBuilder.Name, parentBuilder).BuildAsync();
         await parent.CreateSessionAsync("parent-session");
         var childRun = new SubAgentRunConfig();
         childRun.Harnesses.For<SubAgentConfiguredHarness>().Override(
@@ -255,12 +254,10 @@ public class SubAgentRuntimeTests
         }, new HPDAIFunctionFactoryOptions { Name = "invoke_reviewer" });
         var config = MinimalConfig();
         config.Name = "ParentAgent";
-        var builder = new AgentBuilder(config, TestChatProviderComposition.Create(client));
-        builder.Config.Functions = [(AIFunction)invoke];
-        await using var parent = await builder
-            .WithEventComposition(TestEventApplication.Composition)
-            .WithSessionStore(store)
-            .BuildAsync();
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(client));
+        builder.Functions = [(AIFunction)invoke];
+        await using var parent = await builderRuntime.WithEventComposition(TestEventApplication.Composition).WithSessionStore(store).AddAgent(builder.Name, builder).BuildAsync();
         await parent.CreateSessionAsync("parent-session");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await parent.RunAsync(new UserMessagesInputEvent
@@ -293,7 +290,7 @@ public class SubAgentRuntimeTests
             contextPolicy: SubAgentContextPolicy.Handoff);
 
         var route = await SubAgentRuntime.ResolveInvocationRouteAsync(
-            agent, subAgent, context, "review-storage", CancellationToken.None);
+            await agent.GetAgentAsync(), subAgent, context, "review-storage", CancellationToken.None);
 
         route.SessionId.Should().Be("parent-session");
         route.ThreadId.Should().StartWith("subagent/reviewer/review-storage/");
@@ -337,7 +334,7 @@ public class SubAgentRuntimeTests
             SubAgentContextPolicy.Fresh);
 
         var route = await SubAgentRuntime.ResolveInvocationRouteAsync(
-            agent, subAgent, context, "fresh-research", CancellationToken.None);
+            await agent.GetAgentAsync(), subAgent, context, "fresh-research", CancellationToken.None);
 
         route.SessionId.Should().Be("parent-session");
         route.ThreadId.Should().StartWith("subagent/researcher/fresh-research/");
@@ -349,25 +346,26 @@ public class SubAgentRuntimeTests
         childThread.Metadata.Should().BeEmpty();
     }
 
-    private static async Task<Agent> BuildAgentAsync(
+    private static async Task<AgentRuntime> BuildAgentAsync(
         InMemorySessionStore store,
         params IAgentMiddleware[] middlewares)
         => await BuildAgentAsync(store, new FakeChatClient(), middlewares);
 
-    private static async Task<Agent> BuildAgentAsync(
+    private static async Task<AgentRuntime> BuildAgentAsync(
         InMemorySessionStore store,
         FakeChatClient client,
         params IAgentMiddleware[] middlewares)
     {
         var config = MinimalConfig();
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(client))
+        var builder = new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(client))
             .WithSessionStore(store);
 
         foreach (var middleware in middlewares)
             builder.WithMiddleware(middleware);
 
-        return await builder.BuildAsync(CancellationToken.None);
+        return await builder.AddAgent(config.Name, config).BuildAsync(CancellationToken.None);
     }
 
     private static async Task<FunctionExecutionContext> CreateFunctionContextAsync(

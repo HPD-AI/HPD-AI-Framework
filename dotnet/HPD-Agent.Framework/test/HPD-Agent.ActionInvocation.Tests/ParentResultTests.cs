@@ -79,35 +79,38 @@ public sealed class ParentResultTests
         {
             ["request"] = new Dictionary<string, object?> { ["action"] = "complete", ["report"] = "verified result" }
         });
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("worker", new AgentConfig
             {
                 Name = "worker",
                 EnableParentCommunication = true
-            })
-            .WithEventComposition(CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client))
-            .WithNativeFunction(HPDAIFunctionFactory.Create(
+            }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithNativeFunction(HPDAIFunctionFactory.Create(
                 (_, _, _) => Task.FromResult<object?>(++sideEffects),
                 new HPDAIFunctionFactoryOptions
                 {
                     Name = "Touch",
                     Description = "Counts execution."
-                })).BuildAsync();
+                })))
+            .BuildAsync();
         await agent.CreateSessionAsync("session");
-        var store = agent.Runtime.SessionStore!;
+        var store = agent.SessionStore;
+        var worker = await agent.GetAgentAsync("worker");
         // A thread with a parent: the Parent tool is offered on any run of it.
         var key = new ThreadKey("session", "child");
         await store.AppendThreadEventsAsync(key,
             [new ThreadCreatedEvent(null, null, null, null, DateTime.UtcNow, "session", "main") { SessionId = "session", ThreadId = "child" },
-             new ThreadExecutionStartedEvent("execution", agent.AgentId, DateTimeOffset.UtcNow)]);
+             new ThreadExecutionStartedEvent("execution", worker.AgentId, DateTimeOffset.UtcNow)]);
         var input = new UserMessagesInputEvent
         {
-            AgentId = agent.AgentId, SessionId = "session", ThreadId = "child", ThreadExecutionId = "execution",
+            AgentId = worker.AgentId, SessionId = "session", ThreadId = "child", ThreadExecutionId = "execution",
             Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Finish your work")]
         };
-        var reservation = new CoordinatorWorkReservation(agent.AgentId, "session", "child", "execution");
+        var reservation = new CoordinatorWorkReservation(worker.AgentId, "session", "child", "execution");
         reservation.BindPromotion(static _ => ValueTask.CompletedTask, static (_, _, _) => ValueTask.CompletedTask);
-        await agent.RunAsync(agent.AuthorizeCoordinatorAssignedWork(input, reservation));
+        await worker.RunAsync(worker.AuthorizeCoordinatorAssignedWork(input, reservation));
         Assert.Equal(0, sideEffects);
         Assert.Equal("verified result", await SubAgentResults.ReadReportAsync(store, key, "execution", default));
         var history = await store.ProjectThreadAsync("session", "child", ThreadProjectionPurpose.ThreadHistory);

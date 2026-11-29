@@ -8,7 +8,7 @@ namespace HPD.Agent.Bots.Tests.TestInfrastructure;
 internal static class TestHosts
 {
     /// <summary>Hosts an agent the test built.</summary>
-    public static HPDAgentHost For(Agent agent) => new(agent);
+    public static HPDAgentHost For(AgentRuntime runtime) => new(runtime);
 
     /// <summary>A host that is registered but never started, for adapter tests that never run a turn.</summary>
     public static HPDAgentHost Unstarted() =>
@@ -17,11 +17,11 @@ internal static class TestHosts
     /// <summary>Hosts an idle agent over <paramref name="store"/>.</summary>
     public static async Task<HPDAgentHost> OverStoreAsync(ISessionStore store, string agentId = "test-agent")
     {
-        var agent = await new AgentBuilder(new AgentConfig { Name = agentId })
-            .WithChatClient(new IdleChatClient())
+        var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(store)
-            .WithAgentId(agentId)
+            .AddAgent(agentId, new AgentConfig { Name = agentId }
+                .WithChatClient(new IdleChatClient()))
             .BuildAsync();
         return new HPDAgentHost(agent);
     }

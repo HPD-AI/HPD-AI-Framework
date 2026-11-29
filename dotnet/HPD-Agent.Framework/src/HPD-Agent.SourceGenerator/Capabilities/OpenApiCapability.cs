@@ -40,7 +40,7 @@ internal class OpenApiCapability : BaseCapability
 
     /// <summary>
     /// Whether [RequiresPermission] attribute is present on the method.
-    /// When true, AgentBuilder sets config.RequiresPermission = true at build time.
+    /// When true, the agent build sets config.RequiresPermission = true at build time.
     /// </summary>
     public bool RequiresPermission { get; set; }
 

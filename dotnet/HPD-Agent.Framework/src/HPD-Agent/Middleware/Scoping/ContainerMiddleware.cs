@@ -43,17 +43,13 @@ namespace HPD.Agent;
 /// </remarks>
 /// <example>
 /// <code>
-/// // Register via AgentBuilder
-/// await using var agent = await new AgentBuilder().BuildAsync(); // ContainerMiddleware is registered automatically.
-///
-/// // Or with custom configuration
-/// await using var customAgent = await new AgentBuilder()
+/// // Every agent built from a definition with collapsing enabled gets it.
+/// var assistant = new AgentConfig()
 ///     .ConfigureHarnessCollapsing(config =>
 ///     {
 ///         config.Enabled = true;
 ///         config.PersistSystemPromptInjections = false;
-///     })
-///     .BuildAsync();
+///     });
 /// </code>
 /// </example>
 public class ContainerMiddleware : IAgentMiddleware

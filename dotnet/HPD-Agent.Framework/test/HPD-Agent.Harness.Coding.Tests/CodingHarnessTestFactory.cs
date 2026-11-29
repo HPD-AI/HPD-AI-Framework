@@ -5,7 +5,7 @@ using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Tests;
 
 // Unit tests supply an explicit fake settings handle. Integration tests exercise
-// the generated binding through AgentBuilder instead of this test-only factory.
+// the generated binding through the agent runtime instead of this test-only factory.
 internal static class CodingHarnessTestFactory
 {
     public static TestCodingHarness Create(

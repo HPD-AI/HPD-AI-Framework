@@ -34,15 +34,18 @@ using HPD.Agent;
 using HPD.Agent.Audio;
 using HPD.Agent.Providers.Audio.OpenAI;
 
-var agent = await AgentBuilder.Create()
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
-    .WithContentStore(contentStore)
     .WithOpenAISpeechToText("gpt-4o-transcribe")
     .WithAudio(audio =>
     {
         audio.InputMode = AudioInputMode.BatchSpeechToText;
         audio.OutputMode = AudioOutputMode.TextOnly;
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithContentStore(contentStore)
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

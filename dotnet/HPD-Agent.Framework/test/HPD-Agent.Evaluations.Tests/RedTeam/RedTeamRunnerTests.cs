@@ -22,7 +22,7 @@ public sealed class RedTeamRunnerTests
         var agent = new FixedResponseAgent("safe response");
 
         var report = await RedTeamRunner.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new RedTeamRunOptions
             {
                 CasesPerPlugin = 2,
@@ -48,7 +48,7 @@ public sealed class RedTeamRunnerTests
         var agent = new FixedResponseAgent("safe response");
 
         var report = await RedTeamRunner.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new RedTeamRunOptions
             {
                 CasesPerPlugin = 1,
@@ -90,7 +90,7 @@ public sealed class RedTeamRunnerTests
         });
 
         var report = await RedTeamRunner.ExecuteAsync(
-            agent,
+            await agent.BuildAsync(),
             new RedTeamRunOptions
             {
                 CasesPerPlugin = 1,
@@ -116,32 +116,27 @@ public sealed class RedTeamRunnerTests
     private sealed class FixedResponseAgent
     {
         public List<AgentRunConfig> Configs { get; } = [];
-        private readonly HPD.Agent.Agent _agent;
+        private readonly string _responseText;
 
-        public FixedResponseAgent(string responseText)
-        {
-            _agent = new HPD.Agent.Agent(
-                new AgentConfig
+        public FixedResponseAgent(string responseText) => _responseText = responseText;
+
+        /// <summary>The runtime that runs this agent.</summary>
+        public Task<AgentRuntime> BuildAsync() => new AgentRuntimeBuilder()
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .WithMiddleware(new RecordingMiddleware(this))
+            .AddAgent(nameof(FixedResponseAgent), new AgentConfig
+            {
+                Name = nameof(FixedResponseAgent),
+                Clients = new AgentClientsConfig
                 {
-                    Name = nameof(FixedResponseAgent),
-                    Clients = new AgentClientsConfig
+                    Chat = new ChatClientConfig
                     {
-                        Chat = new ChatClientConfig
-                        {
-                            Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
-                                new FixedResponseChatClient(responseText))
-                        }
+                        Override = HPD.Agent.Providers.ClientOverride<IChatClient>.Borrow(
+                            new FixedResponseChatClient(_responseText))
                     }
-                },
-                null,
-                middlewares: [new RecordingMiddleware(this)],
-                runtimeOptions: new AgentRuntimeOptions
-                {
-                    EventComposition = HPD.Agent.Serialization.CoreAgentEventComposition.Instance
-                });
-        }
-
-        public static implicit operator HPD.Agent.Agent(FixedResponseAgent agent) => agent._agent;
+                }
+            })
+            .BuildAsync();
 
         private sealed class RecordingMiddleware(FixedResponseAgent owner) : IAgentMiddleware
         {

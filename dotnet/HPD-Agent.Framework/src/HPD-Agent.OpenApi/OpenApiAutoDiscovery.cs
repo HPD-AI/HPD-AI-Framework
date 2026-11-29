@@ -4,7 +4,7 @@ using HPD.Agent.ErrorHandling;
 namespace HPD.Agent.OpenApi;
 
 /// <summary>
-/// Registers the OpenAPI loader hook into AgentBuilder via [ModuleInitializer].
+/// Registers the OpenAPI loader hook into the agent build via [ModuleInitializer].
 /// Triggered automatically when HPD-Agent.OpenApi.dll is loaded.
 /// Same pattern as provider modules and HPD-Agent.MCP.
 /// </summary>
@@ -15,7 +15,7 @@ internal static class OpenApiAutoDiscovery
     public static void Initialize()
 #pragma warning restore CA2255
     {
-        AgentBuilder.RegisterOpenApiLoader(new OpenApiLoader());
+        AgentInstanceBuilder.RegisterOpenApiLoader(new OpenApiLoader());
         FunctionErrorHandlerRegistry.Register("OpenApi", new OpenApiErrorHandler());
     }
 }

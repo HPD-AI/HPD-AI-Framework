@@ -325,8 +325,9 @@ if (!HPD.Agent.Serialization.AgentEventCompositionHost.TryGetApplication(
 }
 var sessionStore = new InMemorySessionStore(eventComposition.Codec);
 var contentStore = new InMemoryContentStore();
-var builder = AgentBuilder.Create();
-builder.WithEventComposition(eventComposition);
+const string agentName = "HPD Audio CLI";
+var builder = new AgentRuntimeBuilder().WithEventComposition(eventComposition);
+var config = new AgentConfig { Name = agentName };
 builder.ProviderRegistry.Register(new OpenAIAudioProvider());
 if (sttUsesElevenLabs || ttsRequested)
 {
@@ -338,17 +339,17 @@ var realtimeMathTools = realtimeMathToolsRequested
     : [];
 foreach (var tool in realtimeMathTools)
 {
-    builder.WithNativeFunction(tool);
+    config.WithNativeFunction(tool);
 }
 
 ProviderAuthentication openAiAuthentication = string.IsNullOrWhiteSpace(apiKey)
     ? new ApiKeyProviderAuthentication { SecretKey = "openai:ApiKey" }
-    : builder.RegisterExplicitApiKey(apiKey.AsSpan());
+    : ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey.AsSpan());
 ProviderAuthentication elevenLabsAuthentication = string.IsNullOrWhiteSpace(elevenLabsApiKey)
     ? new ApiKeyProviderAuthentication { SecretKey = "elevenlabs:ApiKey" }
-    : builder.RegisterExplicitApiKey(elevenLabsApiKey.AsSpan());
+    : ExplicitApiKeyProviderAuthentication.FromLiteral(elevenLabsApiKey.AsSpan());
 
-builder.Config.SetChatClientConfig(new ChatClientConfig
+config.SetChatClientConfig(new ChatClientConfig
 {
     Provider = new ProviderReference
     {
@@ -361,7 +362,7 @@ builder.Config.SetChatClientConfig(new ChatClientConfig
 
 if (realtimeRequested)
 {
-    builder.Config.SetClientConfig(
+    config.SetClientConfig(
         ProviderClientFamily.Realtime,
         new RealtimeClientConfig
         {
@@ -406,7 +407,7 @@ if (ttsRequested)
         WebSocketBaseUrl = elevenLabsWebSocketBaseUrl,
         EnablePushTextStreaming = ttsPushTextRequested
     };
-    builder.Config.SetClientConfig(ProviderClientFamily.TextToSpeech, ttsProviderConfig);
+    config.SetClientConfig(ProviderClientFamily.TextToSpeech, ttsProviderConfig);
 }
 
 var sttProviderConfig = sttUsesElevenLabs
@@ -459,19 +460,21 @@ else
         IncludeLogprobs = includeLogprobs
     };
 }
-builder.Config.SetClientConfig(ProviderClientFamily.SpeechToText, sttProviderConfig);
+config.SetClientConfig(ProviderClientFamily.SpeechToText, sttProviderConfig);
 
 if (options.SttStreamingSmoke)
 {
-    await using var smokeAgent = await builder.BuildAsync();
+    await using var smokeRuntime = await builder.AddAgent(agentName, config).BuildAsync();
+    // The agent registers the definition's literal credentials in the runtime when it is built.
+    await smokeRuntime.GetAgentAsync(agentName);
     var familyRuntime = new ProviderFamilyClientRuntime(
         ProviderCompositionHost.Current
             ?? throw new InvalidOperationException("Generated provider composition is unavailable."),
-        builder.ProviderRegistry,
-        builder.ServiceProvider ?? throw new InvalidOperationException("Provider runtime services are unavailable."));
+        smokeRuntime.ProviderRegistry,
+        smokeRuntime.Services);
     await RunStreamingSttSmokeAsync(
         familyRuntime,
-        builder.Config,
+        config,
         audioPaths,
         options.SttSampleRate,
         language);
@@ -519,13 +522,12 @@ var audioOptions = new AudioRuntimeAttachmentOptions
 };
 var audioAttachment = new AudioRuntimeAttachment(audioOptions);
 
-builder
-    .WithName("HPD Audio CLI")
+var agent = await builder
     .WithSessionStore(sessionStore)
     .WithContentStore(contentStore)
-    .WithMiddleware(audioAttachment);
-
-var agent = await builder.BuildAsync();
+    .WithMiddleware(audioAttachment)
+    .AddAgent(agentName, config)
+    .BuildAsync();
 await EnsureSessionAsync(agent, sessionId);
 
 using var textSubscription = agent.Subscribe<TextDeltaEvent>(evt =>
@@ -825,7 +827,7 @@ for (var textTurnIndex = 0; textTurnIndex < textOnlyTurns.Count; textTurnIndex++
 await PrintThreadAsync(sessionStore, sessionId, threadId);
 return 0;
 
-static async Task EnsureSessionAsync(Agent agent, string sessionId)
+static async Task EnsureSessionAsync(AgentRuntime agent, string sessionId)
 {
     try
     {
@@ -838,7 +840,7 @@ static async Task EnsureSessionAsync(Agent agent, string sessionId)
 }
 
 static async Task RunCliTurnAsync(
-    Agent agent,
+    AgentRuntime agent,
     UserMessagesInputEvent input,
     bool waitForThreadExecution)
 {

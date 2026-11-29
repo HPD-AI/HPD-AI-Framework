@@ -6,8 +6,11 @@ Moonshot/Kimi chat provider for HPD-Agent using the shared OpenAI-compatible cha
 using HPD.Agent;
 using HPD.Agent.Providers.Moonshot;
 
-var agent = await new AgentBuilder()
-    .WithMoonshot(model: "kimi-k2.5")
+var definition = new AgentConfig()
+    .WithMoonshot(model: "kimi-k2.5");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

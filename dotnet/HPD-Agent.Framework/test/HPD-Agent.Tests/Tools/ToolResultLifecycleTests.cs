@@ -62,15 +62,16 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                     [new("/evidence", "evidence", ContentSensitivity.Internal)])
             });
 
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .WithContentStore(store)
+            .AddAgent("offload-test", new AgentConfig
             {
                 Name = "offload-test",
                 ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 64 * 1024 }
-            })
-            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client))
-            .WithContentStore(store)
-            .WithNativeFunction(tool)
+            }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithNativeFunction(tool))
             .BuildAsync();
 
         await agent.CreateSessionAsync("offload-session");
@@ -129,15 +130,16 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                     [new("/output", "output", ContentSensitivity.Internal, StreamingCapture: true)])
             });
 
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+            .WithContentStore(store)
+            .AddAgent("capture-test", new AgentConfig
             {
                 Name = "capture-test",
                 ToolOutputs = new ToolOutputConfig { MaxInlineResultBytes = 64 * 1024 }
-            })
-            .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client))
-            .WithContentStore(store)
-            .WithNativeFunction(tool)
+            }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithNativeFunction(tool))
             .BuildAsync();
 
         await agent.CreateSessionAsync("capture-session");
@@ -193,11 +195,12 @@ public sealed class ToolResultLifecycleTests : AgentTestBase
                     [new("/body", "body", ContentSensitivity.Internal, StreamingCapture: true)])
             });
 
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "conditional-capture" })
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client))
             .WithContentStore(store)
-            .WithNativeFunction(tool)
+            .AddAgent("conditional-capture", new AgentConfig { Name = "conditional-capture" }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithNativeFunction(tool))
             .BuildAsync();
         await agent.CreateSessionAsync("conditional-session");
         for (var index = 0; index < 2; index++)

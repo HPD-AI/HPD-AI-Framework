@@ -25,9 +25,11 @@ namespace HPD.Agent.Audio.Tests;
 public sealed class AudioRuntimeAttachmentThreadProjectionTests
 {
     [Fact]
-    public async Task AgentBuilder_WithAudioConfig_AutoAttachesAudioRuntimeBeforeContentUpload()
+    public async Task Runtime_WithAudioConfig_AutoAttachesAudioRuntimeBeforeContentUpload()
     {
-        var agent = await new AgentBuilder(new AgentConfig
+        var agent = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+            .AddAgent("HPD-Agent", new AgentConfig
         {
             Audio = new AudioConfig
             {
@@ -35,11 +37,11 @@ public sealed class AudioRuntimeAttachmentThreadProjectionTests
                 OutputMode = AudioOutputMode.TextOnly
             }
         })
-            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
             .BuildAsync();
+        var built = await agent.GetAgentAsync(null);
 
-        var audioIndex = IndexOfMiddleware<AudioRuntimeAttachment>(agent.Middlewares);
-        var uploadIndex = IndexOfMiddleware<ContentLifecycleMiddleware>(agent.Middlewares);
+        var audioIndex = IndexOfMiddleware<AudioRuntimeAttachment>(built.Middlewares);
+        var uploadIndex = IndexOfMiddleware<ContentLifecycleMiddleware>(built.Middlewares);
 
         Assert.True(audioIndex >= 0);
         Assert.True(uploadIndex >= 0);
@@ -47,47 +49,51 @@ public sealed class AudioRuntimeAttachmentThreadProjectionTests
     }
 
     [Fact]
-    public async Task AgentBuilder_WithExplicitAudioRuntimeAttachment_DoesNotAutoAttachDuplicate()
+    public async Task Runtime_WithExplicitAudioRuntimeAttachment_DoesNotAutoAttachDuplicate()
     {
-        var agent = await new AgentBuilder(new AgentConfig
+        var agent = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+            .AddAgent("HPD-Agent", new AgentConfig
         {
             Audio = new AudioConfig
             {
                 OutputMode = AudioOutputMode.TextToSpeech
             }
-        })
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+        }
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 Enabled = false
-            })
-            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+            }))
             .BuildAsync();
+        var built = await agent.GetAgentAsync(null);
 
-        Assert.Single(agent.Middlewares.OfType<AudioRuntimeAttachment>());
+        Assert.Single(built.Middlewares.OfType<AudioRuntimeAttachment>());
     }
 
     [Fact]
-    public async Task AgentBuilderAudioRuntimeAttachment_RunsBeforeContentUpload_AndPreservesInputMediaIdentity()
+    public async Task AudioRuntimeAttachment_RunsBeforeContentUpload_AndPreservesInputMediaIdentity()
     {
         var contentStore = new InMemoryContentStore();
-        var agent = await AgentBuilder.Create()
+        var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
             .WithContentStore(contentStore)
-            .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithAudioRuntimeAttachment(new AudioRuntimeAttachmentOptions
             {
                 RunAudioInteractionRuntime = false
-            })
+            }))
             .BuildAsync();
+        var built = await agent.GetAgentAsync(null);
 
-        var audioIndex = IndexOfMiddleware<AudioRuntimeAttachment>(agent.Middlewares);
-        var uploadIndex = IndexOfMiddleware<ContentLifecycleMiddleware>(agent.Middlewares);
+        var audioIndex = IndexOfMiddleware<AudioRuntimeAttachment>(built.Middlewares);
+        var uploadIndex = IndexOfMiddleware<ContentLifecycleMiddleware>(built.Middlewares);
 
         Assert.True(audioIndex >= 0);
         Assert.True(uploadIndex >= 0);
         Assert.True(audioIndex < uploadIndex);
 
-        var attachment = Assert.IsType<AudioRuntimeAttachment>(agent.Middlewares[audioIndex]);
-        var upload = Assert.IsType<ContentLifecycleMiddleware>(agent.Middlewares[uploadIndex]);
+        var attachment = Assert.IsType<AudioRuntimeAttachment>(built.Middlewares[audioIndex]);
+        var upload = Assert.IsType<ContentLifecycleMiddleware>(built.Middlewares[uploadIndex]);
         var audio = AudioContent.Wav(new byte[] { 9, 8, 7, 6 });
         audio.Name = "builder-order.wav";
         var context = CreateBeforeMessageTurnContext(

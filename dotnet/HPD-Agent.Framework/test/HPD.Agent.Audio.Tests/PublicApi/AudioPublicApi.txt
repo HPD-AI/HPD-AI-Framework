@@ -1,4 +1,3 @@
-HPD.Agent.Audio.AgentBuilderAudioRuntimeExtensions
 HPD.Agent.Audio.AgentConfigAudioExtensions
 HPD.Agent.Audio.AgentIntegration.Middleware.AudioInteractionInputMetadata
 HPD.Agent.Audio.AgentIntegration.Middleware.AudioInteractionRuntimeMetadata

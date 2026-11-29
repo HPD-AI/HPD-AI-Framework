@@ -685,7 +685,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    {");
         sb.AppendLine("        /// <summary>");
         sb.AppendLine("        /// Catalog of all ToolHarnesses in this assembly with one generated construction plan.");
-        sb.AppendLine("        /// AgentBuilder automatically discovers and uses this at construction time.");
+        sb.AppendLine("        /// The agent build discovers and uses this automatically.");
         sb.AppendLine("        /// </summary>");
         sb.AppendLine("        public static readonly ToolHarnessFactory[] All = new ToolHarnessFactory[]");
         sb.AppendLine("        {");
@@ -1224,7 +1224,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         sb.AppendLine("    {");
         sb.AppendLine("        /// <summary>");
         sb.AppendLine("        /// Catalog of all middlewares in this assembly.");
-        sb.AppendLine("        /// AgentBuilder automatically discovers and uses this at construction time.");
+        sb.AppendLine("        /// The agent build discovers and uses this automatically.");
         sb.AppendLine("        /// </summary>");
         sb.AppendLine("        public static readonly MiddlewareFactory[] All = new MiddlewareFactory[]");
         sb.AppendLine("        {");
@@ -1373,7 +1373,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         sb.AppendLine("using Microsoft.Extensions.AI;");
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Text;");
-        // Add HPD.Agent namespace for AgentBuilder, ConversationThread, ToolMetadata, IToolMetadata, ValidationError, etc.
+        // Add HPD.Agent namespace for ConversationThread, ToolMetadata, IToolMetadata, ValidationError, etc.
         sb.AppendLine("using HPD.Agent;");
         sb.AppendLine("using HPD.Agent.Middleware;");
 
@@ -1492,7 +1492,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        // OpenAPI source collection");
             sb.AppendLine("        /// <summary>");
             sb.AppendLine("        /// Collects OpenAPI source registrations from [OpenApi] methods.");
-            sb.AppendLine("        /// Called by AgentBuilder.CreateFunctionsFromCatalog() via ToolHarnessFactory.CollectOpenApiSources.");
+            sb.AppendLine("        /// Called by the agent build via ToolHarnessFactory.CollectOpenApiSources.");
             sb.AppendLine("        /// Config is passed as object so ToolHarnessFactory has no compile-time dep on HPD-Agent.OpenApi.");
             sb.AppendLine("        /// Cast to OpenApiConfig happens inside OpenApiLoader.LoadAllAsync.");
             sb.AppendLine("        /// </summary>");

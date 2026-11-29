@@ -155,8 +155,8 @@ public sealed class DeclarativeRuntimeParityTests
         : WorkflowHostBinding(null, events, new InMemorySessionStore(events.Codec), new())
     {
         public int Created; public int Disposed; public System.Collections.Concurrent.ConcurrentBag<string> Ids { get; } = new();
-        public override void ConfigureAgent(WorkflowNodeIdentity identity, AgentBuilder builder)
-            => builder.Config.Clients.Chat = new()
+        public override void ConfigureAgent(WorkflowNodeIdentity identity, AgentConfig definition)
+            => definition.Clients.Chat = new()
             {
                 Override = ClientOverride<IChatClient>.Borrow(
                     client, "test", "local", "test.parity")

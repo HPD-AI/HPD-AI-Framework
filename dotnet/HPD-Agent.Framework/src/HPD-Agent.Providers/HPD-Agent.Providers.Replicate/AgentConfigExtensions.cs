@@ -59,4 +59,8 @@ public static class AgentConfigExtensions
         if (errors.Count > 0)
             throw new ArgumentException(string.Join("; ", errors.Select(static issue => issue.Message)), nameof(configure));
     }
+
+    /// <summary>Configures Replicate image generation with a literal runtime-only API key.</summary>
+    public static AgentConfig WithReplicateImageGeneration(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null, string? mediaType = null, Action<ReplicateProviderConfig>? configureClient = null, Action<ReplicateImageOptions>? configureOptions = null) =>
+        config.WithReplicateImageGeneration(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint, mediaType, configureClient, configureOptions);
 }

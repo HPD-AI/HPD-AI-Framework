@@ -23,13 +23,13 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
     private static readonly AgentInputCodec InputCodec = new(ProviderComposition.Create([]));
     private readonly TestWebApplicationFactory _factory;
     private readonly HttpClient _client;
-    private readonly Agent _agent;
+    private readonly AgentRuntime _agent;
 
     public EntryPointParityTests(TestWebApplicationFactory factory)
     {
         _factory = factory;
         _client = factory.CreateClient();
-        _agent = factory.Server.Services.GetRequiredService<HPDAgentHost>().Agent;
+        _agent = factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime;
     }
 
     [Fact]

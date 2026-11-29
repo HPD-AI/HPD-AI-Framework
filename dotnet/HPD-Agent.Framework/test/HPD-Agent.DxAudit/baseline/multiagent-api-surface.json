@@ -5,7 +5,7 @@
   "PropertyCount": 284,
   "FieldCount": 78,
   "EventCount": 2,
-  "Fingerprint": "0484cced63ca4aa508547a78eaf0a9aefdb132b621ab1cfbe69a228a6226cc1c",
+  "Fingerprint": "644590d0d6f8bb7c529c4afde1080a40d41c340b566e2a3a07021c6b81b84505",
   "Types": [
     {
       "FullName": "HPD.Agent.MultiAgent.AspNetCore.EndpointMapping.MultiAgentRunAcceptedResult",
@@ -414,7 +414,8 @@
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "HPD.Agent.IMultiAgentWorkflow"
+        "HPD.Agent.IMultiAgentWorkflow",
+        "System.IAsyncDisposable"
       ],
       "Constructors": [],
       "Methods": [
@@ -430,7 +431,8 @@
         "System.String[]System.String[]System.String ExportConfigJson()",
         "System.String[]System.String[]System.String ExportConfigYaml()",
         "System.String[]System.String[]System.String ToDiagram()",
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.MultiAgent.WorkflowResult\u003E RunAsync(System.String[]System.String input,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.MultiAgent.WorkflowResult\u003E RunAsync(System.String[]System.String input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()"
       ],
       "Properties": [
         "System.String[]HPD.MultiAgent.Observability.MetricsObserver? Metrics { get; }",
@@ -893,9 +895,8 @@
         "System.String[].ctor()"
       ],
       "Methods": [
-        "System.String[]System.String[]HPD.MultiAgent.MultiAgent AddAgent(System.String[]System.String id,System.String[]HPD.Agent.Agent agent,System.String[]System.Action\u003CHPD.MultiAgent.AgentNodeOptions\u003E? configure = null)",
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent AddAgent(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.MultiAgent.AgentNodeOptions\u003E? configure = null)",
-        "System.String[]System.String[]HPD.MultiAgent.MultiAgent AddAgent(System.String[]System.String id,System.String[]System.Action\u003CHPD.Agent.AgentBuilder\u003E configureAgent,System.String[]System.Action\u003CHPD.MultiAgent.AgentNodeOptions\u003E? configureNode = null)",
+        "System.String[]System.String[]HPD.MultiAgent.MultiAgent AddAgent(System.String[]System.String id,System.String[]System.Action\u003CHPD.Agent.AgentConfig\u003E configureAgent,System.String[]System.Action\u003CHPD.MultiAgent.AgentNodeOptions\u003E? configureNode = null)",
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent WithConversation(System.String[]HPD.MultiAgent.MultiAgentConversationConfig conversation)",
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent WithFileSessionStore(System.String[]System.String rootDirectory,System.String[]HPD.Agent.Serialization.AgentEventComposition eventComposition)",
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent WithHost(System.String[]HPD.MultiAgent.WorkflowHostBinding host)",
@@ -905,7 +906,6 @@
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent WithSessionStore(System.String[]HPD.Agent.ISessionStore store)",
         "System.String[]System.String[]HPD.MultiAgent.MultiAgent WithTimeout(System.String[]System.TimeSpan timeout)",
         "System.String[]System.String[]HPD.MultiAgent.Routing.EdgeBuilder From(System.String[]params System.String[] sourceNodes)",
-        "System.String[]System.String[]HPD.MultiAgent.Routing.RouterAgentBuilder AddRouterAgent(System.String[]System.String id,System.String[]HPD.Agent.Agent agent)",
         "System.String[]System.String[]HPD.MultiAgent.Routing.RouterAgentBuilder AddRouterAgent(System.String[]System.String id,System.String[]HPD.Agent.AgentConfig config)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.MultiAgent.AgentWorkflowInstance\u003E BuildAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]static HPD.MultiAgent.MultiAgent FromFile(System.String[]System.String path)",
@@ -1826,7 +1826,8 @@
       "Methods": [
         "System.String[]System.String[]virtual System.Threading.Tasks.ValueTask\u003CHPD.MultiAgent.WorkflowRunBinding\u003E BindAttemptAsync(System.String[]HPD.MultiAgent.WorkflowNodeIdentity identity,System.String[]HPD.Agent.AgentRunConfig intent,System.String[]System.Threading.CancellationToken cancellationToken)",
         "System.String[]System.String[]virtual System.Type? ResolveType(System.String[]System.String name)",
-        "System.String[]System.String[]virtual System.Void ConfigureAgent(System.String[]HPD.MultiAgent.WorkflowNodeIdentity identity,System.String[]HPD.Agent.AgentBuilder builder)",
+        "System.String[]System.String[]virtual System.Void ConfigureAgent(System.String[]HPD.MultiAgent.WorkflowNodeIdentity identity,System.String[]HPD.Agent.AgentConfig definition)",
+        "System.String[]System.String[]virtual System.Void ConfigureRuntime(System.String[]System.String workflowName,System.String[]HPD.Agent.AgentRuntimeBuilder builder)",
         "System.String[]System.String[]virtual System.Void ValidateNode(System.String[]HPD.MultiAgent.WorkflowNodeIdentity identity,System.String[]HPD.Agent.AgentConfig? definition,System.String[]HPD.MultiAgent.AgentNodeOptions options)"
       ],
       "Properties": [

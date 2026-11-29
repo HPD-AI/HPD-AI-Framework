@@ -11,13 +11,13 @@ namespace HPD.Agent.Tests.Middleware;
 public sealed class DurableResiliencePolicyTests
 {
     [Fact]
-    public async Task BuilderPolicies_MaterializeAndRebuildFromPortableConfig()
+    public async Task DefinitionPolicies_MaterializeAndRebuildFromPortableConfig()
     {
         var config = new AgentConfig
         {
             Name = "Durable policies"
         };
-        var builder = new AgentBuilder(config)
+        var builder = config
             .WithRetry(retry => retry.FunctionRetries.MaxRetries = 7)
             .WithCircuitBreaker(4)
             .WithErrorTracking(5)
@@ -32,15 +32,18 @@ public sealed class DurableResiliencePolicyTests
                     @"EMP-\d{6}",
                     PIIStrategy.Redact,
                     "[employee-id]");
-            })
-            .WithLogging(options: new LoggingMiddlewareOptions
+            });
+        config.Observability = new ObservabilityConfig
+        {
+            Logging = new LoggingMiddlewareOptions
             {
                 LogMessageTurn = false,
                 LogIteration = false,
                 LogFunction = true,
                 IncludeArguments = false,
                 IncludeResults = false
-            });
+            }
+        };
 
         Assert.Equal(7, config.Resilience!.Retry!.FunctionRetries.MaxRetries);
         Assert.Equal(4, config.Resilience.CircuitBreaker!.MaxConsecutiveCalls);
@@ -52,26 +55,28 @@ public sealed class DurableResiliencePolicyTests
         Assert.Equal("EMP-\\d{6}", Assert.Single(config.Privacy.PII.CustomDetectors).Pattern);
         Assert.Equal("[employee-id]", Assert.Single(config.Privacy.PII.CustomDetectors).Replacement);
         Assert.NotNull(config.Observability!.Logging);
-        // The builder writes the definition only; the build derives the middleware from it.
-        Assert.DoesNotContain(builder.Middlewares, middleware => middleware is PIIMiddleware);
+        // The methods write the definition only; the build derives the middleware from it.
+        Assert.Same(config, builder);
+        Assert.Empty(config.Middlewares);
 
         var document = HpdAgentConfigSerializer.Serialize(config, HpdConfigFormat.Json);
         var restored = HpdAgentConfigSerializer.Deserialize(document) ??
             throw new InvalidOperationException("Agent configuration did not round-trip.");
-        await using var agent = await new AgentBuilder(restored)
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(restored.Name, restored
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
-        Assert.Single(agent.Middlewares.OfType<HPD.Agent.Middleware.Function.RetryMiddleware>());
-        Assert.Single(agent.Middlewares.OfType<CircuitBreakerMiddleware>());
-        Assert.Single(agent.Middlewares.OfType<ErrorTrackingMiddleware>());
-        Assert.Single(agent.Middlewares.OfType<TotalErrorThresholdMiddleware>());
-        Assert.Single(agent.Middlewares.OfType<HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware>());
-        Assert.Single(agent.Middlewares.OfType<HPD.Agent.Middleware.Function.ErrorFormattingMiddleware>());
-        var pii = Assert.Single(agent.Middlewares.OfType<PIIMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<HPD.Agent.Middleware.Function.RetryMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<CircuitBreakerMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<ErrorTrackingMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<TotalErrorThresholdMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<HPD.Agent.Middleware.Function.ErrorFormattingMiddleware>());
+        var pii = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<PIIMiddleware>());
         Assert.Equal("[employee-id]", Assert.Single(pii.CustomDetectors).Replacement);
-        Assert.Single(agent.Middlewares.OfType<LoggingMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<LoggingMiddleware>());
     }
 
     [Fact]
@@ -125,28 +130,29 @@ public sealed class DurableResiliencePolicyTests
         var modelRetryCalls = 0;
         var piiCalls = 0;
 
-        await using var agent = await new AgentBuilder(restored)
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
-            .WithFunctionRetryStrategy((_, _, _) =>
+            .AddAgent(restored.Name, restored
+                .WithChatClient(new FakeChatClient())
+                .WithFunctionRetryStrategy((_, _, _) =>
             {
                 functionRetryCalls++;
                 return Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(2));
             })
-            .WithModelRetryStrategy((_, _, _) =>
+                .WithModelRetryStrategy((_, _, _) =>
             {
                 modelRetryCalls++;
                 return Task.FromResult<TimeSpan?>(TimeSpan.FromSeconds(3));
             })
-            .WithErrorDetector(static result => result.Exception is not null)
-            .WithExternalPIIDetector((_, _) =>
+                .WithErrorDetector(static result => result.Exception is not null)
+                .WithExternalPIIDetector((_, _) =>
             {
                 piiCalls++;
                 return Task.FromResult<IEnumerable<PIIMatch>>([]);
-            })
+            }))
             .BuildAsync();
 
-        var retry = Assert.Single(agent.Middlewares.OfType<HPD.Agent.Middleware.Function.RetryMiddleware>());
+        var retry = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<HPD.Agent.Middleware.Function.RetryMiddleware>());
         Assert.Equal(
             TimeSpan.FromSeconds(2),
             await retry.FunctionCustomRetryStrategy!(
@@ -162,11 +168,11 @@ public sealed class DurableResiliencePolicyTests
         Assert.Equal(1, functionRetryCalls);
         Assert.Equal(1, modelRetryCalls);
 
-        var totalErrors = Assert.Single(agent.Middlewares.OfType<TotalErrorThresholdMiddleware>());
-        Assert.Same(agent.Config!.Resilience!.ErrorDetector, totalErrors.CustomErrorDetector);
+        var totalErrors = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<TotalErrorThresholdMiddleware>());
+        Assert.Same((await agent.GetAgentAsync()).Config!.Resilience!.ErrorDetector, totalErrors.CustomErrorDetector);
 
-        var pii = Assert.Single(agent.Middlewares.OfType<PIIMiddleware>());
-        Assert.Same(agent.Middlewares[0], pii);
+        var pii = Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<PIIMiddleware>());
+        Assert.Same((await agent.GetAgentAsync()).Middlewares[0], pii);
         Assert.Empty(await pii.ExternalDetector!("no matches", CancellationToken.None));
         Assert.Equal(1, piiCalls);
     }
@@ -174,9 +180,8 @@ public sealed class DurableResiliencePolicyTests
     [Fact]
     public void ProcessLocalPolicies_AreNotSerialized()
     {
-        var config = new AgentBuilder(new AgentConfig { Name = "Unserializable policy" })
-            .WithErrorDetector(static result => result.Exception is not null)
-            .Config;
+        var config = new AgentConfig { Name = "Unserializable policy" }
+            .WithErrorDetector(static result => result.Exception is not null);
 
         var exception = Assert.Throws<AgentRunConfigurationException>(() =>
             HpdAgentConfigSerializer.Serialize(config));
@@ -192,10 +197,9 @@ public sealed class DurableResiliencePolicyTests
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> piiDetector =
             static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]);
 
-        var config = new AgentBuilder(new AgentConfig { Name = "Configure callbacks" })
+        var config = new AgentConfig { Name = "Configure callbacks" }
             .WithTotalErrorThreshold(threshold => threshold.CustomErrorDetector = detector)
-            .WithPIIProtection(pii => pii.ExternalDetector = piiDetector)
-            .Config;
+            .WithPIIProtection(pii => pii.ExternalDetector = piiDetector);
 
         Assert.Same(detector, config.Resilience!.ErrorDetector);
         Assert.Same(piiDetector, config.Privacy!.ExternalPIIDetector);

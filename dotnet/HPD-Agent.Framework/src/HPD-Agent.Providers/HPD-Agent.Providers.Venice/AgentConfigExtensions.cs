@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Venice with a literal runtime-only API key.</summary>
+    public static AgentConfig WithVenice(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithVenice(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

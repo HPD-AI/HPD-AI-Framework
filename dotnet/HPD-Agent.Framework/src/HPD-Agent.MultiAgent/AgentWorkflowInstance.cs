@@ -56,17 +56,12 @@ public sealed record WorkflowResult
 }
 
 /// <summary>
-/// Factory for creating reusable agents lazily; provider families are selected per run.
+/// Produces one node's definition for the workflow's runtime; provider families are selected per run.
 /// </summary>
 internal abstract class AgentFactory
 {
-    /// <summary>
-    /// Build the agent without binding an invocation-specific provider client.
-    /// </summary>
-    public abstract Task<Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken);
+    /// <summary>Writes the node's definition: a copy the workflow's runtime registers under the node id.</summary>
+    public abstract AgentConfig CreateDefinition();
 
     /// <summary>
     /// Return the AgentConfig backing this factory.
@@ -75,35 +70,7 @@ internal abstract class AgentFactory
     internal abstract AgentConfig? GetConfig();
 }
 
-/// <summary>
-/// Factory that wraps a pre-built agent.
-/// </summary>
-internal sealed class PrebuiltAgentFactory : AgentFactory
-{
-    private readonly Agent.Agent _agent;
-
-    public PrebuiltAgentFactory(Agent.Agent agent) => _agent = agent;
-
-    public override Task<Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken)
-    {
-        if (requireWorkflowSessionStore && !ReferenceEquals(_agent.Runtime.SessionStore, workflowSessionStore))
-        {
-            throw new InvalidOperationException(
-                $"Pre-built agent '{_agent.Name}' must use the workflow session store when multi-agent conversation policies are enabled.");
-        }
-
-        return Task.FromResult(_agent);
-    }
-
-    internal override AgentConfig? GetConfig() => _agent.Config;
-}
-
-/// <summary>
-/// Factory that builds an agent from config with chat client inheritance.
-/// </summary>
+/// <summary>A node defined by an <see cref="AgentConfig"/>.</summary>
 internal sealed class ConfigAgentFactory : AgentFactory
 {
     private readonly AgentConfig _config;
@@ -116,10 +83,7 @@ internal sealed class ConfigAgentFactory : AgentFactory
         _host = host; _identity = identity;
     }
 
-    public override async Task<Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken)
+    public override AgentConfig CreateDefinition()
     {
         var definition = _config.Clone();
         definition.Clients = AgentRunConfigSnapshot.Capture(new AgentRunConfig { Clients = _config.Clients }, _host?.Providers)!.Clients;
@@ -132,62 +96,32 @@ internal sealed class ConfigAgentFactory : AgentFactory
                     familyConfig.Provider = new HPD.Agent.Providers.ProviderReference { Key = profile.ProviderKey };
             definition.ProviderProfiles[index] = profile with { Clients = AgentRunConfigSnapshot.Capture(new AgentRunConfig { Clients = clients }, _host?.Providers)!.Clients };
         }
-        var builder = _host?.Providers is { } providers ? new AgentBuilder(definition, providers) : new AgentBuilder(definition);
-        _host?.Apply(_identity!, builder);
-
-        if (workflowSessionStore != null)
-        {
-            builder.WithSessionStore(workflowSessionStore);
-        }
-        else if (requireWorkflowSessionStore)
-        {
-            throw new InvalidOperationException(
-                "A workflow session store is required when multi-agent conversation policies are enabled.");
-        }
-
-        return await builder.BuildAsync(cancellationToken);
+        _host?.ConfigureAgent(_identity!, definition);
+        return definition;
     }
 
     internal override AgentConfig? GetConfig() => _config;
 }
 
-/// <summary>
-/// Factory that builds an agent from code. Runtime-only; it cannot be exported to declarative config.
-/// </summary>
+/// <summary>A node whose definition code writes. Runtime-only; it cannot be exported to declarative config.</summary>
 internal sealed class InlineAgentFactory : AgentFactory
 {
-    private readonly Action<AgentBuilder> _builderAction;
+    private readonly Action<AgentConfig> _configure;
     private readonly WorkflowHostBinding? _host;
     private readonly WorkflowNodeIdentity? _identity;
 
-    public InlineAgentFactory(Action<AgentBuilder> builderAction, WorkflowHostBinding? host = null, WorkflowNodeIdentity? identity = null)
+    public InlineAgentFactory(Action<AgentConfig> configure, WorkflowHostBinding? host = null, WorkflowNodeIdentity? identity = null)
     {
-        _builderAction = builderAction ?? throw new ArgumentNullException(nameof(builderAction));
+        _configure = configure ?? throw new ArgumentNullException(nameof(configure));
         _host = host; _identity = identity;
     }
 
-    public override async Task<Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken)
+    public override AgentConfig CreateDefinition()
     {
-        var config = new AgentConfig();
-        var builder = _host?.Providers is { } providers ? new AgentBuilder(config, providers) : new AgentBuilder(config);
-
-        if (workflowSessionStore != null)
-        {
-            builder.WithSessionStore(workflowSessionStore);
-        }
-        else if (requireWorkflowSessionStore)
-        {
-            throw new InvalidOperationException(
-                "A workflow session store is required when multi-agent conversation policies are enabled.");
-        }
-
-        _builderAction(builder);
-        _host?.Apply(_identity!, builder);
-
-        return await builder.BuildAsync(cancellationToken);
+        var definition = new AgentConfig();
+        _configure(definition);
+        _host?.ConfigureAgent(_identity!, definition);
+        return definition;
     }
 
     internal override AgentConfig? GetConfig() => null;
@@ -196,7 +130,7 @@ internal sealed class InlineAgentFactory : AgentFactory
 /// <summary>
 /// A built multi-agent workflow ready for execution.
 /// </summary>
-public sealed class AgentWorkflowInstance : IMultiAgentWorkflow
+public sealed class AgentWorkflowInstance : IMultiAgentWorkflow, IAsyncDisposable
 {
     private readonly WorkflowHostBinding? _host;
     private readonly GraphDefinition _graph;
@@ -209,8 +143,11 @@ public sealed class AgentWorkflowInstance : IMultiAgentWorkflow
     private readonly ISessionStore? _workflowSessionStore;
     private readonly WorkflowEventCoordinator _eventCoordinator = new();
 
-    // Cache of built agents (built lazily on first execution)
+    // The runtime every node agent runs on, and the node agents it built (both created on first execution).
+    private readonly SemaphoreSlim _buildGate = new(1, 1);
+    private AgentRuntime? _runtime;
     private Dictionary<string, Agent.Agent>? _builtAgents;
+    private int _disposed;
 
     internal AgentWorkflowInstance(
         GraphDefinition graph,
@@ -316,41 +253,85 @@ public sealed class AgentWorkflowInstance : IMultiAgentWorkflow
     }
 
     /// <summary>
-    /// Build agents lazily, caching the result for subsequent executions.
-    /// Invocation-specific provider selection is applied later by each node run.
+    /// Builds the workflow's runtime on first execution: every node definition is registered on it under its node id,
+    /// and every node agent is built through it (there is no runtime per node). Invocation-specific provider selection
+    /// is applied later by each node run.
     /// </summary>
     private async Task<Dictionary<string, Agent.Agent>> BuildAgentsAsync(
         CancellationToken cancellationToken)
     {
-        // Return cached agents if already built (for workflows used standalone without parent)
         if (_builtAgents != null)
             return _builtAgents;
 
-        var agents = new Dictionary<string, Agent.Agent>();
-        var requireWorkflowSessionStore = _settings.Conversation.Mode != MultiAgentConversationMode.None;
-        foreach (var (id, factory) in _agentFactories)
+        await _buildGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            agents[id] = await factory.BuildAsync(
-                _workflowSessionStore,
-                requireWorkflowSessionStore,
-                cancellationToken);
-        }
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (_builtAgents != null)
+                return _builtAgents;
 
-        if (requireWorkflowSessionStore)
-        {
-            foreach (var (id, agent) in agents)
+            var builder = _host?.Providers is { } providers ? new AgentRuntimeBuilder(providers) : new AgentRuntimeBuilder();
+            if (_host is not null)
             {
-                if (!ReferenceEquals(agent.Runtime.SessionStore, _workflowSessionStore))
-                {
-                    throw new InvalidOperationException(
-                        $"Agent node '{id}' must use the workflow session store when multi-agent conversation policies are enabled.");
-                }
+                _host.Apply(_workflowName, builder);
+            }
+            else if (_workflowSessionStore is not null)
+            {
+                builder.WithSessionStore(_workflowSessionStore);
+            }
+            else if (_settings.Conversation.Mode != MultiAgentConversationMode.None)
+            {
+                throw new InvalidOperationException(
+                    "A workflow session store is required when multi-agent conversation policies are enabled.");
+            }
+
+            // The first node is the runtime's default agent; every node run names its node.
+            var first = true;
+            foreach (var (id, factory) in _agentFactories)
+            {
+                builder.AddAgent(id, factory.CreateDefinition(), isDefault: first);
+                first = false;
+            }
+
+            var runtime = await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var agents = new Dictionary<string, Agent.Agent>();
+                foreach (var id in _agentFactories.Keys)
+                    agents[id] = await runtime.GetAgentAsync(id, cancellationToken).ConfigureAwait(false);
+                _runtime = runtime;
+                _builtAgents = agents;
+                return agents;
+            }
+            catch
+            {
+                await runtime.DisposeAsync().ConfigureAwait(false);
+                throw;
             }
         }
+        finally
+        {
+            _buildGate.Release();
+        }
+    }
 
-        _builtAgents = agents;
-
-        return agents;
+    /// <summary>Disposes the workflow's runtime and every node agent it built.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        await _buildGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_runtime is { } runtime)
+                await runtime.DisposeAsync().ConfigureAwait(false);
+            _runtime = null;
+            _builtAgents = null;
+        }
+        finally
+        {
+            _buildGate.Release();
+        }
     }
 
     /// <summary>

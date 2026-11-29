@@ -90,7 +90,7 @@ public sealed class ThreadCreationTests
         Assert.Equal("thread_fork_operation_payload_conflict", conflict.Message);
     }
 
-    private static async Task<List<AgentEvent>> ReadEventsAsync(Agent agent, ThreadKey thread)
+    private static async Task<List<AgentEvent>> ReadEventsAsync(AgentRuntime agent, ThreadKey thread)
     {
         var events = new List<AgentEvent>();
         await foreach (var batch in agent.SessionStore.ReadThreadEventsAsync(
@@ -99,9 +99,10 @@ public sealed class ThreadCreationTests
         return events;
     }
 
-    private static Task<Agent> BuildAsync() =>
-        new AgentBuilder(new AgentConfig { Name = "thread-creation-test" })
-            .WithChatClient(new FakeChatClient())
+    private static Task<AgentRuntime> BuildAsync() =>
+        new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("thread-creation-test", new AgentConfig { Name = "thread-creation-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 }

@@ -31,11 +31,11 @@ public sealed class AgentCapabilityService : IAgentCapabilityService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
-        var agent = _host.Agent;
-        if (await agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
+        var runtime = _host.Runtime;
+        if (await runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult<AgentCapabilitiesDto>.NotFound;
 
-        var snapshot = await agent.InspectCapabilitiesAsync(agentId, cancellationToken).ConfigureAwait(false);
+        var snapshot = await runtime.InspectCapabilitiesAsync(agentId, cancellationToken).ConfigureAwait(false);
 
         return AgentServiceResult<AgentCapabilitiesDto>.Success(
             Project(agentId, snapshot));

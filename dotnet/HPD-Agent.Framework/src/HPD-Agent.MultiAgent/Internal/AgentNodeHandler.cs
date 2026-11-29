@@ -482,10 +482,10 @@ internal sealed class AgentNodeHandler : IGraphNodeHandler<AgentGraphContext>
         // inspecting structured results, handoffs, or accumulated text.
         await using var inbox = route.SessionId is { Length: > 0 } sessionId
             && route.ThreadId is { Length: > 0 } threadId
-            ? agent.Subscribe<AgentEvent>(
+            ? agent.Runtime.Subscribe<AgentEvent>(
                 new ThreadKey(sessionId, threadId),
                 HPD.Events.EventInboxOptions.Deterministic())
-            : agent.Subscribe<AgentEvent>(
+            : agent.EventCoordinator.CreateInbox<AgentEvent>(
                 HPD.Events.EventInboxOptions.Deterministic());
         var deliveryTask = DrainEventsAsync();
         async Task DrainEventsAsync()

@@ -72,17 +72,12 @@ public sealed class SubAgentControlRaceTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         var (parent, context) = await CreateParentAsync(store);
         var child = await RegisterChildAsync(store, parent, "worker-1", "child-1");
-        await using var agent = new Agent(
-            new AgentConfig
-            {
-                Name = "worker-agent"
-            },
-            mergedOptions: null,
-            runtimeOptions: new AgentRuntimeOptions
-            {
-                SessionStore = store,
-                EventComposition = CoreAgentEventComposition.Instance
-            });
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithSessionStore(store, persistAfterTurn: false)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("worker-agent", new AgentConfig { Name = "worker-agent" })
+            .BuildAsync();
+        var agent = await runtime.GetAgentAsync("worker-agent");
         var controller = ThreadExecutionControllerRegistry.For(store);
         var execution = await controller.TryAcquireAsync(
             new ThreadExecutionStartRequest(child, "execution-natural", agent));

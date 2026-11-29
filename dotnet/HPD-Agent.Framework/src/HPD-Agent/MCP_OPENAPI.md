@@ -23,13 +23,16 @@ using HPD.Agent;
 using HPD.Agent.MCP;
 using HPD.Agent.OpenApi;
 
-await using var agent = await new AgentBuilder(new AgentConfig
+var definition = new AgentConfig
 {
     Name = "integration-assistant"
-})
+}
     .WithChatClient(chatClient)
     .WithMcp("mcp.json")
-    .WithOpenApi("billing", "billing-openapi.json")
+    .WithOpenApi("billing", "billing-openapi.json");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("integration-assistant", definition)
     .BuildAsync();
 ```
 
@@ -102,7 +105,7 @@ permission handling, and serialization.
 ## Troubleshooting
 
 - A protected tool that fails publication usually needs
-  `AgentBuilder.WithPermissions()` and a `PermissionRequestEvent` handler.
+  `AgentRuntimeBuilder.WithPermissions()` and a `PermissionRequestEvent` handler.
 - An MCP source that fails during construction should be checked with
   `FailOnServerError = false` only to isolate the failing server; fix the
   source before production.

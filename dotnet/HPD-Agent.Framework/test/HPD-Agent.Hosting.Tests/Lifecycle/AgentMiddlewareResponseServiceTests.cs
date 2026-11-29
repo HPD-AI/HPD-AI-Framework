@@ -29,7 +29,7 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     {
         var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
         var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
-        await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
+        await _host.Runtime.Catalog.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
             sessionId,
@@ -45,7 +45,7 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     {
         var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
         var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
-        await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
+        await _host.Runtime.Catalog.GetOrBuildAsync(stored.Id, CancellationToken.None);
 
         var result = await _service.AnswerRequestAsync(
             sessionId,
@@ -61,7 +61,7 @@ public class AgentMiddlewareResponseServiceTests : IAsyncLifetime
     {
         var (sessionId, threadId) = await _host.CreateSessionAsync("session-1");
         var stored = await _host.CreateDefinitionAsync(MakeConfig("agent-1"));
-        var runtime = await _host.Agent.RuntimeCatalog!.GetOrBuildAsync(stored.Id, CancellationToken.None);
+        var runtime = await _host.Runtime.Catalog.GetOrBuildAsync(stored.Id, CancellationToken.None);
         var request = new PermissionRequestEvent(
             "permission-1",
             "call-1",

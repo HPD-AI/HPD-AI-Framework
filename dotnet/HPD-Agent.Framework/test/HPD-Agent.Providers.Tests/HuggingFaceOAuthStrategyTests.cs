@@ -12,15 +12,14 @@ public sealed class HuggingFaceOAuthStrategyTests
     public async Task DisconnectedOAuthConfiguration_BuildsWithoutAuthorizationOrNetworkAccess()
     {
         var handler = new TokenHandler((_, _) => throw new Xunit.Sdk.XunitException("OAuth network access is forbidden during build."));
-        var builder = new AgentBuilder(new AgentConfig())
+        await using var runtime = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent.Providers.Tests")
-            .WithHuggingFaceOAuth(
+            .WithHuggingFaceOAuth("client-one", new HttpClient(handler))
+            .AddAgent("hf", new AgentConfig().WithHuggingFaceOAuth(
                 "mistralai/Mistral-7B-Instruct-v0.2",
-                "personal",
-                "client-one",
-                new HttpClient(handler));
-
-        var agent = await builder.BuildAsync(CancellationToken.None);
+                "personal"))
+            .BuildAsync(CancellationToken.None);
+        var agent = await runtime.GetAgentAsync("hf");
 
         Assert.NotNull(agent);
     }

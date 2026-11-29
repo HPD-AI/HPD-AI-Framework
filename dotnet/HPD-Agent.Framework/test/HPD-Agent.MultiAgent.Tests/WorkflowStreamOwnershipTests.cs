@@ -13,8 +13,7 @@ public sealed class WorkflowStreamOwnershipTests
     public async Task CompletedGraph_DrainsNodeAndWorkflowTerminalEvents()
     {
         using var client = new StreamingClient(false);
-        await using var agent = await CreateAgent(client);
-        var workflow = await AgentWorkflow.Create().AddAgent("reviewer", agent).BuildAsync();
+        await using var workflow = await AgentWorkflow.Create().AddAgent("reviewer", Definition(client)).BuildAsync();
         var events = new List<HPD.Events.Event>();
         await foreach (var evt in workflow.ExecuteStreamingAsync("Review")) events.Add(evt);
         Assert.Single(events.OfType<WorkflowAgentCompletedEvent>(), e => e.AgentId == "reviewer" && e.Success);
@@ -26,8 +25,7 @@ public sealed class WorkflowStreamOwnershipTests
     public async Task DisposingStream_CancelsAndDrainsOwnedNodeWork()
     {
         using var client = new StreamingClient(true);
-        await using var agent = await CreateAgent(client);
-        var workflow = await AgentWorkflow.Create().AddAgent("reviewer", agent).BuildAsync();
+        await using var workflow = await AgentWorkflow.Create().AddAgent("reviewer", Definition(client)).BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var stream = workflow.ExecuteStreamingAsync("Review", timeout.Token).GetAsyncEnumerator(timeout.Token);
         try
@@ -39,14 +37,59 @@ public sealed class WorkflowStreamOwnershipTests
         await client.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
-    private static Task<HPD.Agent.Agent> CreateAgent(IChatClient client) => new AgentBuilder(new AgentConfig
+    [Fact]
+    public async Task NodesSharingATransferredChatOverride_AreEachBuilt_OnTheWorkflowRuntime()
+    {
+        // Two nodes share one definition whose chat client is transferred to the runtime. Both node agents are built
+        // through the workflow's one runtime, which installs the transferred client once and disposes it once.
+        var client = new StreamingClient(false);
+        var owner = new DisposalProbe();
+        var shared = new AgentConfig
+        {
+            Clients = new AgentClientsConfig
+            {
+                Chat = new ChatClientConfig
+                {
+                    Override = ClientOverride<IChatClient>.Transfer(
+                        client, owner, RuntimeOverrideLifetime.Agent, "test", "local", "test.adapter")
+                }
+            }
+        };
+        await using (var workflow = await AgentWorkflow.Create()
+            .AddAgent("draft", shared)
+            .AddAgent("review", shared)
+            .From("draft").To("review")
+            .BuildAsync())
+        {
+            var events = new List<HPD.Events.Event>();
+            await foreach (var evt in workflow.ExecuteStreamingAsync("Write")) events.Add(evt);
+
+            Assert.Single(events.OfType<WorkflowAgentCompletedEvent>(), e => e.AgentId == "draft" && e.Success);
+            Assert.Single(events.OfType<WorkflowAgentCompletedEvent>(), e => e.AgentId == "review" && e.Success);
+            Assert.Equal(0, owner.Disposals);
+        }
+
+        Assert.Equal(1, owner.Disposals);
+    }
+
+    private static AgentConfig Definition(IChatClient client) => new()
     {
         Clients = new AgentClientsConfig
         {
             Chat = new ChatClientConfig
             { Override = ClientOverride<IChatClient>.Borrow(client, "test", "local", "test.adapter") }
         }
-    }).WithEventComposition(CoreAgentEventComposition.Instance).BuildAsync();
+    };
+
+    private sealed class DisposalProbe : IAsyncDisposable
+    {
+        public int Disposals;
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Increment(ref Disposals);
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private sealed class StreamingClient(bool block) : IChatClient
     {

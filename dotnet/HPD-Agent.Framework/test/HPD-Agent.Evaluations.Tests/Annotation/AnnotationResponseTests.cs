@@ -116,7 +116,7 @@ public sealed class AnnotationResponseTests
             .Which.Value.Should().BeTrue();
     }
 
-    private static async Task<Agent> BuildAgentAsync()
+    private static async Task<AgentRuntime> BuildAgentAsync()
     {
         var config = new AgentConfig
         {
@@ -125,11 +125,13 @@ public sealed class AnnotationResponseTests
             Clients = new AgentClientsConfig { Chat = new ChatClientConfig { Provider = TestProviderSelections.Anonymous(), ModelName = "test-model" } },
         };
 
-        return await new AgentBuilder(config, new StubProviderRegistry(new StubChatClient()))
+        return await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new StubProviderRegistry(new StubChatClient()))
             .WithEventComposition(AgentEventComposition.Create([
                 CoreAgentEventModule.Fragment,
                 HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment
             ]))
+            .AddAgent(config.Name, config)
             .BuildAsync(CancellationToken.None);
     }
 }

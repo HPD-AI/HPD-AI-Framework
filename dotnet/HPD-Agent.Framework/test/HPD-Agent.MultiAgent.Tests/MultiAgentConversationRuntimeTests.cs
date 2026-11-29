@@ -111,9 +111,10 @@ public class MultiAgentConversationRuntimeTests
     public async Task ExistingSession_KeepsItsMetadata()
     {
         var store = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
-        var agent = await new AgentBuilder(MinimalConfig())
+        var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(store)
+            .AddAgent("HPD-Agent", MinimalConfig())
             .BuildAsync(CancellationToken.None);
         await agent.CreateSessionAsync(
             "existing-workspace-session",
@@ -137,10 +138,12 @@ public class MultiAgentConversationRuntimeTests
 
     private static async Task<AgentGraphContext> CreateContextAsync(ISessionStore store)
     {
-        var agent = await new AgentBuilder(MinimalConfig())
+        var runtime = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(store)
+            .AddAgent("HPD-Agent", MinimalConfig())
             .BuildAsync(CancellationToken.None);
+        var agent = await runtime.GetAgentAsync(null);
         var graph = new GraphBuilder()
             .WithName("TestWorkflow")
             .AddStartNode()

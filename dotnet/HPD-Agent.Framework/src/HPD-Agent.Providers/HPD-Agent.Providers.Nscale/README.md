@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for Nscale.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithNscale(model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8")
-    .Build();
+var definition = new AgentConfig()
+    .WithNscale(model: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

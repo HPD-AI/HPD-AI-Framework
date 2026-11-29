@@ -42,8 +42,8 @@ await publisher.PublishLiveAsync(retained);
 if ((await content.QueryAsync(ContentScope.Create("aot-session"))).Count != 1)
     return 5;
 
-_ = new AgentBuilder().WithInMemorySessionStore();
-_ = new AgentBuilder().WithFileSessionStore(Path.Combine(Path.GetTempPath(), "hpd-builder-dx"));
+_ = new AgentRuntimeBuilder().WithInMemorySessionStore();
+_ = new AgentRuntimeBuilder().WithFileSessionStore(Path.Combine(Path.GetTempPath(), "hpd-builder-dx"));
 
 var root = args.Length == 1
     ? Path.GetFullPath(args[0])
@@ -118,16 +118,17 @@ static async Task<int> ContinueAfterRestartAsync(
     var childRoute = new ThreadKey(sessionId, "worker-thread");
     var inheritedClient = new ContinuationClient("current-controller");
     var childDefaultClient = new ContinuationClient("child-builder");
-    await using var childAgent = await new AgentBuilder(new AgentConfig
+    await using var childAgent = await new AgentRuntimeBuilder()
+        .WithEventComposition(composition)
+        .WithFileSessionStore(root)
+        .AddAgent("worker-agent", new AgentConfig
         {
             Name = "worker-agent",
             MaxAgenticIterations = 1
-        })
-        .WithChatClient(childDefaultClient)
-        .WithEventComposition(composition)
-        .WithFileSessionStore(root)
+        }
+            .WithChatClient(childDefaultClient))
         .BuildAsync();
-    await using var resolver = new ContinuationResolver(childAgent);
+    await using var resolver = new ContinuationResolver(await childAgent.GetAgentAsync("worker-agent"));
     using var services = new ServiceCollection()
         .AddSingleton<IAgentRuntimeResolver>(resolver)
         .BuildServiceProvider();

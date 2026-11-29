@@ -21,7 +21,7 @@ public abstract class AgentTestBase : IAsyncDisposable, IDisposable
     /// Creates an agent with default configuration.
     /// All operations use TestCancellationToken for clean shutdown.
     /// </summary>
-    internal Agent CreateAgent(
+    internal AgentRuntime CreateAgent(
         AgentConfig? config = null,
         IChatClient? client = null,
         int? circuitBreakerThreshold = 5,
@@ -30,7 +30,7 @@ public abstract class AgentTestBase : IAsyncDisposable, IDisposable
         return TestAgentFactory.Create(config, client, circuitBreakerThreshold, tools);
     }
 
-    internal Agent CreateAgentWithSessionStore(
+    internal AgentRuntime CreateAgentWithSessionStore(
         AgentConfig? config,
         ISessionStore sessionStore,
         IChatClient? client = null,
@@ -45,7 +45,7 @@ public abstract class AgentTestBase : IAsyncDisposable, IDisposable
             tools);
     }
 
-    internal Agent CreateAgentWithMiddlewares(
+    internal AgentRuntime CreateAgentWithMiddlewares(
         AgentConfig? config = null,
         IChatClient? client = null,
         IEnumerable<IAgentMiddleware>? middlewares = null,
@@ -55,7 +55,7 @@ public abstract class AgentTestBase : IAsyncDisposable, IDisposable
         return TestAgentFactory.CreateWithMiddlewares(config, client, middlewares, circuitBreakerThreshold, tools);
     }
 
-    internal Agent CreateAgentWithMiddlewaresAndSessionStore(
+    internal AgentRuntime CreateAgentWithMiddlewaresAndSessionStore(
         AgentConfig? config,
         ISessionStore sessionStore,
         IChatClient? client = null,

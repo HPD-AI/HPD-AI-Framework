@@ -14,7 +14,7 @@ public sealed class AgentExecutionsTests
         var client = new GatedChatClient();
         client.Release();
         await using var agent = await BuildAsync(client);
-        await agent.Definitions.CreateAsync("planner", new AgentConfig
+        await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
@@ -27,7 +27,7 @@ public sealed class AgentExecutionsTests
         var executions = await agent.Executions.ListAsync(new ThreadKey(sessionId, Thread));
 
         Assert.NotNull(executions);
-        Assert.Equal([agent.AgentId, "planner"], executions!.Select(static execution => execution.AgentId));
+        Assert.Equal([(await agent.GetAgentAsync()).AgentId, "planner"], executions!.Select(static execution => execution.AgentId));
         Assert.All(executions, static execution => Assert.Equal(ThreadExecutionStatus.Succeeded, execution.Status));
         Assert.All(executions, static execution => Assert.NotNull(execution.FinishedAt));
     }
@@ -38,7 +38,7 @@ public sealed class AgentExecutionsTests
         var client = new GatedChatClient();
         client.Release();
         await using var agent = await BuildAsync(client);
-        await agent.Definitions.CreateAsync("planner", new AgentConfig
+        await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
@@ -50,12 +50,13 @@ public sealed class AgentExecutionsTests
         await agent.RunAsync(Message(first, "two") with { AgentId = "planner" });
         await agent.RunAsync(Message(second, "three"));
 
-        var all = await agent.Executions.QueryAsync(new ThreadExecutionQuery(agent.AgentId));
-        var inSecond = await agent.Executions.QueryAsync(new ThreadExecutionQuery(agent.AgentId, second));
+        var all = await agent.Executions.QueryAsync(new ThreadExecutionQuery((await agent.GetAgentAsync()).AgentId));
+        var inSecond = await agent.Executions.QueryAsync(new ThreadExecutionQuery((await agent.GetAgentAsync()).AgentId, second));
         var planner = await agent.Executions.QueryAsync(new ThreadExecutionQuery("planner"));
 
         Assert.Equal([second, first], all.Select(static execution => execution.SessionId));
-        Assert.All(all, execution => Assert.Equal(agent.AgentId, execution.AgentId));
+        var defaultAgent = await agent.GetAgentAsync();
+        Assert.All(all, execution => Assert.Equal(defaultAgent.AgentId, execution.AgentId));
         Assert.All(all, static execution => Assert.Equal(ThreadExecutionStatus.Succeeded, execution.Status));
         Assert.Equal(second, Assert.Single(inSecond).SessionId);
         Assert.Equal(first, Assert.Single(planner).SessionId);
@@ -184,13 +185,14 @@ public sealed class AgentExecutionsTests
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 
-    private static Task<Agent> BuildAsync(IChatClient client) =>
-        new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
+        new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("executions", new AgentConfig
             {
                 Name = "executions",
                 Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
-            }, TestChatProviderComposition.Create(client))
-            .WithEventComposition(TestEventApplication.Composition)
+            })
             .BuildAsync();
 
     /// <summary>Holds every model call until released or cancelled.</summary>

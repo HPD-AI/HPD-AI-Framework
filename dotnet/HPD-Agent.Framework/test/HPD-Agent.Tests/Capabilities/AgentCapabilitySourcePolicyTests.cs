@@ -29,7 +29,7 @@ public sealed class AgentCapabilitySourcePolicyTests
             TimeSpan.FromMilliseconds(10));
 
         Assert.Equal(1, source.DisposeCount);
-        Assert.Equal(0, agent.CapabilityEpoch);
+        Assert.Equal(0, (await agent.GetAgentAsync()).CapabilityEpoch);
     }
 
     [Theory]
@@ -46,7 +46,7 @@ public sealed class AgentCapabilitySourcePolicyTests
         await using var agent = await BuildAsync(
             source, CapabilitySourceInitialLoadPolicy.Required, policy);
 
-        var result = await agent.RefreshCapabilitiesAsync();
+        var result = await agent.RefreshCapabilitiesAsync("source-policy-test");
 
         Assert.Equal(published, result.Published);
         Assert.Equal(epoch, result.Epoch);
@@ -62,7 +62,7 @@ public sealed class AgentCapabilitySourcePolicyTests
             CapabilitySourceInitialLoadPolicy.Required,
             CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood);
 
-        var result = await agent.RefreshCapabilitiesAsync();
+        var result = await agent.RefreshCapabilitiesAsync("source-policy-test");
 
         Assert.True(result.Published);
         Assert.Equal(1, result.Epoch);
@@ -88,9 +88,9 @@ public sealed class AgentCapabilitySourcePolicyTests
                 }
             });
 
-        Assert.Equal(0, agent.CapabilityEpoch);
+        Assert.Equal(0, (await agent.GetAgentAsync()).CapabilityEpoch);
 
-        var result = await agent.RefreshCapabilitiesAsync();
+        var result = await agent.RefreshCapabilitiesAsync("source-policy-test");
 
         Assert.False(result.Published);
         Assert.Equal(0, result.Epoch);
@@ -102,7 +102,7 @@ public sealed class AgentCapabilitySourcePolicyTests
         Assert.Equal(0, source.Owners[0].DisposeCount);
     }
 
-    private static Task<Agent> BuildAsync(
+    private static Task<AgentRuntime> BuildAsync(
         ScriptedSource source,
         CapabilitySourceInitialLoadPolicy initial,
         CapabilitySourceRefreshFailurePolicy refresh,
@@ -114,14 +114,15 @@ public sealed class AgentCapabilitySourcePolicyTests
         {
             LoadTimeout = timeout ?? TimeSpan.FromSeconds(1)
         };
-        return new AgentBuilder(new AgentConfig
+        return new AgentRuntimeBuilder()
+            .AddAgent("source-policy-test", new AgentConfig
             {
                 Name = "source-policy-test",
                 Resilience = retry is null ? null : new ResilienceConfig { Retry = retry }
-            })
-            .WithChatClient(new FakeChatClient())
-            .AddCapabilitySource(registration)
-            .BuildAsync();
+            }
+                .WithChatClient(new FakeChatClient())
+                .AddCapabilitySource(registration))
+            .BuildWithDefaultAgentAsync();
     }
 
     private enum LoadOutcome

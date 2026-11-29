@@ -6,11 +6,8 @@ namespace HPD.Agent.Tests.Capabilities;
 
 public sealed class AgentCapabilityCatalogTests
 {
-    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
-    {
-        builder.ResolveConfigToolHarnesses();
-        return builder._selectedToolHarnessFactories;
-    }
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentConfig config) =>
+        Infrastructure.TestInstanceBuilds.SelectedHarnesses(config);
 
     [Fact]
     public async Task PublicationPinsOldRevisionUntilFinalLeaseReleases()
@@ -135,7 +132,7 @@ public sealed class AgentCapabilityCatalogTests
 
     private static TestRevisionOwner Owner(string source, long revision)
     {
-        var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>();
+        var builder = new AgentConfig().WithToolHarness<CombinedCapabilitiesTools>();
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));

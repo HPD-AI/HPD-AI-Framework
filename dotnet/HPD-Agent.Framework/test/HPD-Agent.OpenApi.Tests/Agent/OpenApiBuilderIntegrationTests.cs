@@ -8,14 +8,15 @@ namespace HPD.Agent.OpenApi.Tests.Agent;
 public sealed class OpenApiBuilderIntegrationTests
 {
     [Fact]
-    public async Task WithOpenApi_AgentBuilderExposesGeneratedTools()
+    public async Task WithOpenApi_AgentExposesGeneratedTools()
     {
         var client = new CaptureChatClient();
         var specPath = Path.Combine(AppContext.BaseDirectory, "TestSpecs", "petstore.json");
 
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "openapi-builder" })
-            .WithChatClient(client)
-            .WithOpenApi("petstore", specPath)
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("openapi-builder", new AgentConfig { Name = "openapi-builder" }
+                .WithChatClient(client)
+                .WithOpenApi("petstore", specPath))
             .BuildAsync();
 
         var sessionId = await agent.CreateSessionAsync();
@@ -26,20 +27,21 @@ public sealed class OpenApiBuilderIntegrationTests
     }
 
     [Fact]
-    public async Task WithOpenApi_OnAgentConfig_AddsTheSameSourceAsTheBuilder_AndExposesItsTools()
+    public async Task WithOpenApi_OnAgentConfig_AddsADeterministicSource_AndExposesItsTools()
     {
         var client = new CaptureChatClient();
         var specPath = Path.Combine(AppContext.BaseDirectory, "TestSpecs", "petstore.json");
-        var builder = new AgentBuilder(new AgentConfig { Name = "openapi-builder" }).WithOpenApi("petstore", specPath);
+        var other = new AgentConfig { Name = "openapi-other" }.WithOpenApi("petstore", specPath);
         var config = new AgentConfig { Name = "openapi-config" }.WithOpenApi("petstore", specPath);
 
-        var expected = Assert.Single(builder.Config.CapabilitySources);
+        var expected = Assert.Single(other.CapabilitySources);
         var actual = Assert.Single(config.CapabilitySources);
         Assert.Equal(expected.Factory.Id, actual.Factory.Id);
         Assert.Equal(expected.Factory.GetType(), actual.Factory.GetType());
 
-        await using var agent = await new AgentBuilder(config)
-            .WithChatClient(client)
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent(config.Name, config
+                .WithChatClient(client))
             .BuildAsync();
         var sessionId = await agent.CreateSessionAsync();
         await agent.RunAsync("List the tools.", sessionId);
@@ -54,12 +56,13 @@ public sealed class OpenApiBuilderIntegrationTests
         var client = new CaptureChatClient();
         var specPath = Path.Combine(AppContext.BaseDirectory, "TestSpecs", "petstore.json");
 
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "openapi-collapsed" })
-            .WithChatClient(client)
-            .WithOpenApi("petstore", specPath, options =>
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("openapi-collapsed", new AgentConfig { Name = "openapi-collapsed" }
+                .WithChatClient(client)
+                .WithOpenApi("petstore", specPath, options =>
             {
                 options.CollapseWithinToolHarness = true;
-            })
+            }))
             .BuildAsync();
 
         var sessionId = await agent.CreateSessionAsync();
@@ -75,12 +78,13 @@ public sealed class OpenApiBuilderIntegrationTests
         var client = new ExpandingChatClient();
         var specPath = Path.Combine(AppContext.BaseDirectory, "TestSpecs", "petstore.json");
 
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "openapi-expand" })
-            .WithChatClient(client)
-            .WithOpenApi("petstore", specPath, options =>
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("openapi-expand", new AgentConfig { Name = "openapi-expand" }
+                .WithChatClient(client)
+                .WithOpenApi("petstore", specPath, options =>
             {
                 options.CollapseWithinToolHarness = true;
-            })
+            }))
             .BuildAsync();
 
         var sessionId = await agent.CreateSessionAsync();

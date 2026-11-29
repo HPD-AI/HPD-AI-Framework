@@ -24,13 +24,13 @@ internal sealed class OpenApiLoadResult
 
 /// <summary>
 /// Indirection interface allowing HPD-Agent.OpenApi to register its loading
-/// implementation into AgentBuilder without creating a direct dependency from core
+/// implementation into the agent build without creating a direct dependency from core
 /// to the extension library. Same pattern as provider modules.
 ///
 /// Registered via [ModuleInitializer] in HPD-Agent.OpenApi's OpenApiAutoDiscovery.
 ///
 /// The loader owns all config interpretation, HttpClient lifecycle decisions, and
-/// function creation. AgentBuilder passes raw registrations through and collects the results.
+/// function creation. The agent build passes raw registrations through and collects the results.
 /// </summary>
 internal interface IOpenApiLoader
 {

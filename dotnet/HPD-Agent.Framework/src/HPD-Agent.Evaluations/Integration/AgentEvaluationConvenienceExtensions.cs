@@ -12,7 +12,7 @@ namespace HPD.Agent.Evaluations.Integration;
 public static class AgentEvaluationConvenienceExtensions
 {
     public static Task<EvaluationReport> EvaluateAsync(
-        this HPD.Agent.Agent agent,
+        this HPD.Agent.AgentRuntime agent,
         IEnumerable<string> prompts,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
@@ -36,7 +36,7 @@ public static class AgentEvaluationConvenienceExtensions
     }
 
     public static Task<EvaluationReport> EvaluateAsync(
-        this HPD.Agent.Agent agent,
+        this HPD.Agent.AgentRuntime agent,
         IEnumerable<(string Prompt, string? GroundTruth)> cases,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
@@ -61,7 +61,7 @@ public static class AgentEvaluationConvenienceExtensions
     }
 
     public static Task<EvaluationReport> CheckAsync(
-        this HPD.Agent.Agent agent,
+        this HPD.Agent.AgentRuntime agent,
         string prompt,
         params IEvaluator[] evaluators)
     {
@@ -77,7 +77,7 @@ public static class AgentEvaluationConvenienceExtensions
     }
 
     public static Task<EvaluationReport> CheckAsync(
-        this HPD.Agent.Agent agent,
+        this HPD.Agent.AgentRuntime agent,
         string prompt,
         CancellationToken ct,
         params IEvaluator[] evaluators)

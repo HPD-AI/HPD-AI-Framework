@@ -11,7 +11,7 @@ namespace HPD.Agent.Secrets;
 ///
 /// IConfiguration already uses ":" as section separator, so the key format
 /// maps naturally: "stripe:ApiKey" → { "stripe": { "ApiKey": "..." } }
-/// The "Providers:{provider}" form matches AgentBuilder provider configuration.
+/// The "Providers:{provider}" form matches the provider configuration section names.
 /// </summary>
 public sealed class ConfigurationSecretResolver : ISecretResolver
 {

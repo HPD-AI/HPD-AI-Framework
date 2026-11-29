@@ -83,4 +83,6 @@ public static class AgentConfigExtensions
             ?? System.Environment.GetEnvironmentVariable("OLLAMA_HOST")
             ?? "http://localhost:11434";
     }
+
+
 }

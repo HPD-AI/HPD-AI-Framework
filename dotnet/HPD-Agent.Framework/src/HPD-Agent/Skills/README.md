@@ -41,8 +41,11 @@ public sealed partial class DataTools
 Register the harness normally:
 
 ```csharp
-await using var agent = await new AgentBuilder(new AgentConfig { Name = "data-agent" })
-    .WithToolHarness<DataTools>()
+var definition = new AgentConfig { Name = "data-agent" }
+    .WithToolHarness<DataTools>();
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("data-agent", definition)
     .BuildAsync();
 ```
 
@@ -71,8 +74,11 @@ var skills = new DirectorySkillSource(
     "./skills",
     SkillDirectoryImportMode.Strict);
 
-await using var agent = await new AgentBuilder(new AgentConfig { Name = "data-agent" })
-    .WithToolHarness<DataTools>(options => options.AddSkillSource(skills))
+var definition = new AgentConfig { Name = "data-agent" }
+    .WithToolHarness<DataTools>(options => options.AddSkillSource(skills));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("data-agent", definition)
     .BuildAsync();
 ```
 
@@ -157,10 +163,14 @@ await store.InstallAsync(new SkillPackage
 Attach selected packages to a harness:
 
 ```csharp
-var builder = new AgentBuilder(new AgentConfig { Name = "data-agent" })
-    .WithServiceProvider(provider)
+var definition = new AgentConfig { Name = "data-agent" }
     .WithToolHarness<DataTools>(options =>
         options.AddSkillsFromStore(SkillQuery.WithTag("domain", "data")));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithServiceProvider(provider)
+    .AddAgent("data-agent", definition)
+    .BuildAsync();
 ```
 
 Filter the store when sharing it between harnesses. The unfiltered overload is
@@ -172,7 +182,7 @@ version, then refresh an already-built agent manually:
 ```csharp
 await store.UpdateAsync("data-analysis", versionTwo, expectedVersion: "1");
 
-var refresh = await agent.RefreshCapabilitiesAsync();
+var refresh = await runtime.RefreshCapabilitiesAsync("data-agent");
 if (!refresh.Published)
     Console.WriteLine(refresh.Error);
 ```

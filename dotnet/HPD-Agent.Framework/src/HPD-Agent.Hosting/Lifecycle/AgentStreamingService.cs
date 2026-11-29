@@ -43,7 +43,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
             return AgentServiceResult<ThreadEventObservationLease>.NotFound;
 
         // Every agent in the runtime publishes under the default agent's events.
-        var liveEvents = _host.Agent.Subscribe(
+        var liveEvents = _host.Runtime.Subscribe(
             anchor,
             hierarchy,
             HPD.Events.EventInboxOptions.Deterministic());
@@ -77,7 +77,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         // Control input completes within the request.
         var work = AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.Work;
         var message = input is UserMessagesInputEvent;
-        var run = _host.Agent.RunAsync(
+        var run = _host.Runtime.RunAsync(
             ApplyRouteScope(input, sessionId, threadId),
             work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject } : null,
             work ? CancellationToken.None : cancellationToken);
@@ -138,7 +138,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
     {
         var key = new ThreadKey(sessionId, threadId);
         // Reading the state finishes executions interrupted without a live owner.
-        var state = await _host.Agent.Executions.GetStateAsync(key, cancellationToken).ConfigureAwait(false);
+        var state = await _host.Runtime.Executions.GetStateAsync(key, cancellationToken).ConfigureAwait(false);
         if (state is null)
             return AgentServiceResult<ThreadRuntimeStateDto>.NotFound;
         var journal = await _host.Store.CollectThreadEventsAsync(key, cancellationToken).ConfigureAwait(false)
@@ -192,10 +192,10 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     private static ThreadExecutionDto? ToExecutionDto(ActiveThreadExecutionLookup active, string sessionId, string threadId) =>
-        active is { IsActive: true, ThreadExecutionId: { } executionId, Agent: { } agent }
+        active is { IsActive: true, ThreadExecutionId: { } executionId, AgentId: { } agentId }
             ? new(
                 executionId,
-                agent.AgentId,
+                agentId,
                 sessionId,
                 threadId,
                 ThreadExecutionStatus.Active,
@@ -218,7 +218,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 .ConfigureAwait(false) == null)
             return AgentServiceResult.NotFound;
         if (agentId is not null &&
-            await _host.Agent.Definitions.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
+            await _host.Runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
             return AgentServiceResult.NotFound;
         return AgentServiceResult.Success;
     }

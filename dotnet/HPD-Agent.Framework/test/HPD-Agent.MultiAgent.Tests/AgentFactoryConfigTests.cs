@@ -92,7 +92,7 @@ public class AgentFactoryConfigTests
     {
         var workflow = await AgentWorkflow.Create()
             .WithName("W")
-            .AddAgent("inline", builder => builder.WithName("Inline"))
+            .AddAgent("inline", definition => definition.WithName("Inline"))
             .BuildAsync();
 
         var act = () => workflow.ExportConfigJson();
@@ -104,11 +104,7 @@ public class AgentFactoryConfigTests
 
     private sealed class NonExportableAgentFactory : AgentFactory
     {
-        public override Task<Agent.Agent> BuildAsync(
-            ISessionStore? workflowSessionStore,
-            bool requireWorkflowSessionStore,
-            CancellationToken cancellationToken)
-            => throw new NotSupportedException();
+        public override AgentConfig CreateDefinition() => throw new NotSupportedException();
 
         internal override AgentConfig? GetConfig() => null;
     }

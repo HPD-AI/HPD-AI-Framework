@@ -109,7 +109,7 @@ internal static class ParentQuestions
         QuestionValidation.ValidateResponse(request.Questions, response);
         var resolver = context.Services?.GetService<IAgentRuntimeResolver>()
             ?? throw new InvalidOperationException("parent_runtime_resolver_required");
-        var childAgent = live.Agent;
+        var childAgent = live.Owner;
         IAgentRuntimeLease? lease = null;
         if (childAgent is null)
         {
@@ -152,7 +152,7 @@ internal static class ParentQuestions
     }
 }
 
-public sealed partial class Agent
+internal sealed partial class Agent
 {
     internal Task<AgentRespondResult> AnswerParentQuestionAsync(QuestionResponseEvent response,
         CancellationToken cancellationToken) => CompleteRequestResponseAsync(response, response, cancellationToken).AsTask();

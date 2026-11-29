@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for Cerebras.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithCerebras(model: "gpt-oss-120b")
-    .Build();
+var definition = new AgentConfig()
+    .WithCerebras(model: "gpt-oss-120b");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

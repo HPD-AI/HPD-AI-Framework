@@ -77,7 +77,7 @@ public static class ProviderClientConfigSnapshot
     public static ProviderAuthentication CloneAuthentication(ProviderAuthentication source) => source switch
     {
         ApiKeyProviderAuthentication value => new ApiKeyProviderAuthentication { SecretKey = value.SecretKey },
-        ExplicitApiKeyProviderAuthentication value => new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = value.RuntimeRegistrationName },
+        ExplicitApiKeyProviderAuthentication value => new ExplicitApiKeyProviderAuthentication { RuntimeRegistrationName = value.RuntimeRegistrationName, Literal = value.Literal },
         OAuthProviderAuthentication value => new OAuthProviderAuthentication
         {
             AccountId = value.AccountId,

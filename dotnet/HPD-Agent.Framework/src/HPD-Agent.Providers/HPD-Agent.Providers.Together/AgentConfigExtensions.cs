@@ -100,4 +100,10 @@ public static class AgentConfigExtensions
         config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return config;
     }
+
+    /// <summary>Configures Together chat with a literal runtime-only API key.</summary>
+    public static AgentConfig WithTogether(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithTogether(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
+
+    /// <summary>Configures Together embeddings with a literal runtime-only API key.</summary>
+    public static AgentConfig WithTogetherEmbeddings(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithTogetherEmbeddings(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

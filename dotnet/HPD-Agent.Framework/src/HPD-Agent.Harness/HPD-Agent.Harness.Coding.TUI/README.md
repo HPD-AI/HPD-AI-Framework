@@ -27,18 +27,20 @@ using HPD.Environment.HostProcess;
 
 var scope = new AgentTuiRuntimeScope(agentId, sessionId, threadId);
 
-var agent = await new AgentBuilder()
-    .WithAgentId(agentId)
+var definition = new AgentConfig()
     .WithName("Coding agent")
     .WithProvider("openrouter", modelId)
+    .WithToolHarness<CodingToolHarness>();
+
+await using var runtime = await new AgentRuntimeBuilder()
     .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(workspacePath))
-    .WithToolHarness<CodingToolHarness>()
     .WithPermissions()
+    .AddAgent(agentId, definition)
     .BuildAsync();
 
-await using var runtime = new InMemoryAgentTuiRuntime(agent, scope);
+await using var tuiRuntime = new InMemoryAgentTuiRuntime(runtime, scope);
 await using var app = HpdAgentTuiApp.Create(
-    runtime,
+    tuiRuntime,
     new DirectAgentTuiExecutionTarget(scope),
     tui => tui
         .AddAgentTuiDefaults()
@@ -47,7 +49,7 @@ await using var app = HpdAgentTuiApp.Create(
 await app.RunAsync();
 ```
 
-`WithPermissions()` is required when the selected coding capabilities are
+`WithPermissions()` on the runtime builder is required when the selected coding capabilities are
 permission-governed. `AddAgentTuiDefaults()` supplies the permission dialog;
 `AddCodingHarnessTui()` supplies the coding presentation.
 

@@ -82,4 +82,12 @@ public static class AgentConfigExtensions
         config.SetClientConfig(ProviderClientFamily.TextToSpeech, clientConfig);
         return config;
     }
+
+    /// <summary>Configures ElevenLabs speech-to-text with a literal runtime-only API key.</summary>
+    public static AgentConfig WithElevenLabsSpeechToText(this AgentConfig config, string? model, ReadOnlySpan<char> apiKey, string? language = null, Action<ElevenLabsSttConfig>? configureClient = null, Action<ElevenLabsSttOptions>? configureOptions = null) =>
+        config.WithElevenLabsSpeechToText(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), language, configureClient, configureOptions);
+
+    /// <summary>Configures ElevenLabs text-to-speech with a literal runtime-only API key.</summary>
+    public static AgentConfig WithElevenLabsTextToSpeech(this AgentConfig config, string? model, ReadOnlySpan<char> apiKey, string? voice = null, string? outputFormat = null, float? speed = null, Action<ElevenLabsTtsConfig>? configureClient = null, Action<ElevenLabsTtsOptions>? configureOptions = null) =>
+        config.WithElevenLabsTextToSpeech(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), voice, outputFormat, speed, configureClient, configureOptions);
 }

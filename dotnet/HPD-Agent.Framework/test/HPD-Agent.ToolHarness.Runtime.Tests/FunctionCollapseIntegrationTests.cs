@@ -119,14 +119,15 @@ public sealed class FunctionCollapseIntegrationTests
         var directlyGenerated = factory.CreateFunctions(factory.CreateInstance(), metadata, null);
         Assert.True(enabled == directlyGenerated.Any(tool => tool.Name == "Conditional"),
             $"Conditional metadata was {metadata.EnableConditional}; generated: {string.Join(", ", directlyGenerated.Select(tool => tool.Name))}");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-conditional", new AgentConfig
         {
             Name = "function-collapse-conditional",
             Collapsing = new CollapsingConfig()
-        })
-        .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-        .WithToolHarness<FunctionCollapseTestHarness>(metadata)
-        .BuildAsync();
+        }
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness<FunctionCollapseTestHarness>(metadata))
+            .BuildAsync().ForDefaultAgentAsync();
         var tools = agent.DefaultOptions!.Tools!.OfType<AIFunction>().ToList();
 
         Assert.Equal(enabled, tools.Any(tool => tool.Name == "Conditional"));
@@ -145,14 +146,15 @@ public sealed class FunctionCollapseIntegrationTests
             ["input"] = payload.RootElement.GetProperty("input").Clone()
         });
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-runtime", new AgentConfig
         {
             Name = "function-collapse-runtime",
             Collapsing = new CollapsingConfig()
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
 
         var factory = Assert.Single(HPD.Agent.Generated.ToolHarnessRegistry.All,
             candidate => candidate.ToolHarnessType == typeof(FunctionCollapseTestHarness));
@@ -194,14 +196,15 @@ public sealed class FunctionCollapseIntegrationTests
         var client = new FakeChatClient();
         client.EnqueueToolCall(nameof(FunctionCollapseTestHarness), "expand-harness");
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-run-policy", new AgentConfig
         {
             Name = "function-collapse-run-policy",
             Collapsing = new CollapsingConfig()
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
         await agent.CreateSessionAsync("function-collapse-run-policy-session");
 
         await agent.RunAsync(new UserMessagesInputEvent
@@ -236,14 +239,15 @@ public sealed class FunctionCollapseIntegrationTests
         client.EnqueueToolCall("CollapsedData", "hidden-call", arguments);
         client.EnqueueToolCall("CollapsedData", "recovered-call", arguments);
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-recovery", new AgentConfig
         {
             Name = "function-collapse-recovery",
             Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
         FunctionCollapseTestHarness.ResetDataCalls();
 
         await agent.RunAsync("recover the hidden function");
@@ -269,14 +273,15 @@ public sealed class FunctionCollapseIntegrationTests
         });
         client.EnqueueToolCall("CollapsedData", "valid-call", arguments);
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-activation-with-arguments", new AgentConfig
         {
             Name = "function-activation-with-arguments",
             Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
         FunctionCollapseTestHarness.ResetDataCalls();
 
         await agent.RunAsync("recover activation arguments");
@@ -299,14 +304,15 @@ public sealed class FunctionCollapseIntegrationTests
         client.EnqueueToolCall("CollapsedDataTools.CollapsedData", "qualified-call", arguments);
         client.EnqueueToolCall("CollapsedData", "valid-call", arguments);
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("qualified-function-recovery", new AgentConfig
         {
             Name = "qualified-function-recovery",
             Collapsing = new CollapsingConfig { EnableErrorRecovery = true }
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
         FunctionCollapseTestHarness.ResetDataCalls();
 
         await agent.RunAsync("recover qualified function");
@@ -320,7 +326,8 @@ public sealed class FunctionCollapseIntegrationTests
     public async Task UnknownDeclarationSelectorFailsBeforeExecution()
     {
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            new AgentBuilder(new AgentConfig
+            new AgentRuntimeBuilder()
+                .AddAgent("invalid-function-collapse-selector", new AgentConfig
             {
                 Name = "invalid-function-collapse-selector",
                 Collapsing = new CollapsingConfig
@@ -329,10 +336,10 @@ public sealed class FunctionCollapseIntegrationTests
                         nameof(FunctionCollapseTestHarness) + ".Debgu"
                     ]
                 }
-            })
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-            .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-            .BuildAsync());
+            }
+                    .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                    .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+                .BuildAsync().ForDefaultAgentAsync());
 
         Assert.Equal("function_collapse_selector_invalid", error.Code);
         Assert.Contains("Debgu", error.Message, StringComparison.Ordinal);
@@ -342,14 +349,15 @@ public sealed class FunctionCollapseIntegrationTests
     public async Task ConcurrentRunsKeepDifferentFunctionCollapsePoliciesIsolated()
     {
         var client = new ConcurrentPolicyChatClient();
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-concurrent-policy", new AgentConfig
         {
             Name = "function-collapse-concurrent-policy",
             Collapsing = new CollapsingConfig()
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
         await agent.CreateSessionAsync("function-collapse-open");
         await agent.CreateSessionAsync("function-collapse-closed");
 
@@ -426,14 +434,15 @@ public sealed class FunctionCollapseIntegrationTests
         client.EnqueueToolCall("Echo", "expand-function");
         client.EnqueueToolCall("Echo", "call-target");
         client.EnqueueTextResponse("done");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("same-name-history", new AgentConfig
         {
             Name = "same-name-history",
             Collapsing = new CollapsingConfig()
-        })
-        .WithChatClient(new IdentifiedClient(client))
-        .WithToolHarness<SameNameCollapseHarness>()
-        .BuildAsync();
+        }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithToolHarness<SameNameCollapseHarness>())
+            .BuildAsync().ForDefaultAgentAsync();
 
         await agent.RunAsync("exercise same-name collapse");
 
@@ -446,15 +455,16 @@ public sealed class FunctionCollapseIntegrationTests
         Assert.Contains("call-target", calls);
     }
 
-    private static Task<Agent> BuildAgentAsync(bool collapsingEnabled = true)
-        => new AgentBuilder(new AgentConfig
+    private static Task<BuiltAgent> BuildAgentAsync(bool collapsingEnabled = true)
+        => new AgentRuntimeBuilder()
+            .AddAgent("function-collapse-integration", new AgentConfig
         {
             Name = "function-collapse-integration",
             Collapsing = new CollapsingConfig { Enabled = collapsingEnabled }
-        })
-        .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
-        .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata())
-        .BuildAsync();
+        }
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+                .WithToolHarness<FunctionCollapseTestHarness>(DefaultMetadata()))
+            .BuildAsync().ForDefaultAgentAsync();
 
     private static FunctionCollapseTestMetadata DefaultMetadata() =>
         new() { EnableConditional = true };

@@ -28,7 +28,7 @@ public class SimpleTextResponseTest : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }

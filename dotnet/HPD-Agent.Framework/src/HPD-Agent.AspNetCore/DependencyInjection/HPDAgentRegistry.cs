@@ -47,21 +47,19 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
         return new HPDAgentPair(host, services, composition.Events, composition.Inputs);
     }
 
-    private async Task<Agent> BuildAsync(
+    private async Task<AgentRuntime> BuildAsync(
         HPDAgentHostRegistration registration,
         HPDApplicationComposition composition,
         CancellationToken cancellationToken)
     {
-        // The runtime names the default agent after its registration; the caller's definition stays unchanged.
-        var definition = (await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false)).Clone();
+        // The profile's definition is the runtime's default agent, registered under the profile name.
+        var definition = await registration.Definition(_serviceProvider, cancellationToken).ConfigureAwait(false);
         var agentId = string.IsNullOrWhiteSpace(registration.Name) ? "default" : registration.Name;
-        if (definition.Name == new AgentConfig().Name)
-            definition.Name = agentId;
 
-        var builder = new AgentBuilder(definition, composition.Providers)
+        var builder = new AgentRuntimeBuilder(composition.Providers)
             .WithEventComposition(composition.Events)
             .WithServiceProvider(_serviceProvider)
-            .WithAgentId(agentId);
+            .AddAgent(agentId, definition, isDefault: true);
         registration.Configure?.Invoke(builder);
         return await builder.BuildAsync(cancellationToken).ConfigureAwait(false);
     }

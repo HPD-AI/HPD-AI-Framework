@@ -2,7 +2,7 @@ namespace HPD.Agent.Secrets;
 
 /// <summary>
 /// Chains multiple resolvers in priority order. First non-null result wins.
-/// This is the default resolver wired up by AgentBuilder.
+/// This is the default resolver the runtime builder wires up.
 /// </summary>
 public sealed class ChainedSecretResolver : ISecretResolver, ISecretResolverDiagnostics
 {

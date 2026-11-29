@@ -28,12 +28,13 @@ public sealed class AudioFunctionCallingValidationTests
         });
         chatClient.EnqueueTextResponse("The answer is 20.");
 
-        var agent = await new AgentBuilder(CreateConfig())
+        var agent = await new AgentRuntimeBuilder()
             .WithSessionStore(store)
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(chatClient)
-            .WithName("audio-function-validation-agent")
-            .WithToolHarness<MathToolHarness>()
+            .AddAgent("audio-function-validation-agent", CreateConfig()
+                .WithChatClient(chatClient)
+                .WithName("audio-function-validation-agent")
+                .WithToolHarness<MathToolHarness>())
             .BuildAsync();
 
         await agent.CreateSessionAsync("audio-function-session");

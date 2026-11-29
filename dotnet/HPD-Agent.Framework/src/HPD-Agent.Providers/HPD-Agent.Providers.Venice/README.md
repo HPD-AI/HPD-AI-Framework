@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for Venice.ai.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithVenice(model: "venice-uncensored")
-    .Build();
+var definition = new AgentConfig()
+    .WithVenice(model: "venice-uncensored");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

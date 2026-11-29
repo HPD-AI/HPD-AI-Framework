@@ -11,9 +11,10 @@ public sealed class AppleVirtualizationSandboxDxTests
     [Fact]
     public async Task Expected_builder_dx_builds_agent_with_apple_virtualization_sandbox()
     {
-        Agent agent = await new AgentBuilder()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithSandbox(new AppleVirtualizationProviderModule(FakeAppleVirtualizationOptions()),
                 AppleVirtualizationSandbox.ForDirectoryWithGuestNetwork(Path.GetTempPath()))
+            .AddAgent("HPD-Agent", new AgentConfig())
             .BuildAsync();
 
         agent.Should().NotBeNull();

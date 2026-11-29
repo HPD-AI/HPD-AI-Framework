@@ -10,9 +10,22 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 /// Web search ToolHarness that provides intelligent search capabilities with provider-aware functions.
 /// This ToolHarness automatically adapts its available functions and descriptions based on configured providers.
 /// </summary>
-public class WebSearchTools
+public class WebSearchTools : IAgentBoundToolHarness
 {
     private readonly WebSearchContext _context;
+
+    /// <summary>
+    /// Binds the configured connectors to the agent being built: each connector resolves its credential from the
+    /// runtime's secrets.
+    /// </summary>
+    (object Instance, IToolMetadata? Context) IAgentBoundToolHarness.BindToAgent(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var secrets = services.GetService(typeof(HPD.Agent.Secrets.ISecretResolver)) as HPD.Agent.Secrets.ISecretResolver
+            ?? throw new InvalidOperationException("The agent runtime has no secret resolver.");
+        var bound = _context.BindSecrets(secrets);
+        return (new WebSearchTools(bound), bound);
+    }
 
     /// <summary>Creates a web search harness using its configured provider context.</summary>
     public WebSearchTools(WebSearchContext? context = null)

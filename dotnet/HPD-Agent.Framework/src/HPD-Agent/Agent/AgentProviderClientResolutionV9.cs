@@ -5,7 +5,7 @@ using System.Collections.Concurrent;
 
 namespace HPD.Agent;
 
-public sealed partial class Agent
+internal sealed partial class Agent
 {
     private async ValueTask<AgentClientSet?> ResolveRunClientSetV9Async(
         AgentRunConfig runConfig,

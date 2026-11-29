@@ -19,11 +19,11 @@ public sealed class AgentStudioObservabilityTests
         var agentStore = new InMemoryAgentStore();
         Assert.True(AgentEventCompositionHost.TryComposeRegisteredModules(out AgentEventComposition composition));
         var sessionStore = new InMemorySessionStore(composition.Codec);
-        Agent agent = await new AgentBuilder(new AgentConfig { Name = "observability" })
+        AgentRuntime agent = await new AgentRuntimeBuilder()
             .WithEventComposition(composition)
-            .WithChatClient(new StaticChatClient())
             .WithSessionStore(sessionStore, persistAfterTurn: true)
-            .WithAgentId("agent")
+            .AddAgent("agent", new AgentConfig { Name = "observability" }
+                .WithChatClient(new StaticChatClient()))
             .BuildAsync();
         Session session = await sessionStore.CreateSessionAsync("session");
         Thread thread = await sessionStore.CreateThreadAsync(

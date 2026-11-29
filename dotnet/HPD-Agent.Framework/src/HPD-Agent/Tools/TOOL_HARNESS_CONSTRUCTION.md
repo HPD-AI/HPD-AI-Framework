@@ -66,21 +66,24 @@ that created it.
 ## Register and configure
 
 ```csharp
-await using var agent = await new AgentBuilder(agentConfig)
+agentConfig
     .WithToolHarness<SearchHarness>(options =>
         options.Configure(new SearchSettings
         {
             MaxResults = 20
         })
-        .UseDependency(searchClient))
+        .UseDependency(searchClient));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
 
-The builder records the selected harness and encoded settings in
+`WithToolHarness` records the selected harness and encoded settings in
 `AgentConfig.ToolHarnesses`. Persisting or exporting that configuration and
 rebuilding without the original fluent calls produces the same portable harness
 selection. Supplied dependencies and preconstructed harness instances remain
-host-owned and do not enter the configuration document. Builder-authored
+host-owned and do not enter the configuration document. Code-authored
 references use the generated owner's stable identity. Hand-authored JSON/YAML
 may keep using the short class name while it is unambiguous.
 
@@ -126,7 +129,7 @@ runConfig.Harnesses
         MaxResults = 5
     });
 
-var result = await agent.RunAsync(
+var result = await runtime.RunAsync(
     "Find the latest filing",
     runConfig: runConfig);
 ```

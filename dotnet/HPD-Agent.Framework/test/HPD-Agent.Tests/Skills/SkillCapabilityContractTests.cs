@@ -7,11 +7,8 @@ namespace HPD.Agent.Tests.Skills;
 
 public sealed class SkillCapabilityContractTests
 {
-    private static List<ToolHarnessFactory> SelectedHarnesses(AgentBuilder builder)
-    {
-        builder.ResolveConfigToolHarnesses();
-        return builder._selectedToolHarnessFactories;
-    }
+    private static List<ToolHarnessFactory> SelectedHarnesses(AgentConfig config) =>
+        Infrastructure.TestInstanceBuilds.SelectedHarnesses(config);
 
     [Fact]
     public async Task InlineResource_ReturnsDeclaredValue()
@@ -187,7 +184,7 @@ public sealed class SkillCapabilityContractTests
     [Fact]
     public void GeneratedHarness_ProjectsResourceAsTypedEmptySchemaFunction()
     {
-        var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>();
+        var builder = new AgentConfig().WithToolHarness<CombinedCapabilitiesTools>();
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
@@ -214,7 +211,7 @@ public sealed class SkillCapabilityContractTests
     [Fact]
     public void TypedVisibility_RevealsOnlyActivatedSkillChildren()
     {
-        var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>();
+        var builder = new AgentConfig().WithToolHarness<CombinedCapabilitiesTools>();
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
@@ -246,7 +243,7 @@ public sealed class SkillCapabilityContractTests
     [Fact]
     public void RuntimeSource_ProjectsIntoOwningHarnessGraph()
     {
-        var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>();
+        var builder = new AgentConfig().WithToolHarness<CombinedCapabilitiesTools>();
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
@@ -283,7 +280,7 @@ public sealed class SkillCapabilityContractTests
     [Fact]
     public void RuntimeSkillReference_ResolvesCustomModelNameByDeclarationMember()
     {
-        var builder = new AgentBuilder().WithToolHarness<NamedWeatherToolHarness>();
+        var builder = new AgentConfig().WithToolHarness<NamedWeatherToolHarness>();
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(NamedWeatherToolHarness));
@@ -307,12 +304,12 @@ public sealed class SkillCapabilityContractTests
     public void ToolHarnessOptions_AttachesSkillSourceToOwner()
     {
         var source = new InMemorySkillSource();
-        var builder = new AgentBuilder().WithToolHarness<CombinedCapabilitiesTools>(
+        var builder = new AgentConfig().WithToolHarness<CombinedCapabilitiesTools>(
             options => options.AddSkillSource(source));
         var factory = Assert.Single(
             SelectedHarnesses(builder),
             candidate => candidate.Name == nameof(CombinedCapabilitiesTools));
-        var reference = Assert.Single(builder.Config.ToolHarnesses);
+        var reference = Assert.Single(builder.ToolHarnesses);
 
         Assert.Equal(factory.ActivationIdentity, reference.Name);
         Assert.Same(source, Assert.Single(reference.SkillSources!));

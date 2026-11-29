@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Scaleway with a literal runtime-only API key.</summary>
+    public static AgentConfig WithScaleway(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithScaleway(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

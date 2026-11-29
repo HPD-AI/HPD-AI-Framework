@@ -32,9 +32,12 @@ dotnet add package HPD-Agent.ToolHarness.Coding
 ```csharp
 using HPD.Agent.ToolHarness.Coding;
 
-await using var agent = await new AgentBuilder(agentConfig)
+agentConfig
     .WithToolHarness<CodingToolHarness>(options =>
-        options.Configure(new CodingHarnessConfig()))
+        options.Configure(new CodingHarnessConfig()));
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
 

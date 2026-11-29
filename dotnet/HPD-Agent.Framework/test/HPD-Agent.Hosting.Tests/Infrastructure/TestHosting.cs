@@ -18,25 +18,23 @@ internal static class TestHosting
         HPDAgentHostTransportOptions? transport = null,
         HPD.Agent.Serialization.AgentEventComposition? events = null)
     {
-        var agent = new AgentBuilder(
-                new AgentConfig { Name = agentId, Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } },
-                TestChatProviderComposition.Create(chatClient ?? new FakeChatClient()))
+        var runtime = new AgentRuntimeBuilder(TestChatProviderComposition.Create(chatClient ?? new FakeChatClient()))
             .WithEventComposition(events ?? HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
             .WithSessionStore(sessionStore)
-            .WithAgentStore(agentStore ?? new InMemoryAgentStore(), persistOnBuild: false)
-            .WithAgentId(agentId)
+            .WithAgentStore(agentStore ?? new InMemoryAgentStore())
+            .AddAgent(agentId, new AgentConfig { Name = agentId, Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync()
             .GetAwaiter()
             .GetResult();
-        return new HPDAgentHost(agent, transport);
+        return new HPDAgentHost(runtime, transport);
     }
 
     /// <summary>Creates a session with its main thread.</summary>
     public static async Task<(string SessionId, string ThreadId)> CreateSessionAsync(
         this HPDAgentHost host, string? sessionId = null)
-        => (await host.Agent.CreateSessionAsync(sessionId).ConfigureAwait(false), "main");
+        => (await host.Runtime.CreateSessionAsync(sessionId).ConfigureAwait(false), "main");
 
     /// <summary>Saves a stored definition under a new id.</summary>
     public static Task<AgentDefinitionInfo> CreateDefinitionAsync(this HPDAgentHost host, AgentConfig config)
-        => host.Agent.Definitions.CreateAsync(Guid.NewGuid().ToString("N"), config);
+        => host.Runtime.Agents.CreateAsync(Guid.NewGuid().ToString("N"), config);
 }

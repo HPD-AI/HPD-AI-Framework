@@ -130,7 +130,7 @@ public sealed class TeamsBot(
         var choiceId = ReadValue("choiceId");
         var sourceName = ReadValue("sourceName");
         if (string.IsNullOrWhiteSpace(choiceId) || string.IsNullOrWhiteSpace(sourceName)) return;
-        await _host.Agent.RunAsync(new RespondInputEvent { Response = new PermissionResponseEvent(permissionId, sourceName, choiceId) }, ct);
+        await _host.Runtime.RunAsync(new RespondInputEvent { Response = new PermissionResponseEvent(permissionId, sourceName, choiceId) }, ct);
 
         string? ReadValue(string name) => values.GetValueOrDefault(name)
             ?? values.GetValueOrDefault("action.data." + name) ?? values.GetValueOrDefault("data." + name);
@@ -167,7 +167,7 @@ public sealed class TeamsBot(
             streamStarted = true;
 
             var agentId = _config.ResolveAgentId();
-            var agent = _host.Agent;
+            var agent = _host.Runtime;
             var assistantMessageIds = new HashSet<string>(StringComparer.Ordinal);
             await using var subscription = agent.Subscribe<AgentEvent>(new ThreadKey(sessionId, threadId));
 

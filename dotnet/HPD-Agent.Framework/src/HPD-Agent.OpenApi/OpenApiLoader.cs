@@ -6,10 +6,10 @@ namespace HPD.Agent.OpenApi;
 
 /// <summary>
 /// Implements <see cref="IOpenApiLoader"/> — bridges the core hook to actual parsing
-/// and AIFunction creation. Config is cast from <see cref="object"/> here, not in AgentBuilder.
+/// and AIFunction creation. Config is cast from <see cref="object"/> here, not in the agent build.
 ///
 /// The loader owns all config interpretation, HttpClient lifecycle decisions, and function
-/// creation. AgentBuilder passes raw registrations through and collects the results.
+/// creation. The agent build passes raw registrations through and collects the results.
 /// </summary>
 internal sealed class OpenApiLoader : IOpenApiLoader
 {
@@ -103,7 +103,7 @@ internal sealed class OpenApiLoader : IOpenApiLoader
         var runner = OpenApiSpecLoader.CreateRunner(config, httpClient);
 
         // CollapseWithinToolHarness is read from config (authoritative) rather than from source.CollapseWithinToolHarness.
-        // source.CollapseWithinToolHarness is a placeholder for registrations created by AgentBuilder
+        // source.CollapseWithinToolHarness is a placeholder for registrations created by the agent build
         // (which cannot cast config to OpenApiConfig), so the value in config takes precedence.
         var functions = OpenApiFunctionFactory.CreateFunctions(
             spec,

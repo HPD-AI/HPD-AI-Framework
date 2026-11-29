@@ -313,7 +313,7 @@ public partial class SlackBot(
             // block_id carries the sessionId set when BuildPermissionBlocks posted the message.
             if (IsPermissionAction(action.ActionId))
             {
-                var agent = host.Agent;
+                var agent = host.Runtime;
                 if (agent is not null)
                 {
                     await AnswerPermissionAsync(agent, action.ActionId, action.Value);
@@ -607,7 +607,7 @@ public partial class SlackBot(
         return blocks;
     }
 
-    private static async Task AnswerPermissionAsync(Agent agent, string permissionId, string? value)
+    private static async Task AnswerPermissionAsync(AgentRuntime agent, string permissionId, string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
         PermissionResponseEvent? response;
@@ -735,7 +735,7 @@ public partial class SlackBot(
                     {
                         if (IsPermissionAction(action.ActionId))
                         {
-                            var agent = host.Agent;
+                            var agent = host.Runtime;
                             if (agent is not null)
                             {
                                 await AnswerPermissionAsync(agent, action.ActionId, action.Value);

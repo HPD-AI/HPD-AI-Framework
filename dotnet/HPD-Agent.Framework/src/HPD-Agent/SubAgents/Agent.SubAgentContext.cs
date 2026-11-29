@@ -2,13 +2,13 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-public sealed partial class Agent
+internal sealed partial class Agent
 {
     internal async Task<SubAgentContextReceivedEvent> PrepareSubAgentContextAsync(
         ThreadKey parent, CompactionSpecification? specification, CancellationToken cancellationToken,
         ThreadJournalCursor? sourceCursor = null)
     {
-        var store = Runtime.SessionStore ?? throw new InvalidOperationException("Session store required.");
+        var store = RuntimeOptions.SessionStore ?? throw new InvalidOperationException("Session store required.");
         var descriptor = await store.GetThreadAsync(parent, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("subagent_parent_missing");
         var cursor = sourceCursor ?? new ThreadJournalCursor(descriptor.Head);

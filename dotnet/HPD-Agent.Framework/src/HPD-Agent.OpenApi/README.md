@@ -11,9 +11,9 @@ dotnet add package HPD-Agent.OpenApi
 dotnet add package HPD-Agent.Providers.OpenAI
 ```
 
-`HPD-Agent.OpenApi` includes `HPD-Agent.Framework`. Install a provider package or supply an `IChatClient` through `AgentBuilder.WithChatClient`.
+`HPD-Agent.OpenApi` includes `HPD-Agent.Framework`. Install a provider package or supply an `IChatClient` through `AgentConfig.WithChatClient`.
 
-## Builder registration
+## Code registration
 
 ```csharp
 using HPD.Agent;
@@ -21,7 +21,7 @@ using HPD.Agent.OpenApi;
 
 var config = new AgentConfig { Name = "assistant" };
 
-await using var agent = await new AgentBuilder(config)
+config
     .WithChatClient(chatClient)
     .WithOpenApi("petstore", "petstore.json", options =>
     {
@@ -31,11 +31,14 @@ await using var agent = await new AgentBuilder(config)
         {
             FieldsToExclude = ["internalId"]
         };
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", config)
     .BuildAsync();
 
-var sessionId = await agent.CreateSessionAsync();
-var result = await agent.RunAsync("List the available pets.", sessionId);
+var sessionId = await runtime.CreateSessionAsync();
+var result = await runtime.RunAsync("List the available pets.", sessionId);
 ```
 
 Operations are named `{source}_{operationId}`. A source named `petstore` and an operation named `listPets` produce `petstore_listPets`.
@@ -61,9 +64,12 @@ var config = new OpenApiConfig
     }
 };
 
-await using var agent = await new AgentBuilder(agentConfig)
+agentConfig
     .WithChatClient(chatClient)
-    .WithOpenApi("example", config)
+    .WithOpenApi("example", config);
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
 

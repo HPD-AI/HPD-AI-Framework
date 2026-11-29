@@ -39,9 +39,10 @@ public class MinimalContentUploadTest
                     "test",
                     "local",
                     "test.chat");
-            var agent = await new AgentBuilder(config)
+            var agent = await new AgentRuntimeBuilder()
                 .WithEventComposition(HPD.Agent.Tests.TestEventApplication.Composition)
                 .WithContentStore(contentStore)
+                .AddAgent(config.Name, config)
                 .BuildAsync();
 
             // Create message with DataContent

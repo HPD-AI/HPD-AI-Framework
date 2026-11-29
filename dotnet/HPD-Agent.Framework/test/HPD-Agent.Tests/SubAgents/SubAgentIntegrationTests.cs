@@ -54,16 +54,26 @@ public class SubAgentIntegrationTests
         // When WithToolHarness<T>() is called, it should load the ToolRegistry from T's assembly
         // if not already loaded.
 
-        // Arrange - Create a builder
-        var builder = new AgentBuilder();
+        // Arrange - An agent build against a throwaway runtime
+        var runtime = new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventApplication.Composition)
+            .BuildAsync().GetAwaiter().GetResult();
+        try
+        {
+            var builder = new AgentInstanceBuilder(new AgentConfig(), runtime, "loader", sourceDirectory: null);
 
-        // Act - Attempt to load a ToolHarness registry from the test assembly
-        // Even though there's no ToolHarness, it should not throw - just find nothing
-        builder.LoadToolRegistryFromAssembly(typeof(TestIntegrationSubAgents).Assembly);
+            // Act - Attempt to load a ToolHarness registry from the test assembly
+            // Even though there's no ToolHarness, it should not throw - just find nothing
+            builder.LoadToolRegistryFromAssembly(typeof(TestIntegrationSubAgents).Assembly);
 
-        // Assert - The assembly was tracked as loaded (even if no ToolHarnesses found)
-        // This verifies the cross-assembly loading mechanism is working
-        Assert.Contains(typeof(TestIntegrationSubAgents).Assembly, builder._loadedAssemblies);
+            // Assert - The assembly was tracked as loaded (even if no ToolHarnesses found)
+            // This verifies the cross-assembly loading mechanism is working
+            Assert.Contains(typeof(TestIntegrationSubAgents).Assembly, builder._loadedAssemblies);
+        }
+        finally
+        {
+            runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     [Fact]

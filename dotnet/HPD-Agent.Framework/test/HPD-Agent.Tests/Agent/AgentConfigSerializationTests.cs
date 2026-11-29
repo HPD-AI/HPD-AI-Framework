@@ -72,7 +72,7 @@ public sealed class AgentConfigSerializationTests
     }
 
     [Fact]
-    public void AgentBuilder_FromFile_YamlExtension_LoadsAgentConfig()
+    public void ReadFileWithSource_YamlExtension_LoadsAgentConfigAndItsDirectory()
     {
         var path = Path.Combine(Path.GetTempPath(), $"hpd-agent-builder-{Guid.NewGuid():N}.yaml");
         File.WriteAllText(path, """
@@ -83,11 +83,12 @@ public sealed class AgentConfigSerializationTests
 
         try
         {
-            var builder = AgentBuilder.FromFile(path);
+            var loaded = HpdAgentConfigSerializer.ReadFileWithSource(path)!;
 
-            builder.Config.Name.Should().Be("Builder YAML Agent");
-            builder.Config.SystemInstructions.Should().Be("Build from the obvious API.");
-            builder.Config.MaxAgenticIterations.Should().Be(3);
+            loaded.Config.Name.Should().Be("Builder YAML Agent");
+            loaded.Config.SystemInstructions.Should().Be("Build from the obvious API.");
+            loaded.Config.MaxAgenticIterations.Should().Be(3);
+            loaded.SourceDirectory.Should().Be(Path.GetDirectoryName(Path.GetFullPath(path)));
         }
         finally
         {

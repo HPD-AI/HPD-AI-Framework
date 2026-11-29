@@ -401,7 +401,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
             .Should().BeEquivalentTo(attempts.Select(attempt => attempt.OperationId));
     }
 
-    private Agent CreatePersistentAgent(IChatClient client, params AIFunction[] tools)
+    private AgentRuntime CreatePersistentAgent(IChatClient client, params AIFunction[] tools)
     {
         var config = DefaultConfig();
         return CreateAgentWithSessionStore(
@@ -411,7 +411,7 @@ public class MessageTurnFinishedEventTests : AgentTestBase
             tools: tools);
     }
 
-    private async Task<AgentTurnResult> RunPersistedAsync(Agent agent, string text)
+    private async Task<AgentTurnResult> RunPersistedAsync(AgentRuntime agent, string text)
     {
         var sessionId = Guid.NewGuid().ToString("N");
         await agent.CreateSessionAsync(sessionId, cancellationToken: TestCancellationToken);

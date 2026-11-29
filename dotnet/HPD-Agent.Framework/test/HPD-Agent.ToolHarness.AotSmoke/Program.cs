@@ -24,17 +24,18 @@ runConfig.Harnesses.For<DerivedExecutionHarness>().Override(
 runConfig.Harnesses.For<DerivedExecutionHarness>().Middleware<AotSharedMiddleware>().Override(
     new AotMiddlewareSettingsOverrides { Limit = 42, Mode = AotMiddlewareMode.Strict, URLValue = "harness" });
 
-await using (var agent = await new AgentBuilder(new AgentConfig
+await using (var agent = await new AgentRuntimeBuilder()
+    .WithEventComposition(CoreAgentEventComposition.Instance)
+    .AddAgent("cross-assembly-toolharness-aot", new AgentConfig
     {
         Name = "cross-assembly-toolharness-aot",
         MaxAgenticIterations = 5,
         Middlewares = [new() { Name = nameof(AotSharedMiddleware), Config = JsonDocument.Parse("{\"limit\":60,\"mode\":\"Strict\",\"uRLValue\":\"global\"}").RootElement.Clone() }]
-    })
-    .WithChatClient(harnessClient)
-    .WithEventComposition(CoreAgentEventComposition.Instance)
-    .WithToolHarness<DerivedExecutionHarness>(
+    }
+        .WithChatClient(harnessClient)
+        .WithToolHarness<DerivedExecutionHarness>(
         options => options.Configure(new ExternalExecutionSettings { Value = 41 }))
-    .WithToolHarness<ExternalEagerHarness>()
+        .WithToolHarness<ExternalEagerHarness>())
     .BuildAsync())
 {
     await agent.CreateSessionAsync("aot-session");

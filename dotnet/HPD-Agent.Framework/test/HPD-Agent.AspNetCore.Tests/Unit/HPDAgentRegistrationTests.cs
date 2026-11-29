@@ -28,7 +28,7 @@ public sealed class HPDAgentRegistrationTests
         host.IsStarted.Should().BeFalse();
 
         await StartAsync(provider);
-        host.Agent.AgentId.Should().Be("hosted");
+        host.Runtime.DefaultAgentId.Should().Be("hosted");
         probe.Starts.Should().Be(1);
 
         await StopAsync(provider);
@@ -46,7 +46,7 @@ public sealed class HPDAgentRegistrationTests
         var first = provider.GetRequiredKeyedService<HPDAgentHost>("first");
         var second = provider.GetRequiredKeyedService<HPDAgentHost>("second");
 
-        first.Agent.Should().NotBeSameAs(second.Agent);
+        first.Runtime.Should().NotBeSameAs(second.Runtime);
         first.Store.Should().NotBeSameAs(second.Store);
         provider.GetRequiredService<HPDAgentHost>().Should().BeSameAs(first, "the first registration is the default");
         await StopAsync(provider);
@@ -66,7 +66,7 @@ public sealed class HPDAgentRegistrationTests
             await using var provider = BuildProvider(services => services.AddHPDAgentFromFile("hosted", path));
             await StartAsync(provider);
 
-            var agent = provider.GetRequiredKeyedService<HPDAgentHost>("hosted").Agent;
+            var agent = await provider.GetRequiredKeyedService<HPDAgentHost>("hosted").Runtime.GetAgentAsync(null);
             agent.Config!.Name.Should().Be("Hosted YAML Agent");
             agent.Config.MaxAgenticIterations.Should().Be(7);
             await StopAsync(provider);
@@ -91,7 +91,7 @@ public sealed class HPDAgentRegistrationTests
             services.AddHPDAgentFromConfiguration("configured", configuration.GetSection("agent")));
         await StartAsync(provider);
 
-        provider.GetRequiredKeyedService<HPDAgentHost>("configured").Agent.Config!.Name
+        (await provider.GetRequiredKeyedService<HPDAgentHost>("configured").Runtime.GetAgentAsync(null)).Config!.Name
             .Should().Be("Hosted IConfiguration Agent");
         await StopAsync(provider);
     }

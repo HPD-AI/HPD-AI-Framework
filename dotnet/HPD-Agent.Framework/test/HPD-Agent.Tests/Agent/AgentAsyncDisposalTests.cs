@@ -11,9 +11,10 @@ public sealed class AgentAsyncDisposalTests
     [Fact]
     public async Task DisposeAsync_IsAwaitablyIdempotentAndRejectsEveryNewWorkEntryPoint()
     {
-        var agent = await new AgentBuilder(new AgentConfig { Name = "async-disposal-test" })
-            .WithChatClient(new FakeChatClient())
+        var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("async-disposal-test", new AgentConfig { Name = "async-disposal-test" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         var first = agent.DisposeAsync().AsTask();
@@ -21,16 +22,18 @@ public sealed class AgentAsyncDisposalTests
         await Task.WhenAll(first, second);
 
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await agent.RunAsync("new turn"));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => agent.StartAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => agent.CreateSessionAsync());
         await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            agent.RefreshCapabilitiesAsync().AsTask());
+            agent.RefreshCapabilitiesAsync("async-disposal-test").AsTask());
     }
 
     [Fact]
     public async Task DisposeAsync_DrainsThenCancelsAnAcceptedNonCooperativeTurn()
     {
         var client = new BlockingChatClient();
-        var agent = await new AgentBuilder(new AgentConfig
+        var agent = await new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("turn-drain-test", new AgentConfig
             {
                 Name = "turn-drain-test",
                 Shutdown = new AgentShutdownOptions
@@ -38,9 +41,8 @@ public sealed class AgentAsyncDisposalTests
                     GracefulDrainTimeout = TimeSpan.FromMilliseconds(10),
                     CancellationDrainTimeout = TimeSpan.FromSeconds(1)
                 }
-            })
-            .WithChatClient(client)
-            .WithEventApplicationIdentity("HPD-Agent")
+            }
+                .WithChatClient(client))
             .BuildAsync();
         var turn = agent.RunAsync("block");
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -71,10 +73,13 @@ public sealed class AgentAsyncDisposalTests
                 }
             }
         };
-        var agent = await new AgentBuilder(config)
-            .WithMiddleware(lifecycle)
+        await using var runtime = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
             .BuildAsync();
+        // The probe is the agent's own middleware, so this agent runs its runtime start and stop hooks.
+        var build = new AgentInstanceBuilder(config, runtime, config.Name, sourceDirectory: null);
+        build._middlewares.Add(lifecycle);
+        var agent = await build.BuildAsync();
 
         await agent.StartAsync();
         var turn = agent.RunAsync("block briefly", threadId: null);

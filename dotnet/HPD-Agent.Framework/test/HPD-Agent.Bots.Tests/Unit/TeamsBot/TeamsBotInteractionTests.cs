@@ -9,7 +9,6 @@ using Microsoft.Agents.Builder.App;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using System.Runtime.CompilerServices;
-using HpdAgent = HPD.Agent.Agent;
 
 namespace HPD.Agent.Bots.Tests.Unit.TeamsBot;
 
@@ -78,9 +77,7 @@ public class TeamsBotInteractionTests
     [Fact]
     public async Task ProcessActionAsync_PermissionAction_DoesNotRaiseCardAction()
     {
-        await using var agent = await CreateAgentBuilder()
-            .WithChatClient(new NoOpChatClient())
-            .BuildAsync();
+        await using var agent = await CreateRuntimeAsync(new NoOpChatClient());
         var bot = CreateBot(TestHosts.For(agent));
         var cardActionRaised = false;
         bot.OnCardAction += _ => cardActionRaised = true;
@@ -145,8 +142,11 @@ public class TeamsBotInteractionTests
         return new HPD.Agent.Bots.Teams.TeamsBot(options, host, mapper);
     }
 
-    private static AgentBuilder CreateAgentBuilder()
-        => new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> CreateRuntimeAsync(IChatClient chatClient)
+        => new AgentRuntimeBuilder()
+        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+        .WithSessionStore(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec))
+        .AddAgent("TeamsPermissionTestAgent", new AgentConfig
         {
             Name = "TeamsPermissionTestAgent",
             MaxAgenticIterations = 1,
@@ -171,9 +171,8 @@ public class TeamsBotInteractionTests
                     FunctionRetries = new() { MaxRetries = 0 },
                 }
             },
-        })
-        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-        .WithSessionStore(new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec));
+        }.WithChatClient(chatClient))
+        .BuildAsync();
 
     private sealed class NoOpChatClient : IChatClient
     {

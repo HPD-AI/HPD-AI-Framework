@@ -1,18 +1,20 @@
 namespace HPD.Agent;
 
 /// <summary>
-/// Registers optional package-owned agent features that can participate in agent build.
+/// Optional package-owned agent features that participate in every agent build. A package registers an activator
+/// once (from a module initializer); the runtime runs every activator for each agent it builds, so the feature is
+/// derived from each definition.
 /// </summary>
-public static class AgentFeatureActivatorRegistry
+internal static class AgentFeatureActivatorRegistry
 {
     private static readonly object s_lock = new();
-    private static readonly Dictionary<string, Action<AgentBuilder>> s_activators =
+    private static readonly Dictionary<string, Action<AgentInstanceBuilder>> s_activators =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Registers a named build activator. Later registrations with the same name replace earlier ones.
     /// </summary>
-    public static void Register(string name, Action<AgentBuilder> activate)
+    internal static void Register(string name, Action<AgentInstanceBuilder> activate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(activate);
@@ -23,7 +25,7 @@ public static class AgentFeatureActivatorRegistry
         }
     }
 
-    internal static Action<AgentBuilder>[] Snapshot()
+    internal static Action<AgentInstanceBuilder>[] Snapshot()
     {
         lock (s_lock)
         {

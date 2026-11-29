@@ -21,8 +21,11 @@ Basic chat setup:
 using HPD.Agent;
 using HPD.Agent.Providers.DashScope;
 
-var agent = await new AgentBuilder()
-    .WithDashScope(model: "qwen-plus")
+var definition = new AgentConfig()
+    .WithDashScope(model: "qwen-plus");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
@@ -32,8 +35,12 @@ Embedding setup:
 using HPD.Agent;
 using HPD.Agent.Providers.DashScope;
 
-var builder = new AgentBuilder()
+var definition = new AgentConfig()
     .WithDashScopeEmbeddings(model: "text-embedding-v4");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Configuration options include `baseAddress`, `websocketBaseAddress`, `workspaceId`, `useVl`, chat sampling defaults, and embedding dimensions.

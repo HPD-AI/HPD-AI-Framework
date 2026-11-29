@@ -23,7 +23,7 @@ public sealed class AnnotationMiddlewareTests
             LockTimeout = TimeSpan.FromSeconds(5),
         });
 
-        var builder = new AgentBuilder(MakeConfig(), new StubProviderRegistry(client)).WithChatClient(client)
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
             .AddEvaluator(new StubDeterministicEvaluator("Flagged", pass: false), policy: EvalPolicy.TrackTrend)

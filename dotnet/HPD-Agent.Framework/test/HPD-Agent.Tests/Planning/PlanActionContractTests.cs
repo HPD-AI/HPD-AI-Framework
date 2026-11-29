@@ -63,12 +63,15 @@ public class PlanActionContractTests
             client.EnqueueToolCall("plan", Guid.NewGuid().ToString("N"), new() { ["operation"] = document.RootElement.Clone() });
         }
         client.EnqueueTextResponse("Verified.");
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "plan-test" })
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client)).WithPlanMode().BuildAsync();
+            .AddAgent("plan-test", new AgentConfig { Name = "plan-test" }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithPlanMode())
+            .BuildAsync();
         await agent.CreateSessionAsync("plan-session");
         await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(Microsoft.Extensions.AI.ChatRole.User, "Verify migration")], SessionId = "plan-session", ThreadId = "main" });
-        var events = (await agent.Runtime.SessionStore!.CollectThreadEventsAsync(new("plan-session", "main")))!;
+        var events = (await agent.SessionStore!.CollectThreadEventsAsync(new("plan-session", "main")))!;
         var plans = events.OfType<PlanUpdatedEvent>().ToArray();
         Assert.Equal(6, plans.Length);
         Assert.True(plans[^1].Plan.IsComplete);

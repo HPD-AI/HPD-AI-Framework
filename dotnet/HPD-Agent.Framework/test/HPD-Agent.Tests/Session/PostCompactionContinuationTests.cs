@@ -14,12 +14,16 @@ public sealed class PostCompactionContinuationTests
     {
         var store = new InMemorySessionStore(TestEventApplication.Codec);
         var client = new CaptureClient();
-        async Task<Agent> Build(string name = "continuation-test") => await new AgentBuilder(new AgentConfig
+        async Task<AgentRuntime> Build(string name = "continuation-test") => await new AgentRuntimeBuilder()
+            .WithSessionStore(store)
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(name, new AgentConfig
         {
             Name = name, Compaction = new CompactionConfig(),
             Clients = new AgentClientsConfig { Chat = new ChatClientConfig() }
-        }).WithAgentId(name).WithChatClient(client).WithSessionStore(store)
-            .WithEventComposition(TestEventApplication.Composition).BuildAsync();
+        }
+                .WithChatClient(client))
+            .BuildAsync();
         var agent = await Build();
         await agent.CreateSessionAsync("continuation-session");
         await agent.RunAsync("Remember the marker ORCHID-739; only inspect.", "continuation-session", "main");

@@ -98,4 +98,12 @@ public static class AgentConfigExtensions
         config.SetClientConfig(ProviderClientFamily.Embeddings, embeddingConfig);
         return config;
     }
+
+    /// <summary>Configures Cohere chat with a literal runtime-only API key.</summary>
+    public static AgentConfig WithCohere(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) =>
+        config.WithCohere(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
+
+    /// <summary>Configures Cohere embeddings with a literal runtime-only API key.</summary>
+    public static AgentConfig WithCohereEmbeddings(this AgentConfig config, string model, ReadOnlySpan<char> apiKey) =>
+        config.WithCohereEmbeddings(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey));
 }

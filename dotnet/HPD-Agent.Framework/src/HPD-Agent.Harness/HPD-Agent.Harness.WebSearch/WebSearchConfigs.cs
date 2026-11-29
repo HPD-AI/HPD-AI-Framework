@@ -8,7 +8,11 @@ namespace HPD.Agent.ToolHarness.WebSearch;
 public class TavilyConfig
 {
     // === Core Settings ===
-    public string ApiKey { get; set; } = string.Empty;
+    /// <summary>
+    /// The name of the secret holding the API key, resolved from the runtime's secrets for each agent built with the
+    /// connector.
+    /// </summary>
+    public string ApiKeySecret { get; set; } = "Tavily:ApiKey";
     public TimeSpan? Timeout { get; set; }
     public int? RetryCount { get; set; }
     public TimeSpan? RetryDelay { get; set; }
@@ -42,8 +46,8 @@ public class TavilyConfig
     /// </summary>
     public void Validate()
     {
-        if (string.IsNullOrWhiteSpace(ApiKey))
-            throw new InvalidOperationException("Tavily API key is required");
+        if (string.IsNullOrWhiteSpace(ApiKeySecret))
+            throw new InvalidOperationException("The Tavily API key secret name is required");
             
         if (ChunksPerSource.HasValue && (ChunksPerSource < 1 || ChunksPerSource > 3))
             throw new ArgumentOutOfRangeException(nameof(ChunksPerSource), "Chunks per source must be 1-3");

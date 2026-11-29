@@ -47,12 +47,15 @@ public sealed class QuestionToolTests
             ["questions"] = System.Text.Json.JsonDocument.Parse("""[{"id":"question","text":"What should I do?"}]""").RootElement.Clone()
         });
         client.EnqueueTextResponse("Answer received.");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("questions", new AgentConfig
             {
                 Name = "questions",
                 AllowUserQuestions = true
-            })
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(client)).BuildAsync();
+            }
+                .WithChatClient(new IdentifiedClient(client)))
+            .BuildAsync();
         await agent.CreateSessionAsync("session");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var key = new ThreadKey("session", "main");
@@ -65,17 +68,19 @@ public sealed class QuestionToolTests
             question = agent.GetPendingRequests(key).Select(p => p.Request).OfType<UserQuestionRequestEvent>().FirstOrDefault();
             if (question is null) await Task.Delay(10, timeout.Token);
         }
+        // Request answering is per agent: the agent whose turn raised the request validates the response.
+        var responder = await agent.GetAgentAsync("questions");
         var invalid = new QuestionResponseEvent(question.RequestId, question.SourceName, QuestionOutcome.Answered,
             [new("question", [])]);
-        Assert.Equal(AgentRespondStatus.InvalidResponse, (await agent.AnswerRequestAsync(invalid)).Status);
+        Assert.Equal(AgentRespondStatus.InvalidResponse, (await responder.AnswerRequestAsync(invalid)).Status);
         Assert.False(run.IsCompleted);
         var answer = invalid with { Answers = [new("question", [], "Proceed with staging")] };
         Assert.Equal(AgentRespondStatus.TargetMismatch,
-            (await agent.AnswerRequestAsync(answer with { ThreadId = "wrong" })).Status);
-        Assert.True((await agent.AnswerRequestAsync(answer)).Accepted);
-        Assert.False((await agent.AnswerRequestAsync(answer)).Accepted);
+            (await responder.AnswerRequestAsync(answer with { ThreadId = "wrong" })).Status);
+        Assert.True((await responder.AnswerRequestAsync(answer)).Accepted);
+        Assert.False((await responder.AnswerRequestAsync(answer)).Accepted);
         await run;
-        var persisted = Assert.Single((await agent.Runtime.SessionStore!.CollectThreadEventsAsync(key))!
+        var persisted = Assert.Single((await agent.SessionStore.CollectThreadEventsAsync(key))!
             .OfType<QuestionResponseEvent>());
         Assert.Equal(question.ThreadExecutionId, persisted.ThreadExecutionId);
         Assert.Equal("Proceed with staging", persisted.Answers[0].CustomText);
@@ -110,19 +115,22 @@ public sealed class QuestionToolTests
             ["questions"] = System.Text.Json.JsonDocument.Parse("""[{"id":"q","text":"Continue?"}]""").RootElement.Clone()
         });
         client.EnqueueTextResponse("No answer was received.");
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .WithMiddleware(new HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware(TimeSpan.FromMilliseconds(200)))
+            .AddAgent("deadline", new AgentConfig
             {
                 Name = "deadline",
                 AllowUserQuestions = true
-            })
-            .WithEventComposition(CoreAgentEventComposition.Instance).WithChatClient(new IdentifiedClient(client))
-            .WithMiddleware(new HPD.Agent.Middleware.Function.FunctionTimeoutMiddleware(TimeSpan.FromMilliseconds(200))).BuildAsync();
+            }
+                .WithChatClient(new IdentifiedClient(client)))
+            .BuildAsync();
         await agent.CreateSessionAsync("deadline");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await agent.RunAsync("Ask", sessionId: "deadline", runConfig: new() { AllowUserQuestions = true }, cancellationToken: deadline.Token);
         var key = new ThreadKey("deadline", "main");
         Assert.Empty(agent.GetPendingRequests(key));
-        var events = (await agent.Runtime.SessionStore!.CollectThreadEventsAsync(key))!;
+        var events = (await agent.SessionStore.CollectThreadEventsAsync(key))!;
         Assert.Single(events.OfType<UserQuestionRequestEvent>());
         Assert.Single(events.OfType<AgentRequestTerminatedEvent>());
         Assert.Empty(events.OfType<QuestionResponseEvent>());

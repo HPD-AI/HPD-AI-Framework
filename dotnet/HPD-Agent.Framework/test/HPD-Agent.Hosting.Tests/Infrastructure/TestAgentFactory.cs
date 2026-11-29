@@ -6,8 +6,8 @@ using HPD.Agent.Hosting.Tests;
 namespace HPD.Agent.Hosting.Tests.Infrastructure;
 
 /// <summary>
-/// Factory for creating Agent instances in tests with minimal setup.
-/// Uses AgentBuilder with a test-friendly provider registry.
+/// Factory for creating agent runtimes in tests with minimal setup: one default agent built from the test definition,
+/// with a test-friendly provider registry.
 /// </summary>
 public static class TestAgentFactory
 {
@@ -19,7 +19,7 @@ public static class TestAgentFactory
     /// <param name="circuitBreakerThreshold">Circuit breaker threshold (null = disabled, default = 5)</param>
     /// <param name="tools">Optional tools to register</param>
     /// <returns>Configured Agent instance ready for testing</returns>
-    internal static Agent Create(
+    internal static AgentRuntime Create(
         AgentConfig? config = null,
         IChatClient? chatClient = null,
         int? circuitBreakerThreshold = 5,
@@ -29,28 +29,19 @@ public static class TestAgentFactory
         config ??= CreateDefaultConfig();
         chatClient ??= new FakeChatClient();
 
-        // Create builder with test provider registry that knows about our chat client
-        var builder = new AgentBuilder(config, new TestProviderRegistry(chatClient));
-
-        // Add tools to config if provided
         if (tools.Length > 0)
-        {
-            builder.Config.Functions.AddRange(tools);
-        }
+            config.Functions.AddRange(tools);
 
-        builder.WithEventComposition(TestEventApplication.Composition);
-
-        // Register standard iteration middlewares for loop protection
-        // These are essential for preventing infinite loops in tests
+        // Standard iteration middleware for loop protection, which tests rely on to prevent infinite loops.
         if (circuitBreakerThreshold.HasValue && circuitBreakerThreshold.Value > 0)
-        {
-            builder.WithCircuitBreaker(circuitBreakerThreshold.Value);
-        }
-        builder.WithErrorTracking(maxConsecutiveErrors: 3);
+            config.WithCircuitBreaker(circuitBreakerThreshold.Value);
+        config.WithErrorTracking(maxConsecutiveErrors: 3);
 
-        // Build and return core agent (not protocol-wrapped)
-        // Use the internal BuildCoreAsync method to get the core agent directly
-        return builder.BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
+        return new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(chatClient))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(config.Name, config)
+            .BuildAsync(CancellationToken.None).GetAwaiter().GetResult();
     }
 
     /// <summary>

@@ -373,7 +373,7 @@ public class MiddlewareStateGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("/// <summary>");
         sb.AppendLine("/// Registry of middleware state types in this assembly.");
-        sb.AppendLine("/// Loaded by AgentBuilder.LoadStateRegistryFromAssembly() at runtime.");
+        sb.AppendLine("/// Loaded by the agent runtime when it builds an agent.");
         sb.AppendLine("/// </summary>");
         sb.AppendLine("internal static class MiddlewareStateRegistry");
         sb.AppendLine("{");

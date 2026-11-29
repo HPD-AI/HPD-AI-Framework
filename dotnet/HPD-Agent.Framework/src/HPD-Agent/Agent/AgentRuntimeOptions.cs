@@ -1,29 +1,31 @@
 #pragma warning disable MEAI001
 using System.Collections.Immutable;
-using Microsoft.Extensions.AI;
 using HPD.Agent.Serialization;
 
 namespace HPD.Agent;
 
 /// <summary>
-/// Host-owned state used to construct and run an agent.
-/// These values are intentionally excluded from the portable <see cref="AgentConfig"/>.
+/// The runtime parts one agent was built with: its id and source directory, and the runtime's stores, event
+/// composition, and shared ownership roots as the agent sees them. These values are intentionally excluded from the
+/// portable <see cref="AgentConfig"/>; the runtime's own state lives on <see cref="AgentRuntime"/>.
 /// </summary>
 internal sealed class AgentRuntimeOptions
 {
+    /// <summary>The directory the agent's definition was read from, for its relative paths.</summary>
     public string? SourceDirectory { get; set; }
 
+    /// <summary>The id the runtime knows the agent by.</summary>
     public string? AgentId { get; set; }
 
     /// <summary>
-    /// The event coordinator of the runtime's default agent. Agents the runtime builds publish
-    /// under it with the same owner, so subscribers on the default agent see every agent's events.
+    /// The runtime's root event coordinator. The agent publishes under a child of it with the same owner, so
+    /// subscribers on the runtime see every agent's events.
     /// </summary>
     public HPD.Events.IEventCoordinator? RuntimeEventOwner { get; set; }
 
     /// <summary>
-    /// The runtime's builder middleware, shared by every agent it builds. The runtime's default agent
-    /// owns their start, stop, and disposal.
+    /// The runtime's shared middleware this agent runs but does not own. The agent that claimed their runtime
+    /// lifecycle runs their start and stop hooks and disposes them; for every other agent they are listed here.
     /// </summary>
     public IReadOnlySet<Middleware.IAgentMiddleware>? RuntimeOwnedMiddlewares { get; set; }
 
@@ -36,17 +38,14 @@ internal sealed class AgentRuntimeOptions
     /// <summary>Limits every definition the runtime builds or writes is validated against.</summary>
     public Validation.AgentConfigValidationLimits? DefinitionValidationLimits { get; set; }
 
-    public AgentStoreOptions? AgentStoreOptions { get; set; }
-
     public SessionStoreOptions? SessionStoreOptions { get; set; }
 
     public ImmutableHashSet<string> ExplicitlyRegisteredToolHarnesses { get; set; } =
         ImmutableHashSet<string>.Empty;
 
     /// <summary>
-    /// The transferred chat clients of the runtime's definitions. Shared by every agent the runtime builds,
-    /// so a code definition copied to several agents installs its client once; the runtime's default agent
-    /// disposes them.
+    /// The transferred chat clients of the runtime's definitions, shared by every agent the runtime builds, so a code
+    /// definition copied to several agents installs its client once; the runtime disposes them.
     /// </summary>
     public AgentChatOverrideRoots ClientOverrides { get; set; } = new();
 }

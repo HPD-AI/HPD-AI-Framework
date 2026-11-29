@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Nebius with a literal runtime-only API key.</summary>
+    public static AgentConfig WithNebius(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithNebius(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

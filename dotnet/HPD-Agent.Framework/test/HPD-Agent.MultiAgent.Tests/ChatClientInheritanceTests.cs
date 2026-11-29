@@ -15,7 +15,7 @@ public class ChatClientInheritanceTests
     #region ConfigAgentFactory Tests
 
     [Fact]
-    public async Task ConfigAgentFactory_WithoutProvider_BuildsForRuntimeSelection()
+    public void ConfigAgentFactory_WithoutProvider_CreatesDefinitionForRuntimeSelection()
     {
         // Arrange
         var config = new AgentConfig
@@ -23,18 +23,19 @@ public class ChatClientInheritanceTests
             Name = "TestAgent",
             SystemInstructions = "You are a test agent",
         };
-        var factory = CreateConfigAgentFactory(config);
+        var factory = new ConfigAgentFactory(config);
 
         // Act
-        var agent = await factory.BuildAsync(null, false, CancellationToken.None);
+        var definition = factory.CreateDefinition();
 
         // Assert
-        agent.Should().NotBeNull();
-        agent.Name.Should().Be("TestAgent");
+        definition.Should().NotBeNull();
+        definition.Name.Should().Be("TestAgent");
+        definition.Clients.Chat.Should().BeNull("no provider is configured; the run selects one");
     }
 
     [Fact]
-    public async Task ConfigAgentFactory_WithNullFallback_AndNoProvider_BuildsDeferredAgent()
+    public void ConfigAgentFactory_CreatesAnIndependentCopyEachTime()
     {
         // Arrange
         var config = new AgentConfig
@@ -42,71 +43,56 @@ public class ChatClientInheritanceTests
             Name = "TestAgent",
             SystemInstructions = "You are a test agent",
         };
-        var factory = CreateConfigAgentFactory(config);
+        var factory = new ConfigAgentFactory(config);
 
         // Act
-        var agent = await factory.BuildAsync(null, false, CancellationToken.None);
+        var first = factory.CreateDefinition();
+        var second = factory.CreateDefinition();
+        first.Name = "Changed";
 
         // Assert
-        agent.Should().NotBeNull();
-        agent.Name.Should().Be("TestAgent");
+        second.Name.Should().Be("TestAgent");
+        config.Name.Should().Be("TestAgent");
+        factory.GetConfig().Should().BeSameAs(config);
     }
 
     #endregion
 
-    #region PrebuiltAgentFactory Tests
+    #region InlineAgentFactory Tests
 
     [Fact]
-    public async Task PrebuiltAgentFactory_ReturnsPrebuiltAgent()
+    public void InlineAgentFactory_WritesTheDefinitionWithItsChatClient()
     {
         // Arrange
         var mockChatClient = new Mock<IChatClient>();
-        var config = new AgentConfig
-        {
-            Name = "PrebuiltAgent",
-            SystemInstructions = "Test"
-        };
-
-        var builder = new AgentBuilder(config).WithChatClient(mockChatClient.Object);
-        var prebuiltAgent = await builder.BuildAsync(CancellationToken.None);
-
-        var factory = CreatePrebuiltAgentFactory(prebuiltAgent);
+        var factory = new InlineAgentFactory(definition => definition
+            .WithName("InlineAgent")
+            .WithChatClient(mockChatClient.Object));
 
         // Act
-        var result = await factory.BuildAsync(null, false, CancellationToken.None);
+        var definition = factory.CreateDefinition();
 
         // Assert
-        result.Should().BeSameAs(prebuiltAgent);
+        definition.Name.Should().Be("InlineAgent");
+        definition.Clients.Chat!.Override!.Client.Should().BeSameAs(mockChatClient.Object);
+        factory.GetConfig().Should().BeNull("an inline definition cannot be exported");
     }
 
     [Fact]
-    public async Task PrebuiltAgentFactory_ReturnsSameAgentAcrossBuildRequests()
+    public void InlineAgentFactory_WritesAFreshDefinitionForEachCreation()
     {
-        // Arrange
         var mockChatClient = new Mock<IChatClient>();
+        var factory = new InlineAgentFactory(definition => definition.WithChatClient(mockChatClient.Object));
 
-        var config = new AgentConfig
-        {
-            Name = "PrebuiltAgent",
-            SystemInstructions = "Test"
-        };
-        var builder = new AgentBuilder(config).WithChatClient(mockChatClient.Object);
-        var prebuiltAgent = await builder.BuildAsync(CancellationToken.None);
-
-        var factory = CreatePrebuiltAgentFactory(prebuiltAgent);
-
-        var result = await factory.BuildAsync(null, false, CancellationToken.None);
-
-        // Assert - should still return the same prebuilt agent
-        result.Should().BeSameAs(prebuiltAgent);
+        factory.CreateDefinition().Should().NotBeSameAs(factory.CreateDefinition());
     }
 
     #endregion
 
-    #region AgentBuilder Deferred Provider Tests
+    #region Deferred Provider Tests
 
     [Fact]
-    public async Task AgentBuilder_WithoutProvider_ThrowsWhenRunWithoutRuntimeModel()
+    public async Task Runtime_WithoutProvider_ThrowsWhenRunWithoutRuntimeModel()
     {
         // Arrange
         var config = new AgentConfig
@@ -115,7 +101,9 @@ public class ChatClientInheritanceTests
             SystemInstructions = "Test",
         };
 
-        var agent = await new AgentBuilder(config).BuildAsync(CancellationToken.None);
+        var agent = await new AgentRuntimeBuilder()
+            .AddAgent(config.Name, config)
+            .BuildAsync(CancellationToken.None);
 
         // Act
         var act = async () => await agent.RunAsync("hello", cancellationToken: CancellationToken.None);
@@ -128,7 +116,7 @@ public class ChatClientInheritanceTests
     }
 
     [Fact]
-    public async Task AgentBuilder_WithChatClient_BuildsWithThatClient()
+    public async Task Runtime_WithChatClient_BuildsWithThatClient()
     {
         // Arrange
         var mockChatClient = new Mock<IChatClient>();
@@ -139,13 +127,14 @@ public class ChatClientInheritanceTests
         };
 
         // Act
-        var agent = await new AgentBuilder(config)
-            .WithChatClient(mockChatClient.Object)
+        var agent = await new AgentRuntimeBuilder()
+            .AddAgent(config.Name, config
+                .WithChatClient(mockChatClient.Object))
             .BuildAsync(CancellationToken.None);
 
         // Assert
         agent.Should().NotBeNull();
-        agent.Name.Should().Be("ClientAgent");
+        (await agent.Agents.GetAsync("ClientAgent"))!.Config.Name.Should().Be("ClientAgent");
     }
 
     #endregion
@@ -186,38 +175,34 @@ public class ChatClientInheritanceTests
     }
 
     [Fact]
-    public async Task AgentWorkflow_WithPrebuiltAgents_WorksCorrectly()
+    public async Task AgentWorkflow_WithCodeSuppliedChatClients_WorksCorrectly()
     {
         // Arrange
         var mockChatClient = new Mock<IChatClient>();
 
-        var solverAgent = await new AgentBuilder(new AgentConfig
-            {
-                Name = "Solver",
-                SystemInstructions = "Solve problems"
-            })
-            .WithChatClient(mockChatClient.Object)
-            .BuildAsync(CancellationToken.None);
+        var solver = new AgentConfig
+        {
+            Name = "Solver",
+            SystemInstructions = "Solve problems"
+        }.WithChatClient(mockChatClient.Object);
 
-        var verifierAgent = await new AgentBuilder(new AgentConfig
-            {
-                Name = "Verifier",
-                SystemInstructions = "Verify solutions"
-            })
-            .WithChatClient(mockChatClient.Object)
-            .BuildAsync(CancellationToken.None);
+        var verifier = new AgentConfig
+        {
+            Name = "Verifier",
+            SystemInstructions = "Verify solutions"
+        }.WithChatClient(mockChatClient.Object);
 
-        // Build workflow with prebuilt agents
+        // Build workflow with definitions that carry their chat clients
         var workflow = AgentWorkflow.Create()
             .WithName("PrebuiltWorkflow")
-            .AddAgent("solver", solverAgent)
-            .AddAgent("verifier", verifierAgent)
+            .AddAgent("solver", solver)
+            .AddAgent("verifier", verifier)
             .From("START").To("solver")
             .From("solver").To("verifier")
             .From("verifier").To("END");
 
         // Act
-        var instance = await workflow.BuildAsync(CancellationToken.None);
+        await using var instance = await workflow.BuildAsync(CancellationToken.None);
 
         // Assert
         instance.Should().NotBeNull();
@@ -225,76 +210,4 @@ public class ChatClientInheritanceTests
     }
 
     #endregion
-
-    #region Helper Factory Methods
-
-    private static AgentFactory CreateConfigAgentFactory(AgentConfig config)
-    {
-        return new TestConfigAgentFactory(config);
-    }
-
-    private static AgentFactory CreatePrebuiltAgentFactory(HPD.Agent.Agent agent)
-    {
-        return new TestPrebuiltAgentFactory(agent);
-    }
-
-    #endregion
-}
-
-/// <summary>
-/// Test factory that mirrors ConfigAgentFactory behavior
-/// </summary>
-internal sealed class TestConfigAgentFactory : AgentFactory
-{
-    private readonly AgentConfig _config;
-
-    public TestConfigAgentFactory(AgentConfig config) => _config = config;
-
-    public override async Task<HPD.Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken)
-    {
-        var builder = new AgentBuilder(_config);
-
-        if (workflowSessionStore != null)
-        {
-            builder.WithSessionStore(workflowSessionStore);
-        }
-        else if (requireWorkflowSessionStore)
-        {
-            throw new InvalidOperationException("A workflow session store is required.");
-        }
-
-        return await builder.BuildAsync(cancellationToken);
-    }
-
-    internal override AgentConfig? GetConfig() => _config;
-}
-
-/// <summary>
-/// Test factory that mirrors PrebuiltAgentFactory behavior
-/// </summary>
-internal sealed class TestPrebuiltAgentFactory : AgentFactory
-{
-    private readonly HPD.Agent.Agent _agent;
-
-    public TestPrebuiltAgentFactory(HPD.Agent.Agent agent) => _agent = agent;
-
-    public override Task<HPD.Agent.Agent> BuildAsync(
-        ISessionStore? workflowSessionStore,
-        bool requireWorkflowSessionStore,
-        CancellationToken cancellationToken)
-    {
-        // AgentWorkflowInstance validates that the returned agent uses the workflow store.
-        // Keeping that assertion at the workflow boundary avoids exposing internal runtime state.
-        if (requireWorkflowSessionStore && workflowSessionStore is null)
-        {
-            throw new InvalidOperationException("A workflow session store is required.");
-        }
-
-        return Task.FromResult(_agent);
-    }
-
-    internal override AgentConfig? GetConfig() => _agent.Config;
 }

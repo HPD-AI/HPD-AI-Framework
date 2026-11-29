@@ -18,17 +18,12 @@ public sealed class ThreadExecutionControlTests
                 ThreadId = route.ThreadId
             }],
             new ThreadAppendCondition(ThreadJournalCursor.Start));
-        await using var agent = new Agent(
-            new AgentConfig
-            {
-                Name = "child-agent"
-            },
-            mergedOptions: null,
-            runtimeOptions: new AgentRuntimeOptions
-            {
-                SessionStore = store,
-                EventComposition = CoreAgentEventComposition.Instance
-            });
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithSessionStore(store, persistAfterTurn: false)
+            .WithEventComposition(CoreAgentEventComposition.Instance)
+            .AddAgent("child-agent", new AgentConfig { Name = "child-agent" })
+            .BuildAsync();
+        var agent = await runtime.GetAgentAsync("child-agent");
         var controller = ThreadExecutionControllerRegistry.For(store);
 
         var first = await controller.TryAcquireAsync(new ThreadExecutionStartRequest(route, "execution-1", agent));

@@ -10,7 +10,6 @@ using HPD.Agent.Providers;
 using Microsoft.Agents.Builder.App;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
-using HpdAgent = HPD.Agent.Agent;
 
 namespace HPD.Agent.Bots.Tests.Unit.TeamsBot;
 
@@ -130,9 +129,7 @@ public class TeamsBotMessageTests
     {
         var sessionStore = new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec);
         var chatClient = new CapturingChatClient("done");
-        await using var agent = await CreateAgentBuilder(sessionStore)
-            .WithChatClient(chatClient)
-            .BuildAsync();
+        await using var agent = await CreateRuntimeAsync(chatClient, sessionStore);
         var bot = CreateBot(TestHosts.For(agent)).Bot;
         var fileBytes = new byte[] { 0x01, 0x02, 0x03 };
         var turn = new FakeTeamsTurn
@@ -181,8 +178,11 @@ public class TeamsBotMessageTests
         return (new HPD.Agent.Bots.Teams.TeamsBot(options, host, mapper), host);
     }
 
-    private static AgentBuilder CreateAgentBuilder(ISessionStore sessionStore)
-        => new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> CreateRuntimeAsync(IChatClient chatClient, ISessionStore sessionStore)
+        => new AgentRuntimeBuilder()
+        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+        .WithSessionStore(sessionStore, options => options.PersistAfterTurn = true)
+        .AddAgent("teams-test-agent", new AgentConfig
         {
             Name = "TeamsTestAgent",
             MaxAgenticIterations = 1,
@@ -207,10 +207,8 @@ public class TeamsBotMessageTests
                     FunctionRetries = new() { MaxRetries = 0 },
                 }
             },
-        })
-        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-        .WithAgentId("teams-test-agent")
-        .WithSessionStore(sessionStore, options => options.PersistAfterTurn = true);
+        }.WithChatClient(chatClient))
+        .BuildAsync();
 
     private sealed class CapturingChatClient(string responseText) : IChatClient
     {

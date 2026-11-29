@@ -12,7 +12,9 @@ public sealed class AgentStudioCapabilityInspectionTests
     [Fact]
     public async Task Capability_routes_project_materialized_functions_and_nested_actions()
     {
-        Agent agent = await new AgentBuilder(new AgentConfig { Name = "studio-projection" }).BuildAsync();
+        AgentRuntime agent = await new AgentRuntimeBuilder()
+            .AddAgent("studio-projection", new AgentConfig { Name = "studio-projection" })
+            .BuildAsync();
         var services = new ServiceCollection();
         services.AddSingleton(agent);
         services.AddSingleton(new HPDAgentHost(agent));

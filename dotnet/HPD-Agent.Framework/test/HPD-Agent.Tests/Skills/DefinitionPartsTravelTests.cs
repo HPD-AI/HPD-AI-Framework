@@ -17,15 +17,14 @@ public sealed class DefinitionPartsTravelTests
     public async Task SkillSources_TravelWithTheHarnessReference_ToARuntimeBuiltAgent()
     {
         var source = new InMemorySkillSource([RuntimeSkill("traveling")]);
-        var definition = new AgentBuilder(new AgentConfig { Name = "worker" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source))
-            .Config;
+        var definition = new AgentConfig { Name = "worker" }
+            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillSource(source));
         var reference = Assert.Single(definition.ToolHarnesses);
         Assert.Same(source, Assert.Single(reference.SkillSources!));
 
         await using var root = await BuildRootAsync();
-        root.RuntimeCatalog!.RegisterCode("worker", definition, "test");
-        var worker = await root.RuntimeCatalog.GetOrBuildAsync("worker", CancellationToken.None);
+        root.Catalog.RegisterCode("worker", definition, "test");
+        var worker = await root.Catalog.GetOrBuildAsync("worker", CancellationToken.None);
 
         Assert.NotSame(definition, worker.Config);
         Assert.Same(source, Assert.Single(worker.Config!.ToolHarnesses.Single(static harness => harness.SkillSources is not null).SkillSources!));
@@ -37,9 +36,8 @@ public sealed class DefinitionPartsTravelTests
     {
         var store = new ContentStoreSkillStore(new InMemoryContentStore(), ContentStoreScopes.Skills);
         await store.InstallAsync(CreatePackage("support", "1"));
-        var definition = new AgentBuilder(new AgentConfig { Name = "worker" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore(SkillQuery.ByIds("support")))
-            .Config;
+        var definition = new AgentConfig { Name = "worker" }
+            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore(SkillQuery.ByIds("support")));
 
         // A selector against the runtime's store is portable and round-trips.
         var json = HpdAgentConfigSerializer.Serialize(definition);
@@ -48,13 +46,14 @@ public sealed class DefinitionPartsTravelTests
         Assert.Equal(["support"], query.Ids!);
         Assert.Contains("\"storedSkills\"", json, StringComparison.Ordinal);
 
-        await using var root = await new AgentBuilder(RootConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
             .WithSkillStore(store)
             .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", RootConfig())
             .BuildAsync();
-        root.RuntimeCatalog!.RegisterCode("worker", restored, "test");
-        var worker = await root.RuntimeCatalog.GetOrBuildAsync("worker", CancellationToken.None);
+        root.Catalog.RegisterCode("worker", restored, "test");
+        var worker = await root.Catalog.GetOrBuildAsync("worker", CancellationToken.None);
 
         Assert.Contains(FunctionNames(worker), name => name == "support_skill");
     }
@@ -64,16 +63,15 @@ public sealed class DefinitionPartsTravelTests
     {
         var store = new ContentStoreSkillStore(new InMemoryContentStore(), ContentStoreScopes.Skills);
         await store.InstallAsync(CreatePackage("explicit", "1"));
-        var definition = new AgentBuilder(new AgentConfig { Name = "worker" })
-            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore(store))
-            .Config;
+        var definition = new AgentConfig { Name = "worker" }
+            .WithToolHarness<CombinedCapabilitiesTools>(options => options.AddSkillsFromStore(store));
         var reference = Assert.Single(definition.ToolHarnesses);
         Assert.Null(reference.StoredSkills);
         Assert.Same(store, Assert.Single(reference.SkillStores!).Store);
 
         await using var root = await BuildRootAsync();
-        root.RuntimeCatalog!.RegisterCode("worker", definition, "test");
-        var worker = await root.RuntimeCatalog.GetOrBuildAsync("worker", CancellationToken.None);
+        root.Catalog.RegisterCode("worker", definition, "test");
+        var worker = await root.Catalog.GetOrBuildAsync("worker", CancellationToken.None);
 
         Assert.Contains(FunctionNames(worker), name => name == "explicit_skill");
     }
@@ -82,19 +80,18 @@ public sealed class DefinitionPartsTravelTests
     public async Task CapabilitySources_TravelWithTheDefinition_ToARuntimeBuiltAgent()
     {
         var factory = new MarkerSourceFactory();
-        var definition = new AgentBuilder(new AgentConfig { Name = "worker" })
+        var definition = new AgentConfig { Name = "worker" }
             .AddCapabilitySource(new AgentCapabilitySourceRegistration(
                 factory,
                 CapabilitySourceInitialLoadPolicy.Required,
-                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood))
-            .Config;
+                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
         Assert.Same(factory, Assert.Single(definition.CapabilitySources).Factory);
         var copy = definition.Clone();
         Assert.Same(definition.CapabilitySources[0], Assert.Single(copy.CapabilitySources));
 
         await using var root = await BuildRootAsync();
-        root.RuntimeCatalog!.RegisterCode("worker", definition, "test");
-        await Assert.ThrowsAnyAsync<Exception>(() => root.RuntimeCatalog.GetOrBuildAsync("worker", CancellationToken.None));
+        root.Catalog.RegisterCode("worker", definition, "test");
+        await Assert.ThrowsAnyAsync<Exception>(() => root.Catalog.GetOrBuildAsync("worker", CancellationToken.None));
 
         // The runtime-built agent created a source from the definition's factory; the root never did.
         Assert.Equal(1, factory.Creates);
@@ -103,19 +100,18 @@ public sealed class DefinitionPartsTravelTests
     [Fact]
     public async Task ConfiguredMiddleware_IsDefinitionData_AndARuntimeBuiltAgentConstructsItsOwn()
     {
-        var definition = new AgentBuilder(new AgentConfig { Name = "worker" })
-            .WithMiddleware<TestConfigurable>(new TestConfigurableConfig { Limit = 7 })
-            .Config;
+        var definition = new AgentConfig { Name = "worker" }
+            .WithMiddleware<TestConfigurable>(new TestConfigurableConfig { Limit = 7 });
         var reference = Assert.Single(definition.Middlewares);
         Assert.Equal("TestConfigurable", reference.Name);
         Assert.Equal(7, reference.Config!.Value.GetProperty("limit").GetInt32());
         Assert.NotNull(HpdAgentConfigSerializer.Serialize(definition));
 
         await using var root = await BuildRootAsync();
-        root.RuntimeCatalog!.RegisterCode("worker", definition, "test");
-        var worker = await root.RuntimeCatalog.GetOrBuildAsync("worker", CancellationToken.None);
+        root.Catalog.RegisterCode("worker", definition, "test");
+        var worker = await root.Catalog.GetOrBuildAsync("worker", CancellationToken.None);
 
-        Assert.Empty(root.Middlewares.OfType<TestConfigurable>());
+        Assert.Empty((await root.GetAgentAsync()).Middlewares.OfType<TestConfigurable>());
         Assert.Equal(7, Assert.Single(worker.Middlewares.OfType<TestConfigurable>()).Config.AgentDefaults.Limit);
     }
 
@@ -153,10 +149,11 @@ public sealed class DefinitionPartsTravelTests
         Assert.Empty(AgentConfigCopies.ProcessLocalMembers(AgentConfigCopies.PortablePart(config)));
     }
 
-    private static Task<Agent> BuildRootAsync() =>
-        new AgentBuilder(RootConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+    private static Task<AgentRuntime> BuildRootAsync() =>
+        new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
             .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", RootConfig())
             .BuildAsync();
 
     private static AgentConfig RootConfig() => new()

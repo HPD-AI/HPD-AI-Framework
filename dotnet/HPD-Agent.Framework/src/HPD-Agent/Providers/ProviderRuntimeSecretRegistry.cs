@@ -36,6 +36,24 @@ public sealed class ProviderRuntimeSecretRegistry : IProviderRuntimeSecretRegist
         }
     }
 
+    /// <summary>
+    /// Registers the literal key <paramref name="authentication"/> carries under its registration name. Registering
+    /// the same name again is a no-op, so every agent built from a definition shares one registration.
+    /// </summary>
+    internal void RegisterLiteral(ExplicitApiKeyProviderAuthentication authentication)
+    {
+        ArgumentNullException.ThrowIfNull(authentication);
+        if (authentication.Literal.IsEmpty)
+            return;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_secrets.ContainsKey(authentication.RuntimeRegistrationName))
+                return;
+            _secrets.Add(authentication.RuntimeRegistrationName, authentication.Literal.ToArray());
+        }
+    }
+
     /// <inheritdoc />
     public IProviderSecretBuffer Acquire(string registrationName)
     {

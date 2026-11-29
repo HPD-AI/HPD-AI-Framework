@@ -67,15 +67,19 @@ public sealed class ContainerHistoryRewriteTests
         client.EnqueueTextResponse("done");
         var member = CollapsedToolHarnessTestHelper.CreateToolHarnessMemberFunction("Hidden", "member", (_, _) => Task.FromResult<object?>("real result"), "Harness");
         var container = CollapsedToolHarnessTestHelper.CreateContainerFunction("Harness", "container", [member]);
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "rewrite-test" })
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-            .WithChatClient(new IdentifiedClient(client)).WithNativeFunction(container).WithNativeFunction(member)
-            .WithNativeFunction(HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>("visible result"),
-                new HPDAIFunctionFactoryOptions { Name = "Visible", Description = "Visible function" })).BuildAsync();
+            .AddAgent("rewrite-test", new AgentConfig { Name = "rewrite-test" }
+                .WithChatClient(new IdentifiedClient(client))
+                .WithNativeFunction(container)
+                .WithNativeFunction(member)
+                .WithNativeFunction(HPDAIFunctionFactory.Create((_, _, _) => Task.FromResult<object?>("visible result"),
+                new HPDAIFunctionFactoryOptions { Name = "Visible", Description = "Visible function" })))
+            .BuildAsync();
         await agent.CreateSessionAsync("rewrite-session");
         await agent.RunAsync(new UserMessagesInputEvent { Messages = [new(ChatRole.User, "work")], SessionId = "rewrite-session", ThreadId = "main",
             RunConfig = new() { Collapsing = new() { RecoveryHistoryMode = preserve ? ContainerRecoveryHistoryMode.Preserve : ContainerRecoveryHistoryMode.Rewrite } } });
-        var store = agent.Runtime.SessionStore!;
+        var store = agent.SessionStore!;
         var events = (await store.CollectThreadEventsAsync(new("rewrite-session", "main")))!;
         Assert.Contains(events, e => e is MessageTurnFinishedEvent);
         Assert.DoesNotContain(events, e => e is MessageTurnErrorEvent);

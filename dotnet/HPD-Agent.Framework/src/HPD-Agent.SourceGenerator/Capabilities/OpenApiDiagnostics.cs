@@ -48,6 +48,6 @@ internal static class OpenApiDiagnostics
         isEnabledByDefault: true,
         description: "Methods marked with [OpenApi] must be parameterless. " +
                     "Dependencies like ISecretResolver should be declared as constructor parameters on the toolharness class. " +
-                    "AgentBuilder wires them automatically through dependency injection. " +
+                    "The agent build wires them automatically through dependency injection. " +
                     "Secrets are resolved inside the AuthCallback closure at request time, enabling vault rotation without rebuilding.");
 }

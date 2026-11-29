@@ -30,11 +30,12 @@ public sealed class RuntimeCatalogTests
         client.EnqueueTextResponse("parent saw the report");
 
         var agentStore = new InMemoryAgentStore();
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(client))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithAgentStore(agentStore, persistOnBuild: false)
-            .WithToolHarness<CatalogTestHarness>()
+            .WithAgentStore(agentStore)
             .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", ParentConfig()
+                .WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
         var sessionId = await agent.CreateSessionAsync();
 
@@ -52,11 +53,11 @@ public sealed class RuntimeCatalogTests
         Assert.Contains(parentEvents!.OfType<SubAgentInvocationCompletedEvent>(), evt => evt.InvocationId == invocation.InvocationId);
 
         // The child was built by the runtime from its code definition plus the runtime's permissions.
-        var child = await agent.RuntimeCatalog!.GetOrBuildAsync("test/support-escalation", CancellationToken.None);
+        var child = await agent.Catalog.GetOrBuildAsync("test/support-escalation", CancellationToken.None);
         Assert.NotSame(agent, child);
         // Permissions are ordinary builder middleware: the child shares the runtime's instance.
         Assert.Same(
-            agent.Middlewares.OfType<PermissionMiddleware>().Single(),
+            (await agent.GetAgentAsync()).Middlewares.OfType<PermissionMiddleware>().Single(),
             child.Middlewares.OfType<PermissionMiddleware>().Single());
         Assert.Equal("Support Escalation", child.Config!.Name);
         Assert.Null(await agentStore.LoadAsync("test/support-escalation"));
@@ -66,27 +67,29 @@ public sealed class RuntimeCatalogTests
     public async Task BuildAsync_KeepsHarnessSubAgentsOutOfTheAgentStore()
     {
         var agentStore = new InMemoryAgentStore();
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithAgentStore(agentStore, persistOnBuild: false)
-            .WithToolHarness<CatalogTestHarness>()
+            .WithAgentStore(agentStore)
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("HPD-Agent", ParentConfig()
+                .WithToolHarness<CatalogTestHarness>())
+            .BuildWithDefaultAgentAsync();
 
         Assert.Null(await agentStore.LoadAsync("test/support-escalation"));
-        Assert.True(agent.RuntimeCatalog!.IsCodeOwned("test/support-escalation", out var owner));
+        Assert.True(agent.Catalog.IsCodeOwned("test/support-escalation", out var owner));
         Assert.StartsWith("subagent:", owner);
     }
 
     [Fact]
     public async Task Disposal_DisposesTheAgentsTheRuntimeBuilt()
     {
-        var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithToolHarness<CatalogTestHarness>()
             .WithHostAutoApproval()
-            .BuildAsync();
-        var child = await agent.RuntimeCatalog!.GetOrBuildAsync("test/support-escalation", CancellationToken.None);
+            .AddAgent("HPD-Agent", ParentConfig()
+                .WithToolHarness<CatalogTestHarness>())
+            .BuildWithDefaultAgentAsync();
+        var child = await agent.Catalog.GetOrBuildAsync("test/support-escalation", CancellationToken.None);
 
         await agent.DisposeAsync();
 
@@ -111,9 +114,10 @@ public sealed class RuntimeCatalogTests
                 Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
             }
         });
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(client))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithAgentStore(agentStore, persistOnBuild: false)
+            .WithAgentStore(agentStore)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
         var seen = new List<string>();
         using var subscription = agent.Subscribe<TextDeltaEvent>(evt => { lock (seen) seen.Add(evt.Text); });
@@ -127,15 +131,16 @@ public sealed class RuntimeCatalogTests
         Assert.Equal(first.ThreadId, third.ThreadId);
         var events = await agent.SessionStore.CollectThreadEventsAsync(first.SessionId!, first.ThreadId!);
         var answeredBy = events!.OfType<ThreadExecutionStartedEvent>().Select(evt => evt.AgentId).ToList();
-        Assert.Equal([agent.AgentId, "planner", agent.AgentId], answeredBy);
+        Assert.Equal([(await agent.GetAgentAsync()).AgentId, "planner", (await agent.GetAgentAsync()).AgentId], answeredBy);
         lock (seen) Assert.Contains("from the planner", string.Concat(seen));
     }
 
     [Fact]
     public async Task RunningAnUnknownAgentId_Fails()
     {
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
 
         await Assert.ThrowsAsync<KeyNotFoundException>(async () => await agent.RunAsync("hi", agentId: "missing"));
@@ -146,17 +151,18 @@ public sealed class RuntimeCatalogTests
     {
         var agentStore = new InMemoryAgentStore();
         await agentStore.SaveAsync(new StoredAgent { Id = "planner", Config = new AgentConfig { Name = "Planner" } });
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithAgentStore(agentStore, persistOnBuild: false)
-            .WithToolHarness<CatalogTestHarness>()
+            .WithAgentStore(agentStore)
             .WithHostAutoApproval()
-            .BuildAsync();
+            .AddAgent("HPD-Agent", ParentConfig()
+                .WithToolHarness<CatalogTestHarness>())
+            .BuildWithDefaultAgentAsync();
 
-        var definitions = await agent.Definitions.ListAsync();
+        var definitions = await agent.Agents.ListAsync();
 
         Assert.Equal(
-            [(agent.AgentId, AgentDefinitionSource.Code), ("test/support-escalation", AgentDefinitionSource.Code), ("planner", AgentDefinitionSource.Stored)],
+            [((await agent.GetAgentAsync()).AgentId, AgentDefinitionSource.Code), ("test/support-escalation", AgentDefinitionSource.Code), ("planner", AgentDefinitionSource.Stored)],
             definitions.Select(definition => (definition.Id, definition.Source)));
         Assert.False(definitions[1].IsEditable);
         Assert.True(definitions[2].IsEditable);
@@ -165,34 +171,38 @@ public sealed class RuntimeCatalogTests
     [Fact]
     public async Task Definitions_RejectCodeOwnedIds()
     {
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithToolHarness<CatalogTestHarness>()
             .WithHostAutoApproval()
+            .AddAgent("HPD-Agent", ParentConfig()
+                .WithToolHarness<CatalogTestHarness>())
             .BuildAsync();
 
+        // Harness subagents are declared when the declaring agent is built.
+        var defaultAgent = await agent.GetAgentAsync();
         var harness = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
-            agent.Definitions.CreateAsync("test/support-escalation", new AgentConfig()));
+            agent.Agents.CreateAsync("test/support-escalation", new AgentConfig()));
         var self = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
-            agent.Definitions.UpdateAsync(agent.AgentId, new AgentConfig()));
+            agent.Agents.UpdateAsync(defaultAgent.AgentId, new AgentConfig()));
         var delete = await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() =>
-            agent.Definitions.DeleteAsync(agent.AgentId));
+            agent.Agents.DeleteAsync(defaultAgent.AgentId));
         Assert.Equal("test/support-escalation", harness.AgentId);
-        Assert.Equal("default", self.Owner);
-        Assert.Equal(agent.AgentId, delete.AgentId);
+        Assert.Equal(AgentRuntimeCatalog.RuntimeOwner, self.Owner);
+        Assert.Equal(defaultAgent.AgentId, delete.AgentId);
     }
 
     [Fact]
     public async Task Definitions_CreateRefusesATakenId()
     {
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
         var config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } };
-        await agent.Definitions.CreateAsync("planner", config);
+        await agent.Agents.CreateAsync("planner", config);
 
         var taken = await Assert.ThrowsAsync<AgentDefinitionExistsException>(() =>
-            agent.Definitions.CreateAsync("planner", config));
+            agent.Agents.CreateAsync("planner", config));
 
         Assert.Equal("planner", taken.AgentId);
     }
@@ -201,9 +211,10 @@ public sealed class RuntimeCatalogTests
     public async Task Definitions_ValidateWithTheRuntimesLimits()
     {
         var limits = new HPD.Agent.Validation.AgentConfigValidationLimits { MaximumAgenticIterations = 20 };
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
             .WithDefinitionValidationLimits(limits)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
         static AgentConfig Planner(int iterations) => new()
         {
@@ -213,15 +224,15 @@ public sealed class RuntimeCatalogTests
         };
         var tooMany = Planner(50);
 
-        Assert.NotEmpty(agent.Definitions.Validate(tooMany));
+        Assert.NotEmpty(agent.Agents.Validate(tooMany));
         var create = await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
-            agent.Definitions.CreateAsync("planner", tooMany));
+            agent.Agents.CreateAsync("planner", tooMany));
         Assert.NotEmpty(create.Errors);
-        Assert.Null(await agent.Definitions.GetAsync("planner"));
+        Assert.Null(await agent.Agents.GetAsync("planner"));
 
-        await agent.Definitions.CreateAsync("planner", Planner(10));
+        await agent.Agents.CreateAsync("planner", Planner(10));
         await Assert.ThrowsAsync<HPD.Agent.Validation.ValidationException>(() =>
-            agent.Definitions.UpdateAsync("planner", tooMany));
+            agent.Agents.UpdateAsync("planner", tooMany));
     }
 
     [Fact]
@@ -230,29 +241,30 @@ public sealed class RuntimeCatalogTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("first");
         client.EnqueueTextResponse("second");
-        await using var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(client))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
-        await agent.Definitions.CreateAsync("planner", new AgentConfig
+        await agent.Agents.CreateAsync("planner", new AgentConfig
         {
             Name = "Planner v1",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
         });
         await agent.RunAsync("plan", agentId: "planner");
-        var before = await agent.RuntimeCatalog!.GetOrBuildAsync("planner", CancellationToken.None);
+        var before = await agent.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
 
-        await agent.Definitions.UpdateAsync("planner", new AgentConfig
+        await agent.Agents.UpdateAsync("planner", new AgentConfig
         {
             Name = "Planner v2",
             Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
         });
         await agent.RunAsync("plan again", agentId: "planner");
-        var after = await agent.RuntimeCatalog!.GetOrBuildAsync("planner", CancellationToken.None);
+        var after = await agent.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
 
         Assert.Equal("Planner v1", before.Config!.Name);
         Assert.Equal("Planner v2", after.Config!.Name);
-        Assert.True(await agent.Definitions.DeleteAsync("planner"));
-        Assert.Null(await agent.Definitions.GetAsync("planner"));
+        Assert.True(await agent.Agents.DeleteAsync("planner"));
+        Assert.Null(await agent.Agents.GetAsync("planner"));
     }
 
     [Fact]
@@ -267,14 +279,15 @@ public sealed class RuntimeCatalogTests
             Id = "planner",
             Config = new AgentConfig { Name = "Planner", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } }
         });
-        var agent = await new AgentBuilder(ParentConfig(), TestChatProviderComposition.Create(client))
+        var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
-            .WithAgentStore(agentStore, persistOnBuild: false)
+            .WithAgentStore(agentStore)
             .WithMiddleware(probe)
+            .AddAgent("HPD-Agent", ParentConfig())
             .BuildAsync();
 
         await agent.RunAsync("plan", agentId: "planner");
-        var planner = await agent.RuntimeCatalog!.GetOrBuildAsync("planner", CancellationToken.None);
+        var planner = await agent.Catalog.GetOrBuildAsync("planner", CancellationToken.None);
         await agent.DisposeAsync();
 
         Assert.Same(probe, planner.Middlewares.OfType<LifecycleProbe>().Single());

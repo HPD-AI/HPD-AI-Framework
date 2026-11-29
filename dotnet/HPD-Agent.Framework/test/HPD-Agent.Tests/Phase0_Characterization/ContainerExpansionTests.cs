@@ -38,13 +38,13 @@ public class ContainerExpansionTests : AgentTestBase
         config.EnsureChatClientConfig().ModelName = "test-model";
         var agent = CreateAgent(config, fakeLLM, tools: [container, .. members]);
 
-        await foreach (var _ in agent.RunAgenticLoopAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             CreateSimpleConversation("Inspect the workspace"),
             cancellationToken: TestCancellationToken))
         {
         }
 
-        await foreach (var _ in agent.RunAgenticLoopAsync(
+        await foreach (var _ in (await agent.GetAgentAsync()).RunAgenticLoopAsync(
             CreateSimpleConversation("What tools are available now?"),
             cancellationToken: TestCancellationToken))
         {
@@ -122,7 +122,7 @@ public class ContainerExpansionTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }
@@ -208,7 +208,7 @@ public class ContainerExpansionTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }
@@ -287,7 +287,7 @@ public class ContainerExpansionTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }

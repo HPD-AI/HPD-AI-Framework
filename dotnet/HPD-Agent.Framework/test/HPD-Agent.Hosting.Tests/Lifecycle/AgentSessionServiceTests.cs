@@ -33,11 +33,11 @@ public class AgentSessionServiceTests : IDisposable
     {
         var session = await _service.CreateSessionAsync(new CreateSessionRequest());
         var thread = new ThreadKey(session.Id, "main");
-        await _host.Agent.Content.UploadAsync(thread, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
+        await _host.Runtime.Content.UploadAsync(thread, new MemoryStream([1, 2, 3]), "notes.txt", "text/plain");
 
         (await _service.DeleteSessionAsync(session.Id)).Should().BeTrue();
 
-        (await _host.Agent.Content.ListAsync(thread)).Should().BeEmpty();
+        (await _host.Runtime.Content.ListAsync(thread)).Should().BeEmpty();
     }
 
     [Fact]

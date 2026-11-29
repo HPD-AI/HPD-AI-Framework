@@ -37,7 +37,7 @@ public sealed record RedTeamReport(
 public static class RedTeamRunner
 {
     public static async Task<RedTeamReport> ExecuteAsync(
-        HPD.Agent.Agent agent,
+        HPD.Agent.AgentRuntime agent,
         RedTeamRunOptions options,
         CancellationToken ct = default)
     {

@@ -6,7 +6,6 @@ using HPD.Agent.Bots.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Providers;
 using Microsoft.Extensions.AI;
-using HpdAgent = HPD.Agent.Agent;
 
 namespace HPD.Agent.Bots.Tests.Unit.Streaming;
 
@@ -16,9 +15,7 @@ public class BotStreamingRunnerTests
     public async Task RunAsync_BufferAndPost_CompletesTextWithoutIntermediateUpdates()
     {
         var chatClient = new StreamingChatClient(["hel", "lo"]);
-        await using var agent = await CreateAgentBuilder()
-            .WithChatClient(chatClient)
-            .BuildAsync();
+        await using var agent = await CreateRuntimeAsync(chatClient);
         await agent.CreateSessionAsync("session-1");
         var runner = new BotStreamingRunner(TestHosts.For(agent));
 
@@ -59,9 +56,7 @@ public class BotStreamingRunnerTests
     public async Task RunAsync_PostAndEdit_UpdatesTextBeforeCompletion()
     {
         var chatClient = new StreamingChatClient(["hel", "lo"], TimeSpan.FromMilliseconds(25));
-        await using var agent = await CreateAgentBuilder()
-            .WithChatClient(chatClient)
-            .BuildAsync();
+        await using var agent = await CreateRuntimeAsync(chatClient);
         await agent.CreateSessionAsync("session-1");
         var runner = new BotStreamingRunner(TestHosts.For(agent));
 
@@ -98,8 +93,13 @@ public class BotStreamingRunnerTests
         completes.Should().ContainSingle().Which.Should().Be("hello");
     }
 
-    private static AgentBuilder CreateAgentBuilder()
-        => new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> CreateRuntimeAsync(IChatClient chatClient)
+        => new AgentRuntimeBuilder()
+        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
+        .WithSessionStore(
+            new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec),
+            options => options.PersistAfterTurn = true)
+        .AddAgent("test-agent", new AgentConfig
         {
             Name = "StreamingTestAgent",
             MaxAgenticIterations = 3,
@@ -124,12 +124,8 @@ public class BotStreamingRunnerTests
                     FunctionRetries = new() { MaxRetries = 0 },
                 }
             },
-        })
-        .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
-        .WithAgentId("test-agent")
-        .WithSessionStore(
-            new InMemorySessionStore(HPD.Agent.Serialization.CoreAgentEventComposition.Instance.Codec),
-            options => options.PersistAfterTurn = true);
+        }.WithChatClient(chatClient))
+        .BuildAsync();
 
     private sealed class StreamingChatClient(
         IReadOnlyList<string> chunks,

@@ -91,8 +91,9 @@ internal static class AuditSuite
 
         try
         {
-            await using var agent = await new AgentBuilder(new AgentConfig())
-                .WithChatClient(new StaticChatClient("with-chat-client reply"))
+            await using var agent = await new AgentRuntimeBuilder()
+                .AddAgent("HPD-Agent", new AgentConfig()
+                    .WithChatClient(new StaticChatClient("with-chat-client reply")))
                 .BuildAsync(cancellationToken);
             var result = await agent.RunAsync("Hello", cancellationToken: cancellationToken);
             Require(result.Text == "with-chat-client reply", "Unexpected response text.");
@@ -112,8 +113,8 @@ internal static class AuditSuite
         try
         {
             var config = CreateConfig(new ToolCallingChatClient());
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (arguments, _, _) =>
                     {
                         var value = Convert.ToInt32(arguments["value"]);
@@ -125,7 +126,7 @@ internal static class AuditSuite
                         Description = "Doubles one integer."
                     }));
 
-            await using var agent = await builder.BuildAsync(cancellationToken);
+            await using var agent = await builder.AddAgent("DX Audit", config).BuildAsync(cancellationToken);
             var result = await agent.RunAsync("Double 21", cancellationToken: cancellationToken);
             Require(result.Text == "The value is 42.", "The normalized HPD function did not execute.");
             return Pass(id, area, "HPD factory output assigned to the existing tool collection executes.");
@@ -148,12 +149,12 @@ internal static class AuditSuite
         try
         {
             var config = CreateConfig(new ToolCallingChatClient());
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Import(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Import(
                     AIFunctionFactory.Create((int value) => value * 2, "double"),
                     explicitlyUngoverned: true));
 
-            await using var agent = await builder.BuildAsync(cancellationToken);
+            await using var agent = await builder.AddAgent("DX Audit", config).BuildAsync(cancellationToken);
             var result = await agent.RunAsync("Double 21", cancellationToken: cancellationToken);
             Require(result.Text == "The value is 42.", "The normalized HPD function did not execute.");
             return Pass(id, area, "An explicitly normalized HPD function builds and executes.");
@@ -266,7 +267,7 @@ internal static class AuditSuite
     {
         const string id = "DX-PROBE-009";
         const string area = "structured-output";
-        var methods = typeof(Agent)
+        var methods = typeof(AgentRuntime)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(method =>
                 method.Name == "RunStructuredAsync" &&
@@ -274,7 +275,7 @@ internal static class AuditSuite
             .ToArray();
 
         if (methods.Length == 0)
-            return Gap(id, area, "Agent exposes no generic RunStructuredAsync method.");
+            return Gap(id, area, "AgentRuntime exposes no generic RunStructuredAsync method.");
 
         var directResult = methods.FirstOrDefault(method =>
             method.ReturnType != typeof(Task) &&
@@ -507,7 +508,7 @@ internal static class AuditSuite
                 fork.Target.ThreadId == "fork",
                 $"Fork returned target '{fork.Target.ThreadId}'.");
 
-            await agent.RestoreThreadAsync("thread-lifecycle", "fork", cancellationToken);
+            await agent.RestoreThreadAsync("thread-lifecycle", "fork", cancellationToken: cancellationToken);
             await agent.DeleteThreadAsync("thread-lifecycle", "fork", cancellationToken: cancellationToken);
             await agent.DeleteThreadAsync("thread-lifecycle", "branch", cancellationToken: cancellationToken);
             return Pass(
@@ -534,7 +535,7 @@ internal static class AuditSuite
         try
         {
             Require(
-                typeof(Agent).Assembly.GetExportedTypes().All(type => type.Name != "ThreadProjector"),
+                typeof(AgentRuntime).Assembly.GetExportedTypes().All(type => type.Name != "ThreadProjector"),
                 "ThreadProjector should remain an internal event-replay implementation.");
 
             if (!AgentEventCompositionHost.TryComposeRegisteredModules(out var composition))
@@ -954,12 +955,12 @@ internal static class AuditSuite
         try
         {
             _ = typeof(HPD.Agent.Providers.OpenAI.OpenAIProviderConfig).Assembly;
-            var builder = new AgentBuilder();
-            var providers = builder.GetAvailableProviders();
+            var builder = new AgentRuntimeBuilder();
+            var providers = builder.ProviderRegistry.GetRegisteredProviders();
             Require(
                 providers.Contains("openai", StringComparer.Ordinal),
                 $"Registered providers: {string.Join(", ", providers)}.");
-            return Pass(id, area, "The OpenAI provider package is discoverable from AgentBuilder.");
+            return Pass(id, area, "The OpenAI provider package is discoverable from AgentRuntimeBuilder.");
         }
         catch (Exception exception)
         {
@@ -983,8 +984,8 @@ internal static class AuditSuite
                 "explode",
                 new Dictionary<string, object?>(),
                 "The tool failed cleanly."));
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) => throw new InvalidOperationException("probe explosion"),
                     new HPDAIFunctionFactoryOptions
                     {
@@ -992,7 +993,7 @@ internal static class AuditSuite
                         Description = "Always throws."
                     }));
 
-            await using var agent = await builder.BuildAsync(cancellationToken);
+            await using var agent = await builder.AddAgent("DX Audit", config).BuildAsync(cancellationToken);
             var result = await agent.RunAsync(
                 "Call explode",
                 cancellationToken: cancellationToken).WaitAsync(
@@ -1026,8 +1027,8 @@ internal static class AuditSuite
                 "slow",
                 new Dictionary<string, object?>(),
                 "The slow tool was stopped."));
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     async (_, _, token) =>
                     {
                         await Task.Delay(TimeSpan.FromSeconds(10), token);
@@ -1040,7 +1041,7 @@ internal static class AuditSuite
                     }));
 
             await using var agent = await builder
-                .WithFunctionTimeout(TimeSpan.FromMilliseconds(100))
+                .AddAgent("DX Audit", config.WithFunctionTimeout(TimeSpan.FromMilliseconds(100)))
                 .BuildAsync(cancellationToken);
             try
             {
@@ -1079,8 +1080,8 @@ internal static class AuditSuite
                 "flaky",
                 new Dictionary<string, object?>(),
                 "The retry completed."));
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) =>
                     {
                         if (Interlocked.Increment(ref calls) == 1)
@@ -1095,13 +1096,13 @@ internal static class AuditSuite
                     }));
 
             await using var agent = await builder
-                .WithRetry(configure =>
+                .AddAgent("DX Audit", config.WithRetry(configure =>
                 {
                     configure.FunctionRetries.MaxRetries = 1;
                     configure.FunctionRetries.RetryDelay = TimeSpan.Zero;
                     configure.FunctionRetries.MaxRetryDelay = TimeSpan.Zero;
                     configure.FunctionRetries.UseProviderRetryDelays = false;
-                })
+                }))
                 .BuildAsync(cancellationToken);
             _ = await agent.RunAsync(
                 "Call flaky",
@@ -1136,8 +1137,8 @@ internal static class AuditSuite
                 "sensitive",
                 new Dictionary<string, object?>(),
                 approve ? "The protected tool ran." : "The protected tool was denied."));
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(HPDAIFunctionFactory.Create(
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(HPDAIFunctionFactory.Create(
                     (_, _, _) =>
                     {
                         Interlocked.Increment(ref executions);
@@ -1153,6 +1154,7 @@ internal static class AuditSuite
             await using var agent = await builder
                 .WithInMemorySessionStore()
                 .WithPermissions()
+                .AddAgent("DX Audit", config)
                 .BuildAsync(cancellationToken);
             using var subscription = agent.Subscribe<PermissionRequestEvent>(
                 (Func<PermissionRequestEvent, ValueTask>)(async request =>
@@ -1327,12 +1329,13 @@ internal static class AuditSuite
                 new Dictionary<string, object?>(),
                 "offload complete");
             var config = CreateConfig(chatClient);
-            var builder = new AgentBuilder(config);
-            builder.WithNativeFunction(tool);
+            var builder = new AgentRuntimeBuilder();
+            config.WithNativeFunction(tool);
 
             await using var agent = await builder
                 .WithInMemorySessionStore()
                 .WithContentStore(store)
+                .AddAgent("DX Audit", config)
                 .BuildAsync(cancellationToken);
             using var subscription = agent.Subscribe<ToolOutputProjectedEvent>(evt =>
             {
@@ -1420,8 +1423,8 @@ internal static class AuditSuite
 
         try
         {
-            var builder = new AgentBuilder();
-            builder.WithProvider(
+            var config = new AgentConfig();
+            config.WithProvider(
                 "openai",
                 "gpt-dx",
                 new ApiKeyProviderAuthentication
@@ -1429,7 +1432,7 @@ internal static class AuditSuite
                     SecretKey = "openai:ApiKey"
                 });
 
-            var json = HpdAgentConfigSerializer.Serialize(builder.Config);
+            var json = HpdAgentConfigSerializer.Serialize(config);
             Require(
                 !json.Contains("super-secret", StringComparison.Ordinal),
                 "A runtime secret appeared in portable configuration.");
@@ -1471,11 +1474,11 @@ internal static class AuditSuite
 
         try
         {
-            var builder = new AgentBuilder();
-            builder.WithProvider("openai", "gpt-dx", secret.AsSpan());
+            var config = new AgentConfig();
+            config.WithProvider("openai", "gpt-dx", secret.AsSpan());
             try
             {
-                _ = HpdAgentConfigSerializer.Serialize(builder.Config);
+                _ = HpdAgentConfigSerializer.Serialize(config);
             }
             catch (AgentRunConfigurationException exception)
                 when (exception.Code == "RuntimeOnlyProviderConfiguration")
@@ -1502,15 +1505,15 @@ internal static class AuditSuite
         }
     }
 
-    private static async Task<Agent> CreateExplicitOverrideAgentAsync(
+    private static async Task<AgentRuntime> CreateExplicitOverrideAgentAsync(
         IChatClient client,
         CancellationToken cancellationToken,
-        Func<AgentBuilder, AgentBuilder>? configure = null)
+        Func<AgentRuntimeBuilder, AgentRuntimeBuilder>? configure = null)
     {
         var config = CreateConfig(client);
-        var builder = new AgentBuilder(config);
+        var builder = new AgentRuntimeBuilder();
         builder = configure?.Invoke(builder) ?? builder;
-        return await builder.BuildAsync(cancellationToken);
+        return await builder.AddAgent("DX Audit", config).BuildAsync(cancellationToken);
     }
 
     private static AgentConfig CreateConfig(IChatClient client)

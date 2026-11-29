@@ -213,7 +213,7 @@ public static partial class NativeExports
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    internal static IntPtr RegisterManagedAgentForTesting(HPD.Agent.Agent agent) =>
+    internal static IntPtr RegisterManagedAgentForTesting(HPD.Agent.AgentRuntime agent) =>
         ObjectManager.Add(agent);
 
     internal static IntPtr RegisterProviderAccountServiceForTesting(
@@ -329,8 +329,8 @@ public static partial class NativeExports
     /// <param name="ToolHarnessesJsonPtr">Pointer to JSON string containing ToolHarness definitions</param>
     /// <returns>Handle to the created Agent, or IntPtr.Zero on failure</returns>
     [UnmanagedCallersOnly(EntryPoint = "create_agent_with_ToolHarnesses")]
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "FFI boundary - AgentBuilder uses reflection for C# ToolHarness discovery, but FFI only adds native functions manually")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "FFI boundary - AgentBuilder uses reflection for C# ToolHarness discovery, but FFI only adds native functions manually")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "FFI boundary - the agent build uses reflection for C# ToolHarness discovery, but FFI only adds native functions manually")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "FFI boundary - the agent build uses reflection for C# ToolHarness discovery, but FFI only adds native functions manually")]
     public static IntPtr CreateAgentWithToolHarnesses(IntPtr configJsonPtr, IntPtr ToolHarnessesJsonPtr)
     {
         try
@@ -341,7 +341,7 @@ public static partial class NativeExports
             var providerComposition = HPD.Agent.Providers.Generated.GeneratedProviderComposition.Composition;
             var agentConfig = DeserializeAgentConfig(configJson);
 
-            var builder = new AgentBuilder(agentConfig, providerComposition)
+            var builder = new AgentRuntimeBuilder(providerComposition)
                 .WithEventApplicationIdentity(typeof(NativeExports).Assembly.GetName().Name!);
 
             // Parse and add native ToolHarnesses (Rust, C++, Zig, Go, etc.)
@@ -364,7 +364,7 @@ public static partial class NativeExports
                         {
                             Console.WriteLine($"[FFI] Adding native function: {nativeFunc.Name} - {nativeFunc.Description}");
                             var aiFunction = CreateNativeFunctionWrapper(nativeFunc);
-                            builder.WithNativeFunction(aiFunction);
+                            agentConfig.WithNativeFunction(aiFunction);
 
                             // Track ToolHarness name for registration
                             if (!string.IsNullOrEmpty(nativeFunc.ToolHarnessName))
@@ -392,10 +392,12 @@ public static partial class NativeExports
                 }
             }
 
-            var agent = builder.BuildAsync().GetAwaiter().GetResult();
+            var agent = builder
+                .AddAgent(string.IsNullOrWhiteSpace(agentConfig.Name) ? "agent" : agentConfig.Name, agentConfig, isDefault: true)
+                .BuildAsync().GetAwaiter().GetResult();
             var handle = ObjectManager.Add(agent);
-            var coordinator = builder.ServiceProvider?.GetService<ProviderAuthenticationCoordinator>();
-            var authorizer = builder.ServiceProvider?.GetService<IProviderAuthenticationSelectionAuthorizer>();
+            var coordinator = agent.Services.GetService<ProviderAuthenticationCoordinator>();
+            var authorizer = agent.Services.GetService<IProviderAuthenticationSelectionAuthorizer>();
             if (coordinator is not null && authorizer is not null)
                 ObjectManager.Attach(handle, new ProviderAccountFfiService(coordinator, authorizer));
             return handle;
@@ -534,7 +536,7 @@ public static partial class NativeExports
     {
         try
         {
-            if (ObjectManager.Get<HPD.Agent.Agent>(agentHandle) is { } agent)
+            if (ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle) is { } agent)
                 agent.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         catch (Exception exception)
@@ -550,7 +552,7 @@ public static partial class NativeExports
     [UnmanagedCallersOnly(EntryPoint = "list_agent_operations")]
     public static IntPtr ListAgentOperations(IntPtr agentHandle)
     {
-        var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle);
+        var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle);
         if (agent is null) return IntPtr.Zero;
         var operations = agent.ListOperations().Select(static operation => new FfiAgentOperation
         {
@@ -576,7 +578,7 @@ public static partial class NativeExports
     {
         try
         {
-            var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle);
+            var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle);
             var operationId = Marshal.PtrToStringUTF8(operationIdPtr);
             if (agent is null || string.IsNullOrWhiteSpace(operationId)) return -1;
             agent.CancelOperationAsync(operationId).AsTask().GetAwaiter().GetResult();
@@ -772,7 +774,7 @@ public static partial class NativeExports
     {
         try
         {
-            var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle)
+            var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle)
                 ?? throw new InvalidOperationException("Agent handle is invalid.");
             var thread = new FFIConversationThread();
             return ObjectManager.Add(thread);
@@ -947,7 +949,7 @@ public static partial class NativeExports
     {
         try
         {
-            var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle);
+            var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle);
             if (agent == null) return IntPtr.Zero;
 
             // Create user message
@@ -1096,7 +1098,7 @@ public static partial class NativeExports
             return HpdSubscribeStatus.InvalidArgument;
         if (hierarchyValue is < (int)AgentEventHierarchy.ExactThread or > (int)AgentEventHierarchy.ThreadAndDescendants)
             return HpdSubscribeStatus.InvalidHierarchy;
-        if (ObjectManager.Get<HPD.Agent.Agent>(agentHandle) is not { } agent)
+        if (ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle) is not { } agent)
             return HpdSubscribeStatus.DisposedAgent;
 
         string session;
@@ -1133,9 +1135,8 @@ public static partial class NativeExports
         }
     }
 
-    private static AgentEventCodec GetEventCodec(HPD.Agent.Agent agent) =>
-        agent.Runtime.EventComposition?.Codec
-        ?? throw new InvalidOperationException("The agent event composition was not resolved.");
+    private static AgentEventCodec GetEventCodec(HPD.Agent.AgentRuntime agent) =>
+        agent.EventComposition.Codec;
 
     private static HpdSubscriptionDisposeStatus DisposeSubscriptionCore(ref IntPtr subscription)
     {
@@ -1166,7 +1167,7 @@ public static partial class NativeExports
     {
         try
         {
-            var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle);
+            var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle);
             if (agent == null) return 0;
 
             if (string.IsNullOrEmpty(input)) return 0;
@@ -1246,9 +1247,10 @@ public static partial class NativeExports
     {
         try
         {
-            var agent = ObjectManager.Get<HPD.Agent.Agent>(agentHandle);
+            var agent = ObjectManager.Get<HPD.Agent.AgentRuntime>(agentHandle);
             if (agent is null) return 0;
-            agent.AnswerRequestAsync(new PermissionResponseEvent(permissionId, sourceName, choiceId, feedback))
+            agent.GetAgentAsync(null).GetAwaiter().GetResult()
+                .AnswerRequestAsync(new PermissionResponseEvent(permissionId, sourceName, choiceId, feedback))
                 .GetAwaiter().GetResult();
             return 1;
         }

@@ -11,17 +11,21 @@ namespace HPD.Agent.Tests.Session;
 /// </summary>
 public class ThreadTreeV3Tests : AgentTestBase
 {
-    private static async Task<Agent> CreateAgentWithStore(InMemorySessionStore store)
-        => await new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
+    private static async Task<AgentRuntime> CreateAgentWithStore(InMemorySessionStore store)
+        => await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
+            .AddAgent("HPD-Agent", DefaultConfig())
             .BuildAsync(CancellationToken.None);
 
-    private static async Task<Agent> CreateAgentWithForkCompaction(
+    private static async Task<AgentRuntime> CreateAgentWithForkCompaction(
         InMemorySessionStore store,
         CompactionSpecification specification)
-        => await new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
+        => await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
-            .WithCompaction(config => config.ForkCompaction = specification)
+            .AddAgent("HPD-Agent", DefaultConfig()
+                .WithCompaction(config => config.ForkCompaction = specification))
             .BuildAsync(CancellationToken.None);
 
     [Fact]
@@ -43,7 +47,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         source.Session = session;
         var sourceEvents = await store.CollectThreadEventsAsync(session.Id, source.Id);
 
-        await agent.ForkThreadAsync(source, "compacted-fork", "assistant-1");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(source, "compacted-fork", "assistant-1");
 
         var projected = await store.ProjectThreadAsync(
             session.Id,
@@ -73,7 +77,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, source);
         source.Session = session;
 
-        await agent.ForkThreadAsync(
+        await (await agent.GetAgentAsync()).ForkThreadAsync(
             source,
             "uncompacted-fork",
             source.Messages[0].MessageId,
@@ -171,7 +175,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        var fork = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
+        var fork = await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
 
         var reloadedMain = await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory);
         var reloadedFork = await store.ProjectThreadAsync(session.Id, "fork-1", ThreadProjectionPurpose.ThreadHistory);
@@ -199,10 +203,10 @@ public class ThreadTreeV3Tests : AgentTestBase
         main.Session = session;
         var forkMessageId = main.Messages[0].MessageId!;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
         main = (await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory))!;
         main.Session = session;
-        await agent.ForkThreadAsync(main, "fork-2", fromMessageId: forkMessageId);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-2", fromMessageId: forkMessageId);
 
         var reloadedMain = await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory);
         var fork1 = await store.ProjectThreadAsync(session.Id, "fork-1", ThreadProjectionPurpose.ThreadHistory);
@@ -230,8 +234,8 @@ public class ThreadTreeV3Tests : AgentTestBase
         main.Session = session;
         var forkMessageId = main.Messages[0].MessageId!;
 
-        var fork1 = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
-        await agent.ForkThreadAsync(fork1, "fork-2", fromMessageId: forkMessageId);
+        var fork1 = await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(fork1, "fork-2", fromMessageId: forkMessageId);
 
         var graph = await agent.GetThreadGraphAsync(session.Id);
         var group = graph!.ForkGroups.Should().ContainSingle().Subject;
@@ -259,8 +263,8 @@ public class ThreadTreeV3Tests : AgentTestBase
         main.Session = session;
 
         // fork-a branches late; fork-b branches from fork-a at a message fork-a copied from main.
-        var forkA = await agent.ForkThreadAsync(main, "fork-a", fromMessageId: "assistant-2");
-        await agent.ForkThreadAsync(forkA, "fork-b", fromMessageId: "assistant-1");
+        var forkA = await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-a", fromMessageId: "assistant-2");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(forkA, "fork-b", fromMessageId: "assistant-1");
 
         var graph = await agent.GetThreadGraphAsync(session.Id);
 
@@ -308,8 +312,8 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        var fork1 = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: null);
-        await agent.ForkThreadAsync(fork1, "fork-2", fromMessageId: null);
+        var fork1 = await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: null);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(fork1, "fork-2", fromMessageId: null);
 
         var graph = await agent.GetThreadGraphAsync(session.Id);
         var group = graph!.ForkGroups.Should().ContainSingle().Subject;
@@ -371,10 +375,10 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        await agent.ForkThreadAsync(main, "fork-at-user", fromMessageId: main.Messages[0].MessageId!);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-at-user", fromMessageId: main.Messages[0].MessageId!);
         main = (await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory))!;
         main.Session = session;
-        await agent.ForkThreadAsync(main, "fork-at-assistant", fromMessageId: "assistant-1");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-at-assistant", fromMessageId: "assistant-1");
 
         var forkAtUser = await store.ProjectThreadAsync(session.Id, "fork-at-user", ThreadProjectionPurpose.ThreadHistory);
         var forkAtAssistant = await store.ProjectThreadAsync(session.Id, "fork-at-assistant", ThreadProjectionPurpose.ThreadHistory);
@@ -418,7 +422,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-tool-call");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-tool-call");
 
         var fork = await store.ProjectThreadAsync(session.Id, "fork-1", ThreadProjectionPurpose.ThreadHistory);
 
@@ -452,7 +456,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         main = (await store.ProjectThreadAsync(session.Id, main.Id, ThreadProjectionPurpose.ThreadHistory))!;
         main.Session = session;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-tool-call");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-tool-call");
 
         var fork = await store.ProjectThreadAsync(session.Id, "fork-1", ThreadProjectionPurpose.ThreadHistory);
         var forkDocument = await store.CollectThreadEventsAsync(session.Id, "fork-1");
@@ -501,7 +505,7 @@ public class ThreadTreeV3Tests : AgentTestBase
         main = (await store.ProjectThreadAsync(session.Id, main.Id, ThreadProjectionPurpose.ThreadHistory))!;
         main.Session = session;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-1");
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: "assistant-1");
 
         var fork = await store.ProjectThreadAsync(session.Id, "fork-1", ThreadProjectionPurpose.ThreadHistory);
         var forkDocument = await store.CollectThreadEventsAsync(session.Id, "fork-1");

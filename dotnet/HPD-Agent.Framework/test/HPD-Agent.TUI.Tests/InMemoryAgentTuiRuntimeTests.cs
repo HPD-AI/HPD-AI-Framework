@@ -17,7 +17,7 @@ public sealed class InMemoryAgentTuiRuntimeTests
         await using var agent = await CreateBuilder(fail)
             .WithSessionStore(store)
             .BuildAsync();
-        var scope = new AgentTuiRuntimeScope(agent.AgentId, "review", "main");
+        var scope = new AgentTuiRuntimeScope("HPD-Agent", "review", "main");
         await agent.CreateSessionAsync(scope.SessionId);
         await using var runtime = new InMemoryAgentTuiRuntime(agent, scope);
         var target = new DirectAgentTuiExecutionTarget(scope);
@@ -55,7 +55,7 @@ public sealed class InMemoryAgentTuiRuntimeTests
         await using var agent = await CreateBuilder(false)
             .WithSessionStore(store)
             .BuildAsync();
-        var scope = new AgentTuiRuntimeScope(agent.AgentId, "review", "main");
+        var scope = new AgentTuiRuntimeScope("HPD-Agent", "review", "main");
         await agent.CreateSessionAsync(scope.SessionId);
         await using var runtime = new InMemoryAgentTuiRuntime(agent, scope);
         var target = new DirectAgentTuiExecutionTarget(scope);
@@ -74,7 +74,9 @@ public sealed class InMemoryAgentTuiRuntimeTests
         Assert.NotEqual("caller-invented", accepted.ThreadExecutionId);
     }
 
-    private static AgentBuilder CreateBuilder(bool fail) => new AgentBuilder(new AgentConfig
+    private static AgentRuntimeBuilder CreateBuilder(bool fail) => new AgentRuntimeBuilder()
+        .WithEventComposition(CoreAgentEventComposition.Instance)
+        .AddAgent("HPD-Agent", new AgentConfig
     {
         Clients = new AgentClientsConfig
         {
@@ -83,7 +85,7 @@ public sealed class InMemoryAgentTuiRuntimeTests
                 Override = ClientOverride<IChatClient>.Borrow(new TestClient(fail), "test", "local", "test.adapter")
             }
         }
-    }).WithEventComposition(CoreAgentEventComposition.Instance);
+    });
 
     private sealed class TestClient(bool fail) : IChatClient
     {

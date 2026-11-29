@@ -13,10 +13,10 @@ internal static class DirectMode
         var model = options.Get("model", "qwen/qwen3.7-plus");
         var providers = ConsoleProviderContext.Create();
 
-        var agent = await providers.CreateAgentBuilder()
-            .WithAgentId(agentId)
-            .WithInstructions("You are a direct in-process HPD Agent. Be concise and helpful.")
-            .WithProvider("openrouter", model)
+        await using var agent = await providers.CreateRuntimeBuilder()
+            .AddAgent(agentId, new AgentConfig()
+                .WithInstructions("You are a direct in-process HPD Agent. Be concise and helpful.")
+                .WithProvider("openrouter", model))
             .BuildAsync();
 
         var scope = new AgentTuiRuntimeScope(agentId, sessionId, threadId);

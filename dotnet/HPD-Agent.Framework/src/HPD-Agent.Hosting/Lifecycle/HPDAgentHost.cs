@@ -1,22 +1,22 @@
 namespace HPD.Agent.Hosting.Lifecycle;
 
 /// <summary>
-/// One hosted agent runtime: the <see cref="Agent"/> a profile builds, and the transport options the
+/// One hosted agent runtime: the <see cref="AgentRuntime"/> a profile builds, and the transport options the
 /// hosting services apply to it. The handle holds no runtime state of its own.
 /// </summary>
 /// <remarks>
 /// Services are created when endpoints are mapped, before the host starts, so they read
-/// <see cref="Agent"/> per request. <see cref="StartAsync"/> builds the agent; disposal stops it.
+/// <see cref="Runtime"/> per request. <see cref="StartAsync"/> builds the runtime; disposal stops it.
 /// </remarks>
 public sealed class HPDAgentHost : IAsyncDisposable
 {
-    private readonly Func<CancellationToken, Task<Agent>>? _build;
+    private readonly Func<CancellationToken, Task<AgentRuntime>>? _build;
     private readonly SemaphoreSlim _startGate = new(1, 1);
-    private Agent? _agent;
+    private AgentRuntime? _runtime;
     private int _disposed;
 
-    /// <summary>Hosts an agent built when the host starts.</summary>
-    public HPDAgentHost(string name, Func<CancellationToken, Task<Agent>> build, HPDAgentHostTransportOptions? options = null)
+    /// <summary>Hosts a runtime built when the host starts.</summary>
+    public HPDAgentHost(string name, Func<CancellationToken, Task<AgentRuntime>> build, HPDAgentHostTransportOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         Name = name;
@@ -24,11 +24,11 @@ public sealed class HPDAgentHost : IAsyncDisposable
         Options = options ?? new HPDAgentHostTransportOptions();
     }
 
-    /// <summary>Hosts an agent that is already built. The host disposes it.</summary>
-    public HPDAgentHost(Agent agent, HPDAgentHostTransportOptions? options = null, string name = "")
+    /// <summary>Hosts a runtime that is already built. The host disposes it.</summary>
+    public HPDAgentHost(AgentRuntime runtime, HPDAgentHostTransportOptions? options = null, string name = "")
     {
         Name = name ?? string.Empty;
-        _agent = agent ?? throw new ArgumentNullException(nameof(agent));
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         Options = options ?? new HPDAgentHostTransportOptions();
     }
 
@@ -40,24 +40,24 @@ public sealed class HPDAgentHost : IAsyncDisposable
 
     /// <summary>The hosted runtime.</summary>
     /// <exception cref="InvalidOperationException">The host has not started.</exception>
-    public Agent Agent => _agent ?? throw new InvalidOperationException($"The HPD agent host '{Name}' has not started.");
+    public AgentRuntime Runtime => _runtime ?? throw new InvalidOperationException($"The HPD agent host '{Name}' has not started.");
 
     /// <summary>The hosted runtime's session store.</summary>
-    public ISessionStore Store => Agent.SessionStore;
+    public ISessionStore Store => Runtime.SessionStore;
 
-    /// <summary>Whether the host has a running agent.</summary>
-    public bool IsStarted => _agent is not null;
+    /// <summary>Whether the host has a running runtime.</summary>
+    public bool IsStarted => _runtime is not null;
 
-    /// <summary>Builds and starts the agent. Idempotent.</summary>
+    /// <summary>Builds and starts the runtime. Idempotent.</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_agent is not null)
+        if (_runtime is not null)
             return;
         await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _agent ??= await _build!(cancellationToken).ConfigureAwait(false);
+            _runtime ??= await _build!(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -65,13 +65,13 @@ public sealed class HPDAgentHost : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops and disposes the agent.</summary>
+    /// <summary>Stops and disposes the runtime.</summary>
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        if (_agent is { } agent)
-            await agent.DisposeAsync().ConfigureAwait(false);
+        if (_runtime is { } runtime)
+            await runtime.DisposeAsync().ConfigureAwait(false);
         _startGate.Dispose();
     }
 }

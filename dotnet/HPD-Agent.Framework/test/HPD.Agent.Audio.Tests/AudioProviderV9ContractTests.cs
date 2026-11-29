@@ -16,27 +16,25 @@ public sealed class AudioProviderV9ContractTests
     [Fact]
     public void OpenAiBuilders_AuthorAtomicApiKeySelectionsForAllAudioFamilies()
     {
-        var builder = new AgentBuilder(new AgentConfig())
-            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+        var config = new AgentConfig()
             .WithOpenAISpeechToText("whisper-test")
             .WithOpenAITextToSpeech("tts-test")
             .WithOpenAIRealtime("realtime-test");
 
-        AssertSelection(builder.Config.Clients.SpeechToText!, "openai", "openai:ApiKey");
-        AssertSelection(builder.Config.Clients.TextToSpeech!, "openai", "openai:ApiKey");
-        AssertSelection(builder.Config.Clients.Realtime!, "openai", "openai:ApiKey");
+        AssertSelection(config.Clients.SpeechToText!, "openai", "openai:ApiKey");
+        AssertSelection(config.Clients.TextToSpeech!, "openai", "openai:ApiKey");
+        AssertSelection(config.Clients.Realtime!, "openai", "openai:ApiKey");
     }
 
     [Fact]
     public void ElevenLabsBuilders_AuthorAtomicApiKeySelectionsForBothFamilies()
     {
-        var builder = new AgentBuilder(new AgentConfig())
-            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+        var config = new AgentConfig()
             .WithElevenLabsSpeechToText("scribe-test")
             .WithElevenLabsTextToSpeech("eleven-test");
 
-        AssertSelection(builder.Config.Clients.SpeechToText!, "elevenlabs", "elevenlabs:ApiKey");
-        AssertSelection(builder.Config.Clients.TextToSpeech!, "elevenlabs", "elevenlabs:ApiKey");
+        AssertSelection(config.Clients.SpeechToText!, "elevenlabs", "elevenlabs:ApiKey");
+        AssertSelection(config.Clients.TextToSpeech!, "elevenlabs", "elevenlabs:ApiKey");
     }
 
     [Fact]
@@ -82,8 +80,7 @@ public sealed class AudioProviderV9ContractTests
         Assert.All(expectedFamilies, family =>
             Assert.NotNull(composition.Runtime.GetFactory("openai", "platform", family)));
 
-        var builder = new AgentBuilder(new AgentConfig(), composition)
-            .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
+        var config = new AgentConfig()
             .WithOpenAI("chat-test")
             .WithOpenAISpeechToText("stt-test")
             .WithOpenAITextToSpeech("tts-test")
@@ -99,16 +96,16 @@ public sealed class AudioProviderV9ContractTests
             .BuildServiceProvider();
         var runtime = new ProviderFamilyClientRuntime(composition, provider, services);
 
-        var chat = await runtime.CreateAsync<IChatClient>(builder.Config, ProviderClientFamily.Chat);
+        var chat = await runtime.CreateAsync<IChatClient>(config, ProviderClientFamily.Chat);
         await using var chatOwner = chat.Owner;
         var speechToText = await runtime.CreateAsync<ISpeechToTextClient>(
-            builder.Config, ProviderClientFamily.SpeechToText);
+            config, ProviderClientFamily.SpeechToText);
         await using var speechToTextOwner = speechToText.Owner;
         var textToSpeech = await runtime.CreateAsync<ITextToSpeechClient>(
-            builder.Config, ProviderClientFamily.TextToSpeech);
+            config, ProviderClientFamily.TextToSpeech);
         await using var textToSpeechOwner = textToSpeech.Owner;
         var realtime = await runtime.CreateAsync<IRealtimeClient>(
-            builder.Config, ProviderClientFamily.Realtime);
+            config, ProviderClientFamily.Realtime);
         await using var realtimeOwner = realtime.Owner;
 
         Assert.NotNull(chat.Client);

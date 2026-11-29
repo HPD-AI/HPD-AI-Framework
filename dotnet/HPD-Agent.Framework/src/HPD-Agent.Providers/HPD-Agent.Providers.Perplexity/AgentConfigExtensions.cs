@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Perplexity with a literal runtime-only API key.</summary>
+    public static AgentConfig WithPerplexity(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithPerplexity(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

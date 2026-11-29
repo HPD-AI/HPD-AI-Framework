@@ -19,7 +19,7 @@ public sealed class AgentSessionService : IAgentSessionService
         CreateSessionRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var sessionId = await _host.Agent.CreateSessionAsync(request?.SessionId, request?.Metadata, cancellationToken)
+        var sessionId = await _host.Runtime.CreateSessionAsync(request?.SessionId, request?.Metadata, cancellationToken)
             .ConfigureAwait(false);
         var session = await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Session '{sessionId}' not found after creation.");
@@ -74,7 +74,7 @@ public sealed class AgentSessionService : IAgentSessionService
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         if (await Store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false) is null)
             return false;
-        await _host.Agent.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        await _host.Runtime.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
         return true;
     }
 

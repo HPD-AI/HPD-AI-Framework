@@ -104,14 +104,16 @@ public sealed class GoalContractTests
     [Fact]
     public void ConfigHelperMutatesOnlyTheAuthoritativeObject()
     {
-        var builder = new AgentBuilder();
-        builder.WithGoals(config => config.MaximumObjectiveLength = 512);
-        var config = builder.Config.Goals;
-        builder.WithGoals(value => value.AllowModelCreatedGoals = false);
-        Assert.Same(config, builder.Config.Goals);
+        var definition = new AgentConfig();
+        definition.WithGoals(config => config.MaximumObjectiveLength = 512);
+        var config = definition.Goals;
+        definition.WithGoals(value => value.AllowModelCreatedGoals = false);
+        Assert.Same(config, definition.Goals);
         Assert.Equal(512, config!.MaximumObjectiveLength);
         Assert.False(config.AllowModelCreatedGoals);
-        Assert.DoesNotContain(builder.Middlewares, middleware => middleware.GetType().Name.Contains("Goal"));
+        // Writing the definition adds no middleware anywhere: the Goal middleware is derived when an agent is built.
+        var runtime = new AgentRuntimeBuilder().AddAgent("goals", definition);
+        Assert.DoesNotContain(runtime.Middlewares, middleware => middleware.GetType().Name.Contains("Goal"));
     }
 
     [Theory]

@@ -31,7 +31,7 @@ public class StateSnapshotTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }
@@ -79,7 +79,7 @@ public class StateSnapshotTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }
@@ -146,7 +146,7 @@ public class StateSnapshotTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }
@@ -217,7 +217,7 @@ public class StateSnapshotTests : AgentTestBase
 
         // Act - Use MockPermissionHandler to handle continuation requests
         // Configure to deny continuation requests so agent terminates at the limit
-        var eventStream = agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken);
+        var eventStream = (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken);
 
         using var permissionHandler = new MockPermissionHandler(agent, eventStream)
             .AutoDenyContinuation(); // Deny continuation to terminate at limit
@@ -276,7 +276,7 @@ public class StateSnapshotTests : AgentTestBase
         var capturedEvents = new List<AgentEvent>();
 
         // Act
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             capturedEvents.Add(evt);
         }

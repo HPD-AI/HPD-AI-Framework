@@ -82,13 +82,14 @@ public sealed class MessagesJoinTheRunningTurnTests
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 
-    private static Task<Agent> BuildAsync(IChatClient client) =>
-        new AgentBuilder(new AgentConfig
+    private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
+        new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("join", new AgentConfig
             {
                 Name = "join",
                 Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
-            }, TestChatProviderComposition.Create(client))
-            .WithEventComposition(TestEventApplication.Composition)
+            })
             .BuildAsync();
 
     /// <summary>Records each model call and holds it until released or cancelled.</summary>

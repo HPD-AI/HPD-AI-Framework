@@ -44,21 +44,19 @@ namespace HPD.Agent;
 /// </remarks>
 /// <example>
 /// <code>
-/// // Register via AgentBuilder
-/// await using var agent = await new AgentBuilder()
+/// // The agent's definition implies the middleware.
+/// var assistant = new AgentConfig()
 ///     .WithErrorTracking(maxConsecutiveErrors: 3)        // Consecutive same errors
 ///     .WithCircuitBreaker(maxConsecutiveCalls: 3)        // Identical tool calls
-///     .WithTotalErrorThreshold(maxTotalErrors: 10)       // Any/all errors combined
-///     .BuildAsync();
+///     .WithTotalErrorThreshold(maxTotalErrors: 10);      // Any/all errors combined
 ///
 /// // Or with custom configuration
-/// await using var customAgent = await new AgentBuilder()
+/// var customAssistant = new AgentConfig()
 ///     .WithTotalErrorThreshold(config =>
 ///     {
 ///         config.MaxTotalErrors = 15;
 ///         config.TerminationMessageTemplate = "Encountered {count} errors total. Stopping.";
-///     })
-///     .BuildAsync();
+///     });
 /// </code>
 /// </example>
 public class TotalErrorThresholdMiddleware : IAgentMiddleware

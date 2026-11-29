@@ -17,9 +17,9 @@ public sealed class HostedRuntimeExecutionIntegrationTests
         var store = new InMemorySessionStore(CoreAgentEventComposition.Instance.Codec);
         await using var host = new HPDAgentHost(await BuildAgentAsync("hosted-isolation", store));
         var service = new AgentStreamingService(host);
-        var definition = (Id: host.Agent.AgentId, Name: "hosted-isolation");
-        var first = (sessionId: await host.Agent.CreateSessionAsync("hosted-first"), threadId: "main");
-        var second = (sessionId: await host.Agent.CreateSessionAsync("hosted-second"), threadId: "main");
+        var definition = (Id: "hosted-isolation", Name: "hosted-isolation");
+        var first = (sessionId: await host.Runtime.CreateSessionAsync("hosted-first"), threadId: "main");
+        var second = (sessionId: await host.Runtime.CreateSessionAsync("hosted-second"), threadId: "main");
 
         var submissionsTask = Task.WhenAll(
             service.SubmitInputAsync(first.sessionId, first.threadId, Input("first") with { AgentId = definition.Id }),
@@ -51,12 +51,12 @@ public sealed class HostedRuntimeExecutionIntegrationTests
             await Task.Delay(10, timeout.Token);
     }
 
-    private static Task<Agent> BuildAgentAsync(string agentId, ISessionStore sessions) =>
-        new AgentBuilder(CreateConfig(agentId, new HostedHarnessClient()))
-            .WithAgentId(agentId)
+    private static Task<AgentRuntime> BuildAgentAsync(string agentId, ISessionStore sessions) =>
+        new AgentRuntimeBuilder()
             .WithSessionStore(sessions)
             .WithEventComposition(CoreAgentEventComposition.Instance)
-            .WithToolHarness<HostedIsolationHarness>()
+            .AddAgent(agentId, CreateConfig(agentId, new HostedHarnessClient())
+                .WithToolHarness<HostedIsolationHarness>())
             .BuildAsync();
 
     private static AgentConfig CreateConfig(string agentId, IChatClient client)

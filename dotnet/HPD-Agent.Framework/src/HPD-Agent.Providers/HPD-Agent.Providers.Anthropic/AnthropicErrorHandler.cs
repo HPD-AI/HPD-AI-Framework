@@ -154,7 +154,7 @@ internal class AnthropicErrorHandler : IProviderErrorHandler
             
             // Enhance error message with debugging hint
             var enhancedMessage = errorMessage + 
-                " [DEBUG: Enable detailed errors in AgentBuilder or check JSON Schema draft 2020-12 compliance. " +
+                " [DEBUG: Enable detailed errors in the agent definition or check JSON Schema draft 2020-12 compliance. " +
                 "Common issues: using 'additionalProperties: false' with 'anyOf', missing 'type: \"object\"' for root schema, " +
                 "or incompatible schema keywords. Check tool schemas with: " +
                 "https://www.jsonschemavalidator.net/ using draft 2020-12]";

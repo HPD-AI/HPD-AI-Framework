@@ -429,31 +429,33 @@ public class PlanModeTests
     [Fact]
     public void WithPlanMode_SetsAgentConfigPlanMode()
     {
-        var builder = new AgentBuilder().WithPlanMode(config => config.CustomInstructions = "Plan first.");
+        var builder = new AgentConfig().WithPlanMode(config => config.CustomInstructions = "Plan first.");
 
-        Assert.NotNull(builder.Config.PlanMode);
-        Assert.True(builder.Config.PlanMode!.Enabled);
-        Assert.Equal("Plan first.", builder.Config.PlanMode.CustomInstructions);
+        Assert.NotNull(builder.PlanMode);
+        Assert.True(builder.PlanMode!.Enabled);
+        Assert.Equal("Plan first.", builder.PlanMode.CustomInstructions);
     }
 
     [Fact]
     public async Task EnabledPlanModeConfig_AddsPlanToolAndMiddlewareAtBuild()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { PlanMode = new PlanModeConfig() })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("HPD-Agent", new AgentConfig { PlanMode = new PlanModeConfig() }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
-        Assert.Contains(agent.Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
+        Assert.Contains((await agent.GetAgentAsync()).Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
     }
 
     [Fact]
     public async Task DisabledPlanModeConfig_AddsNothing()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig { PlanMode = new PlanModeConfig { Enabled = false } })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("HPD-Agent", new AgentConfig { PlanMode = new PlanModeConfig { Enabled = false } }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
-        Assert.DoesNotContain(agent.Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
+        Assert.DoesNotContain((await agent.GetAgentAsync()).Middlewares, middleware => middleware is AgentPlanAgentMiddleware);
     }
 
     // ═══════════════════════════════════════════════════════════════════

@@ -117,7 +117,7 @@ public sealed class InputContentSourceResolverTests
     [Fact]
     public void ProviderFacingResolverApi_DoesNotLeakTypedContentAndAgentDoesNotReferenceAudioAbstractions()
     {
-        var agentReferences = typeof(AgentBuilder)
+        var agentReferences = typeof(AgentRuntimeBuilder)
             .Assembly
             .GetReferencedAssemblies()
             .Select(a => a.Name)

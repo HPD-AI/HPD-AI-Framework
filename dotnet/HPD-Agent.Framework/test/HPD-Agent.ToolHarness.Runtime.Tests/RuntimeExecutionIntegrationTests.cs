@@ -16,10 +16,12 @@ public sealed class RuntimeExecutionIntegrationTests
     [Fact]
     public async Task LibraryHost_WithoutApplicationComposition_UsesGeneratedModuleComposition()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig
+        await using var agent = await new AgentRuntimeBuilder()
+            .AddAgent("library-module-composition", new AgentConfig
         {
             Name = "library-module-composition"
-        }).BuildAsync();
+        })
+            .BuildAsync();
 
         Assert.NotNull(agent);
     }
@@ -45,13 +47,12 @@ public sealed class RuntimeExecutionIntegrationTests
     {
         ExecutionIsolationMiddleware.Reset();
         await using var agent = await BuildAgentAsync("continuous-execution-isolation");
-        await agent.StartAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         await Task.WhenAll(
             agent.RunAsync("runtime-first", cancellationToken: timeout.Token),
             agent.RunAsync("runtime-second", cancellationToken: timeout.Token));
-        await agent.StopAsync();
+        await (await agent.GetAgentAsync(null)).StopAsync();
 
         Assert.Equal(2, ExecutionIsolationMiddleware.CreatedCount);
         Assert.Equal(2, ExecutionIsolationMiddleware.DisposedCount);
@@ -117,7 +118,7 @@ public sealed class RuntimeExecutionIntegrationTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<WeakReference> RunAndCaptureRegistryAsync(Agent agent)
+    private static async Task<WeakReference> RunAndCaptureRegistryAsync(AgentRuntime agent)
     {
         await agent.RunAsync("collect-registry");
         return ExecutionIsolationMiddleware.LastRegistryReference
@@ -136,7 +137,7 @@ public sealed class RuntimeExecutionIntegrationTests
         }
     }
 
-    private static Task<Agent> BuildAgentAsync(string name, IServiceProvider? services = null)
+    private static Task<AgentRuntime> BuildAgentAsync(string name, IServiceProvider? services = null)
     {
         var config = new AgentConfig
         {
@@ -148,12 +149,12 @@ public sealed class RuntimeExecutionIntegrationTests
             "test",
             "local",
             "test.adapter");
-        var builder = new AgentBuilder(config)
-            .WithEventComposition(CoreAgentEventComposition.Instance)
-            .WithToolHarness<ExecutionIsolationHarness>();
+        config.WithToolHarness<ExecutionIsolationHarness>();
+        var builder = new AgentRuntimeBuilder()
+            .WithEventComposition(CoreAgentEventComposition.Instance);
         if (services is not null)
             builder.WithServiceProvider(services);
-        return builder.BuildAsync();
+        return builder.AddAgent(name, config).BuildAsync();
     }
 
     private sealed class SingletonRetentionSentinel;

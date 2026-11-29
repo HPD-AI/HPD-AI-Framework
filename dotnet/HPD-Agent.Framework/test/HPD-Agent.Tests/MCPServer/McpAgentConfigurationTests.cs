@@ -73,7 +73,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public void Activator_NormalizesInlineAndFileSources()
+    public async Task Activator_NormalizesInlineAndFileSources()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hpd-mcp-normalize-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -82,6 +82,9 @@ public sealed class McpAgentConfigurationTests
             manifestPath,
             """{"servers":[{"name":"shared","transport":"http","endpoint":"https://shared.example/mcp"}]}""");
 
+        await using var runtime = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .BuildAsync();
         try
         {
             var registrations = McpConfigurationActivator.Instance.Create(
@@ -106,7 +109,7 @@ public sealed class McpAgentConfigurationTests
                         }
                     ]
                 },
-                new McpConfigurationActivationContext { Builder = new AgentBuilder() });
+                new McpConfigurationActivationContext { Builder = new AgentInstanceBuilder(new AgentConfig(), runtime, "test-agent", null) });
 
             Assert.Collection(
                 registrations,
@@ -164,7 +167,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public async Task AgentBuilder_ActivatesInlineMcpConfiguration()
+    public async Task Runtime_ActivatesInlineMcpConfiguration()
     {
         var config = new AgentConfig
         {
@@ -183,11 +186,13 @@ public sealed class McpAgentConfigurationTests
             }
         };
 
-        await using var agent = await Builder(config)
-            .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .AddAgent(config.Name, config
+                .WithChatClient(new MiddlewareTestHelpers.TestChatClient()))
             .BuildAsync();
 
-        var configuredMcp = Assert.IsType<AgentMcpConfig>(agent.Config.Mcp);
+        var configuredMcp = Assert.IsType<AgentMcpConfig>((await agent.GetAgentAsync()).Config.Mcp);
         Assert.Equal("disabled-inline", Assert.Single(configuredMcp.Servers).Name);
     }
 
@@ -202,8 +207,10 @@ public sealed class McpAgentConfigurationTests
             }
         };
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new MiddlewareTestHelpers.TestChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new MiddlewareTestHelpers.TestChatClient()))
                 .BuildAsync());
 
         Assert.Equal("McpManifestPathUnresolved", error.Code);
@@ -239,11 +246,12 @@ public sealed class McpAgentConfigurationTests
                 }
             };
 
-            await using var agent = await Builder(config, directory)
-                .WithChatClient(new FakeChatClient())
+            await using var agent = await new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, new LoadedAgentConfig(config.WithChatClient(new FakeChatClient()), directory))
                 .BuildAsync();
 
-            Assert.Single(agent.Config.Mcp!.Manifests);
+            Assert.Single((await agent.GetAgentAsync()).Config.Mcp!.Manifests);
         }
         finally
         {
@@ -262,8 +270,10 @@ public sealed class McpAgentConfigurationTests
             """,
             HpdConfigFormat.Yaml)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient()))
                 .BuildAsync());
 
         Assert.Equal("McpManifestPathRequired", error.Code);
@@ -388,7 +398,7 @@ public sealed class McpAgentConfigurationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AgentBuilder_HarnessOwnedMcp_ExpandsAfterRefresh(bool nested)
+    public async Task Runtime_HarnessOwnedMcp_ExpandsAfterRefresh(bool nested)
     {
         var handler = new DeclarativeMcpHandler();
         using var http = new HttpClient(handler);
@@ -404,14 +414,15 @@ public sealed class McpAgentConfigurationTests
         }, "Assembly:Namespace:DisplayName", nested, permissionOverride: null,
             options: new McpOptions { HttpClientFactory = _ => http },
             parentCapabilityId: "generated:HPD.Agent.Tests.MCPServer.McpCollapseParentHarness:harness");
-        await using var agent = await new AgentBuilder()
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity(typeof(McpCollapseParentHarness).Assembly.GetName().Name!)
-            .WithChatClient(chat)
-            .WithToolHarness<McpCollapseParentHarness>()
-            .AddCapabilitySource(new AgentCapabilitySourceRegistration(factory,
-                CapabilitySourceInitialLoadPolicy.Required, CapabilitySourceRefreshFailurePolicy.RejectCandidate))
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(chat)
+                .WithToolHarness<McpCollapseParentHarness>()
+                .AddCapabilitySource(new AgentCapabilitySourceRegistration(factory,
+                CapabilitySourceInitialLoadPolicy.Required, CapabilitySourceRefreshFailurePolicy.RejectCandidate)))
             .BuildAsync();
-        var refresh = await agent.RefreshCapabilitiesAsync();
+        var refresh = await (await agent.GetAgentAsync()).RefreshCapabilitiesAsync();
         Assert.True(refresh.Published, refresh.Error);
 
         var result = await agent.RunAsync("Use the harness's MCP server.");
@@ -464,7 +475,7 @@ public sealed class McpAgentConfigurationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AgentBuilder_CollapsedMcp_BuildsExpandsAndInvokes(bool collapsing)
+    public async Task Runtime_CollapsedMcp_BuildsExpandsAndInvokes(bool collapsing)
     {
         var handler = new DeclarativeMcpHandler();
         using var http = new HttpClient(handler);
@@ -485,9 +496,11 @@ public sealed class McpAgentConfigurationTests
             chat.EnqueueToolCalls(("MCP_inline", "expand", new Dictionary<string, object?>()));
         chat.EnqueueToolCalls(("inline_echo", "invoke", new Dictionary<string, object?>()));
         chat.EnqueueTextResponse("Completed.");
-        await using var agent = await Builder(config)
-            .WithChatClient(chat)
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http)
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
 
         var result = await agent.RunAsync("Use the inline server.");
@@ -561,11 +574,16 @@ public sealed class McpAgentConfigurationTests
                 Permission = new McpPermissionConfig { Policy = RecordingMcpPolicyPackage.Id }
             }] }
         };
-        await using var agent = await Builder(config).WithChatClient(chat).WithServiceProvider(services)
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .WithServiceProvider(services)
             .WithSessionStore(new InMemorySessionStore(TestEventComposition.Current.Codec))
-            .WithPermissions().WithMcpOptions(options => options.HttpClientFactory = _ => http).BuildAsync();
+            .WithPermissions()
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
+            .BuildAsync();
         await agent.CreateSessionAsync("mcp-policy-test");
-        await agent.StartAsync();
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
@@ -616,15 +634,20 @@ public sealed class McpAgentConfigurationTests
                 Permission = new McpPermissionConfig { Policy = RecordingMcpPolicyPackage.Id }
             }] }
         };
-        await using var agent = await Builder(config).WithChatClient(chat).WithServiceProvider(services)
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .WithServiceProvider(services)
             .WithSessionStore(new InMemorySessionStore(TestEventComposition.Current.Codec))
-            .WithPermissions().WithMcpOptions(options =>
+            .WithPermissions()
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options =>
             {
                 options.HttpClientFactory = _ => http;
                 if (remoteTask) options.AddTasksExtension();
-            }).BuildAsync();
+            }))
+            .BuildAsync();
         await agent.CreateSessionAsync("mcp-background-test");
-        await agent.StartAsync();
 
         await agent.RunAsync(new UserMessagesInputEvent
         {
@@ -671,7 +694,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public async Task AgentBuilder_McpPreservesExternalSchemaAndDomainArguments()
+    public async Task Runtime_McpPreservesExternalSchemaAndDomainArguments()
     {
         var handler = new DeclarativeMcpHandler
         {
@@ -694,8 +717,12 @@ public sealed class McpAgentConfigurationTests
                     Endpoint = new Uri("https://inline.test/mcp") }]
             }
         };
-        await using var agent = await Builder(config).WithChatClient(chat)
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http).BuildAsync();
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
+            .BuildAsync();
 
         await agent.RunAsync("Use the inline server.");
 
@@ -707,7 +734,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public async Task AgentBuilder_CollapsedMcp_HiddenRecoveryWithPermissions_InvokesNormalizedFunction()
+    public async Task Runtime_CollapsedMcp_HiddenRecoveryWithPermissions_InvokesNormalizedFunction()
     {
         var handler = new DeclarativeMcpHandler();
         using var http = new HttpClient(handler);
@@ -732,10 +759,12 @@ public sealed class McpAgentConfigurationTests
         chat.EnqueueToolCalls(("inline_echo", "invoke", new Dictionary<string, object?>()));
         chat.EnqueueTextResponse("Completed.");
 
-        await using var agent = await Builder(config)
-            .WithChatClient(chat)
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
             .WithPermissions(AuthorizationMode.Bypass)
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http)
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
 
         var result = await agent.RunAsync("Use the hidden inline tool.");
@@ -746,7 +775,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public async Task AgentBuilder_CollapsedMcp_ContainerActivationIsExemptFromPermissionResolution()
+    public async Task Runtime_CollapsedMcp_ContainerActivationIsExemptFromPermissionResolution()
     {
         var handler = new DeclarativeMcpHandler();
         using var http = new HttpClient(handler);
@@ -771,10 +800,12 @@ public sealed class McpAgentConfigurationTests
         chat.EnqueueToolCalls(("inline_echo", "invoke", new Dictionary<string, object?>()));
         chat.EnqueueTextResponse("Completed.");
 
-        await using var agent = await Builder(config)
-            .WithChatClient(chat)
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
             .WithPermissions(AuthorizationMode.Bypass)
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http)
+            .AddAgent(config.Name, config
+                .WithChatClient(chat)
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
 
         var result = await agent.RunAsync("Expand the container and invoke its tool.");
@@ -785,7 +816,7 @@ public sealed class McpAgentConfigurationTests
     }
 
     [Fact]
-    public async Task AgentBuilder_LoadsAndInvokesInlineAndManifestServers()
+    public async Task Runtime_LoadsAndInvokesInlineAndManifestServers()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hpd-mcp-e2e-{Guid.NewGuid():N}");
         var configDirectory = Path.Combine(directory, "config");
@@ -834,12 +865,14 @@ public sealed class McpAgentConfigurationTests
                 ("external_echo", "call-external", new Dictionary<string, object?>()));
             chat.EnqueueTextResponse("Both MCP tools completed.");
 
-            await using (var agent = await Builder(config, loaded.SourceDirectory)
-                .WithChatClient(chat)
-                .WithMcpOptions(options =>
-                    options.HttpClientFactory = server => server.Name == "inline"
-                        ? inlineHttp
-                        : externalHttp)
+            await using (var agent = await new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, new LoadedAgentConfig(config
+                    .WithChatClient(chat)
+                    .WithMcpOptions(options =>
+                        options.HttpClientFactory = server => server.Name == "inline"
+                            ? inlineHttp
+                            : externalHttp), loaded.SourceDirectory))
                 .BuildAsync())
             {
                 var result = await agent.RunAsync("Invoke both MCP servers.");
@@ -902,9 +935,11 @@ public sealed class McpAgentConfigurationTests
             };
 
             var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-                Builder(config)
-                    .WithChatClient(new FakeChatClient())
-                    .BuildAsync());
+                new AgentRuntimeBuilder()
+                    .WithEventComposition(TestEventComposition.Current)
+                    .AddAgent(config.Name, config
+                        .WithChatClient(new FakeChatClient()))
+                    .BuildWithDefaultAgentAsync());
 
             Assert.Equal("McpServerNameConflict", error.Code);
         }
@@ -960,13 +995,15 @@ public sealed class McpAgentConfigurationTests
             };
 
             var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-                Builder(config)
-                    .WithChatClient(new FakeChatClient())
-                    .WithMcpOptions(options =>
+                new AgentRuntimeBuilder()
+                    .WithEventComposition(TestEventComposition.Current)
+                    .AddAgent(config.Name, config
+                        .WithChatClient(new FakeChatClient())
+                        .WithMcpOptions(options =>
                         options.HttpClientFactory = server => server.Name == "inline"
                             ? inlineHttp
-                            : externalHttp)
-                    .BuildAsync());
+                            : externalHttp))
+                    .BuildWithDefaultAgentAsync());
 
             Assert.Equal("McpToolNameConflict", error.Code);
         }
@@ -989,8 +1026,10 @@ public sealed class McpAgentConfigurationTests
             """,
             HpdConfigFormat.Yaml)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient()))
                 .BuildAsync());
 
         Assert.Equal("McpInlineServerInvalid", error.Code);
@@ -1015,8 +1054,10 @@ public sealed class McpAgentConfigurationTests
             """,
             HpdConfigFormat.Yaml)!;
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient()))
                 .BuildAsync());
 
         Assert.Equal("McpAllowedToolDuplicate", error.Code);
@@ -1048,8 +1089,10 @@ public sealed class McpAgentConfigurationTests
         };
 
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient()))
                 .BuildAsync());
 
         Assert.Equal("McpToolPermissionOverrideInvalid", error.Code);
@@ -1112,10 +1155,12 @@ public sealed class McpAgentConfigurationTests
         };
 
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
-                .WithMcpOptions(options => options.HttpClientFactory = _ => http)
-                .BuildAsync());
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient())
+                    .WithMcpOptions(options => options.HttpClientFactory = _ => http))
+                .BuildWithDefaultAgentAsync());
 
         Assert.Equal("PermissionMiddlewareMissing", error.Code);
     }
@@ -1143,13 +1188,15 @@ public sealed class McpAgentConfigurationTests
             }
         };
 
-        await using var agent = await Builder(config)
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
             .WithHostAutoApproval()
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http)
+            .AddAgent(config.Name, config
+                .WithChatClient(new FakeChatClient())
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
 
-        Assert.Equal("AutoApproveMcp", agent.Config.Name);
+        Assert.Equal("AutoApproveMcp", (await agent.GetAgentAsync()).Config.Name);
     }
 
     [Fact]
@@ -1178,15 +1225,17 @@ public sealed class McpAgentConfigurationTests
         };
 
         var error = await Assert.ThrowsAsync<AgentRunConfigurationException>(() =>
-            Builder(config)
-                .WithChatClient(new FakeChatClient())
+            new AgentRuntimeBuilder()
+                .WithEventComposition(TestEventComposition.Current)
                 .WithPermissions()
-                .WithMcpOptions(options =>
+                .AddAgent(config.Name, config
+                    .WithChatClient(new FakeChatClient())
+                    .WithMcpOptions(options =>
                 {
                     options.HttpClientFactory = _ => http;
                     options.FailOnServerError = false;
-                })
-                .BuildAsync());
+                }))
+                .BuildWithDefaultAgentAsync());
 
         Assert.Equal("McpPermissionPolicyUnknown", error.Code);
     }
@@ -1219,25 +1268,18 @@ public sealed class McpAgentConfigurationTests
             }
         };
 
-        await using var agent = await Builder(config)
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
+            .WithEventComposition(TestEventComposition.Current)
             .WithPermissions()
-            .WithMcpOptions(options => options.HttpClientFactory = _ => http)
+            .AddAgent(config.Name, config
+                .WithChatClient(new FakeChatClient())
+                .WithMcpOptions(options => options.HttpClientFactory = _ => http))
             .BuildAsync();
 
-        Assert.Equal("DeclarativeMcpAgent", agent.Config.Name);
+        Assert.Equal("DeclarativeMcpAgent", (await agent.GetAgentAsync()).Config.Name);
     }
 
 
-
-    private static AgentBuilder Builder(AgentConfig config, string? sourceDirectory = null)
-    {
-        var builder = new AgentBuilder(config)
-            .WithEventComposition(TestEventComposition.Current);
-        return sourceDirectory is null
-            ? builder
-            : builder.WithSourceDirectory(sourceDirectory);
-    }
 
     private sealed class DeclarativeMcpHandler(bool sameToolName = false) : HttpMessageHandler
     {

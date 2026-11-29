@@ -10,9 +10,11 @@ namespace HPD.Agent.Tests.Session;
 /// </summary>
 public class ThreadTreeV3DeleteTests : AgentTestBase
 {
-    private static async Task<Agent> CreateAgentWithStore(InMemorySessionStore store)
-        => await new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
+    private static async Task<AgentRuntime> CreateAgentWithStore(InMemorySessionStore store)
+        => await new AgentRuntimeBuilder()
+            .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
             .WithSessionStore(store)
+            .AddAgent("HPD-Agent", DefaultConfig())
             .BuildAsync(CancellationToken.None);
 
     [Fact]
@@ -28,11 +30,11 @@ public class ThreadTreeV3DeleteTests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        var fork1 = await agent.ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
+        var fork1 = await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
         fork1.Session = session;
         fork1.AddMessage(AssistantMessage("Response"));
         await store.AppendThreadUpdatedAsync(fork1);
-        await agent.ForkThreadAsync(fork1, "fork-1a", fromMessageId: fork1.Messages[0].MessageId!);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(fork1, "fork-1a", fromMessageId: fork1.Messages[0].MessageId!);
 
         var act = async () => await agent.DeleteThreadAsync(session.Id, "fork-1");
 
@@ -54,7 +56,7 @@ public class ThreadTreeV3DeleteTests : AgentTestBase
         await store.SaveInitialThreadAsync(session.Id, main);
         main.Session = session;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: main.Messages[0].MessageId!);
         (await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory))!.ChildThreads.Should().Equal("fork-1");
 
         await agent.DeleteThreadAsync(session.Id, "fork-1");
@@ -80,10 +82,10 @@ public class ThreadTreeV3DeleteTests : AgentTestBase
         main.Session = session;
         var forkMessageId = main.Messages[0].MessageId!;
 
-        await agent.ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-1", fromMessageId: forkMessageId);
         main = (await store.ProjectThreadAsync(session.Id, "main", ThreadProjectionPurpose.ThreadHistory))!;
         main.Session = session;
-        await agent.ForkThreadAsync(main, "fork-2", fromMessageId: forkMessageId);
+        await (await agent.GetAgentAsync()).ForkThreadAsync(main, "fork-2", fromMessageId: forkMessageId);
 
         await agent.DeleteThreadAsync(session.Id, "fork-1");
 

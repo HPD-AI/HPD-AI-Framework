@@ -12,7 +12,7 @@ public sealed class AgentDefinitionService : IAgentDefinitionService
         _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
-    private AgentDefinitions Definitions => _host.Agent.Definitions;
+    private AgentDefinitions Definitions => _host.Runtime.Agents;
 
     public async Task<AgentServiceResult<StoredAgentDto>> CreateAgentAsync(
         CreateAgentRequest request,

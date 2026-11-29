@@ -20,14 +20,14 @@ namespace HPD.Agent.AspNetCore;
 public static class HPDAgentHostServiceCollectionExtensions
 {
     /// <summary>
-    /// Hosts one agent runtime. <paramref name="definition"/> is the default agent; <paramref name="configure"/>
-    /// is the builder recipe (stores, providers, permissions, sandbox, harnesses, middleware) that the
-    /// runtime applies, exactly as a console app's <see cref="AgentBuilder"/> chain does.
+    /// Hosts one agent runtime. <paramref name="definition"/> is its default agent, registered under the profile
+    /// name; <paramref name="configure"/> is the runtime recipe (stores, providers and secrets, permissions, sandbox,
+    /// shared middleware, more agents) applied exactly as a console app's <see cref="AgentRuntimeBuilder"/> chain is.
     /// </summary>
     public static IServiceCollection AddHPDAgent(
         this IServiceCollection services,
         AgentConfig definition,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
         => services.AddHPDAgent(Options.DefaultName, definition, configure, transport);
 
@@ -36,7 +36,7 @@ public static class HPDAgentHostServiceCollectionExtensions
         this IServiceCollection services,
         string name,
         AgentConfig definition,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -48,7 +48,7 @@ public static class HPDAgentHostServiceCollectionExtensions
     public static IServiceCollection AddHPDAgentFromFile(
         this IServiceCollection services,
         string configPath,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
         => services.AddHPDAgentFromFile(Options.DefaultName, configPath, configure, transport);
 
@@ -57,7 +57,7 @@ public static class HPDAgentHostServiceCollectionExtensions
         this IServiceCollection services,
         string name,
         string configPath,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
@@ -76,7 +76,7 @@ public static class HPDAgentHostServiceCollectionExtensions
     public static IServiceCollection AddHPDAgentFromConfiguration(
         this IServiceCollection services,
         IConfiguration configuration,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
         => services.AddHPDAgentFromConfiguration(Options.DefaultName, configuration, configure, transport);
 
@@ -85,7 +85,7 @@ public static class HPDAgentHostServiceCollectionExtensions
         this IServiceCollection services,
         string name,
         IConfiguration configuration,
-        Action<AgentBuilder>? configure = null,
+        Action<AgentRuntimeBuilder>? configure = null,
         HPDAgentHostTransportOptions? transport = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -105,7 +105,7 @@ public static class HPDAgentHostServiceCollectionExtensions
         this IServiceCollection services,
         string name,
         Func<IServiceProvider, CancellationToken, Task<AgentConfig>> definition,
-        Action<AgentBuilder>? configure,
+        Action<AgentRuntimeBuilder>? configure,
         HPDAgentHostTransportOptions? transport)
     {
         ArgumentNullException.ThrowIfNull(services);

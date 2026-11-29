@@ -305,7 +305,7 @@ public class BackgroundResponsesIntegrationTests : AgentTestBase
     #endregion
 
     private async Task<List<AgentEvent>> RunAndCollectAsync(
-        Agent agent,
+        AgentRuntime agent,
         IReadOnlyList<ChatMessage> messages,
         global::HPD.Agent.Session session,
         Thread thread,

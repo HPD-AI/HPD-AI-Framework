@@ -3,23 +3,26 @@ using System.Collections.Concurrent;
 namespace HPD.Agent;
 
 /// <summary>
-/// The agents one runtime can run: its default agent, code-owned definitions declared by harnesses,
-/// and definitions in the agent store. Every agent other than the default is built from its own
-/// definition plus the runtime's composition, cached, and disposed with the runtime.
+/// The definitions one runtime runs and the agents it has built from them: code definitions (registered on the
+/// runtime builder, declared by harness subagents, or carried by a subagent invocation) and definitions in the agent
+/// store. Every agent is built from its own definition plus the runtime's shared parts on first use, cached, and
+/// disposed with the runtime.
 /// </summary>
 internal sealed class AgentRuntimeCatalog : IAsyncDisposable
 {
-    private readonly Func<AgentConfig, string, CancellationToken, Task<Agent>> _build;
+    /// <summary>The owner recorded for code agents registered on the runtime builder.</summary>
+    internal const string RuntimeOwner = "runtime";
+
+    private readonly Func<AgentConfig, string, string?, CancellationToken, Task<Agent>> _build;
     private readonly IAgentStore _store;
     private readonly ConcurrentDictionary<string, CodeDefinition> _code = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<Agent>>> _instances = new(StringComparer.Ordinal);
     private readonly List<Lazy<Task<Agent>>> _retired = [];
-    private Agent? _defaultAgent;
     private int _disposed;
 
     internal AgentRuntimeCatalog(
         IAgentStore store,
-        Func<AgentConfig, string, CancellationToken, Task<Agent>> build,
+        Func<AgentConfig, string, string?, CancellationToken, Task<Agent>> build,
         Validation.AgentConfigValidationLimits? validationLimits)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -34,25 +37,19 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     /// <summary>The resolver published to function contexts so subagents acquire through this runtime.</summary>
     internal IAgentRuntimeResolver Resolver { get; }
 
-    internal string? DefaultAgentId { get; private set; }
-
-    internal Agent? DefaultAgent => _defaultAgent;
-
-    internal void SetDefaultAgent(Agent agent, string? agentId)
-    {
-        _defaultAgent = agent;
-        DefaultAgentId = agentId;
-    }
+    /// <summary>The code agent that runs inputs naming no agent, or null when the runtime has none.</summary>
+    internal string? DefaultAgentId { get; set; }
 
     /// <summary>
-    /// Records a code-owned definition. The first declaration of an id wins; later declarations of the
-    /// same id (for example a child declaring the harness subagents its parent already declared) are ignored.
+    /// Records a code definition, copied with <see cref="AgentConfig.Clone"/> so its process-local parts are kept.
+    /// The first declaration of an id wins; later declarations of the same id (for example a child declaring the
+    /// harness subagents its parent already declared) are ignored.
     /// </summary>
-    internal void RegisterCode(string agentId, AgentConfig config, string owner)
+    internal void RegisterCode(string agentId, AgentConfig config, string owner, string? sourceDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ArgumentNullException.ThrowIfNull(config);
-        _code.TryAdd(agentId, new CodeDefinition(config.Clone(), owner));
+        _code.TryAdd(agentId, new CodeDefinition(config.Clone(), owner, sourceDirectory));
     }
 
     internal bool IsCodeOwned(string agentId, out string owner)
@@ -73,13 +70,11 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
 
     internal IAgentStore Store => _store;
 
-    /// <summary>The default agent and every agent built so far, including retired ones still finishing work.</summary>
+    /// <summary>Every agent built so far, including retired ones still finishing work.</summary>
     internal IEnumerable<Agent> LiveAgents
     {
         get
         {
-            if (_defaultAgent is { } root)
-                yield return root;
             List<Lazy<Task<Agent>>> built;
             lock (_retired) built = [.. _instances.Values, .. _retired];
             foreach (var lazy in built)
@@ -89,6 +84,10 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>Whether an agent has been built for <paramref name="agentId"/> and is cached.</summary>
+    internal bool IsBuilt(string agentId) =>
+        _instances.TryGetValue(agentId, out var lazy) && lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully;
 
     /// <summary>
     /// Drops the cached instance for <paramref name="agentId"/> so the next run builds from the current
@@ -101,12 +100,11 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     }
 
     /// <summary>Returns the agent instance for <paramref name="agentId"/>, building it on first use.</summary>
+    /// <exception cref="KeyNotFoundException">The runtime does not know the agent.</exception>
     internal async Task<Agent> GetOrBuildAsync(string agentId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_defaultAgent is not null && string.Equals(agentId, DefaultAgentId, StringComparison.Ordinal))
-            return _defaultAgent;
 
         var lazy = _instances.GetOrAdd(agentId, id => new Lazy<Task<Agent>>(
             () => BuildInstanceAsync(id),
@@ -126,9 +124,11 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     private async Task<Agent> BuildInstanceAsync(string agentId)
     {
         AgentConfig config;
+        string? sourceDirectory = null;
         if (_code.TryGetValue(agentId, out var code))
         {
             config = code.Config.Clone();
+            sourceDirectory = code.SourceDirectory;
         }
         else
         {
@@ -136,10 +136,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
                 ?? throw new KeyNotFoundException($"Agent definition '{agentId}' was not found.");
             config = stored.Config.Clone();
         }
-        var agent = await _build(config, agentId, CancellationToken.None).ConfigureAwait(false);
-        if (_defaultAgent is { } root)
-            AgentEventRoutes.AttachCoordinator(agent.EventCoordinator, root.EventCoordinator);
-        return agent;
+        return await _build(config, agentId, sourceDirectory, CancellationToken.None).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -148,25 +145,37 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
             return;
         List<Lazy<Task<Agent>>> all;
         lock (_retired) all = [.. _instances.Values, .. _retired];
+        var failures = new List<Exception>();
         foreach (var lazy in all)
         {
             if (!lazy.IsValueCreated)
                 continue;
+            Agent agent;
             try
             {
-                var agent = await lazy.Value.ConfigureAwait(false);
-                await agent.DisposeAsync().ConfigureAwait(false);
+                agent = await lazy.Value.ConfigureAwait(false);
             }
             catch
             {
                 // A failed build left nothing to dispose; other instances still dispose.
+                continue;
+            }
+            try
+            {
+                await agent.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failures.Add(exception);
             }
         }
         _instances.Clear();
         lock (_retired) _retired.Clear();
+        if (failures.Count > 0)
+            throw new AggregateException("One or more agents failed to shut down.", failures);
     }
 
-    private sealed record CodeDefinition(AgentConfig Config, string Owner);
+    private sealed record CodeDefinition(AgentConfig Config, string Owner, string? SourceDirectory);
 
     internal sealed class CatalogResolver(AgentRuntimeCatalog catalog) : IAgentRuntimeResolver
     {

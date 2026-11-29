@@ -33,7 +33,7 @@ public class PerformanceBaselineTests : AgentTestBase
         var stopwatch = Stopwatch.StartNew();
 
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             events.Add(evt);
         }
@@ -81,7 +81,7 @@ public class PerformanceBaselineTests : AgentTestBase
         var stopwatch = Stopwatch.StartNew();
 
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             events.Add(evt);
         }
@@ -132,7 +132,7 @@ public class PerformanceBaselineTests : AgentTestBase
         var stopwatch = Stopwatch.StartNew();
 
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken))
         {
             events.Add(evt);
         }

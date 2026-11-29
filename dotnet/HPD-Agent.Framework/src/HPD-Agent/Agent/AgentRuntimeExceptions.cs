@@ -15,7 +15,7 @@ public sealed class AgentDefinitionReadOnlyException(string agentId, string owne
     /// <summary>The code-owned id.</summary>
     public string AgentId { get; } = agentId;
 
-    /// <summary>What declares it: <c>default</c> for the runtime's agent, or the harness capability.</summary>
+    /// <summary>What declares it: <c>runtime</c> for an agent registered on the runtime builder, or the harness capability.</summary>
     public string Owner { get; } = owner;
 }
 

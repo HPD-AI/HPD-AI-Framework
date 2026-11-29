@@ -12,9 +12,10 @@ public sealed class MiddlewareErrorRoutingTests
     public async Task ModelFailure_ReachesOnErrorExactlyOnce()
     {
         var probe = new ErrorRoutingProbe();
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "model-error" })
-            .WithChatClient(new ThrowingChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithMiddleware(probe)
+            .AddAgent("model-error", new AgentConfig { Name = "model-error" }
+                .WithChatClient(new ThrowingChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAnyAsync<Exception>(async () => await agent.RunAsync("hello"));
@@ -27,9 +28,10 @@ public sealed class MiddlewareErrorRoutingTests
     public async Task IterationFailure_ReachesOnErrorExactlyOnce()
     {
         var probe = new ErrorRoutingProbe { ThrowFromIteration = true };
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "iteration-error" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithMiddleware(probe)
+            .AddAgent("iteration-error", new AgentConfig { Name = "iteration-error" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync("hello"));
@@ -42,9 +44,10 @@ public sealed class MiddlewareErrorRoutingTests
     public async Task InputFailure_ReachesOnErrorExactlyOnce()
     {
         var probe = new ErrorRoutingProbe { ThrowFromInput = true };
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "input-error" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithMiddleware(probe)
+            .AddAgent("input-error", new AgentConfig { Name = "input-error" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await agent.RunAsync("hello"));
@@ -57,11 +60,10 @@ public sealed class MiddlewareErrorRoutingTests
     public async Task RuntimeFailure_ReachesOnErrorExactlyOnce()
     {
         var probe = new ErrorRoutingProbe { ThrowFromStart = true };
-        var builder = new AgentBuilder(new AgentConfig { Name = "runtime-error" })
-            .WithChatClient(new FakeChatClient())
-            .WithMiddleware(probe);
+        var builder = new AgentConfig { Name = "runtime-error" }.WithChatClient(new FakeChatClient());
+        var builderRuntime = new AgentRuntimeBuilder().WithMiddleware(probe);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => builderRuntime.AddAgent(builder.Name, builder).BuildAsync());
 
         var observation = Assert.Single(probe.Errors);
         Assert.Equal(ErrorSource.Runtime, observation.Source);
@@ -80,10 +82,11 @@ public sealed class MiddlewareErrorRoutingTests
         });
         await store.SaveInitialThreadAsync(session.Id, source);
         var probe = new ErrorRoutingProbe { ThrowFromFork = true };
-        await using var agent = await new AgentBuilder(new AgentConfig { Name = "fork-agent" })
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithSessionStore(store)
             .WithMiddleware(probe)
+            .AddAgent("fork-agent", new AgentConfig { Name = "fork-agent" }
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>

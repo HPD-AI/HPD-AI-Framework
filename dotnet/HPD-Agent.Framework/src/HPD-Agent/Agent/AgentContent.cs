@@ -12,13 +12,12 @@ public sealed record AgentContentFile(ContentInfo Info, byte[] Data);
 public sealed class AgentContent
 {
     private const string UploadKind = "upload";
-    private readonly Agent _agent;
+    private readonly AgentRuntime _runtime;
 
-    internal AgentContent(Agent agent) =>
-        _agent = agent ?? throw new ArgumentNullException(nameof(agent));
+    internal AgentContent(AgentRuntime runtime) =>
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 
-    private IContentStore Store => _agent.ContentStore
-        ?? throw new InvalidOperationException("The agent has no content store.");
+    private IContentStore Store => _runtime.ContentStore;
 
     /// <summary>Stores a new upload in the thread's scope.</summary>
     /// <param name="thread">The thread the upload belongs to.</param>

@@ -5,9 +5,12 @@ OpenAI-compatible chat provider for DeepSeek.
 ## Configuration
 
 ```csharp
-var agent = new AgentBuilder()
-    .WithDeepSeek(model: "deepseek-v4-flash")
-    .Build();
+var definition = new AgentConfig()
+    .WithDeepSeek(model: "deepseek-v4-flash");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
+    .BuildAsync();
 ```
 
 Secrets:

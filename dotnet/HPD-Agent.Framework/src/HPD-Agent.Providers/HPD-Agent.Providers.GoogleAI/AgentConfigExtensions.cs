@@ -40,4 +40,8 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures Google AI with a literal runtime-only API key.</summary>
+    public static AgentConfig WithGoogleAI(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, Action<GoogleAIProviderConfig>? configure = null) =>
+        config.WithGoogleAI(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), configure);
 }

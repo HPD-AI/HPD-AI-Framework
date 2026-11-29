@@ -2,10 +2,10 @@
   "TypeCount": 159,
   "MethodCount": 441,
   "ConstructorCount": 120,
-  "PropertyCount": 516,
+  "PropertyCount": 517,
   "FieldCount": 80,
   "EventCount": 0,
-  "Fingerprint": "19a0efbde47c0c3e1ddf75c92f6942a624705edcdf7bc8d4aa4a846183e1e709",
+  "Fingerprint": "718c3294c01734aa693c739a278ca178657ecc13286872caffe31c185d54272d",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -63,8 +63,8 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.Agent agent,System.String[]HPD.Agent.Evaluations.Integration.AnnotationResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.Agent agent,System.String[]System.String annotationId,System.String[]System.String reviewerId,System.String[]System.String label,System.String[]System.Nullable\u003CSystem.Double\u003E? score = null,System.String[]System.String? comment = null,System.String[]System.String? evaluatorName = null,System.String[]System.String? metricName = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.Integration.AnnotationResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.String annotationId,System.String[]System.String reviewerId,System.String[]System.String label,System.String[]System.Nullable\u003CSystem.Double\u003E? score = null,System.String[]System.String? comment = null,System.String[]System.String? evaluatorName = null,System.String[]System.String? metricName = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -588,7 +588,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.Agent agent,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -614,7 +614,8 @@
         "System.String[]System.Collections.Generic.IDictionary\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator,HPD.Agent.Evaluations.EvalPolicy\u003E? EvaluatorPolicies { get; init; }",
         "System.String[]System.Int32 Concurrency { get; init; }",
         "System.String[]System.Int32 EvaluatorConcurrency { get; init; }",
-        "System.String[]System.Int32 Repeat { get; init; }"
+        "System.String[]System.Int32 Repeat { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -1970,34 +1971,34 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Integration.AgentBuilderEvalExtensions",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder AddAnnotationQueue(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.Evaluations.Annotation.AnnotationQueue queue)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder AddAnnotationQueue(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.Evaluations.Annotation.AnnotationQueueOptions options,System.String[]out HPD.Agent.Evaluations.Annotation.AnnotationQueue queue)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder AddEvaluator(System.String[]HPD.Agent.AgentBuilder builder,System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.Double samplingRate = 1,System.String[]System.Nullable\u003CHPD.Agent.Evaluations.EvalPolicy\u003E? policy = null,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? judgeConfig = null)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder UseEvaluationJudgeConfig(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig config)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder UseScoreStore(System.String[]HPD.Agent.AgentBuilder builder,System.String[]HPD.Agent.Evaluations.Storage.IScoreStore store)",
-        "System.String[]System.String[]static HPD.Agent.AgentBuilder WithEvalJudgeTraceCapture(System.String[]HPD.Agent.AgentBuilder builder)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Evaluations.Integration.AgentEvaluationConvenienceExtensions",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.Agent agent,System.String[]System.String prompt,System.String[]System.Threading.CancellationToken ct,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.Agent agent,System.String[]System.String prompt,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.Agent agent,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E prompts,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.Agent agent,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.ValueTuple\u003CSystem.String,System.String\u003E\u003E cases,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.String prompt,System.String[]System.Threading.CancellationToken ct,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.String prompt,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E prompts,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.ValueTuple\u003CSystem.String,System.String\u003E\u003E cases,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Integration.AgentRuntimeBuilderEvalExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder AddAnnotationQueue(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Annotation.AnnotationQueue queue)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder AddAnnotationQueue(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Annotation.AnnotationQueueOptions options,System.String[]out HPD.Agent.Evaluations.Annotation.AnnotationQueue queue)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder AddEvaluator(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.Double samplingRate = 1,System.String[]System.Nullable\u003CHPD.Agent.Evaluations.EvalPolicy\u003E? policy = null,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? judgeConfig = null)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder UseEvaluationJudgeConfig(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig config)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder UseScoreStore(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Storage.IScoreStore store)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder WithEvalJudgeTraceCapture(System.String[]HPD.Agent.AgentRuntimeBuilder builder)"
       ],
       "Properties": [],
       "Fields": [],
@@ -2581,7 +2582,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.RedTeam.RedTeamReport\u003E ExecuteAsync(System.String[]HPD.Agent.Agent agent,System.String[]HPD.Agent.Evaluations.RedTeam.RedTeamRunOptions options,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.RedTeam.RedTeamReport\u003E ExecuteAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.RedTeam.RedTeamRunOptions options,System.String[]System.Threading.CancellationToken ct = null)"
       ],
       "Properties": [],
       "Fields": [],

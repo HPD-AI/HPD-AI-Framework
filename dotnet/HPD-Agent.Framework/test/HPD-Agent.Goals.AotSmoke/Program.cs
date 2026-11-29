@@ -39,9 +39,10 @@ foreach (var evt in lifecycleFixtures)
 
 var client = new SmokeClient();
 var config = HpdAgentConfigSerializer.Deserialize("{\"name\":\"goals-aot-smoke\",\"goals\":{\"enabled\":true}}", HPD.Serialization.HpdConfigFormat.Json)!;
-await using var agent = await new AgentBuilder(config)
+await using var agent = await new AgentRuntimeBuilder()
     .WithEventComposition(CoreAgentEventComposition.Instance)
-    .WithChatClient(client)
+    .AddAgent(config.Name, config
+        .WithChatClient(client))
     .BuildAsync();
 await agent.CreateSessionAsync("smoke");
 var completion = new TaskCompletionSource<GoalCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);

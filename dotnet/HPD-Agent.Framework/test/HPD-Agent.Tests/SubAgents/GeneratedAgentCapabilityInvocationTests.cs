@@ -25,11 +25,10 @@ public sealed class GeneratedAgentCapabilityInvocationTests
         var multiAgentFunction = CreateGeneratedShapeMultiAgentFunction();
         var config = DefaultConfig();
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat");
-        var builder = new AgentBuilder(config, new TestProviderRegistry(parentClient));
-        builder.Config.Functions = [(AIFunction)subAgentFunction, (AIFunction)multiAgentFunction];
-        var agent = await builder
-            .WithHostAutoApproval()
-            .BuildAsync(CancellationToken.None);
+        var builder = config;
+        var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(parentClient));
+        builder.Functions = [(AIFunction)subAgentFunction, (AIFunction)multiAgentFunction];
+        await using var agent = await builderRuntime.WithHostAutoApproval().AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None);
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
 
         using var subscription = agent.Subscribe<AgentEvent>(evt =>
@@ -90,8 +89,19 @@ public sealed class GeneratedAgentCapabilityInvocationTests
                 var input = ReadArgument(arguments, "input");
                 var childClient = new FakeChatClient();
                 childClient.EnqueueTextResponse("generated workflow child completed");
-                var childAgent = TestAgentFactory.Create(null, childClient);
-                var workflow = await AgentWorkflow.Create()
+                var childAgent = new AgentConfig
+                {
+                    Name = "child",
+                    MaxAgenticIterations = 50,
+                    Clients = new AgentClientsConfig
+                    {
+                        Chat = new ChatClientConfig
+                        {
+                            Override = ClientOverride<IChatClient>.Borrow(childClient, "test", "local", "test.chat")
+                        }
+                    }
+                };
+                await using var workflow = await AgentWorkflow.Create()
                     .WithName("GeneratedWorkflow")
                     .AddAgent("child", childAgent)
                     .From("START").To("child")

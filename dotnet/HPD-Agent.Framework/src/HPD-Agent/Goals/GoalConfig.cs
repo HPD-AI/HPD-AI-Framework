@@ -111,21 +111,6 @@ public sealed class GoalPolicyOverrideConfig
     public string? Accounting { get; set; }
 }
 
-/// <summary>Configures persistent Goals through the builder's authoritative config graph.</summary>
-public static class GoalBuilderExtensions
-{
-    /// <summary>Enables Goals without creating tools, middleware, policies, or a running runtime.</summary>
-    /// <param name="builder">The agent builder.</param>
-    /// <param name="configure">Optional updates to the single authoritative Goal configuration.</param>
-    /// <returns>The same builder.</returns>
-    public static AgentBuilder WithGoals(this AgentBuilder builder, Action<GoalConfig>? configure = null)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        builder.Config.WithGoals(configure);
-        return builder;
-    }
-}
-
 /// <summary>Methods that write an agent definition's persistent Goals (<see cref="AgentConfig.Goals"/>).</summary>
 public static class GoalAgentConfigExtensions
 {

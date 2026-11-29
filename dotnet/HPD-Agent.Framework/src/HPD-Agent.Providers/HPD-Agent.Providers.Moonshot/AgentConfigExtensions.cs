@@ -68,4 +68,7 @@ public static class AgentConfigExtensions
         configure(options);
         return config.WithMoonshotChatRequestOptions(options);
     }
+
+    /// <summary>Configures Moonshot with a literal runtime-only API key.</summary>
+    public static AgentConfig WithMoonshot(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithMoonshot(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

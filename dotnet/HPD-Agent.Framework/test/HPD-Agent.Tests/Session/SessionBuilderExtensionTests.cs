@@ -7,7 +7,7 @@ using HPD.Agent.Tests.Infrastructure;
 namespace HPD.Agent.Tests.Session;
 
 /// <summary>
-/// Tests for AgentBuilderSessionExtensions.WithSessionStore() overloads.
+/// Tests for the AgentRuntimeBuilder session store methods.
 /// Verifies correct configuration of SessionStore and SessionStoreOptions.
 /// </summary>
 public class SessionBuilderExtensionTests : AgentTestBase
@@ -17,19 +17,18 @@ public class SessionBuilderExtensionTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void WithSessionStore_StoreOnly_SetsAutoSave()
+    public async Task WithSessionStore_StoreOnly_SetsAutoSave()
     {
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var builder = new AgentBuilder();
 
         // Act
-        builder.WithSessionStore(store);
+        await using var runtime = await Runtime().WithSessionStore(store).BuildAsync();
 
         // Assert
-        Assert.Same(store, builder.RuntimeOptions.SessionStore);
-        Assert.NotNull(builder.RuntimeOptions.SessionStoreOptions);
-        Assert.True(builder.RuntimeOptions.SessionStoreOptions.PersistAfterTurn);
+        Assert.Same(store, runtime.SessionStore);
+        Assert.NotNull(runtime.SessionStoreOptions);
+        Assert.True(runtime.SessionStoreOptions.PersistAfterTurn);
     }
 
     //──────────────────────────────────────────────────────────────────
@@ -37,33 +36,31 @@ public class SessionBuilderExtensionTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void WithSessionStore_WithPersistAfterTurnTrue_SetsPersistAfterTurn()
+    public async Task WithSessionStore_WithPersistAfterTurnTrue_SetsPersistAfterTurn()
     {
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var builder = new AgentBuilder();
 
         // Act
-        builder.WithSessionStore(store, persistAfterTurn: true);
+        await using var runtime = await Runtime().WithSessionStore(store, persistAfterTurn: true).BuildAsync();
 
         // Assert
-        Assert.Same(store, builder.RuntimeOptions.SessionStore);
-        Assert.True(builder.RuntimeOptions.SessionStoreOptions?.PersistAfterTurn);
+        Assert.Same(store, runtime.SessionStore);
+        Assert.True(runtime.SessionStoreOptions.PersistAfterTurn);
     }
 
     [Fact]
-    public void WithSessionStore_WithPersistAfterTurnFalse_SetsManualSave()
+    public async Task WithSessionStore_WithPersistAfterTurnFalse_SetsManualSave()
     {
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var builder = new AgentBuilder();
 
         // Act
-        builder.WithSessionStore(store, persistAfterTurn: false);
+        await using var runtime = await Runtime().WithSessionStore(store, persistAfterTurn: false).BuildAsync();
 
         // Assert
-        Assert.Same(store, builder.RuntimeOptions.SessionStore);
-        Assert.False(builder.RuntimeOptions.SessionStoreOptions?.PersistAfterTurn);
+        Assert.Same(store, runtime.SessionStore);
+        Assert.False(runtime.SessionStoreOptions.PersistAfterTurn);
     }
 
     //──────────────────────────────────────────────────────────────────
@@ -71,20 +68,19 @@ public class SessionBuilderExtensionTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void WithSessionStore_WithConfigureAction_AllowsFullConfiguration()
+    public async Task WithSessionStore_WithConfigureAction_AllowsFullConfiguration()
     {
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var builder = new AgentBuilder();
 
         // Act
-        builder.WithSessionStore(store, options =>
+        await using var runtime = await Runtime().WithSessionStore(store, options =>
         {
             options.PersistAfterTurn = true;
-        });
+        }).BuildAsync();
 
         // Assert
-        var opts = builder.RuntimeOptions.SessionStoreOptions;
+        var opts = runtime.SessionStoreOptions;
         Assert.NotNull(opts);
         Assert.True(opts.PersistAfterTurn);
     }
@@ -94,23 +90,22 @@ public class SessionBuilderExtensionTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void WithSessionStore_WithPath_CreatesFileSessionStore()
+    public async Task WithSessionStore_WithPath_CreatesFileSessionStore()
     {
         // Arrange
-        var builder = new AgentBuilder();
         var tempPath = Path.Combine(Path.GetTempPath(), $"session-test-{Guid.NewGuid()}");
 
         try
         {
             // Act
-            builder.WithSessionStore(
+            await using var runtime = await Runtime().WithSessionStore(
                 new FileSessionStore(tempPath, HPD.Agent.Tests.TestEventApplication.Codec),
-                persistAfterTurn: true);
+                persistAfterTurn: true).BuildAsync();
 
             // Assert
-            Assert.NotNull(builder.RuntimeOptions.SessionStore);
-            Assert.IsType<FileSessionStore>(builder.RuntimeOptions.SessionStore);
-            Assert.True(builder.RuntimeOptions.SessionStoreOptions?.PersistAfterTurn);
+            Assert.NotNull(runtime.SessionStore);
+            Assert.IsType<FileSessionStore>(runtime.SessionStore);
+            Assert.True(runtime.SessionStoreOptions.PersistAfterTurn);
         }
         finally
         {
@@ -121,20 +116,19 @@ public class SessionBuilderExtensionTests : AgentTestBase
     }
 
     [Fact]
-    public void WithSessionStore_WithPathDefaultPersistAfterTurn_SetsAutoSave()
+    public async Task WithSessionStore_WithPathDefaultPersistAfterTurn_SetsAutoSave()
     {
         // Arrange
-        var builder = new AgentBuilder();
         var tempPath = Path.Combine(Path.GetTempPath(), $"session-test-{Guid.NewGuid()}");
 
         try
         {
             // Act
-            builder.WithSessionStore(
-                new FileSessionStore(tempPath, HPD.Agent.Tests.TestEventApplication.Codec));
+            await using var runtime = await Runtime().WithSessionStore(
+                new FileSessionStore(tempPath, HPD.Agent.Tests.TestEventApplication.Codec)).BuildAsync();
 
             // Assert
-            Assert.True(builder.RuntimeOptions.SessionStoreOptions?.PersistAfterTurn);
+            Assert.True(runtime.SessionStoreOptions.PersistAfterTurn);
         }
         finally
         {
@@ -147,9 +141,8 @@ public class SessionBuilderExtensionTests : AgentTestBase
     [Fact]
     public void WithInMemorySessionStore_DefersConstructionUntilCompositionResolution()
     {
-        var builder = new AgentBuilder().WithInMemorySessionStore();
+        var builder = new AgentRuntimeBuilder().WithInMemorySessionStore();
 
-        Assert.Null(builder.RuntimeOptions.SessionStore);
         Assert.NotNull(builder._sessionStoreFactory);
         Assert.IsType<InMemorySessionStore>(builder._sessionStoreFactory!(CoreAgentEventComposition.Instance));
     }
@@ -158,9 +151,8 @@ public class SessionBuilderExtensionTests : AgentTestBase
     public void WithFileSessionStore_SelectsDeferredRestartDurableContentDefault()
     {
         var path = Path.Combine(Path.GetTempPath(), $"session-test-{Guid.NewGuid()}");
-        var builder = new AgentBuilder().WithFileSessionStore(path);
+        var builder = new AgentRuntimeBuilder().WithFileSessionStore(path);
 
-        Assert.Null(builder.RuntimeOptions.SessionStore);
         Assert.NotNull(builder._sessionStoreFactory);
         Assert.NotNull(builder._implicitContentStoreFactory);
         Assert.Equal(
@@ -174,23 +166,23 @@ public class SessionBuilderExtensionTests : AgentTestBase
         var store = new InMemorySessionStore(TestEventApplication.Codec);
 
         Assert.Throws<InvalidOperationException>(() =>
-            new AgentBuilder().WithInMemorySessionStore().WithSessionStore(store));
+            new AgentRuntimeBuilder().WithInMemorySessionStore().WithSessionStore(store));
         Assert.Throws<InvalidOperationException>(() =>
-            new AgentBuilder().WithSessionStore(store).WithInMemorySessionStore());
+            new AgentRuntimeBuilder().WithSessionStore(store).WithInMemorySessionStore());
     }
 
     [Fact]
     public async Task Builder_AppliesDurabilityPolicyBeforeCreatingSessionStore()
     {
-        var builder = new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
-            .WithEventComposition(TestEventApplication.Composition)
+        var builder = Runtime()
             .WithEventDurability<StateSnapshotEvent>(AgentEventDurability.Durable)
-            .WithInMemorySessionStore();
+            .WithInMemorySessionStore()
+            .AddAgent("default", DefaultConfig());
 
         await using var agent = await builder.BuildAsync();
 
-        Assert.Same(agent.Runtime.EventComposition!.Codec, agent.Runtime.SessionStore!.EventCodec);
-        Assert.True(agent.Runtime.EventComposition.Codec.TryGetByType(
+        Assert.Same(agent.EventComposition.Codec, agent.SessionStore.EventCodec);
+        Assert.True(agent.EventComposition.Codec.TryGetByType(
             typeof(StateSnapshotEvent), out var descriptor));
         Assert.Equal(AgentEventDurability.Durable, descriptor.Durability);
     }
@@ -199,10 +191,10 @@ public class SessionBuilderExtensionTests : AgentTestBase
     public async Task Builder_RejectsExplicitStoreWithDifferentEffectiveCodec()
     {
         var store = new InMemorySessionStore(TestEventApplication.Codec);
-        var builder = new AgentBuilder(DefaultConfig(), new TestProviderRegistry(new FakeChatClient()))
-            .WithEventComposition(TestEventApplication.Composition)
+        var builder = Runtime()
             .WithEventDurability<StateSnapshotEvent>(AgentEventDurability.Durable)
-            .WithSessionStore(store);
+            .WithSessionStore(store)
+            .AddAgent("default", DefaultConfig());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
     }
@@ -211,18 +203,25 @@ public class SessionBuilderExtensionTests : AgentTestBase
     public async Task BuildFailure_DisposesBuilderOwnedContentStore()
     {
         var contentStore = new TrackingContentStore();
-        var builder = new AgentBuilder(
-                DefaultConfig(),
-                new TestProviderRegistry(new FakeChatClient()))
-            .WithEventComposition(TestEventApplication.Composition)
-            .WithSessionStore(new InMemorySessionStore(
-                AgentEventComposition.Create([]).Codec));
+        var builder = Runtime()
+            .WithMiddleware(new FailingStartMiddleware())
+            .AddAgent("default", DefaultConfig());
         builder._implicitContentStoreFactory = () => contentStore;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
 
         Assert.True(contentStore.Disposed);
         await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildAsync());
+    }
+
+    private static AgentRuntimeBuilder Runtime() => new AgentRuntimeBuilder()
+        .WithProviderRegistry(new TestProviderRegistry(new FakeChatClient()))
+        .WithEventComposition(TestEventApplication.Composition);
+
+    private sealed class FailingStartMiddleware : HPD.Agent.Middleware.IAgentMiddleware
+    {
+        public Task BeforeStartAsync(HPD.Agent.Middleware.BeforeStartContext context, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("start failed");
     }
 
     private sealed class TrackingContentStore : InMemoryContentStore, IDisposable
@@ -250,21 +249,21 @@ public class SessionBuilderExtensionTests : AgentTestBase
     //──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public void WithSessionStore_NullBuilder_Throws()
+    public void WithSessionStore_NullConfigure_Throws()
     {
         // Arrange
-        AgentBuilder builder = null!;
+        var builder = new AgentRuntimeBuilder();
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
 
         // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => builder.WithSessionStore(store));
+        Assert.Throws<ArgumentNullException>(() => builder.WithSessionStore(store, (Action<SessionStoreOptions>)null!));
     }
 
     [Fact]
     public void WithSessionStore_NullStore_Throws()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = new AgentRuntimeBuilder();
 
         // Act & Assert
         Assert.Throws<ArgumentNullException>(() => builder.WithSessionStore((ISessionStore)null!));
@@ -279,7 +278,7 @@ public class SessionBuilderExtensionTests : AgentTestBase
     {
         // Arrange
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
-        var builder = new AgentBuilder();
+        var builder = new AgentRuntimeBuilder();
 
         // Act
         var result = builder.WithSessionStore(store);
@@ -289,22 +288,25 @@ public class SessionBuilderExtensionTests : AgentTestBase
     }
 
     [Fact]
-    public void WithSessionStore_CanChainMultipleCalls()
+    public async Task WithSessionStore_CanChainMultipleCalls()
     {
         // Arrange
-        var builder = new AgentBuilder();
+        var builder = Runtime();
         var store = new InMemorySessionStore(HPD.Agent.Tests.TestEventApplication.Codec);
+        var definition = new AgentConfig();
 
         // Act - Chain multiple builder methods
         var result = builder
             .WithSessionStore(store, persistAfterTurn: true)
-            .WithName("TestAgent")
-            .WithMaxFunctionCallTurns(50);
+            .AddAgent("TestAgent", definition
+                .WithName("TestAgent")
+                .WithMaxFunctionCallTurns(50));
 
         // Assert
         Assert.Same(builder, result);
-        Assert.Equal("TestAgent", builder.Config.Name);
-        Assert.Equal(50, builder.Config.MaxAgenticIterations);
-        Assert.Same(store, builder.RuntimeOptions.SessionStore);
+        Assert.Equal("TestAgent", definition.Name);
+        Assert.Equal(50, definition.MaxAgenticIterations);
+        await using var runtime = await builder.BuildAsync();
+        Assert.Same(store, runtime.SessionStore);
     }
 }

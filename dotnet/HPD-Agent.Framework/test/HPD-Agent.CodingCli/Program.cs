@@ -21,25 +21,26 @@ if (options.ShowHelp)
     return 0;
 }
 
-var agentBuilder = CreateAgentBuilder(options.ConfigPath)
+var definition = CreateDefinition(options.ConfigPath)
+    .WithToolHarness<CodingToolHarness>();
+var runtimeBuilder = new AgentRuntimeBuilder()
     .AddSecretResolver(new ConfigurationSecretResolver(new ConfigurationBuilder()
         .AddJsonFile(appsettingsPath ?? "appsettings.json", optional: true, reloadOnChange: true)
         .Build()))
     .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(Directory.GetCurrentDirectory()))
-    .WithPermissions()
-    .WithToolHarness<CodingToolHarness>();
+    .WithPermissions();
 
-ConfigureDefaultCompaction(agentBuilder);
+ConfigureDefaultCompaction(definition);
 
 var sessionStorePath = ResolveProjectSessionStorePath();
-agentBuilder.WithFileSessionStore(sessionStorePath);
+runtimeBuilder.WithFileSessionStore(sessionStorePath);
 
 if (string.IsNullOrWhiteSpace(options.ConfigPath))
 {
-    agentBuilder.WithName("Coding CLI Test Agent");
+    definition.WithName("Coding CLI Test Agent");
 }
 
-if (!TryConfigureProvider(agentBuilder, options, appsettingsPath, out var providerError))
+if (!TryConfigureProvider(definition, options, appsettingsPath, out var providerError))
 {
     Console.Error.WriteLine(providerError);
     return 2;
@@ -61,19 +62,22 @@ if (options.EnableLogging)
 
 if (loggerFactory is not null)
 {
-    agentBuilder.WithLogging(
+    runtimeBuilder.WithLogging(
         loggerFactory,
         options: options.VerboseLogging
             ? LoggingMiddlewareOptions.Verbose
             : LoggingMiddlewareOptions.Minimal);
 }
 
-await using var agent = await agentBuilder.BuildAsync();
-var tools = agent.DefaultOptions?.Tools?.OfType<AIFunction>().Select(tool => tool.Name).Order().ToArray() ?? [];
+await using var agent = await runtimeBuilder
+    .AddAgent("coding", definition)
+    .BuildAsync();
 
 if (options.ListTools)
 {
-    Console.WriteLine($"Agent: {agent.Name}");
+    var tools = (await agent.InspectCapabilitiesAsync("coding")).Functions
+        .Select(tool => tool.Name).Distinct().Order().ToArray();
+    Console.WriteLine($"Agent: {definition.Name}");
     Console.WriteLine("Coding toolharness tools:");
     foreach (var tool in tools)
         Console.WriteLine($"- {tool}");
@@ -279,10 +283,10 @@ while (true)
 
 return 0;
 
-static void ConfigureDefaultCompaction(AgentBuilder builder)
+static void ConfigureDefaultCompaction(AgentConfig definition)
 {
-    builder.Config.Compaction ??= new CompactionConfig();
-    builder.Config.Compaction.Automatic = new AutomaticCompactionPolicy
+    definition.Compaction ??= new CompactionConfig();
+    definition.Compaction.Automatic = new AutomaticCompactionPolicy
     {
         Trigger = new TurnCountCompactionTrigger(2),
         Compaction = new CompactionSpecification
@@ -299,7 +303,7 @@ static bool IsCompactCommand(string prompt) =>
     string.Equals(prompt.Trim(), "compact", StringComparison.OrdinalIgnoreCase);
 
 static async Task RunManualCompactionAsync(
-    Agent agent,
+    AgentRuntime agent,
     CodingCliOptions options)
 {
     var runConfig = new AgentRunConfig();
@@ -327,7 +331,7 @@ static async Task RunManualCompactionAsync(
     });
 }
 
-static async Task EnsureSessionAsync(Agent agent, string sessionId)
+static async Task EnsureSessionAsync(AgentRuntime agent, string sessionId)
 {
     try
     {
@@ -340,17 +344,17 @@ static async Task EnsureSessionAsync(Agent agent, string sessionId)
 }
 
 static bool TryConfigureProvider(
-    AgentBuilder builder,
+    AgentConfig definition,
     CodingCliOptions options,
     string? appsettingsPath,
     out string? error)
 {
-    var chatConfig = builder.Config.ResolveClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat);
+    var chatConfig = definition.ResolveClientConfig(HPD.Agent.Providers.ProviderClientFamily.Chat);
     if (chatConfig is not null)
     {
         if (!string.IsNullOrWhiteSpace(options.Model))
         {
-            builder.Config.EnsureChatClientConfig().ModelName = options.Model;
+            definition.EnsureChatClientConfig().ModelName = options.Model;
         }
 
         error = null;
@@ -370,7 +374,7 @@ static bool TryConfigureProvider(
         return false;
     }
 
-    builder.WithOpenRouter(
+    definition.WithOpenRouter(
         options.Model
             ?? System.Environment.GetEnvironmentVariable("OPENROUTER_MODEL")
             ?? "deepseek/deepseek-v4-pro",
@@ -380,15 +384,13 @@ static bool TryConfigureProvider(
     return true;
 }
 
-static AgentBuilder CreateAgentBuilder(string? configPath)
+static AgentConfig CreateDefinition(string? configPath)
 {
     if (string.IsNullOrWhiteSpace(configPath))
-        return new AgentBuilder();
+        return new AgentConfig();
 
-    var config = HpdAgentConfigSerializer.ReadFile(configPath)
+    return HpdAgentConfigSerializer.ReadFile(configPath)
         ?? throw new InvalidOperationException($"Failed to load agent config from {configPath}.");
-
-    return new AgentBuilder(config);
 }
 
 static string? ResolveOpenRouterApiKey(string? appsettingsPath)

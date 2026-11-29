@@ -57,3 +57,10 @@ public interface IWebSearchConnector
     /// </summary>
     Task<SearchResult> SearchShoppingAsync(string query, int count = 5, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A connector that resolves its credential from the runtime's secrets once bound to an agent.</summary>
+internal interface ISecretBoundWebSearchConnector
+{
+    /// <summary>Returns a copy of the connector that resolves its credential through <paramref name="secrets"/>.</summary>
+    IWebSearchConnector Bind(HPD.Agent.Secrets.ISecretResolver secrets);
+}

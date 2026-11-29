@@ -101,10 +101,11 @@ public sealed class AgentRunTests
         Messages = [new ChatMessage(ChatRole.User, text)]
     };
 
-    private static Task<Agent> BuildAsync(IChatClient client) =>
-        new AgentBuilder(new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() })
-            .WithChatClient(client)
+    private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
+        new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD-Agent")
+            .AddAgent("agent-run-test", new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() }
+                .WithChatClient(client))
             .BuildAsync();
 
     /// <summary>Holds every model call until <see cref="Release"/> completes.</summary>

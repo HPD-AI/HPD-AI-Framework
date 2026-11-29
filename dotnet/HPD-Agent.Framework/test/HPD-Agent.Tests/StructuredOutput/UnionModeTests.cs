@@ -32,7 +32,7 @@ public class UnionModeTests
         // Act & Assert
         var ex = await Assert.ThrowsAsync<AgentRunConfigurationException>(async () =>
         {
-            await foreach (var _ in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+            await foreach (var _ in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
             {
             }
         });
@@ -72,7 +72,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -111,7 +111,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -152,7 +152,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -195,7 +195,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -232,7 +232,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -271,7 +271,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -306,7 +306,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -340,7 +340,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -382,7 +382,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -417,7 +417,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -453,7 +453,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -488,7 +488,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -527,7 +527,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -568,7 +568,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<TestResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<TestResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -602,7 +602,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<TestResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<TestResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -649,7 +649,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<TestResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<TestResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -690,7 +690,7 @@ public class UnionModeTests
 
         // Act
         var events = new List<AgentEvent>();
-        await foreach (var evt in agent.RunStructuredStreamAsync<ApiResponse>("test", options: options))
+        await foreach (var evt in (await agent.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: options))
         {
             events.Add(evt);
         }
@@ -730,7 +730,7 @@ public class UnionModeTests
         };
 
         var nativeEvents = new List<AgentEvent>();
-        await foreach (var evt in agentNative.RunStructuredStreamAsync<ApiResponse>("test", options: nativeOptions))
+        await foreach (var evt in (await agentNative.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: nativeOptions))
         {
             nativeEvents.Add(evt);
         }
@@ -757,7 +757,7 @@ public class UnionModeTests
         };
 
         var toolEvents = new List<AgentEvent>();
-        await foreach (var evt in agentTool.RunStructuredStreamAsync<ApiResponse>("test", options: toolOptions))
+        await foreach (var evt in (await agentTool.GetAgentAsync()).RunStructuredStreamAsync<ApiResponse>("test", options: toolOptions))
         {
             toolEvents.Add(evt);
         }

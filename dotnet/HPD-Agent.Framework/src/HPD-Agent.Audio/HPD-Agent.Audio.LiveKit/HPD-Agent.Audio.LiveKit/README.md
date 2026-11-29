@@ -27,10 +27,8 @@ using HPD.Agent.Audio;
 using HPD.Agent.Audio.LiveKit;
 using HPD.Agent.Providers.Audio.OpenAI;
 
-var agent = await AgentBuilder.Create()
-    .WithEventApplicationIdentity("Contoso.LiveAudio")
+var definition = new AgentConfig()
     .WithChatClient(chatClient)
-    .WithContentStore(contentStore)
     .WithOpenAISpeechToText("gpt-4o-mini-transcribe")
     .WithOpenAITextToSpeech("gpt-4o-mini-tts", voice: "alloy")
     .WithLiveKitAudioTransport(
@@ -43,7 +41,12 @@ var agent = await AgentBuilder.Create()
         audio.AssistantOutputMode =
             AssistantOutputSynthesisMode.ProgressiveWithFinalFallback;
         audio.EnablePlayback = true;
-    })
+    });
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .WithEventApplicationIdentity("Contoso.LiveAudio")
+    .WithContentStore(contentStore)
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 

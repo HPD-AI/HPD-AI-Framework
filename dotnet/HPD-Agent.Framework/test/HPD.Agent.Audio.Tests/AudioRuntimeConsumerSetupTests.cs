@@ -17,18 +17,19 @@ namespace HPD.Agent.Audio.Tests;
 public sealed class AudioRuntimeConsumerSetupTests
 {
     [Fact]
-    public async Task AgentBuilder_WithFakeTextToSpeechClient_BuildsAndSynthesizesAssistantOutput()
+    public async Task Runtime_WithFakeTextToSpeechClient_BuildsAndSynthesizesAssistantOutput()
     {
         var chatClient = new CapturingChatClient("hello from assistant");
         var textToSpeechClient = new FakeTextToSpeechClient([1, 2, 3, 4]);
         var contentStore = new InMemoryContentStore();
         var artifacts = new List<AssistantAudioOutputArtifactCapturedEvent>();
 
-        var agent = await AgentBuilder.Create()
+        var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithChatClient(chatClient)
             .WithContentStore(contentStore)
-            .WithAudioRuntimeAttachment(options =>
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(chatClient)
+                .WithAudioRuntimeAttachment(options =>
             {
                 options.AssistantOutputSynthesisMode = AssistantOutputSynthesisMode.FinalText;
                 options.AssistantOutputTextToSpeechClient = textToSpeechClient;
@@ -37,7 +38,7 @@ public sealed class AudioRuntimeConsumerSetupTests
                 options.AssistantOutputVoiceId = "fake-voice";
                 options.AssistantOutputFormat = "mp3";
                 options.PreparedOutputResolver = _ => PreparedOutputExecutionTestFixture.Create();
-            })
+            }))
             .BuildAsync();
 
         using var subscription = agent.Subscribe<AssistantAudioOutputArtifactCapturedEvent>(artifacts.Add);
@@ -60,20 +61,21 @@ public sealed class AudioRuntimeConsumerSetupTests
     }
 
     [Fact]
-    public async Task AgentBuilder_WithFakeSpeechToTextBridge_BuildsAndProjectsTranscriptIntoModelInput()
+    public async Task Runtime_WithFakeSpeechToTextBridge_BuildsAndProjectsTranscriptIntoModelInput()
     {
         var chatClient = new CapturingChatClient("assistant saw transcript");
         var speechToTextClient = new FakeSpeechToTextClient("transcribed audio");
         var resolver = new AnyInputContentResolver([9, 8, 7, 6]);
 
-        var agent = await AgentBuilder.Create()
+        var agent = await new AgentRuntimeBuilder()
             .WithEventApplicationIdentity("HPD.Agent.Audio.Tests")
-            .WithChatClient(chatClient)
-            .WithAudioRuntimeAttachment(options =>
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithChatClient(chatClient)
+                .WithAudioRuntimeAttachment(options =>
             {
                 options.InteractionSessionFactory =
                     new MeaiBatchSpeechToTextInteractionSessionFactory(speechToTextClient, resolver);
-            })
+            }))
             .BuildAsync();
 
         await agent.CreateSessionAsync("consumer-stt-session");

@@ -27,9 +27,9 @@ public sealed class AgentConfigMethodsTests
         Assert.Equal(Portable(expected), Portable(actual));
 
     [Fact]
-    public void CoreSetters_WriteTheSameDefinitionAsTheBuilder()
+    public void CoreSetters_WriteTheSamePortableDefinitionDeterministically()
     {
-        static AgentBuilder Builder() => new AgentBuilder()
+        static AgentConfig Builder() => new AgentConfig()
             .WithName("Reviewer")
             .WithInstructions("Review diffs.")
             .WithMaxFunctionCallTurns(7)
@@ -65,20 +65,20 @@ public sealed class AgentConfigMethodsTests
             .WithImageHandling(new ImageMiddlewareOptions())
             .WithoutHarnessCollapsing();
 
-        AssertSamePortablePart(Builder().Config, config);
+        AssertSamePortablePart(Builder(), config);
         Assert.Equal("Reviewer", config.Name);
         Assert.True(config.PlanMode!.Enabled);
         Assert.Equal("test", config.Clients.Chat!.Provider!.Key);
     }
 
     [Fact]
-    public void ResilienceAndPII_WriteTheSameDefinitionAsTheBuilder_AndKeepStrategiesByReference()
+    public void ResilienceAndPII_WriteTheSamePortableDefinitionDeterministically_AndKeepStrategiesByReference()
     {
         Func<Exception, int, CancellationToken, Task<TimeSpan?>> retryStrategy = static (_, _, _) => Task.FromResult<TimeSpan?>(null);
         Func<FunctionResultContent, bool> errorDetector = static _ => true;
         Func<string, CancellationToken, Task<IEnumerable<PIIMatch>>> piiDetector = static (_, _) => Task.FromResult<IEnumerable<PIIMatch>>([]);
 
-        var builder = new AgentBuilder()
+        var builder = new AgentConfig()
             .WithErrorHandling(maxConsecutiveCalls: 4)
             .WithRetry(retry => retry.FunctionRetries.MaxRetries = 2)
             .WithFunctionTimeout(TimeSpan.FromSeconds(9))
@@ -99,14 +99,14 @@ public sealed class AgentConfigMethodsTests
             .WithErrorDetector(errorDetector)
             .WithExternalPIIDetector(piiDetector);
 
-        AssertSamePortablePart(builder.Config, config);
+        AssertSamePortablePart(builder, config);
         Assert.Equal(4, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
         Assert.Equal(2, config.Resilience.Retry!.FunctionRetries.MaxRetries);
         Assert.Equal(PIIStrategy.Mask, config.Privacy!.PII!.EmailStrategy);
-        Assert.Same(builder.Config.Resilience!.FunctionRetryStrategy, config.Resilience.FunctionRetryStrategy);
-        Assert.Same(builder.Config.Resilience.ModelRetryStrategy, config.Resilience.ModelRetryStrategy);
-        Assert.Same(builder.Config.Resilience.ErrorDetector, config.Resilience.ErrorDetector);
-        Assert.Same(builder.Config.Privacy!.ExternalPIIDetector, config.Privacy.ExternalPIIDetector);
+        Assert.Same(builder.Resilience!.FunctionRetryStrategy, config.Resilience.FunctionRetryStrategy);
+        Assert.Same(builder.Resilience.ModelRetryStrategy, config.Resilience.ModelRetryStrategy);
+        Assert.Same(builder.Resilience.ErrorDetector, config.Resilience.ErrorDetector);
+        Assert.Same(builder.Privacy!.ExternalPIIDetector, config.Privacy.ExternalPIIDetector);
     }
 
     [Fact]
@@ -125,9 +125,9 @@ public sealed class AgentConfigMethodsTests
     }
 
     [Fact]
-    public void PermissionOverrides_WriteTheSameDefinitionAsTheBuilder()
+    public void PermissionOverrides_WriteTheSamePortableDefinitionDeterministically()
     {
-        var builder = new AgentBuilder()
+        var builder = new AgentConfig()
             .RequirePermissionFor("DeleteAll")
             .DisablePermissionFor("ReadAll")
             .RequirePermissionFor("Temporary")
@@ -138,15 +138,15 @@ public sealed class AgentConfigMethodsTests
             .RequirePermissionFor("Temporary")
             .ClearPermissionOverride("Temporary");
 
-        AssertSamePortablePart(builder.Config, config);
+        AssertSamePortablePart(builder, config);
         Assert.Equal(2, config.Permissions!.Overrides.Count);
     }
 
     [Fact]
-    public void HarnessesAndTools_WriteTheSameDefinitionAsTheBuilder_AndKeepInstancesByReference()
+    public void HarnessesAndTools_WriteTheSamePortableDefinitionDeterministically_AndKeepInstancesByReference()
     {
         var instance = new NamedWeatherToolHarness();
-        var builder = new AgentBuilder()
+        var builder = new AgentConfig()
             .WithTool<NamedWeatherToolHarness>("get_weather")
             .WithTool("NamedWeatherToolHarness.get_forecast")
             .WithToolHarness(instance);
@@ -155,11 +155,11 @@ public sealed class AgentConfigMethodsTests
             .WithTool("NamedWeatherToolHarness.get_forecast")
             .WithToolHarness(instance);
 
-        AssertSamePortablePart(builder.Config, config);
+        AssertSamePortablePart(builder, config);
         var reference = Assert.Single(config.ToolHarnesses);
         Assert.Equal(["get_weather", "get_forecast"], reference.Functions);
         Assert.Same(instance, reference.Instance);
-        Assert.Same(Assert.Single(builder.Config.ToolHarnesses).Instance, reference.Instance);
+        Assert.Same(Assert.Single(builder.ToolHarnesses).Instance, reference.Instance);
     }
 
     [Fact]
@@ -176,32 +176,33 @@ public sealed class AgentConfigMethodsTests
     }
 
     [Fact]
-    public void WebSearch_WritesTheSameDefinitionAsTheBuilder()
+    public void WebSearch_WritesTheSamePortableDefinitionDeterministically()
     {
-        var builder = new AgentBuilder()
-            .WithTavilyWebSearch(tavily => tavily.WithApiKey("tvly-test"))
+        var builder = new AgentConfig()
+            .WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey"))
             .WithDefaultWebSearchProvider("tavily");
         var config = new AgentConfig()
-            .WithTavilyWebSearch(tavily => tavily.WithApiKey("tvly-test"))
+            .WithTavilyWebSearch(tavily => tavily.WithApiKeySecret("Tavily:TestKey"))
             .WithDefaultWebSearchProvider("tavily");
 
-        AssertSamePortablePart(builder.Config, config);
+        AssertSamePortablePart(builder, config);
         var reference = Assert.Single(config.ToolHarnesses);
         Assert.IsType<WebSearchTools>(reference.Instance);
         var context = Assert.IsType<WebSearchContext>(reference.Context);
         Assert.Equal("tavily", context.DefaultProvider);
-        Assert.Throws<InvalidOperationException>(() => new AgentConfig().WithTavilyWebSearch());
+        // The API key is resolved from the runtime's secrets (Tavily:ApiKey by default), so no literal is needed.
+        Assert.IsType<WebSearchTools>(Assert.Single(new AgentConfig().WithTavilyWebSearch().ToolHarnesses).Instance);
     }
 
     [Fact]
-    public void Mcp_AddsTheSameCapabilitySourceAsTheBuilder()
+    public void Mcp_AddsTheSameCapabilitySourceDeterministically()
     {
         const string manifest = """{"servers":[]}""";
-        var builder = new AgentBuilder().WithMcpContent(manifest, "tools");
+        var builder = new AgentConfig().WithMcpContent(manifest, "tools");
         var config = new AgentConfig().WithMcpContent(manifest, "tools");
 
-        AssertSamePortablePart(builder.Config, config);
-        var expected = Assert.Single(builder.Config.CapabilitySources);
+        AssertSamePortablePart(builder, config);
+        var expected = Assert.Single(builder.CapabilitySources);
         var actual = Assert.Single(config.CapabilitySources);
         Assert.Equal(expected.Factory.Id, actual.Factory.Id);
         Assert.IsType<McpCapabilitySourceFactory>(actual.Factory);
@@ -210,7 +211,7 @@ public sealed class AgentConfigMethodsTests
     }
 
     [Fact]
-    public void ClientWrappersChatClientAndFunctions_AreTheSameProcessLocalMembersAsTheBuilder()
+    public void ClientWrappersChatClientAndFunctions_AreTheSameProcessLocalMembersDeterministically()
     {
         Func<IChatClient, IServiceProvider?, IChatClient> chatWrapper = static (client, _) => client;
         Func<ITextToSpeechClient, IServiceProvider?, ITextToSpeechClient> speechWrapper = static (client, _) => client;
@@ -220,7 +221,7 @@ public sealed class AgentConfigMethodsTests
             explicitlyUngoverned: true);
         var client = new FakeChatClient();
 
-        var builder = new AgentBuilder()
+        var builder = new AgentConfig()
             .UseChatClientMiddleware(chatWrapper)
             .UseTextToSpeechClientMiddleware(speechWrapper)
             .WithOptionsConfiguration(configureOptions)
@@ -233,13 +234,13 @@ public sealed class AgentConfigMethodsTests
             .WithNativeFunction(function)
             .WithChatClient(client);
 
-        AssertSamePortablePart(builder.Config, config);
+        AssertSamePortablePart(builder, config);
         Assert.Same(chatWrapper, Assert.Single(config.Clients.Chat!.Middleware));
         Assert.Same(speechWrapper, Assert.Single(config.Clients.TextToSpeech!.Middleware));
         Assert.Same(configureOptions, config.Clients.Chat.ConfigureOptions);
         Assert.Same(function, Assert.Single(config.Functions));
         Assert.Same(client, config.Clients.Chat.Override!.Client);
-        var expectedOverride = Assert.IsType<ClientOverride<IChatClient>.Transferred>(builder.Config.Clients.Chat!.Override);
+        var expectedOverride = Assert.IsType<ClientOverride<IChatClient>.Transferred>(builder.Clients.Chat!.Override);
         var actualOverride = Assert.IsType<ClientOverride<IChatClient>.Transferred>(config.Clients.Chat.Override);
         Assert.Equal(expectedOverride.Lifetime, actualOverride.Lifetime);
         Assert.Equal(RuntimeOverrideLifetime.Agent, actualOverride.Lifetime);
@@ -256,10 +257,11 @@ public sealed class AgentConfigMethodsTests
         Assert.Throws<ArgumentException>(() => new AgentConfig().WithImageHandling(
             new ImageMiddlewareOptions { ProcessingStrategy = "Ocr" }));
 
-        await using var agent = await new AgentBuilder(config, TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var agent = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(config.Name, config)
             .BuildAsync();
-        Assert.Single(agent.Middlewares.OfType<ImageMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<ImageMiddleware>());
     }
 
     private const string PlannerYaml = """
@@ -305,19 +307,23 @@ public sealed class AgentConfigMethodsTests
         var fromMethods = PlannerFromMethods();
         fromMethods.Clients.Chat = TestChatProviderComposition.Chat();
 
-        await using var loaded = await new AgentBuilder(fromYaml, TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var loaded = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(fromYaml.Name, fromYaml)
             .BuildAsync();
-        await using var coded = await new AgentBuilder(fromMethods, TestChatProviderComposition.Create(new FakeChatClient()))
+        await using var coded = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(fromMethods.Name, fromMethods)
             .BuildAsync();
 
-        Assert.Equal(MiddlewareTypes(loaded), MiddlewareTypes(coded));
-        Assert.Equal(ToolNames(loaded), ToolNames(coded));
-        Assert.IsType<PIIMiddleware>(coded.Middlewares[0]);
-        Assert.Single(coded.Middlewares.OfType<RetryMiddleware>());
-        Assert.Single(coded.Middlewares.OfType<AgentPlanAgentMiddleware>());
-        Assert.NotEmpty(ToolNames(coded));
+        var loadedAgent = await loaded.GetAgentAsync();
+        var codedAgent = await coded.GetAgentAsync();
+        Assert.Equal(MiddlewareTypes(loadedAgent), MiddlewareTypes(codedAgent));
+        Assert.Equal(ToolNames(loadedAgent), ToolNames(codedAgent));
+        Assert.IsType<PIIMiddleware>((await coded.GetAgentAsync()).Middlewares[0]);
+        Assert.Single((await coded.GetAgentAsync()).Middlewares.OfType<RetryMiddleware>());
+        Assert.Single((await coded.GetAgentAsync()).Middlewares.OfType<AgentPlanAgentMiddleware>());
+        Assert.NotEmpty(ToolNames(codedAgent));
     }
 
     [Fact]
@@ -326,27 +332,26 @@ public sealed class AgentConfigMethodsTests
         var client = new FakeChatClient();
         client.EnqueueTextResponse("stored");
         client.EnqueueTextResponse("code");
-        await using var root = await new AgentBuilder(
-                new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } },
-                TestChatProviderComposition.Create(client))
+        await using var root = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(client))
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("root", new AgentConfig { Name = "root", Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() } })
             .BuildAsync();
         var stored = PlannerFromYaml();
         stored.Clients.Chat = TestChatProviderComposition.Chat();
         var code = PlannerFromMethods();
         code.Clients.Chat = TestChatProviderComposition.Chat();
-        await root.Definitions.CreateAsync("stored-planner", stored);
-        root.RuntimeCatalog!.RegisterCode("code-planner", code, "test");
+        await root.Agents.CreateAsync("stored-planner", stored);
+        root.Catalog.RegisterCode("code-planner", code, "test");
 
         await root.RunAsync("plan", agentId: "stored-planner");
         await root.RunAsync("plan", agentId: "code-planner");
-        var storedAgent = await root.RuntimeCatalog.GetOrBuildAsync("stored-planner", CancellationToken.None);
-        var codeAgent = await root.RuntimeCatalog.GetOrBuildAsync("code-planner", CancellationToken.None);
+        var storedAgent = await root.Catalog.GetOrBuildAsync("stored-planner", CancellationToken.None);
+        var codeAgent = await root.Catalog.GetOrBuildAsync("code-planner", CancellationToken.None);
 
         Assert.Equal(MiddlewareTypes(storedAgent), MiddlewareTypes(codeAgent));
         Assert.Equal(ToolNames(storedAgent), ToolNames(codeAgent));
         Assert.Single(codeAgent.Middlewares.OfType<RetryMiddleware>());
         Assert.Single(codeAgent.Middlewares.OfType<AgentPlanAgentMiddleware>());
-        Assert.Empty(root.Middlewares.OfType<RetryMiddleware>());
+        Assert.Empty((await root.GetAgentAsync()).Middlewares.OfType<RetryMiddleware>());
     }
 }

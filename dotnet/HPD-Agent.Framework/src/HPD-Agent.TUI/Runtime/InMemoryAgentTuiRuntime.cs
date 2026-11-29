@@ -6,19 +6,19 @@ namespace HPD.Agent.TUI.Runtime;
 
 public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessionThreadRuntime, IAgentTuiAgentRuntime, IAsyncDisposable
 {
-    private readonly Agent _agent;
+    private readonly AgentRuntime _runtime;
     private readonly AgentTuiRuntimeScope _defaultScope;
     private readonly object _gate = new();
     private AgentTuiThreadExecution? _activeExecution;
     private string? _reservedExecutionId;
 
     public InMemoryAgentTuiRuntime(
-        Agent agent,
+        AgentRuntime runtime,
         AgentTuiRuntimeScope? defaultScope = null)
     {
-        _agent = agent ?? throw new ArgumentNullException(nameof(agent));
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _defaultScope = defaultScope ?? new AgentTuiRuntimeScope(
-            _agent.AgentId,
+            _runtime.DefaultAgentId ?? "agent",
             "local-session",
             "main");
     }
@@ -32,7 +32,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         cancellationToken.ThrowIfCancellationRequested();
         var target = requested ?? new DirectAgentTuiExecutionTarget(_defaultScope);
         var scope = target.Scope;
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is not null &&
             await store.LoadSessionAsync(scope.SessionId, cancellationToken).ConfigureAwait(false) is not null &&
             await store.GetThreadAsync(new ThreadKey(scope.SessionId, scope.ThreadId), cancellationToken).ConfigureAwait(false) is not null)
@@ -50,17 +50,17 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         ArgumentNullException.ThrowIfNull(target);
         cancellationToken.ThrowIfCancellationRequested();
         var scope = target.Scope;
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is not null &&
             await store.LoadSessionAsync(scope.SessionId, cancellationToken).ConfigureAwait(false) is null)
         {
-            await _agent.CreateSessionAsync(scope.SessionId, cancellationToken: cancellationToken)
+            await _runtime.CreateSessionAsync(scope.SessionId, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
         if (store is not null &&
             await store.GetThreadAsync(new ThreadKey(scope.SessionId, scope.ThreadId), cancellationToken).ConfigureAwait(false) is null)
         {
-            await _agent.CreateThreadAsync(
+            await _runtime.CreateThreadAsync(
                     scope.SessionId,
                     scope.ThreadId,
                     cancellationToken: cancellationToken)
@@ -73,7 +73,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     public async Task<IReadOnlyList<AgentTuiAgentInfo>> ListAgentsAsync(
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.AgentStore;
+        var store = _runtime.AgentStore;
         if (store is null)
         {
             return [];
@@ -100,7 +100,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string agentId,
         CancellationToken cancellationToken = default)
     {
-        var stored = _agent.Runtime.AgentStore is { } store
+        var stored = _runtime.AgentStore is { } store
             ? await store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false)
             : null;
         return stored is null ? null : ToAgentInfo(stored);
@@ -112,7 +112,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var store = _agent.Runtime.AgentStore
+        var store = _runtime.AgentStore
             ?? throw new InvalidOperationException("No agent store configured.");
         var id = request.AgentId;
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -141,7 +141,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var store = _agent.Runtime.AgentStore
+        var store = _runtime.AgentStore
             ?? throw new InvalidOperationException("No agent store configured.");
         var stored = await store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Agent '{agentId}' was not found.");
@@ -155,7 +155,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string agentId,
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.AgentStore
+        var store = _runtime.AgentStore
             ?? throw new InvalidOperationException("No agent store configured.");
         await store.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false);
     }
@@ -163,7 +163,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     public async Task<IReadOnlyList<AgentTuiSessionInfo>> ListSessionsAsync(
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is null)
         {
             return [];
@@ -207,7 +207,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        var session = _agent.Runtime.SessionStore is { } store
+        var session = _runtime.SessionStore is { } store
             ? await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             : null;
         return session is null ? null : ToSessionInfo(session);
@@ -221,7 +221,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var metadata = string.IsNullOrWhiteSpace(title)
             ? null
             : new Dictionary<string, object> { ["title"] = title };
-        var id = await _agent.CreateSessionAsync(sessionId, metadata, cancellationToken)
+        var id = await _runtime.CreateSessionAsync(sessionId, metadata, cancellationToken)
             .ConfigureAwait(false);
         return await GetSessionAsync(id, cancellationToken).ConfigureAwait(false)
             ?? new AgentTuiSessionInfo(id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, title);
@@ -246,7 +246,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(update);
 
-        var store = _agent.Runtime.SessionStore
+        var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var session = await store.LoadSessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Session '{sessionId}' was not found.");
@@ -260,14 +260,14 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        await _agent.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        await _runtime.DeleteSessionAsync(sessionId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<AgentTuiThreadInfo>> ListThreadsAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is null)
         {
             return [];
@@ -301,7 +301,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var thread = _agent.Runtime.SessionStore is { } store
+        var thread = _runtime.SessionStore is { } store
             ? await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             : null;
         return thread is null ? null : ToThreadInfo(thread, sessionId);
@@ -325,7 +325,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var id = await _agent.CreateThreadAsync(
+        var id = await _runtime.CreateThreadAsync(
                 sessionId,
                 request.ThreadId,
                 request.Name,
@@ -334,7 +334,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 request.Metadata,
                 cancellationToken)
             .ConfigureAwait(false);
-        var store = _agent.Runtime.SessionStore
+        var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, id, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{id}' was not found after creation.");
@@ -353,7 +353,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var id = string.IsNullOrWhiteSpace(request.NewThreadId)
             ? Guid.NewGuid().ToString("N")[..12]
             : request.NewThreadId;
-        var result = await _agent.ForkThreadAsync(
+        var result = await _runtime.ForkThreadAsync(
                 sessionId,
                 sourceThreadId,
                 id,
@@ -368,7 +368,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 },
                 cancellationToken)
             .ConfigureAwait(false);
-        var store = _agent.Runtime.SessionStore
+        var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, result.Target.ThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{result.Target.ThreadId}' was not found after fork.");
@@ -387,7 +387,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(update);
 
-        var store = _agent.Runtime.SessionStore
+        var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var thread = await store.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Thread '{threadId}' was not found.");
@@ -400,7 +400,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string sessionId,
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is null)
         {
             return new AgentTuiThreadGraph([], []);
@@ -423,7 +423,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             }
         }
 
-        var graph = await _agent.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var graph = await _runtime.GetThreadGraphAsync(sessionId, cancellationToken).ConfigureAwait(false);
         var threadsById = threads.ToDictionary(static thread => thread.Id, StringComparer.Ordinal);
         return new AgentTuiThreadGraph(
             threads
@@ -439,7 +439,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string threadId,
         CancellationToken cancellationToken = default)
     {
-        var store = _agent.Runtime.SessionStore
+        var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
         var parent = new ThreadKey(sessionId, threadId);
         var children = new List<ThreadDescriptor>();
@@ -453,10 +453,10 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var results = new List<AgentTuiChildThreadInfo>(children.Count);
         foreach (var child in children.OrderBy(static value => value.CreatedAt).ThenBy(static value => value.Key.ThreadId, StringComparer.Ordinal))
         {
-            var latest = (await _agent.Executions.ListAsync(child.Key, cancellationToken).ConfigureAwait(false))?.LastOrDefault();
+            var latest = (await _runtime.Executions.ListAsync(child.Key, cancellationToken).ConfigureAwait(false))?.LastOrDefault();
             var activity = latest is null
                 ? null
-                : await _agent.Executions.GetActivityAsync(child.Key, cancellationToken).ConfigureAwait(false);
+                : await _runtime.Executions.GetActivityAsync(child.Key, cancellationToken).ConfigureAwait(false);
             results.Add(new AgentTuiChildThreadInfo(
                 child.Key.SessionId, child.Key.ThreadId, child.Name ?? child.Key.ThreadId,
                 latest?.AgentId, activity?.Status, child.MessageCount));
@@ -475,7 +475,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             throw new NotSupportedException("Recursive thread deletion is not supported by the in-memory TUI runtime.");
         }
 
-        await _agent.DeleteThreadAsync(sessionId, threadId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await _runtime.DeleteThreadAsync(sessionId, threadId, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     private static AgentTuiSessionInfo ToSessionInfo(Session session)
@@ -648,11 +648,11 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         var catchUpMode = after.SequenceNumber == 0
             ? AgentTuiEventDeliveryMode.Historical
             : AgentTuiEventDeliveryMode.CatchUp;
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is null)
         {
             var signals = Channel.CreateUnbounded<AgentEvent>();
-            using var subscription = _agent.Subscribe<AgentEvent>(
+            using var subscription = _runtime.Subscribe<AgentEvent>(
                 new ThreadKey(scope.SessionId, scope.ThreadId),
                 AgentEventHierarchy.ThreadAndDescendants,
                 evt =>
@@ -669,7 +669,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         }
 
         var liveSignals = Channel.CreateUnbounded<AgentEvent>();
-        using var liveSubscription = _agent.Subscribe<AgentEvent>(
+        using var liveSubscription = _runtime.Subscribe<AgentEvent>(
             new ThreadKey(scope.SessionId, scope.ThreadId),
             AgentEventHierarchy.ThreadAndDescendants,
             evt =>
@@ -752,7 +752,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 SessionId = scope.SessionId,
                 ThreadId = scope.ThreadId
             };
-            var result = await _agent.RunAsync(scopedControl, cancellationToken).ConfigureAwait(false);
+            var result = await _runtime.RunAsync(scopedControl, cancellationToken).ConfigureAwait(false);
             var (disposition, controlExecutionId) = result switch
             {
                 AgentInputResult.Control control => (control.Disposition, control.ThreadExecutionId),
@@ -786,7 +786,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
 
         try
         {
-            var run = _agent.RunAsync(
+            var run = _runtime.RunAsync(
                 scopedInput,
                 new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject },
                 cancellationToken);
@@ -819,7 +819,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         AgentInputEvent message,
         CancellationToken cancellationToken)
     {
-        var run = _agent.RunAsync(message, cancellationToken);
+        var run = _runtime.RunAsync(message, cancellationToken);
         var start = await run.Started.ConfigureAwait(false);
         if (start is AgentRunStart.Started started)
         {
@@ -846,7 +846,13 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var control = _agent.CancelRuntimeExecution(threadExecutionId);
+        // The execution runs on one of the runtime's agents; the agent that runs it accepts the cancellation.
+        var results = _runtime.Catalog.LiveAgents
+            .Select(agent => agent.CancelRuntimeExecution(threadExecutionId))
+            .ToList();
+        var control = results.FirstOrDefault(result => result.Disposition == AgentInputDisposition.Accepted)
+            ?? results.FirstOrDefault()
+            ?? new AgentInputResult.Control(AgentInputDisposition.NoActiveExecution, null);
         AgentTuiThreadExecution? active;
         lock (_gate)
             active = _activeExecution;
@@ -880,7 +886,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         var thread = store is null
             ? null
             : await store.ProjectThreadAsync(
@@ -916,7 +922,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             throw new ArgumentException("Response event must implement IAgentResponseEvent.", nameof(response));
         }
 
-        return await _agent.TryAnswerRequestAsync(responseEvent, cancellationToken)
+        var agent = await _runtime.GetAgentAsync(null, cancellationToken).ConfigureAwait(false);
+        return await agent.TryAnswerRequestAsync(responseEvent, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -926,7 +933,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        var store = _agent.Runtime.SessionStore;
+        var store = _runtime.SessionStore;
         if (store is null)
         {
             return new AgentTuiThreadState(default, GetActiveExecution(), GetLivePendingRequests());
@@ -950,7 +957,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     }
 
     private IReadOnlyList<AgentEvent> GetLivePendingRequests()
-        => _agent.EventCoordinator.GetPendingRequests()
+        => _runtime.EventCoordinator.GetPendingRequests()
             .Select(item => item.Request)
             .OfType<AgentEvent>()
             .ToArray();
@@ -966,7 +973,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         {
             if (_activeExecution is not { } active)
                 return null;
-            var operations = _agent.ListOperations()
+            var operations = _runtime.ListOperations()
                 .Where(operation =>
                     operation.Address.SessionId == active.SessionId &&
                     operation.Address.ThreadId == active.ThreadId &&

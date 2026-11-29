@@ -25,9 +25,10 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig { Name = "Test Agent" };
 
-        var builder = new AgentBuilder(config).WithErrorHandling();
+        var builder = config.WithErrorHandling();
 
-        Assert.Empty(builder.Middlewares);
+        Assert.Same(config, builder);
+        Assert.Empty(config.Middlewares);
         Assert.Equal(5, config.Resilience!.CircuitBreaker!.MaxConsecutiveCalls);
         Assert.Equal(3, config.Resilience.ConsecutiveErrors!.MaxConsecutiveErrors);
         Assert.Equal(10, config.Resilience.TotalErrors!.MaxTotalErrors);
@@ -41,7 +42,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig();
 
-        new AgentBuilder(config).WithErrorHandling(
+        config.WithErrorHandling(
             maxConsecutiveCalls: 3,
             maxConsecutiveErrors: 5,
             maxTotalErrors: 15);
@@ -56,7 +57,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig();
 
-        new AgentBuilder(config).WithErrorHandling(
+        config.WithErrorHandling(
             configureCircuitBreaker: cb =>
             {
                 cb.MaxConsecutiveCalls = 2;
@@ -94,15 +95,15 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        var builder = new AgentBuilder(config).WithRetry();
+        var builder = config.WithRetry();
         Assert.Empty(builder.Middlewares);
 
-        await using var agent = await builder
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(builder.Name, builder.WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
-        Assert.Single(agent.Middlewares.OfType<RetryMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<RetryMiddleware>());
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        new AgentBuilder(config).WithRetry(retry =>
+        config.WithRetry(retry =>
             retry.FunctionRetries.MaxRetries = 3);
 
         Assert.Equal(3, config.Resilience.Retry.FunctionRetries.MaxRetries);
@@ -133,16 +134,16 @@ public class ErrorHandlingConvenienceMethodTest
     [Fact]
     public async Task WithRetry_CalledTwice_ConfiguresOneRetryPolicy()
     {
-        var builder = new AgentBuilder()
+        var builder = new AgentConfig()
             .WithRetry()
             .WithRetry(retry => retry.ModelRetries.MaxRetries = 1);
 
-        Assert.Equal(1, builder.Config.Resilience!.Retry!.ModelRetries.MaxRetries);
-        await using var agent = await builder
-            .WithChatClient(new FakeChatClient())
+        Assert.Equal(1, builder.Resilience!.Retry!.ModelRetries.MaxRetries);
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent(builder.Name, builder.WithChatClient(new FakeChatClient()))
             .BuildAsync();
-        Assert.Single(agent.Middlewares.OfType<RetryMiddleware>());
+        Assert.Single((await agent.GetAgentAsync()).Middlewares.OfType<RetryMiddleware>());
     }
 
     [Fact]
@@ -156,7 +157,7 @@ public class ErrorHandlingConvenienceMethodTest
             }
         };
 
-        var builder = new AgentBuilder(config).WithFunctionTimeout();
+        var builder = config.WithFunctionTimeout();
 
         Assert.Empty(builder.Middlewares);
         Assert.Equal(TimeSpan.FromMinutes(2), config.Resilience.FunctionTimeout);
@@ -167,7 +168,7 @@ public class ErrorHandlingConvenienceMethodTest
     {
         var config = new AgentConfig();
 
-        var builder = new AgentBuilder(config).WithFunctionTimeout(TimeSpan.FromMinutes(5));
+        var builder = config.WithFunctionTimeout(TimeSpan.FromMinutes(5));
 
         Assert.Empty(builder.Middlewares);
         Assert.Equal(TimeSpan.FromMinutes(5), config.Resilience!.FunctionTimeout);
@@ -176,14 +177,15 @@ public class ErrorHandlingConvenienceMethodTest
     [Fact]
     public async Task DerivedMiddlewareOrder_IsCorrect()
     {
-        await using var agent = await new AgentBuilder(new AgentConfig())
-            .WithErrorHandling()
-            .WithPIIProtection()
-            .WithChatClient(new FakeChatClient())
+        await using var agent = await new AgentRuntimeBuilder()
             .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("HPD-Agent", new AgentConfig()
+                .WithErrorHandling()
+                .WithPIIProtection()
+                .WithChatClient(new FakeChatClient()))
             .BuildAsync();
 
-        var middlewares = agent.Middlewares;
+        var middlewares = (await agent.GetAgentAsync()).Middlewares;
 
         // PII protection first, then the iteration limits, then retry wrapping the timeout.
         Assert.IsType<PIIMiddleware>(middlewares[0]);

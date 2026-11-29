@@ -36,4 +36,7 @@ public static class AgentConfigExtensions
 
         return config;
     }
+
+    /// <summary>Configures SambaNova with a literal runtime-only API key.</summary>
+    public static AgentConfig WithSambaNova(this AgentConfig config, string model, ReadOnlySpan<char> apiKey, string? endpoint = null) => config.WithSambaNova(model, ExplicitApiKeyProviderAuthentication.FromLiteral(apiKey), endpoint);
 }

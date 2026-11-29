@@ -32,9 +32,12 @@ upstream commit `be95df9152c0d7618fa1edfeb296fc3dae32376f` and SHA-256
 using HPD.Agent;
 using HPD.Agent.Providers.Audio.Silero;
 
-var agent = await AgentBuilder.Create()
+var definition = new AgentConfig()
     .WithSileroVoiceActivity(
-        modelPath: "/opt/models/silero_vad.onnx")
+        modelPath: "/opt/models/silero_vad.onnx");
+
+await using var runtime = await new AgentRuntimeBuilder()
+    .AddAgent("assistant", definition)
     .BuildAsync();
 ```
 
