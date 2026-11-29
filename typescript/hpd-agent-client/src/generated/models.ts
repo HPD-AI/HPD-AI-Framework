@@ -330,6 +330,7 @@ export interface AgentClientsConfig {
 }
 
 export interface AgentConfig {
+  permissions?: null | AgentPermissionsConfig;
   name?: string | null;
   systemInstructions?: string | null;
   maxAgenticIterations?: number | null;
@@ -361,6 +362,7 @@ export interface AgentConfig {
   observability?: null | ObservabilityConfig;
   backgroundResponses?: null | BackgroundResponsesConfig;
   audio?: null | AudioConfig;
+  imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
   coalesceDeltas?: boolean | null;
 }
@@ -405,6 +407,19 @@ export interface AgentContextRunConfig {
   properties?: unknown;
 }
 
+export interface AgentDefinitionDto {
+  id: string;
+  source: AgentDefinitionSource;
+  config: AgentConfig;
+  processLocal: Array<ProcessLocalPartDto>;
+  isDefault: boolean;
+  isEditable: boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  owner?: string | null;
+  metadata?: unknown;
+}
+
 export interface AgentMcpConfig {
   servers?: Array<McpServerConfig> | null;
   manifests?: Array<McpManifestReference> | null;
@@ -437,6 +452,10 @@ export interface AgentOperationRetentionPolicy {
   terminalRetention?: string | null;
   providerDeduplicationRetention?: string | null;
   maximumTerminalOperationsPerThread?: number | null;
+}
+
+export interface AgentPermissionsConfig {
+  overrides?: Array<PermissionOverride> | null;
 }
 
 export interface AgentProviderBackendProfile {
@@ -501,17 +520,6 @@ export interface AgentShutdownOptions {
   cancellationDrainTimeout?: string | null;
   remoteOperations?: number | null;
   leaseLeaks?: number | null;
-}
-
-export interface AgentSummaryDto {
-  id: string;
-  name: string;
-  createdAt: string | null;
-  updatedAt: string | null;
-  metadata: unknown;
-  source?: AgentDefinitionSource | null;
-  isEditable?: boolean | null;
-  isDefault?: boolean | null;
 }
 
 export interface AgentToolsRunConfig {
@@ -1110,6 +1118,19 @@ export interface EvaluatorSummary {
   averageJudgeCostUsd: number;
   averageJudgeDuration: string;
   failureCount: number;
+}
+
+export interface EventCatalogDto {
+  events: Array<EventCatalogEntryDto>;
+  digest: string;
+}
+
+export interface EventCatalogEntryDto {
+  discriminator: string;
+  contractName: string;
+  durability: string;
+  moduleId: string;
+  contractDigest: string;
 }
 
 export interface ExternalIdentityProviderAuthentication {
@@ -4674,6 +4695,14 @@ export interface ImageGenerationClientConfig {
   modelName?: string | null;
   endpoint?: string | null;
   customHeaders?: Record<string, string> | null;
+}
+
+export interface ImageHandlingConfig {
+  options?: ImageMiddlewareOptions | null;
+}
+
+export interface ImageMiddlewareOptions {
+  processingStrategy?: string | null;
 }
 
 export interface ImageSizeRunConfig {
@@ -20792,31 +20821,6 @@ export interface InlineClientToolHarnessDefinitionToolsItemOperationContractActi
   source: number;
 }
 
-export interface InlineEventCatalogGetResponse200ApplicationJson {
-  events: Array<InlineEventCatalogGetResponse200ApplicationJsonEventsItem>;
-  digest: string;
-}
-
-export interface InlineEventCatalogGetResponse200ApplicationJsonEventsItem {
-  discriminator: string;
-  contractName: string;
-  durability: number;
-  moduleId: string;
-  contractDigest: string;
-}
-
-export interface InlineInputCatalogGetResponse200ApplicationJson {
-  inputs: Array<InlineInputCatalogGetResponse200ApplicationJsonInputsItem>;
-  digest: string;
-}
-
-export interface InlineInputCatalogGetResponse200ApplicationJsonInputsItem {
-  discriminator: string;
-  contractName: string;
-  moduleId: string;
-  isPublic: boolean;
-}
-
 export interface InlineRuntimeExtensionCatalogGetResponse200ApplicationJson {
   schemas: Array<InlineRuntimeExtensionCatalogGetResponse200ApplicationJsonSchemasItem>;
   digest: string;
@@ -21359,11 +21363,17 @@ export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200Applic
   finishedAt: string | null;
   error: InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionError | null;
   operations: Array<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem>;
+  models: Array<InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionModelsItem>;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionError {
   type: string | null;
   message: string | null;
+}
+
+export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionModelsItem {
+  providerKey: string | null;
+  modelId: string | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem {
@@ -21419,6 +21429,18 @@ export interface InlineSessionsSessionIdThreadsThreadIdStateGetResponse500Applic
   status?: number | null;
   detail?: string | null;
   instance?: string | null;
+}
+
+export interface InputCatalogDto {
+  inputs: Array<InputCatalogEntryDto>;
+  digest: string;
+}
+
+export interface InputCatalogEntryDto {
+  discriminator: string;
+  contractName: string;
+  moduleId: string;
+  isPublic: boolean;
 }
 
 export interface InputMediaPolicy {
@@ -21527,6 +21549,14 @@ export interface McpToolPermissionOverride {
   policy?: string | null;
 }
 
+export interface MiddlewareDescriptorDto {
+  identity: string;
+  name: string;
+  configType: string | null;
+  keepsSessionState: boolean;
+  keepsThreadState: boolean;
+}
+
 export interface MiddlewareRunOverride {
   name?: string | null;
   config?: unknown;
@@ -21573,7 +21603,6 @@ export interface PIIProtectionPolicy {
   applyToOutput?: boolean | null;
   applyToToolResults?: boolean | null;
   customDetectors?: Array<DeclarativePIIDetector> | null;
-  externalDetector?: string | null;
 }
 
 export interface PermissionOverride {
@@ -21631,6 +21660,21 @@ export interface PrivacyPolicy {
   allowTranscriptReplay?: boolean | null;
 }
 
+export interface ProblemDetails {
+  type?: string | null;
+  title?: string | null;
+  status?: number | null;
+  detail?: string | null;
+  instance?: string | null;
+}
+
+export interface ProcessLocalPartDto {
+  path: string;
+  kind: string;
+  description: string;
+  details: Record<string, string>;
+}
+
 export interface ProviderAuthenticationAnonymousProviderAuthentication {
   type: "anonymous";
 }
@@ -21651,6 +21695,32 @@ export interface ProviderAuthenticationOAuthProviderAuthentication {
   scopes?: Array<string> | null;
   authorizationProfile?: string | null;
   storeKey?: string | null;
+}
+
+export interface ProviderDescriptorDto {
+  key: string;
+  displayName: string;
+  aliases: Array<string>;
+  families: Array<string>;
+  documentationUri: string | null;
+  secretNames: Array<string>;
+  models: Array<ProviderModelDescriptorDto>;
+}
+
+export interface ProviderModelDescriptorDto {
+  id: string;
+  displayName: string | null;
+  modelFamily: string | null;
+  contextWindow: number | null;
+  maxInputTokens: number | null;
+  maxOutputTokens: number | null;
+  inputModalities: Array<string>;
+  outputModalities: Array<string>;
+  supportsReasoning: boolean;
+  supportsToolCalls: boolean;
+  supportsAttachments: boolean;
+  releaseDate: string | null;
+  status: string | null;
 }
 
 export interface ProviderReference {
@@ -21753,8 +21823,6 @@ export interface RetryExclusionConfig {
 export interface RetryPolicySection {
   modelRetries?: ModelRetryConfig | null;
   functionRetries?: FunctionRetryConfig | null;
-  modelCustomRetryStrategy?: string | null;
-  functionCustomRetryStrategy?: string | null;
 }
 
 export interface RiskAutonomyDataPoint {
@@ -21868,18 +21936,6 @@ export interface SpeechToTextClientConfig {
 export interface StandaloneCapabilitiesDto {
   functions: Array<CapabilityFunctionDto>;
   subAgents: Array<CapabilityFunctionDto>;
-}
-
-export interface StoredAgentDto {
-  id: string;
-  name: string;
-  config: AgentConfig;
-  createdAt: string | null;
-  updatedAt: string | null;
-  metadata: unknown;
-  source?: AgentDefinitionSource | null;
-  isEditable?: boolean | null;
-  isDefault?: boolean | null;
 }
 
 export interface StreamingRunConfig {
@@ -22029,11 +22085,17 @@ export interface ThreadExecutionDto {
   finishedAt: string | null;
   error: null | ThreadExecutionErrorDto;
   operations: Array<ThreadExecutionOperationDto>;
+  models: Array<ThreadExecutionModelDto>;
 }
 
 export interface ThreadExecutionErrorDto {
   type: string | null;
   message: string | null;
+}
+
+export interface ThreadExecutionModelDto {
+  providerKey: string | null;
+  modelId: string | null;
 }
 
 export interface ThreadExecutionOperationDto {
@@ -22171,6 +22233,21 @@ export interface ToolHarnessCapabilitiesDto {
   skills: Array<string>;
 }
 
+export interface ToolHarnessDescriptorDto {
+  identity: string;
+  name: string;
+  description: string | null;
+  inheritedHarnessIdentities: Array<string>;
+  functions: Array<ToolHarnessFunctionDescriptorDto>;
+  configType: string | null;
+}
+
+export interface ToolHarnessFunctionDescriptorDto {
+  name: string;
+  description: string | null;
+  requiresApproval: boolean;
+}
+
 export interface ToolOutputConfig {
   enabled?: boolean | null;
   maxInlineResultBytes?: number | null;
@@ -22201,7 +22278,6 @@ export interface ToolUsageSummary {
 export interface TotalErrorPolicy {
   maxTotalErrors?: number | null;
   terminationMessageTemplate?: string | null;
-  customErrorDetector?: string | null;
 }
 
 export interface TraceCapturePolicy {

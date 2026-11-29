@@ -4,11 +4,11 @@ import type {
   HpdAgentResponseInput,
 } from './generated/events.js';
 import type {
-  AIContentDataContent, AIContentTextContent, AIContentUriContent, AgentCapabilitiesDto, AgentRunConfig, ContentDto,
-  AgentSummaryDto, CreateAgentRequest, CreateSessionRequest, CreateThreadRequest, ForkThreadRequest,
-  HPDAgentClientToolsClientToolInvokeOutcomeEvent, SearchSessionsRequest, SessionDto,
-  StoredAgentDto, ThreadDto, ThreadExecutionDto, ThreadGraphDto,
-  UpdateAgentRequest, UpdateSessionRequest, UpdateThreadRequest,
+  AIContentDataContent, AIContentTextContent, AIContentUriContent, AgentCapabilitiesDto, AgentDefinitionDto,
+  AgentRunConfig, ContentDto, CreateAgentRequest, CreateSessionRequest, CreateThreadRequest, EventCatalogDto,
+  ForkThreadRequest, HPDAgentClientToolsClientToolInvokeOutcomeEvent, InputCatalogDto, MiddlewareDescriptorDto,
+  ProviderDescriptorDto, SearchSessionsRequest, SessionDto, ThreadDto, ThreadExecutionDto, ThreadGraphDto,
+  ToolHarnessDescriptorDto, UpdateAgentRequest, UpdateSessionRequest, UpdateThreadRequest,
 } from './generated/models.js';
 import { isRecord } from './event-schema.js';
 import { observeThread, waitForRetry, type ObserveOptions } from './observation.js';
@@ -28,25 +28,32 @@ export interface AgentClientOptions extends ClientOptions {
 export class AgentClient {
   readonly api: EndpointClient;
   readonly agents: Agents;
+  readonly composition: Composition;
   readonly evaluations: Evaluations;
   readonly sessions: Sessions;
 
   constructor({ baseUrl, ...options }: AgentClientOptions) {
     this.api = new EndpointClient(baseUrl, options);
     this.agents = new Agents(this.api);
+    this.composition = new Composition(this.api);
     this.evaluations = new Evaluations(this.api);
     this.sessions = new Sessions(this.api);
   }
 }
 
+/**
+ * The agent definitions the runtime runs: code agents, which are read-only and may carry
+ * process-local parts, and stored agents, which can be created, changed, and deleted.
+ */
 export class Agents {
   constructor(private readonly api: EndpointClient) {}
 
-  list(options: RequestOptions = {}): Promise<AgentSummaryDto[]> {
+  /** Lists every definition, code agents first. */
+  list(options: RequestOptions = {}): Promise<AgentDefinitionDto[]> {
     return this.api.agents.listAgents({}, options);
   }
 
-  get(agentId: string, options: RequestOptions = {}): Promise<StoredAgentDto> {
+  get(agentId: string, options: RequestOptions = {}): Promise<AgentDefinitionDto> {
     return this.api.agents.getAgent({ agentId }, options);
   }
 
@@ -71,20 +78,61 @@ export class Agents {
     return this.api.executions.queryExecutions({ agentId, ...query }, options);
   }
 
-  create(input: CreateAgentRequest, options: RequestOptions = {}): Promise<StoredAgentDto> {
+  /**
+   * Saves a stored agent. A refused definition rejects with a 400 `HpdApiError` whose problem
+   * `errors` are keyed by code (`agent_definition_process_local`, `agent_provider_unknown`,
+   * `agent_harness_unknown`, ...), each naming its definition path; a code agent's id rejects
+   * with a 409 whose problem `code` is `agent_definition_read_only`.
+   */
+  create(input: CreateAgentRequest, options: RequestOptions = {}): Promise<AgentDefinitionDto> {
     return this.api.agents.createAgent({ input }, options);
   }
 
+  /** Patches a stored agent. Errors are those of `create`. */
   update(
     agentId: string,
     input: UpdateAgentRequest,
     options: RequestOptions = {},
-  ): Promise<StoredAgentDto> {
+  ): Promise<AgentDefinitionDto> {
     return this.api.agents.updateAgent({ agentId, input }, options);
   }
 
+  /** Deletes a stored agent; a code agent rejects with a 409 `agent_definition_read_only`. */
   async delete(agentId: string, options: RequestOptions = {}): Promise<void> {
     await this.api.agents.deleteAgent({ agentId }, options);
+  }
+}
+
+/**
+ * What the runtime can run agents with, fixed when it was built: the providers, harnesses, and
+ * middleware a definition can name, and the events and inputs its agents use.
+ */
+export class Composition {
+  constructor(private readonly api: EndpointClient) {}
+
+  /** The providers a definition can name, with their families, secret names, and models. */
+  providers(options: RequestOptions = {}): Promise<ProviderDescriptorDto[]> {
+    return this.api.composition.listCompositionProviders({}, options);
+  }
+
+  /** The tool harnesses a definition can reference, by activation identity, with their functions. */
+  harnesses(options: RequestOptions = {}): Promise<ToolHarnessDescriptorDto[]> {
+    return this.api.composition.listCompositionHarnesses({}, options);
+  }
+
+  /** The middleware a definition can declare. */
+  middleware(options: RequestOptions = {}): Promise<MiddlewareDescriptorDto[]> {
+    return this.api.composition.listCompositionMiddleware({}, options);
+  }
+
+  /** The events the runtime's agents emit, with the digest a client checks before decoding them. */
+  events(options: RequestOptions = {}): Promise<EventCatalogDto> {
+    return this.api.composition.getCompositionEvents({}, options);
+  }
+
+  /** The inputs the runtime's agents accept, with their compatibility digest. */
+  inputs(options: RequestOptions = {}): Promise<InputCatalogDto> {
+    return this.api.composition.getCompositionInputs({}, options);
   }
 }
 

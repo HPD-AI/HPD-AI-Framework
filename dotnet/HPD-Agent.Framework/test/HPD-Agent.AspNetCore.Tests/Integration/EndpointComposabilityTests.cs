@@ -20,18 +20,32 @@ namespace HPD.Agent.AspNetCore.Tests.Integration;
 public class EndpointComposabilityTests
 {
     [Fact]
-    public async Task EventCatalog_ExposesTheAuthoritativeApplicationDigest()
+    public async Task CompositionEvents_ExposeTheAuthoritativeApplicationDigest()
     {
         using var server = CreateServer(
             services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
             endpoints => endpoints.MapHPDAgent());
         using var client = CreateClient(server);
 
-        var catalog = await client.GetFromJsonAsync<AgentEventCatalog>("/event-catalog");
+        var catalog = await client.GetFromJsonAsync<EventCatalogDto>("/composition/events");
 
         catalog.Should().NotBeNull();
         catalog!.Digest.Should().Be(TestEventApplication.Composition.Digest);
         catalog.Events.Should().Contain(entry => entry.Discriminator == EventTypes.Content.TEXT_DELTA);
+        (await client.GetAsync("/event-catalog")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync("/input-catalog")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task MapCompositionFalse_DoesNotMapCompositionRoutes()
+    {
+        using var server = CreateServer(
+            services => services.AddTestApplicationCompositions().AddHPDAgent(new AgentConfig { Name = "default" }),
+            endpoints => endpoints.MapHPDAgent(options => options.MapComposition = false));
+        using var client = CreateClient(server);
+
+        (await client.GetAsync("/composition/providers")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync("/agents")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -259,9 +273,19 @@ public class EndpointComposabilityTests
             new UnsupportedAgentDefinitionService(),
             new UnsupportedMiddlewareResponseService(),
             new UnsupportedStreamingService(),
-            new UnsupportedCapabilityService());
+            new UnsupportedCapabilityService(),
+            new UnsupportedCompositionService());
 
         public HPDAgentHostingServices Get(string name) => _services;
+    }
+
+    private sealed class UnsupportedCompositionService : IAgentCompositionService
+    {
+        public IReadOnlyList<ProviderDescriptorDto> ListProviders() => throw new NotSupportedException();
+        public IReadOnlyList<ToolHarnessDescriptorDto> ListHarnesses() => throw new NotSupportedException();
+        public IReadOnlyList<MiddlewareDescriptorDto> ListMiddleware() => throw new NotSupportedException();
+        public EventCatalogDto GetEvents() => throw new NotSupportedException();
+        public InputCatalogDto GetInputs() => throw new NotSupportedException();
     }
 
     private sealed class UnsupportedCapabilityService : IAgentCapabilityService
@@ -298,10 +322,10 @@ public class EndpointComposabilityTests
 
     private sealed class UnsupportedAgentDefinitionService : IAgentDefinitionService
     {
-        public Task<AgentServiceResult<StoredAgentDto>> CreateAgentAsync(CreateAgentRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<AgentSummaryDto>> ListAgentsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<StoredAgentDto?> GetAgentAsync(string agentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<AgentServiceResult<StoredAgentDto>> UpdateAgentAsync(string agentId, UpdateAgentRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<AgentDefinitionDto>> CreateAgentAsync(CreateAgentRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AgentDefinitionDto>> ListAgentsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentDefinitionDto?> GetAgentAsync(string agentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<AgentServiceResult<AgentDefinitionDto>> UpdateAgentAsync(string agentId, UpdateAgentRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<AgentServiceResult> DeleteAgentAsync(string agentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 

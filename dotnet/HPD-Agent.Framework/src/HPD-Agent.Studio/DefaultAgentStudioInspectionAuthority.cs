@@ -90,17 +90,17 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
     private async ValueTask<StudioFrameworkSurfaceResponse?> AgentsAsync(string applicationId, CancellationToken cancellationToken)
     {
         if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
-        IReadOnlyList<AgentSummaryDto> values = await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AgentDefinitionDto> values = await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
         return Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteString("state", "current");
             writer.WriteStartArray("items");
-            foreach (AgentSummaryDto value in values.OrderBy(static item => item.Id, StringComparer.Ordinal))
+            foreach (AgentDefinitionDto value in values.OrderBy(static item => item.Id, StringComparer.Ordinal))
             {
                 writer.WriteStartObject();
                 writer.WriteString("id", value.Id);
-                writer.WriteString("name", value.Name);
+                writer.WriteString("name", value.Config.Name);
                 WriteTimestamp(writer, "createdAt", value.CreatedAt);
                 WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
                 writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
@@ -115,7 +115,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         string applicationId, string agentId, CancellationToken cancellationToken)
     {
         if (services.GetService<IAgentDefinitionService>() is not { } agents) return null;
-        StoredAgentDto? value = await agents.GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
+        AgentDefinitionDto? value = await agents.GetAgentAsync(agentId, cancellationToken).ConfigureAwait(false);
         if (value is null) return null;
         string config = HpdAgentConfigSerializer.Serialize(value.Config);
         return Json(writer =>
@@ -123,7 +123,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
             writer.WriteStartObject();
             writer.WriteString("state", "current");
             writer.WriteString("id", value.Id);
-            writer.WriteString("name", value.Name);
+            writer.WriteString("name", value.Config.Name);
             WriteTimestamp(writer, "createdAt", value.CreatedAt);
             WriteTimestamp(writer, "updatedAt", value.UpdatedAt);
             writer.WriteString("resourceToken", StudioResourceRouteToken.Encode(new StudioAgentResource(applicationId, value.Id)));
@@ -428,36 +428,33 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         if (agents is null) return catalog;
 
         HPDAgentHost? manager = services.GetService<HPDAgentHost>() is { IsStarted: true } started ? started : null;
-        IReadOnlyList<AgentSummaryDto> summaries =
+        IReadOnlyList<AgentDefinitionDto> definitions =
             await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
-        foreach (AgentSummaryDto summary in summaries)
+        foreach (AgentDefinitionDto definition in definitions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            StoredAgentDto? stored = await agents.GetAgentAsync(summary.Id, cancellationToken)
-                .ConfigureAwait(false);
-            if (stored is null) continue;
 
             AgentCapabilityInspectionSnapshot? inspected = null;
             if (manager is not null)
             {
                 try
                 {
-                    inspected = await manager.Runtime.InspectCapabilitiesAsync(summary.Id, cancellationToken)
+                    inspected = await manager.Runtime.InspectCapabilitiesAsync(definition.Id, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    AddConfigurationDiagnostic(catalog, stored, summary.Id,
+                    AddConfigurationDiagnostic(catalog, definition, definition.Id,
                         $"Agent runtime construction failed: {BoundDiagnostic(exception.Message)}");
                 }
             }
 
-            AgentConfig config = stored.Config;
+            AgentConfig config = definition.Config;
             foreach (ToolHarnessReference reference in config.ToolHarnesses)
             {
                 // Definitions name harnesses by exact activation identity, checked against the runtime's composition.
                 if (!catalog.TryGetValue(reference.Name, out HarnessProjection? projection)) continue;
-                projection.Agents.Add(summary.Id);
+                projection.Agents.Add(definition.Id);
                 if (reference.Functions is not null)
                     foreach (string function in reference.Functions)
                         projection.ConfiguredFunctions.Add(function);
@@ -480,13 +477,13 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                     }
                     if (projection is null) continue;
                     projection.Instantiated = true;
-                    projection.Agents.Add(summary.Id);
-                    projection.AddCapability(capability, summary.Id);
+                    projection.Agents.Add(definition.Id);
+                    projection.AddCapability(capability, definition.Id);
                 }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                AddConfigurationDiagnostic(catalog, stored, summary.Id,
+                AddConfigurationDiagnostic(catalog, definition, definition.Id,
                     $"Capability inspection failed: {BoundDiagnostic(exception.Message)}");
             }
         }
@@ -496,7 +493,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
 
     private static void AddConfigurationDiagnostic(
         Dictionary<string, HarnessProjection> catalog,
-        StoredAgentDto stored,
+        AgentDefinitionDto stored,
         string agentId,
         string diagnostic)
     {
@@ -522,7 +519,7 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
         IAgentSessionService? sessions = services.GetService<IAgentSessionService>();
         IAgentThreadService? threads = services.GetService<IAgentThreadService>();
         if (agents is null || sessions is null || threads is null) return null;
-        IReadOnlyList<AgentSummaryDto> agentValues = await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<AgentDefinitionDto> agentValues = await agents.ListAgentsAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<SessionDto> sessionValues = await sessions.SearchSessionsAsync(null, cancellationToken).ConfigureAwait(false);
         int threadCount = 0;
         foreach (SessionDto session in sessionValues)

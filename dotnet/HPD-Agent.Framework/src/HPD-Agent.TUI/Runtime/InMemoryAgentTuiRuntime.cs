@@ -73,24 +73,9 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     public async Task<IReadOnlyList<AgentTuiAgentInfo>> ListAgentsAsync(
         CancellationToken cancellationToken = default)
     {
-        var store = _runtime.AgentStore;
-        if (store is null)
-        {
-            return [];
-        }
-
-        var ids = await store.ListIdsAsync(cancellationToken).ConfigureAwait(false);
-        var agents = new List<AgentTuiAgentInfo>(ids.Count);
-        foreach (var id in ids)
-        {
-            var stored = await store.LoadAsync(id, cancellationToken).ConfigureAwait(false);
-            if (stored is not null)
-            {
-                agents.Add(ToAgentInfo(stored));
-            }
-        }
-
-        return agents
+        var definitions = await _runtime.Agents.ListAsync(cancellationToken).ConfigureAwait(false);
+        return definitions
+            .Select(ToAgentInfo)
             .OrderBy(static agent => agent.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static agent => agent.Id, StringComparer.Ordinal)
             .ToArray();
@@ -100,10 +85,8 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         string agentId,
         CancellationToken cancellationToken = default)
     {
-        var stored = _runtime.AgentStore is { } store
-            ? await store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false)
-            : null;
-        return stored is null ? null : ToAgentInfo(stored);
+        var definition = await _runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false);
+        return definition is null ? null : ToAgentInfo(definition);
     }
 
     public async Task<AgentTuiAgentInfo> CreateAgentAsync(
@@ -111,27 +94,15 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.AgentId);
 
-        var store = _runtime.AgentStore
-            ?? throw new InvalidOperationException("No agent store configured.");
-        var id = request.AgentId;
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        if (await store.LoadAsync(id, cancellationToken).ConfigureAwait(false) is not null)
-        {
-            throw new InvalidOperationException($"Agent '{id}' already exists.");
-        }
-
-        var now = DateTime.UtcNow;
-        var stored = new StoredAgent
-        {
-            Id = id,
-            Config = request.Config,
-            CreatedAt = now,
-            UpdatedAt = now,
-            Metadata = ToObjectDictionary(request.Metadata)
-        };
-        await store.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
-        return ToAgentInfo(stored);
+        var created = await _runtime.Agents.CreateAsync(
+                request.AgentId,
+                request.Config,
+                ToObjectDictionary(request.Metadata),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return ToAgentInfo(created);
     }
 
     public async Task<AgentTuiAgentInfo> UpdateAgentAsync(
@@ -141,23 +112,23 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var store = _runtime.AgentStore
-            ?? throw new InvalidOperationException("No agent store configured.");
-        var stored = await store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Agent '{agentId}' was not found.");
-        stored.Config = request.Config;
-        stored.UpdatedAt = DateTime.UtcNow;
-        await store.SaveAsync(stored, cancellationToken).ConfigureAwait(false);
-        return ToAgentInfo(stored);
+        try
+        {
+            var updated = await _runtime.Agents.UpdateAsync(agentId, request.Config, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            return ToAgentInfo(updated);
+        }
+        catch (KeyNotFoundException exception)
+        {
+            throw new InvalidOperationException($"Agent '{agentId}' was not found.", exception);
+        }
     }
 
     public async Task DeleteAgentAsync(
         string agentId,
         CancellationToken cancellationToken = default)
     {
-        var store = _runtime.AgentStore
-            ?? throw new InvalidOperationException("No agent store configured.");
-        await store.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false);
+        await _runtime.Agents.DeleteAsync(agentId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<AgentTuiSessionInfo>> ListSessionsAsync(
@@ -489,17 +460,18 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 static pair => (object?)pair.Value,
                 StringComparer.Ordinal));
 
-    private static AgentTuiAgentInfo ToAgentInfo(StoredAgent agent)
+    private static AgentTuiAgentInfo ToAgentInfo(AgentDefinition definition)
         => new(
-            agent.Id,
-            agent.Config.Name,
-            agent.CreatedAt,
-            agent.UpdatedAt,
-            agent.Metadata?.ToDictionary(
+            definition.Id,
+            string.IsNullOrWhiteSpace(definition.Config.Name) ? definition.Id : definition.Config.Name,
+            definition.Source,
+            definition.CreatedAt is { } createdAt ? new DateTimeOffset(DateTime.SpecifyKind(createdAt, DateTimeKind.Utc)) : null,
+            definition.UpdatedAt is { } updatedAt ? new DateTimeOffset(DateTime.SpecifyKind(updatedAt, DateTimeKind.Utc)) : null,
+            definition.Metadata?.ToDictionary(
                 static pair => pair.Key,
                 static pair => (object?)pair.Value,
                 StringComparer.Ordinal),
-            agent.Config);
+            definition.Config);
 
     private static AgentTuiThreadInfo ToThreadInfo(Thread thread, string sessionId)
         => new(

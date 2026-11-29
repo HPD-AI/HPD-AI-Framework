@@ -22,7 +22,7 @@ public sealed class AgentStudioCapabilityInspectionTests
             new AgentDefinitionService(provider.GetRequiredService<HPDAgentHost>()));
         await using ServiceProvider provider = services.BuildServiceProvider();
         IAgentDefinitionService definitions = provider.GetRequiredService<IAgentDefinitionService>();
-        AgentServiceResult<StoredAgentDto> created = await definitions.CreateAgentAsync(
+        AgentServiceResult<AgentDefinitionDto> created = await definitions.CreateAgentAsync(
             new CreateAgentRequest("agent", new AgentConfig { Name = "studio-projection" }));
         Assert.Equal(AgentServiceStatus.Success, created.Status);
 

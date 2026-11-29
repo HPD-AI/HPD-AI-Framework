@@ -41,8 +41,11 @@ public sealed class HPDAgentOpenApiDocumentTests
             "GetSession",
             document.Paths["/sessions/{sessionId}"].Operations.Values.Select(operation => operation.OperationId));
         Assert.Contains(
-            "GetAgentEventCatalog",
-            document.Paths["/event-catalog"].Operations.Values.Select(operation => operation.OperationId));
+            "GetCompositionEvents",
+            document.Paths["/composition/events"].Operations.Values.Select(operation => operation.OperationId));
+        Assert.Contains(
+            "Composition",
+            document.Paths["/composition/events"].Operations.Values.SelectMany(operation => operation.Tags!).Select(tag => tag.Name));
 
         var stream = document.Paths[
             "/sessions/{sessionId}/threads/{threadId}/events"]
@@ -188,6 +191,46 @@ public sealed class HPDAgentOpenApiDocumentTests
 
         var createAgent = document.Paths["/agents"].Operations[HttpMethod.Post];
         Assert.Contains("409", createAgent.Responses.Keys);
+        Assert.Contains("400", createAgent.Responses.Keys);
+        Assert.Contains("409", document.Paths["/agents/{agentId}"].Operations[HttpMethod.Patch].Responses.Keys);
+        Assert.Contains("409", document.Paths["/agents/{agentId}"].Operations[HttpMethod.Delete].Responses.Keys);
+        var agentDefinition = Assert.IsType<OpenApiSchema>(document.Components.Schemas["AgentDefinitionDto"]);
+        foreach (var property in new[] { "id", "source", "config", "processLocal", "isDefault", "isEditable", "owner", "createdAt", "updatedAt", "metadata" })
+            Assert.Contains(property, agentDefinition.Properties!.Keys);
+        Assert.Equal("AgentConfig", Assert.IsType<OpenApiSchemaReference>(agentDefinition.Properties["config"]).Reference.Id);
+        Assert.True(document.Components.Schemas.ContainsKey("ProcessLocalPartDto"));
+        Assert.DoesNotContain("AgentSummaryDto", document.Components.Schemas.Keys);
+        Assert.DoesNotContain("StoredAgentDto", document.Components.Schemas.Keys);
+        Assert.DoesNotContain("/event-catalog", document.Paths.Keys);
+        Assert.DoesNotContain("/input-catalog", document.Paths.Keys);
+        Assert.Contains("/runtime-extension-catalog", document.Paths.Keys);
+
+        foreach (var (path, operationId) in new[]
+                 {
+                     ("/composition/providers", "ListCompositionProviders"),
+                     ("/composition/harnesses", "ListCompositionHarnesses"),
+                     ("/composition/middleware", "ListCompositionMiddleware"),
+                     ("/composition/events", "GetCompositionEvents"),
+                     ("/composition/inputs", "GetCompositionInputs")
+                 })
+        {
+            var operation = document.Paths[path].Operations[HttpMethod.Get];
+            Assert.Equal($"full-feature.{operationId}", operation.OperationId);
+            Assert.Equal("Composition", Assert.Single(operation.Tags!).Name);
+            Assert.Contains("application/json", operation.Responses["200"].Content.Keys);
+        }
+        Assert.Contains(document.Tags!, static tag => tag.Name == "Composition");
+        foreach (var schema in new[]
+                 {
+                     "ProviderDescriptorDto", "ProviderModelDescriptorDto", "ToolHarnessDescriptorDto",
+                     "ToolHarnessFunctionDescriptorDto", "MiddlewareDescriptorDto", "EventCatalogDto",
+                     "EventCatalogEntryDto", "InputCatalogDto", "InputCatalogEntryDto"
+                 })
+            Assert.True(document.Components.Schemas.ContainsKey(schema), schema);
+
+        var execution = Assert.IsType<OpenApiSchema>(document.Components.Schemas["ThreadExecutionDto"]);
+        Assert.Contains("models", execution.Required!);
+        Assert.True(document.Components.Schemas.ContainsKey("ThreadExecutionModelDto"));
         var createAgentSchema = document.Components.Schemas["CreateAgentRequest"];
         Assert.Contains("agentId", createAgentSchema.Required);
         var updateAgent = document.Paths["/agents/{agentId}"].Operations[HttpMethod.Patch];
@@ -367,14 +410,10 @@ public sealed class HPDAgentOpenApiDocumentTests
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         endpoints.MapGet(
-                "/event-catalog",
-                () => TypedResults.Ok(new AgentEventCatalog
-                {
-                    Events = [],
-                    Digest = "sha256:probe"
-                }))
-            .WithName("GetAgentEventCatalog")
-            .WithSummary("Get the immutable agent event compatibility catalog");
+                "/composition/events",
+                () => TypedResults.Ok(new EventCatalogDto([], "sha256:probe")))
+            .WithName("GetCompositionEvents")
+            .WithSummary("Get the events the runtime's agents emit and their compatibility digest");
 
         endpoints.MapGet(
                 "/sessions/{sessionId}/threads/{threadId}/events",

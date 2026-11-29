@@ -198,8 +198,8 @@ internal static class ConsoleAgentCommands
     private static string EscapeMarkdown(string value)
         => value.Replace("|", "\\|", StringComparison.Ordinal);
 
-    private static string FormatTime(DateTimeOffset value)
-        => value == DateTimeOffset.MinValue ? "" : value.LocalDateTime.ToString("g");
+    private static string FormatTime(DateTimeOffset? value)
+        => value is { } time ? time.LocalDateTime.ToString("g") : "";
 
     private static string FormatAgentChoice(AgentTuiAgentInfo agent, string currentAgentId)
     {
@@ -218,7 +218,7 @@ internal static class ConsoleAgentCommands
 
         if (snapshot.Agents.Count == 0)
         {
-            markdown.AppendLine("No stored agents found.");
+            markdown.AppendLine("No agents found.");
             return HPD.TUI.Content.TextBlock.Create(markdown.ToString());
         }
 
@@ -234,8 +234,10 @@ internal static class ConsoleAgentCommands
             }
 
             markdown.AppendLine();
-            markdown.Append("    updated: ")
-                .AppendLine(EscapeMarkdown(FormatTime(agent.UpdatedAt)));
+            markdown.Append("    ")
+                .AppendLine(agent.Source == AgentDefinitionSource.Code
+                    ? "code"
+                    : "updated: " + EscapeMarkdown(FormatTime(agent.UpdatedAt)));
         }
 
         return HPD.TUI.Content.TextBlock.Create(markdown.ToString());
@@ -285,7 +287,9 @@ internal static class ConsoleAgentCommands
         markdown.AppendLine();
         markdown.Append("- id: `").Append(EscapeMarkdown(agent.Id)).AppendLine("`");
         markdown.Append("- name: ").AppendLine(EscapeMarkdown(agent.Name));
-        markdown.Append("- updated: ").AppendLine(EscapeMarkdown(FormatTime(agent.UpdatedAt)));
+        markdown.Append("- source: ").AppendLine(agent.Source == AgentDefinitionSource.Code ? "code" : "stored");
+        if (agent.Source == AgentDefinitionSource.Stored)
+            markdown.Append("- updated: ").AppendLine(EscapeMarkdown(FormatTime(agent.UpdatedAt)));
         markdown.Append("- current: ").AppendLine(agent.Id == context.Scope.AgentId ? "yes" : "no");
         markdown.AppendLine();
         markdown.AppendLine("Actions: `s` switch, Esc back.");

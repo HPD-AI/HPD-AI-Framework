@@ -92,6 +92,54 @@ public class ThreadEndpointsTests : IClassFixture<TestWebApplicationFactory>
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Executions_ListTheModelsEachRunCalled_InFirstUseOrder()
+    {
+        var agentId = $"agent-{Guid.NewGuid():N}";
+        var sessionId = await CreateTestSession();
+        var thread = new ThreadKey(sessionId, "main");
+        var store = _factory.Server.Services.GetRequiredService<HPDAgentHost>().Runtime.SessionStore;
+        var startedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await StartAsync(store, thread, "run-models", agentId, startedAt);
+        await store.AppendThreadEventsAsync(thread,
+        [
+            ModelCall(thread, "openai", "gpt-a"),
+            ModelCall(thread, "anthropic", "claude"),
+            ModelCall(thread, "openai", "gpt-a"),
+            new ThreadExecutionFinishedEvent("run-models", agentId, ThreadExecutionOutcome.Succeeded, startedAt.AddSeconds(30))
+                { SessionId = sessionId, ThreadId = "main" }
+        ]);
+        ThreadExecutionModelDto[] expected =
+        [
+            new("openai", "gpt-a"),
+            new("anthropic", "claude")
+        ];
+
+        var listed = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
+            $"/sessions/{sessionId}/threads/main/executions");
+        var single = await _client.GetFromJsonAsync<ThreadExecutionDto>(
+            $"/sessions/{sessionId}/threads/main/executions/run-models");
+        var queried = await _client.GetFromJsonAsync<List<ThreadExecutionDto>>(
+            $"/executions?agentId={Uri.EscapeDataString(agentId)}");
+
+        listed!.Should().ContainSingle(execution => execution.ThreadExecutionId == "run-models")
+            .Which.Models.Should().Equal(expected);
+        single!.Models.Should().Equal(expected);
+        queried!.Should().ContainSingle().Which.Models.Should().Equal(expected);
+        var json = await _client.GetStringAsync($"/sessions/{sessionId}/threads/main/executions/run-models");
+        json.Should().Contain("\"models\":[{\"providerKey\":\"openai\",\"modelId\":\"gpt-a\"}");
+    }
+
+    private static AgentEvent ModelCall(ThreadKey thread, string provider, string model) =>
+        new AgentTurnFinishedEvent(
+            "turn-1", 0, Guid.NewGuid().ToString("N"), null, 1, HPD.Agent.Providers.ProviderClientFamily.Chat,
+            ProviderOperationOutcome.Succeeded, null, provider, model, null)
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
+            ThreadExecutionId = "run-models"
+        };
+
     private static async Task StartAsync(
         ISessionStore store, ThreadKey thread, string executionId, string agentId, DateTimeOffset startedAt) =>
         await store.AppendThreadEventsAsync(

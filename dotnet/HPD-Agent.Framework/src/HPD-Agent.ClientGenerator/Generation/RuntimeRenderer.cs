@@ -609,7 +609,7 @@ internal sealed class RuntimeRenderer(
         builder
             .AppendLine("        };")
             .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-            .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
+            .AppendLine("            sessionId: SessionId, threadId: ThreadId, input: input, cancellationToken: cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
             .AppendLine("        if (!result.IsStarted && !result.IsSteered)")
             .AppendLine("            throw new InvalidOperationException(")
@@ -636,7 +636,7 @@ internal sealed class RuntimeRenderer(
             builder
                 .AppendLine("        };")
                 .Append("        return await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-                .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
+                .AppendLine("            sessionId: SessionId, threadId: ThreadId, input: input, cancellationToken: cancellationToken)")
                 .AppendLine("            .ConfigureAwait(false);")
                 .AppendLine("    }")
                 .AppendLine();
@@ -659,7 +659,7 @@ internal sealed class RuntimeRenderer(
         builder
             .AppendLine("        };")
             .Append("        return await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-            .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
+            .AppendLine("            sessionId: SessionId, threadId: ThreadId, input: input, cancellationToken: cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
             .AppendLine("    }")
             .AppendLine()
@@ -681,7 +681,7 @@ internal sealed class RuntimeRenderer(
         builder
             .AppendLine("        };")
             .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-            .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
+            .AppendLine("            sessionId: SessionId, threadId: ThreadId, input: input, cancellationToken: cancellationToken)")
             .AppendLine("            .ConfigureAwait(false);")
             .AppendLine("        if (!result.IsStarted)")
             .AppendLine("            throw new InvalidOperationException(\"Backend returned a non-submission result for compaction.\");")
@@ -707,7 +707,7 @@ internal sealed class RuntimeRenderer(
             builder
                 .AppendLine("        };")
                 .Append("        var result = await _client.").Append(submitService).AppendLine(".SubmitAgentInputAsync(")
-                .AppendLine("            AgentId, ThreadId, SessionId, input, cancellationToken)")
+                .AppendLine("            sessionId: SessionId, threadId: ThreadId, input: input, cancellationToken: cancellationToken)")
                 .AppendLine("            .ConfigureAwait(false);")
                 .AppendLine("        if (!result.IsStarted)")
                 .AppendLine("            throw new InvalidOperationException(\"Backend returned a non-submission result for compaction.\");")

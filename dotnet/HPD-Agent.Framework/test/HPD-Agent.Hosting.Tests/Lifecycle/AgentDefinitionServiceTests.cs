@@ -27,14 +27,55 @@ public class AgentDefinitionServiceTests : IDisposable
         var result = await _definitions.CreateAgentAsync(new CreateAgentRequest("stored", config));
 
         result.Status.Should().Be(AgentServiceStatus.ValidationError);
-        result.ErrorCode.Should().Be(AgentDefinitionProcessLocalException.ErrorCode);
-        result.ErrorMessages.Should().ContainSingle()
+        result.Errors.Should().ContainSingle().Which.Key.Should().Be(AgentDefinitionProcessLocalException.ErrorCode);
+        result.Errors![AgentDefinitionProcessLocalException.ErrorCode].Should().ContainSingle()
             .Which.Should().Contain("'clients.Chat.middleware[0]'");
         (await _definitions.GetAgentAsync("stored")).Should().BeNull();
     }
 
     [Fact]
-    public async Task ReadingACodeAgent_MapsItsPortablePartToTheExistingDtos()
+    public async Task CreateAgent_GroupsCompositionErrorsByCode_AndOtherErrorsUnderConfig()
+    {
+        var config = Portable("Mistaken");
+        config.MaxAgenticIterations = 0;
+        config.ToolHarnesses = ["NoSuchHarness"];
+        config.Middlewares = [new MiddlewareReference { Name = "no-such-middleware" }];
+
+        var result = await _definitions.CreateAgentAsync(new CreateAgentRequest("mistaken", config));
+
+        result.Status.Should().Be(AgentServiceStatus.ValidationError);
+        result.Errors!.Keys.Should().BeEquivalentTo(
+            AgentCompositionErrorCodes.HarnessUnknown,
+            AgentCompositionErrorCodes.MiddlewareUnknown,
+            AgentDefinitionErrorCodes.Config);
+        result.Errors[AgentCompositionErrorCodes.HarnessUnknown].Should().ContainSingle()
+            .Which.Should().Contain("'toolHarnesses[0].name'");
+        result.Errors[AgentCompositionErrorCodes.MiddlewareUnknown].Should().ContainSingle()
+            .Which.Should().Contain("'middlewares[0].name'");
+    }
+
+    [Fact]
+    public async Task ChangingACodeAgent_IsAReadOnlyConflict()
+    {
+        var created = await _definitions.CreateAgentAsync(new CreateAgentRequest("coded", Portable("Shadow")));
+        var updated = await _definitions.UpdateAgentAsync(
+            "coded", new UpdateAgentRequest(new AgentConfigUpdate { Name = "Renamed" }));
+        var deleted = await _definitions.DeleteAgentAsync("coded");
+
+        foreach (var (status, code) in new[]
+                 {
+                     (created.Status, created.ErrorCode),
+                     (updated.Status, updated.ErrorCode),
+                     (deleted.Status, deleted.ErrorCode)
+                 })
+        {
+            status.Should().Be(AgentServiceStatus.Conflict);
+            code.Should().Be(AgentDefinitionErrorCodes.ReadOnly);
+        }
+    }
+
+    [Fact]
+    public async Task ReadingACodeAgent_MapsItsPortablePartAndProcessLocalParts()
     {
         await using var host = new HPDAgentHost(await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
@@ -48,8 +89,14 @@ public class AgentDefinitionServiceTests : IDisposable
 
         read!.Source.Should().Be(AgentDefinitionSource.Code);
         read.IsDefault.Should().BeTrue();
+        read.IsEditable.Should().BeFalse();
+        read.Owner.Should().Be("runtime");
         read.Config.Clients.Chat!.Middleware.Should().BeEmpty();
-        listed.Should().ContainSingle(summary => summary.Id == "coded" && summary.Name == "Coded");
+        read.ProcessLocal.Should().ContainSingle()
+            .Which.Should().Match<ProcessLocalPartDto>(part =>
+                part.Path == "clients.Chat.middleware[0]" && part.Kind == ProcessLocalPartKinds.ClientMiddleware);
+        listed.Should().ContainSingle(definition => definition.Id == "coded" && definition.Config.Name == "Coded")
+            .Which.ProcessLocal.Should().ContainSingle();
     }
 
     private static AgentConfig Portable(string name) => new()

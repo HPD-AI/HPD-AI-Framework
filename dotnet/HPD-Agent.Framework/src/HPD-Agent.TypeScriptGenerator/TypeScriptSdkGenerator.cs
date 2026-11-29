@@ -471,8 +471,13 @@ public sealed class TypeScriptSdkGenerator
         returned thread to observe routed events and send input. The client
         exposes generated endpoints through `client.api`.
 
-        First-class resources include `client.agents`, `session.threads`,
-        `thread.content`, `thread.executions`, and `client.evaluations`.
+        First-class resources include `client.agents`, `client.composition`,
+        `session.threads`, `thread.content`, `thread.executions`, and
+        `client.evaluations`. `client.agents` reads and writes the runtime's
+        agent definitions (`AgentDefinitionDto`: code and stored agents with
+        their source, portable config, and process-local parts).
+        `client.composition` reads what the runtime can run agents with: its
+        providers, harnesses, middleware, events, and inputs.
         `thread.history()` returns a finite protocol-level message projection.
 
         Agent definitions and per-run overrides use the generated
@@ -537,7 +542,7 @@ public sealed class TypeScriptSdkGenerator
     {
         var supported = new HashSet<string>(StringComparer.Ordinal)
         {
-            "agents", "audio", "collapsing", "content",
+            "agents", "audio", "collapsing", "composition", "content",
             "evaluations", "executions", "forking", "goals", "interactions",
             "json", "middleware", "multimodal-content", "provider-authentication",
             "runtime-extensions", "server-sent-events", "sessions", "threads",

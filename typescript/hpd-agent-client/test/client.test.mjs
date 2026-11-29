@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   AgentClient,
   ClientToolRegistry,
+  HpdApiError,
   ThreadHistoryProjection,
   createExpandedToolHarness,
   model,
@@ -252,7 +253,12 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
           totalForks: 0,
         });
       }
-      if (url.pathname === '/agents/a') return Response.json({ id: 'a', name: 'Agent', config: {}, createdAt: 'now', updatedAt: 'now' });
+      if (url.pathname === '/agents/a') {
+        return Response.json({
+          id: 'a', source: 'Stored', config: { name: 'Agent' }, processLocal: [],
+          createdAt: 'now', updatedAt: 'now', isDefault: true, isEditable: true,
+        });
+      }
       if (url.pathname.endsWith('/thread-graph')) return Response.json({ threads: [] });
       if (url.pathname.endsWith('/content')) return Response.json([]);
       if (url.pathname.endsWith('/executions')) return Response.json([]);
@@ -260,8 +266,8 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
       if (url.pathname === '/evals/evaluators/catalog') return Response.json([]);
       if (url.pathname === '/agents') {
         return Response.json([
-          { id: 'helper', name: 'Helper', isDefault: false },
-          { id: 'a', name: 'Agent', isDefault: true },
+          { id: 'helper', source: 'Code', config: { name: 'Helper' }, processLocal: [], owner: 'runtime', isDefault: false, isEditable: false },
+          { id: 'a', source: 'Stored', config: { name: 'Agent' }, processLocal: [], isDefault: true, isEditable: true },
         ]);
       }
       throw new Error(`Unexpected request ${url}`);
@@ -386,6 +392,7 @@ test('agent executions query runs by agent with an optional session and limit', 
       return Response.json([{
         threadExecutionId: 'run-1', agentId: 'writer', sessionId: 's-1', threadId: 'main',
         status: 'Succeeded', startedAt: '2026-01-01T00:00:00Z', finishedAt: null, error: null, operations: [],
+        models: [{ providerKey: 'openai', modelId: 'gpt-a' }],
       }]);
     },
   });
@@ -397,6 +404,135 @@ test('agent executions query runs by agent with an optional session and limit', 
   assert.equal(requested.searchParams.get('sessionId'), 's-1');
   assert.equal(requested.searchParams.get('limit'), '5');
   assert.equal(executions[0].threadExecutionId, 'run-1');
+  assert.deepEqual(executions[0].models, [{ providerKey: 'openai', modelId: 'gpt-a' }]);
+});
+
+test('agents list and read definitions with their source, config, and process-local parts', async () => {
+  const paths = [];
+  const codeAgent = {
+    id: 'reviewer',
+    source: 'Code',
+    config: { name: 'Reviewer' },
+    processLocal: [{
+      path: 'clients.Chat.override',
+      kind: 'client',
+      description: 'FakeChatClient for openai',
+      details: { type: 'FakeChatClient', provider: 'openai' },
+    }],
+    owner: 'runtime',
+    isDefault: true,
+    isEditable: false,
+  };
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      return Response.json(parsed.pathname === '/agents' ? [codeAgent] : codeAgent);
+    },
+  });
+
+  const listed = await client.agents.list();
+  const read = await client.agents.get('reviewer');
+
+  assert.deepEqual(paths, ['/agents', '/agents/reviewer']);
+  assert.equal(listed[0].source, 'Code');
+  assert.equal(listed[0].isEditable, false);
+  assert.equal(read.config.name, 'Reviewer');
+  assert.equal(read.processLocal[0].path, 'clients.Chat.override');
+  assert.equal(read.processLocal[0].details.provider, 'openai');
+});
+
+test('agent writes surface definition codes and the read-only conflict', async () => {
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url, init) => {
+      const parsed = new URL(url);
+      if (init.method === 'POST') {
+        return Response.json({
+          type: 'https://tools.ietf.org/html/rfc9110#section-15.5.1',
+          title: 'One or more validation errors occurred.',
+          status: 400,
+          errors: {
+            agent_harness_unknown: ["agent_harness_unknown: 'toolHarnesses[0].name' names harness 'Nope', which is not the exact activation identity of a harness of the runtime's composition."],
+          },
+        }, { status: 400 });
+      }
+      assert.equal(parsed.pathname, '/agents/reviewer');
+      return Response.json({
+        title: "The agent definition conflicts with the runtime's agents.",
+        detail: "Agent definition 'reviewer' is declared in code by 'runtime' and cannot be deleted.",
+        status: 409,
+        code: 'agent_definition_read_only',
+      }, { status: 409 });
+    },
+  });
+
+  const refused = await client.agents.create({ agentId: 'stored', config: { toolHarnesses: ['Nope'] } })
+    .then(() => assert.fail('create should reject'), (error) => error);
+  assert.ok(refused instanceof HpdApiError);
+  assert.equal(refused.status, 400);
+  assert.match(refused.problem.errors.agent_harness_unknown[0], /'toolHarnesses\[0\]\.name'/);
+
+  const conflict = await client.agents.delete('reviewer')
+    .then(() => assert.fail('delete should reject'), (error) => error);
+  assert.ok(conflict instanceof HpdApiError);
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.code, 'agent_definition_read_only');
+  assert.match(conflict.message, /declared in code/);
+});
+
+test('composition reads what the runtime can run agents with', async () => {
+  const paths = [];
+  const responses = {
+    '/composition/providers': [{
+      key: 'openai', displayName: 'OpenAI', aliases: [], families: ['Chat', 'Embeddings'],
+      documentationUri: null, secretNames: ['openai:ApiKey'],
+      models: [{
+        id: 'gpt-a', displayName: 'GPT A', inputModalities: ['text'], outputModalities: ['text'],
+        supportsReasoning: true, supportsToolCalls: true, supportsAttachments: false,
+      }],
+    }],
+    '/composition/harnesses': [{
+      identity: 'App:App.Tools:GitHarness', name: 'GitHarness', description: null,
+      inheritedHarnessIdentities: [], configType: null,
+      functions: [{ name: 'commit', description: 'Commits.', requiresApproval: true }],
+    }],
+    '/composition/middleware': [{
+      identity: 'retry', name: 'RetryMiddleware', configType: null, keepsSessionState: false, keepsThreadState: true,
+    }],
+    '/composition/events': {
+      digest: 'sha256:events',
+      events: [{ discriminator: 'TEXT_DELTA', contractName: 'TextDeltaEvent', durability: 'LiveOnly', moduleId: 'core', contractDigest: 'sha256:x' }],
+    },
+    '/composition/inputs': {
+      digest: 'sha256:inputs',
+      inputs: [{ discriminator: 'USER_MESSAGE', contractName: 'UserMessageInput', moduleId: 'core', isPublic: true }],
+    },
+  };
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async (url) => {
+      const { pathname } = new URL(url);
+      paths.push(pathname);
+      return Response.json(responses[pathname]);
+    },
+  });
+
+  const providers = await client.composition.providers();
+  const harnesses = await client.composition.harnesses();
+  const middleware = await client.composition.middleware();
+  const events = await client.composition.events();
+  const inputs = await client.composition.inputs();
+
+  assert.deepEqual(paths, Object.keys(responses));
+  assert.deepEqual(providers[0].families, ['Chat', 'Embeddings']);
+  assert.equal(providers[0].models[0].id, 'gpt-a');
+  assert.equal(harnesses[0].functions[0].requiresApproval, true);
+  assert.equal(middleware[0].keepsThreadState, true);
+  assert.equal(events.digest, 'sha256:events');
+  assert.equal(events.events[0].durability, 'LiveOnly');
+  assert.equal(inputs.inputs[0].isPublic, true);
 });
 
 test('agent updates send the typed PATCH config and clearMetadata fields', async () => {
@@ -407,11 +543,14 @@ test('agent updates send the typed PATCH config and clearMetadata fields', async
       request = { url, init };
       return Response.json({
         id: 'a',
-        name: 'Patched Agent',
-        config: {},
+        source: 'Stored',
+        config: { name: 'Patched Agent' },
+        processLocal: [],
         createdAt: 'now',
         updatedAt: 'later',
         metadata: null,
+        isDefault: false,
+        isEditable: true,
       });
     },
   });

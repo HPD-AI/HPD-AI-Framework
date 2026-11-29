@@ -773,20 +773,25 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
     /// <summary>Ensures the backend and this client use the same authoritative output-event catalog.</summary>
     public async Task ValidateBackendEventCatalogAsync(CancellationToken cancellationToken = default)
     {
-        using var response = await _http.GetAsync("event-catalog", cancellationToken).ConfigureAwait(false);
+        using var response = await _http.GetAsync("composition/events", cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             await ThrowForUnexpectedResponseAsync(response, "load event catalog", cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        var catalog = JsonSerializer.Deserialize(json, AgentEventJsonContext.Default.AgentEventCatalog)
-            ?? throw new JsonException("The backend event catalog response was empty.");
-        if (!StringComparer.Ordinal.Equals(catalog.Digest, _eventCodec.Digest))
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        var digest = document.RootElement.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(document.RootElement, "digest")
+            : null;
+        if (string.IsNullOrEmpty(digest))
+            throw new JsonException("The backend event catalog response has no digest.");
+        if (!StringComparer.Ordinal.Equals(digest, _eventCodec.Digest))
         {
             throw new InvalidOperationException(
-                $"Backend event catalog '{catalog.Digest}' differs from the TUI event catalog '{_eventCodec.Digest}'.");
+                $"Backend event catalog '{digest}' differs from the TUI event catalog '{_eventCodec.Digest}'.");
         }
     }
 
@@ -1310,6 +1315,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
 
     private AgentTuiAgentInfo ParseAgentInfo(JsonElement element)
     {
+        var id = GetRequiredString(element, "id");
         var metadata = ReadObjectMap(element, "metadata");
         var config = element.TryGetProperty("config", out var configElement) &&
                      configElement.ValueKind == JsonValueKind.Object
@@ -1317,11 +1323,15 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
                 configElement.GetRawText(),
                 _inputCodec.ProviderComposition)
             : null;
+        var source = Enum.TryParse<AgentDefinitionSource>(GetOptionalString(element, "source"), out var parsed)
+            ? parsed
+            : AgentDefinitionSource.Stored;
         return new AgentTuiAgentInfo(
-            GetRequiredString(element, "id"),
-            GetRequiredString(element, "name"),
-            GetRequiredDateTimeOffset(element, "createdAt"),
-            GetRequiredDateTimeOffset(element, "updatedAt"),
+            id,
+            string.IsNullOrWhiteSpace(config?.Name) ? id : config.Name,
+            source,
+            GetOptionalDateTimeOffset(element, "createdAt"),
+            GetOptionalDateTimeOffset(element, "updatedAt"),
             metadata,
             config);
     }

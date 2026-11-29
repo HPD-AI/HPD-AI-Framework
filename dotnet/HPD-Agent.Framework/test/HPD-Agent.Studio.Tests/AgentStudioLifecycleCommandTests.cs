@@ -682,34 +682,41 @@ public sealed class AgentStudioLifecycleCommandTests
         public string AgentId { get; private set; } = "";
         public string Name { get; private set; } = "";
 
-        public Task<AgentServiceResult<StoredAgentDto>> CreateAgentAsync(
+        public Task<AgentServiceResult<AgentDefinitionDto>> CreateAgentAsync(
             CreateAgentRequest request, CancellationToken cancellationToken = default)
         {
-            if (Exists) return Task.FromResult(AgentServiceResult<StoredAgentDto>.Conflict);
+            if (Exists) return Task.FromResult(AgentServiceResult<AgentDefinitionDto>.Conflict);
             Exists = true;
             AgentId = request.AgentId;
             Name = request.Config.Name;
-            DateTime now = DateTime.UtcNow;
-            return Task.FromResult(AgentServiceResult<StoredAgentDto>.Success(
-                new StoredAgentDto(request.AgentId, request.Config.Name, request.Config, now, now, null)));
+            return Task.FromResult(AgentServiceResult<AgentDefinitionDto>.Success(
+                Stored(request.AgentId, request.Config)));
         }
 
-        public Task<IReadOnlyList<AgentSummaryDto>> ListAgentsAsync(
+        public Task<IReadOnlyList<AgentDefinitionDto>> ListAgentsAsync(
             CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AgentSummaryDto>>([]);
+            Task.FromResult<IReadOnlyList<AgentDefinitionDto>>([]);
 
-        public Task<StoredAgentDto?> GetAgentAsync(
+        public Task<AgentDefinitionDto?> GetAgentAsync(
             string agentId, CancellationToken cancellationToken = default)
         {
-            if (!Exists || agentId != DefinitionId) return Task.FromResult<StoredAgentDto?>(null);
-            DateTime now = DateTime.UtcNow;
-            return Task.FromResult<StoredAgentDto?>(new StoredAgentDto(
-                DefinitionId, Name, new AgentConfig { Name = Name }, now, now, null));
+            if (!Exists || agentId != DefinitionId) return Task.FromResult<AgentDefinitionDto?>(null);
+            return Task.FromResult<AgentDefinitionDto?>(Stored(DefinitionId, new AgentConfig { Name = Name }));
         }
 
-        public Task<AgentServiceResult<StoredAgentDto>> UpdateAgentAsync(
+        public Task<AgentServiceResult<AgentDefinitionDto>> UpdateAgentAsync(
             string agentId, UpdateAgentRequest request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        private static AgentDefinitionDto Stored(string agentId, AgentConfig config)
+        {
+            DateTime now = DateTime.UtcNow;
+            return new AgentDefinitionDto(agentId, AgentDefinitionSource.Stored, config, [], IsDefault: false, IsEditable: true)
+            {
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+        }
 
         public Task<AgentServiceResult> DeleteAgentAsync(
             string agentId, CancellationToken cancellationToken = default) =>

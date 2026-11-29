@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:7cc77ffe13f3261ac4777e3161769e09dcf956c39818b97106c8b33d7e91824e",
+  "sourceOpenApiSha256": "sha256:ea064a0a0bb2d61b4838dd47c2d0509564ae738465dfe1129cb625f4c277b30b",
   "eventDigest": "aff61175e25fd9a9e858feb02ef426c87a31eb1174692a002bc1078b5915a820",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -2271,6 +2271,27 @@
         "nullable": false,
         "properties": [
           {
+            "name": "permissions",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AgentPermissionsConfig"
+                }
+              ]
+            }
+          },
+          {
             "name": "name",
             "required": false,
             "type": {
@@ -2726,6 +2747,27 @@
             }
           },
           {
+            "name": "imageHandling",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/ImageHandlingConfig"
+                }
+              ]
+            }
+          },
+          {
             "name": "includeReasoningInModelHistory",
             "required": false,
             "type": {
@@ -3098,6 +3140,120 @@
       }
     },
     {
+      "componentId": "AgentDefinitionDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/AgentDefinitionSource"
+            }
+          },
+          {
+            "name": "config",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/AgentConfig"
+            }
+          },
+          {
+            "name": "processLocal",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ProcessLocalPartDto"
+              }
+            }
+          },
+          {
+            "name": "isDefault",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "isEditable",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "createdAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "updatedAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "owner",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "metadata",
+            "required": false,
+            "type": {
+              "kind": "object",
+              "nullable": true,
+              "objectModel": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "config",
+          "id",
+          "isDefault",
+          "isEditable",
+          "processLocal",
+          "source"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "AgentDefinitionSource",
       "schema": {
         "kind": "enum",
@@ -3370,6 +3526,29 @@
               "nullable": true,
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "AgentPermissionsConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "overrides",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/PermissionOverride"
               }
             }
           }
@@ -4025,97 +4204,6 @@
               "reference": "#/components/schemas/AgentLeaseLeakPolicy"
             }
           }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "AgentSummaryDto",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "id",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "createdAt",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "updatedAt",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "metadata",
-            "required": true,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          },
-          {
-            "name": "source",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/AgentDefinitionSource"
-            }
-          },
-          {
-            "name": "isEditable",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "isDefault",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "createdAt",
-          "id",
-          "metadata",
-          "name",
-          "updatedAt"
         ],
         "objectModel": true
       }
@@ -9422,6 +9510,104 @@
           "failureCount",
           "passRate",
           "totalCount"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "EventCatalogDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "events",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/EventCatalogEntryDto"
+              }
+            }
+          },
+          {
+            "name": "digest",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "digest",
+          "events"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "EventCatalogEntryDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "discriminator",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "contractName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "durability",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "moduleId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "contractDigest",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "contractDigest",
+          "contractName",
+          "discriminator",
+          "durability",
+          "moduleId"
         ],
         "objectModel": true
       }
@@ -42993,6 +43179,44 @@
                 "nullable": false
               },
               "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ImageHandlingConfig",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "options",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ImageMiddlewareOptions"
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ImageMiddlewareOptions",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "processingStrategy",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           }
         ],
@@ -175506,192 +175730,6 @@
       }
     },
     {
-      "componentId": "Inline_event-catalog_get_Response_200_application_json",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "events",
-            "required": true,
-            "type": {
-              "kind": "array",
-              "nullable": false,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_event-catalog_get_Response_200_application_json_events_Item"
-              }
-            }
-          },
-          {
-            "name": "digest",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "digest",
-          "events"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_event-catalog_get_Response_200_application_json_events_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "discriminator",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "contractName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "durability",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": false
-            }
-          },
-          {
-            "name": "moduleId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "contractDigest",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "contractDigest",
-          "contractName",
-          "discriminator",
-          "durability",
-          "moduleId"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_input-catalog_get_Response_200_application_json",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "inputs",
-            "required": true,
-            "type": {
-              "kind": "array",
-              "nullable": false,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/Inline_input-catalog_get_Response_200_application_json_inputs_Item"
-              }
-            }
-          },
-          {
-            "name": "digest",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "digest",
-          "inputs"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_input-catalog_get_Response_200_application_json_inputs_Item",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "discriminator",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "contractName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "moduleId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "isPublic",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          }
-        ],
-        "requiredProperties": [
-          "contractName",
-          "discriminator",
-          "isPublic",
-          "moduleId"
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "Inline_runtime-extension-catalog_get_Response_200_application_json",
       "schema": {
         "kind": "object",
@@ -180899,12 +180937,26 @@
                 "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json_activeExecution_operations_Item"
               }
             }
+          },
+          {
+            "name": "models",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json_activeExecution_models_Item"
+              }
+            }
           }
         ],
         "requiredProperties": [
           "agentId",
           "error",
           "finishedAt",
+          "models",
           "operations",
           "sessionId",
           "startedAt",
@@ -180943,6 +180995,38 @@
         "requiredProperties": [
           "message",
           "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json_activeExecution_models_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "modelId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "modelId",
+          "providerKey"
         ],
         "objectModel": true
       }
@@ -181425,6 +181509,94 @@
               "nullable": true
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "InputCatalogDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "inputs",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/InputCatalogEntryDto"
+              }
+            }
+          },
+          {
+            "name": "digest",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "digest",
+          "inputs"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "InputCatalogEntryDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "discriminator",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "contractName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "moduleId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "isPublic",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "contractName",
+          "discriminator",
+          "isPublic",
+          "moduleId"
         ],
         "objectModel": true
       }
@@ -182398,6 +182570,68 @@
       }
     },
     {
+      "componentId": "MiddlewareDescriptorDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "identity",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "configType",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "keepsSessionState",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "keepsThreadState",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "configType",
+          "identity",
+          "keepsSessionState",
+          "keepsThreadState",
+          "name"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "MiddlewareReference",
       "schema": {
         "kind": "union",
@@ -182846,15 +183080,6 @@
                 "reference": "#/components/schemas/DeclarativePIIDetector"
               }
             }
-          },
-          {
-            "name": "externalDetector",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
           }
         ],
         "objectModel": true
@@ -183268,6 +183493,122 @@
       }
     },
     {
+      "componentId": "ProblemDetails",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "type",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "title",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "instance",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProcessLocalPartDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "path",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "details",
+            "required": true,
+            "type": {
+              "kind": "map",
+              "nullable": false,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "details",
+          "kind",
+          "path"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ProgressiveTextToSpeechRouteMode",
       "schema": {
         "kind": "primitive",
@@ -183480,6 +183821,266 @@
         "kind": "primitive",
         "primitive": "integer",
         "nullable": false
+      }
+    },
+    {
+      "componentId": "ProviderDescriptorDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "key",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "displayName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "aliases",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "families",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "documentationUri",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "secretNames",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "models",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ProviderModelDescriptorDto"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "aliases",
+          "displayName",
+          "documentationUri",
+          "families",
+          "key",
+          "models",
+          "secretNames"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ProviderModelDescriptorDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "displayName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "modelFamily",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "contextWindow",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxInputTokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "maxOutputTokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "inputModalities",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "outputModalities",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "supportsReasoning",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "supportsToolCalls",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "supportsAttachments",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          },
+          {
+            "name": "releaseDate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "contextWindow",
+          "displayName",
+          "id",
+          "inputModalities",
+          "maxInputTokens",
+          "maxOutputTokens",
+          "modelFamily",
+          "outputModalities",
+          "releaseDate",
+          "status",
+          "supportsAttachments",
+          "supportsReasoning",
+          "supportsToolCalls"
+        ],
+        "objectModel": true
       }
     },
     {
@@ -184360,24 +184961,6 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/FunctionRetryConfig"
-            }
-          },
-          {
-            "name": "modelCustomRetryStrategy",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "functionCustomRetryStrategy",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
             }
           }
         ],
@@ -185457,107 +186040,6 @@
         "requiredProperties": [
           "functions",
           "subAgents"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "StoredAgentDto",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "id",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "name",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "config",
-            "required": true,
-            "type": {
-              "kind": "reference",
-              "nullable": false,
-              "reference": "#/components/schemas/AgentConfig"
-            }
-          },
-          {
-            "name": "createdAt",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "updatedAt",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "metadata",
-            "required": true,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          },
-          {
-            "name": "source",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/AgentDefinitionSource"
-            }
-          },
-          {
-            "name": "isEditable",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "isDefault",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "config",
-          "createdAt",
-          "id",
-          "metadata",
-          "name",
-          "updatedAt"
         ],
         "objectModel": true
       }
@@ -186772,12 +187254,26 @@
                 "reference": "#/components/schemas/ThreadExecutionOperationDto"
               }
             }
+          },
+          {
+            "name": "models",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ThreadExecutionModelDto"
+              }
+            }
           }
         ],
         "requiredProperties": [
           "agentId",
           "error",
           "finishedAt",
+          "models",
           "operations",
           "sessionId",
           "startedAt",
@@ -186816,6 +187312,38 @@
         "requiredProperties": [
           "message",
           "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ThreadExecutionModelDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "modelId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "modelId",
+          "providerKey"
         ],
         "objectModel": true
       }
@@ -188057,6 +188585,128 @@
       }
     },
     {
+      "componentId": "ToolHarnessDescriptorDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "identity",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "inheritedHarnessIdentities",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "functions",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ToolHarnessFunctionDescriptorDto"
+              }
+            }
+          },
+          {
+            "name": "configType",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "configType",
+          "description",
+          "functions",
+          "identity",
+          "inheritedHarnessIdentities",
+          "name"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ToolHarnessFunctionDescriptorDto",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "description",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "requiresApproval",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "description",
+          "name",
+          "requiresApproval"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ToolHarnessReference",
       "schema": {
         "kind": "union",
@@ -188320,15 +188970,6 @@
           },
           {
             "name": "terminationMessageTemplate",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "customErrorDetector",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -189056,7 +189697,7 @@
       "method": "POST",
       "path": "/agents",
       "tag": "Agents",
-      "summary": "Create a new agent definition",
+      "summary": "Create a stored agent definition",
       "parameters": [],
       "requestBody": {
         "required": true,
@@ -189072,7 +189713,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/StoredAgentDto"
+        "reference": "#/components/schemas/AgentDefinitionDto"
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -189160,7 +189801,7 @@
       "method": "DELETE",
       "path": "/agents/{agentId}",
       "tag": "Agents",
-      "summary": "Delete an agent definition and evict the cached instance",
+      "summary": "Delete a stored agent definition and retire the built agent",
       "parameters": [
         {
           "name": "agentId",
@@ -189531,7 +190172,7 @@
       "method": "GET",
       "path": "/agents/{agentId}",
       "tag": "Agents",
-      "summary": "Get an agent definition by ID",
+      "summary": "Get a code or stored agent definition by ID",
       "parameters": [
         {
           "name": "agentId",
@@ -189549,7 +190190,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/StoredAgentDto"
+        "reference": "#/components/schemas/AgentDefinitionDto"
       },
       "hasNotFoundResponse": true,
       "contentKind": "json",
@@ -189651,42 +190292,6 @@
       "replaySafe": false
     },
     {
-      "operationId": "GetAgentEventCatalog",
-      "method": "GET",
-      "path": "/event-catalog",
-      "tag": "Agent Events",
-      "summary": "Get the immutable agent event compatibility catalog",
-      "parameters": [],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "reference",
-        "nullable": false,
-        "reference": "#/components/schemas/Inline_event-catalog_get_Response_200_application_json"
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetAgentInputCatalog",
-      "method": "GET",
-      "path": "/input-catalog",
-      "tag": "Agent Inputs",
-      "summary": "Get the immutable public and internal agent input compatibility catalog",
-      "parameters": [],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "reference",
-        "nullable": false,
-        "reference": "#/components/schemas/Inline_input-catalog_get_Response_200_application_json"
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
       "operationId": "GetAgentThreadRuntimeState",
       "method": "GET",
       "path": "/sessions/{sessionId}/threads/{threadId}/state",
@@ -189751,6 +190356,42 @@
         "reference": "#/components/schemas/ClientToolProviderSnapshot"
       },
       "hasNotFoundResponse": true,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "GetCompositionEvents",
+      "method": "GET",
+      "path": "/composition/events",
+      "tag": "Composition",
+      "summary": "Get the events the runtime\u0027s agents emit and their compatibility digest",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/EventCatalogDto"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "GetCompositionInputs",
+      "method": "GET",
+      "path": "/composition/inputs",
+      "tag": "Composition",
+      "summary": "Get the inputs the runtime\u0027s agents accept and their compatibility digest",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/InputCatalogDto"
+      },
+      "hasNotFoundResponse": false,
       "contentKind": "json",
       "replaySafe": false
     },
@@ -191075,7 +191716,7 @@
       "method": "GET",
       "path": "/agents",
       "tag": "Agents",
-      "summary": "List all agent definitions",
+      "summary": "List the code and stored agent definitions the runtime runs",
       "parameters": [],
       "successStatus": "200",
       "successMediaType": "application/json",
@@ -191085,7 +191726,7 @@
         "itemType": {
           "kind": "reference",
           "nullable": false,
-          "reference": "#/components/schemas/AgentSummaryDto"
+          "reference": "#/components/schemas/AgentDefinitionDto"
         }
       },
       "hasNotFoundResponse": false,
@@ -191139,6 +191780,72 @@
           "kind": "reference",
           "nullable": false,
           "reference": "#/components/schemas/ClientToolProviderSnapshot"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "ListCompositionHarnesses",
+      "method": "GET",
+      "path": "/composition/harnesses",
+      "tag": "Composition",
+      "summary": "List the tool harnesses agents can reference, with the functions each declares",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/ToolHarnessDescriptorDto"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "ListCompositionMiddleware",
+      "method": "GET",
+      "path": "/composition/middleware",
+      "tag": "Composition",
+      "summary": "List the middleware agents can declare",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/MiddlewareDescriptorDto"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "ListCompositionProviders",
+      "method": "GET",
+      "path": "/composition/providers",
+      "tag": "Composition",
+      "summary": "List the providers agents can name, with their families, secret names, and models",
+      "parameters": [],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/ProviderDescriptorDto"
         }
       },
       "hasNotFoundResponse": false,
@@ -191673,7 +192380,7 @@
       "method": "PATCH",
       "path": "/agents/{agentId}",
       "tag": "Agents",
-      "summary": "Patch an agent definition or metadata and evict the cached instance",
+      "summary": "Patch a stored agent definition or its metadata and retire the built agent",
       "parameters": [
         {
           "name": "agentId",
@@ -191700,7 +192407,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/StoredAgentDto"
+        "reference": "#/components/schemas/AgentDefinitionDto"
       },
       "hasNotFoundResponse": true,
       "contentKind": "json",
@@ -193265,6 +193972,17 @@
       "operations": []
     },
     {
+      "name": "composition",
+      "available": true,
+      "operations": [
+        "GetCompositionEvents",
+        "GetCompositionInputs",
+        "ListCompositionHarnesses",
+        "ListCompositionMiddleware",
+        "ListCompositionProviders"
+      ]
+    },
+    {
       "name": "content",
       "available": true,
       "operations": [
@@ -193365,10 +194083,10 @@
         "GetAgent",
         "GetAgentCapabilities",
         "GetAgentComparison",
-        "GetAgentEventCatalog",
-        "GetAgentInputCatalog",
         "GetAgentThreadRuntimeState",
         "GetClientToolProvider",
+        "GetCompositionEvents",
+        "GetCompositionInputs",
         "GetCost",
         "GetEvaluationDataset",
         "GetEvaluationDatasetVersions",
@@ -193403,6 +194121,9 @@
         "GetTrend",
         "ListAgents",
         "ListClientToolProviders",
+        "ListCompositionHarnesses",
+        "ListCompositionMiddleware",
+        "ListCompositionProviders",
         "ListContent",
         "ListEvaluationDatasets",
         "ListSessions",

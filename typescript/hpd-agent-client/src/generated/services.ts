@@ -37,11 +37,13 @@ import type {
   AgentConfig,
   AgentConfigUpdate,
   AgentContextRunConfig,
+  AgentDefinitionDto,
   AgentMcpConfig,
   AgentMessagesConfig,
   AgentMetadata,
   AgentOperationNotificationPolicy,
   AgentOperationRetentionPolicy,
+  AgentPermissionsConfig,
   AgentProviderBackendProfile,
   AgentProviderFamilyDefault,
   AgentRunConfig,
@@ -50,7 +52,6 @@ import type {
   AgentSandboxRunConfig,
   AgentSecurityRunConfig,
   AgentShutdownOptions,
-  AgentSummaryDto,
   AgentToolsRunConfig,
   AgentWorkspaceReference,
   AgenticLoopConfig,
@@ -132,6 +133,8 @@ import type {
   EvaluationRunRecord,
   EvaluatorCatalogItem,
   EvaluatorSummary,
+  EventCatalogDto,
+  EventCatalogEntryDto,
   ExternalIdentityProviderAuthentication,
   FailureRateResponse,
   ForkThreadRequest,
@@ -297,6 +300,8 @@ import type {
   HostedFilesClientConfig,
   HttpValidationProblemDetails,
   ImageGenerationClientConfig,
+  ImageHandlingConfig,
+  ImageMiddlewareOptions,
   ImageSizeRunConfig,
   InlineAgentClientInputClientToolHarnessesItem,
   InlineAgentClientInputClientToolHarnessesItemSkillsItem,
@@ -508,8 +513,6 @@ import type {
   InlineEndOfTurnClientConfigProviderAuthenticationAnyOf1,
   InlineEndOfTurnClientConfigProviderAuthenticationAnyOf2,
   InlineEndOfTurnClientConfigProviderAuthenticationAnyOf3,
-  InlineEventCatalogGetResponse200ApplicationJson,
-  InlineEventCatalogGetResponse200ApplicationJsonEventsItem,
   InlineGoalRunConfigPolicies,
   InlineHPDAgentAgentOperationNotificationInputEventNotificationsItem,
   InlineHPDAgentAgentOperationNotificationInputEventNotificationsItemResult,
@@ -2230,8 +2233,6 @@ import type {
   InlineImageGenerationClientConfigProviderAuthenticationAnyOf1,
   InlineImageGenerationClientConfigProviderAuthenticationAnyOf2,
   InlineImageGenerationClientConfigProviderAuthenticationAnyOf3,
-  InlineInputCatalogGetResponse200ApplicationJson,
-  InlineInputCatalogGetResponse200ApplicationJsonInputsItem,
   InlineMcpServerConfigToolInvocationModePolicies,
   InlineMiddlewareReferenceOneOf1,
   InlinePermissionOverrideSelector,
@@ -2310,6 +2311,7 @@ import type {
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJson,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecution,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionError,
+  InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionModelsItem,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonActiveExecutionOperationsItem,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonObservedCursor,
   InlineSessionsSessionIdThreadsThreadIdStateGetResponse200ApplicationJsonPendingRequestsItem,
@@ -2565,6 +2567,8 @@ import type {
   InlineVoiceActivityClientConfigProviderAuthenticationAnyOf1,
   InlineVoiceActivityClientConfigProviderAuthenticationAnyOf2,
   InlineVoiceActivityClientConfigProviderAuthenticationAnyOf3,
+  InputCatalogDto,
+  InputCatalogEntryDto,
   InputMediaPolicy,
   InputTokenCompactionTrigger,
   JudgeCallRecord,
@@ -2575,6 +2579,7 @@ import type {
   McpProcessIsolationOptions,
   McpServerConfig,
   McpToolPermissionOverride,
+  MiddlewareDescriptorDto,
   MiddlewareReference,
   MiddlewareRunOverride,
   ModelRetryConfig,
@@ -2594,11 +2599,15 @@ import type {
   PreviousTokenBudgetLimit,
   PrivacyConfig,
   PrivacyPolicy,
+  ProblemDetails,
+  ProcessLocalPartDto,
   ProviderAuthentication,
   ProviderAuthenticationAnonymousProviderAuthentication,
   ProviderAuthenticationApiKeyProviderAuthentication,
   ProviderAuthenticationExternalIdentityProviderAuthentication,
   ProviderAuthenticationOAuthProviderAuthentication,
+  ProviderDescriptorDto,
+  ProviderModelDescriptorDto,
   ProviderReference,
   RateResponse,
   RealtimeAudioFormatRunConfig,
@@ -2625,7 +2634,6 @@ import type {
   SkillRuntimeOptions,
   SpeechToTextClientConfig,
   StandaloneCapabilitiesDto,
-  StoredAgentDto,
   StreamingRunConfig,
   StringDatasetCaseChangeDto,
   StringDatasetDiffResponse,
@@ -2644,6 +2652,7 @@ import type {
   ThreadDto,
   ThreadExecutionDto,
   ThreadExecutionErrorDto,
+  ThreadExecutionModelDto,
   ThreadExecutionOperationDto,
   ThreadForkCompaction,
   ThreadForkCompactionApplyThreadForkCompaction,
@@ -2662,6 +2671,8 @@ import type {
   ToolCallContentMcpServerToolCallContent,
   ToolCallContentWebSearchToolCallContent,
   ToolHarnessCapabilitiesDto,
+  ToolHarnessDescriptorDto,
+  ToolHarnessFunctionDescriptorDto,
   ToolHarnessReference,
   ToolOutputConfig,
   ToolOutputRunPolicy,
@@ -2681,9 +2692,6 @@ import type {
 import type { HpdAgentInputEvent, HpdAgentResponseInput } from './events.js';
 import { HpdTransport, type ClientOptions, type HpdSseMessage, type RequestOptions } from '../runtime.js';
 
-export type AgentEventsServiceGetAgentEventCatalogArgs = {
-};
-
 export type AgentEventsServiceObserveLiveEventsWithSseArgs = {
   sessionId: string;
   threadId: string;
@@ -2696,12 +2704,6 @@ export type AgentEventsServiceObserveLiveEventsWithSseArgs = {
 export class AgentEventsService {
   public constructor(private readonly transport: HpdTransport) {}
 
-  public async getAgentEventCatalog(args: AgentEventsServiceGetAgentEventCatalogArgs, options: RequestOptions = {}): Promise<InlineEventCatalogGetResponse200ApplicationJson> {
-    const path = `/event-catalog`;
-    const query = new URLSearchParams();
-    return this.transport.requestJson<InlineEventCatalogGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
-  }
-
   public async *observeLiveEventsWithSse(args: AgentEventsServiceObserveLiveEventsWithSseArgs, options: RequestOptions = {}): AsyncGenerator<HpdSseMessage> {
     const path = `/sessions/${encodeURIComponent(String(args.sessionId))}/threads/${encodeURIComponent(String(args.threadId))}/events`;
     const query = new URLSearchParams();
@@ -2712,20 +2714,6 @@ export class AgentEventsService {
       query.set("hierarchy", String(args.hierarchy));
     }
     yield* this.transport.streamSse('GET', path, query, args.lastEventId, { ...options, onConnect: args.onConnect });
-  }
-
-}
-
-export type AgentInputsServiceGetAgentInputCatalogArgs = {
-};
-
-export class AgentInputsService {
-  public constructor(private readonly transport: HpdTransport) {}
-
-  public async getAgentInputCatalog(args: AgentInputsServiceGetAgentInputCatalogArgs, options: RequestOptions = {}): Promise<InlineInputCatalogGetResponse200ApplicationJson> {
-    const path = `/input-catalog`;
-    const query = new URLSearchParams();
-    return this.transport.requestJson<InlineInputCatalogGetResponse200ApplicationJson>('GET', path, query, undefined, false, options);
   }
 
 }
@@ -2814,10 +2802,10 @@ export type AgentsServiceUpdateAgentArgs = {
 export class AgentsService {
   public constructor(private readonly transport: HpdTransport) {}
 
-  public async createAgent(args: AgentsServiceCreateAgentArgs, options: RequestOptions = {}): Promise<StoredAgentDto> {
+  public async createAgent(args: AgentsServiceCreateAgentArgs, options: RequestOptions = {}): Promise<AgentDefinitionDto> {
     const path = `/agents`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<StoredAgentDto>('POST', path, query, args.input, false, options);
+    return this.transport.requestJson<AgentDefinitionDto>('POST', path, query, args.input, false, options);
   }
 
   public async deleteAgent(args: AgentsServiceDeleteAgentArgs, options: RequestOptions = {}): Promise<void> {
@@ -2826,10 +2814,10 @@ export class AgentsService {
     await this.transport.requestJson<void>('DELETE', path, query, undefined, false, options);
   }
 
-  public async getAgent(args: AgentsServiceGetAgentArgs, options: RequestOptions = {}): Promise<StoredAgentDto> {
+  public async getAgent(args: AgentsServiceGetAgentArgs, options: RequestOptions = {}): Promise<AgentDefinitionDto> {
     const path = `/agents/${encodeURIComponent(String(args.agentId))}`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<StoredAgentDto>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<AgentDefinitionDto>('GET', path, query, undefined, false, options);
   }
 
   public async getAgentCapabilities(args: AgentsServiceGetAgentCapabilitiesArgs, options: RequestOptions = {}): Promise<AgentCapabilitiesDto> {
@@ -2838,16 +2826,16 @@ export class AgentsService {
     return this.transport.requestJson<AgentCapabilitiesDto>('GET', path, query, undefined, false, options);
   }
 
-  public async listAgents(args: AgentsServiceListAgentsArgs, options: RequestOptions = {}): Promise<Array<AgentSummaryDto>> {
+  public async listAgents(args: AgentsServiceListAgentsArgs, options: RequestOptions = {}): Promise<Array<AgentDefinitionDto>> {
     const path = `/agents`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<Array<AgentSummaryDto>>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<Array<AgentDefinitionDto>>('GET', path, query, undefined, false, options);
   }
 
-  public async updateAgent(args: AgentsServiceUpdateAgentArgs, options: RequestOptions = {}): Promise<StoredAgentDto> {
+  public async updateAgent(args: AgentsServiceUpdateAgentArgs, options: RequestOptions = {}): Promise<AgentDefinitionDto> {
     const path = `/agents/${encodeURIComponent(String(args.agentId))}`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<StoredAgentDto>('PATCH', path, query, args.input, false, options);
+    return this.transport.requestJson<AgentDefinitionDto>('PATCH', path, query, args.input, false, options);
   }
 
 }
@@ -2891,6 +2879,56 @@ export class ClientToolsService {
       query.set("includeDisconnected", String(args.includeDisconnected));
     }
     return this.transport.requestJson<Array<ClientToolProviderSnapshot>>('GET', path, query, undefined, false, options);
+  }
+
+}
+
+export type CompositionServiceGetCompositionEventsArgs = {
+};
+
+export type CompositionServiceGetCompositionInputsArgs = {
+};
+
+export type CompositionServiceListCompositionHarnessesArgs = {
+};
+
+export type CompositionServiceListCompositionMiddlewareArgs = {
+};
+
+export type CompositionServiceListCompositionProvidersArgs = {
+};
+
+export class CompositionService {
+  public constructor(private readonly transport: HpdTransport) {}
+
+  public async getCompositionEvents(args: CompositionServiceGetCompositionEventsArgs, options: RequestOptions = {}): Promise<EventCatalogDto> {
+    const path = `/composition/events`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<EventCatalogDto>('GET', path, query, undefined, false, options);
+  }
+
+  public async getCompositionInputs(args: CompositionServiceGetCompositionInputsArgs, options: RequestOptions = {}): Promise<InputCatalogDto> {
+    const path = `/composition/inputs`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<InputCatalogDto>('GET', path, query, undefined, false, options);
+  }
+
+  public async listCompositionHarnesses(args: CompositionServiceListCompositionHarnessesArgs, options: RequestOptions = {}): Promise<Array<ToolHarnessDescriptorDto>> {
+    const path = `/composition/harnesses`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<Array<ToolHarnessDescriptorDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async listCompositionMiddleware(args: CompositionServiceListCompositionMiddlewareArgs, options: RequestOptions = {}): Promise<Array<MiddlewareDescriptorDto>> {
+    const path = `/composition/middleware`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<Array<MiddlewareDescriptorDto>>('GET', path, query, undefined, false, options);
+  }
+
+  public async listCompositionProviders(args: CompositionServiceListCompositionProvidersArgs, options: RequestOptions = {}): Promise<Array<ProviderDescriptorDto>> {
+    const path = `/composition/providers`;
+    const query = new URLSearchParams();
+    return this.transport.requestJson<Array<ProviderDescriptorDto>>('GET', path, query, undefined, false, options);
   }
 
 }
@@ -3709,11 +3747,11 @@ export class ThreadsService {
 export class AgentClient {
   public readonly transport: HpdTransport;
   public readonly agentEvents: AgentEventsService;
-  public readonly agentInputs: AgentInputsService;
   public readonly agentInteractions: AgentInteractionsService;
   public readonly agentRuntime: AgentRuntimeService;
   public readonly agents: AgentsService;
   public readonly clientTools: ClientToolsService;
+  public readonly composition: CompositionService;
   public readonly content: ContentService;
   public readonly evaluations: EvaluationsService;
   public readonly executions: ExecutionsService;
@@ -3724,11 +3762,11 @@ export class AgentClient {
   public constructor(baseUrl: string, options: ClientOptions = {}) {
     this.transport = new HpdTransport(baseUrl, options);
     this.agentEvents = new AgentEventsService(this.transport);
-    this.agentInputs = new AgentInputsService(this.transport);
     this.agentInteractions = new AgentInteractionsService(this.transport);
     this.agentRuntime = new AgentRuntimeService(this.transport);
     this.agents = new AgentsService(this.transport);
     this.clientTools = new ClientToolsService(this.transport);
+    this.composition = new CompositionService(this.transport);
     this.content = new ContentService(this.transport);
     this.evaluations = new EvaluationsService(this.transport);
     this.executions = new ExecutionsService(this.transport);

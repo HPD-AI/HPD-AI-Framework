@@ -496,7 +496,10 @@ export class HpdTransport {
       problem = text;
     }
     const record = problem as Record<string, unknown> | undefined;
-    const code = typeof record?.type === 'string' ? record.type : `http-${response.status}`;
+    // A problem's `code` extension is the stable error code; `type` is the fallback.
+    const code = typeof record?.code === 'string'
+      ? record.code
+      : typeof record?.type === 'string' ? record.type : `http-${response.status}`;
     const message = typeof record?.detail === 'string'
       ? record.detail
       : typeof record?.title === 'string' ? record.title : text || response.statusText;

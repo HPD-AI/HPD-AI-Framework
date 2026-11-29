@@ -109,11 +109,11 @@ of already replayed committed events are suppressed by journal sequence.
 Thread hierarchy is retained in the route, while each thread keeps its own
 journal cursor.
 
-The event catalog exposes the discriminator, contract name, durability, module,
-and composition digest:
+The runtime's composition lists each event's discriminator, contract name,
+durability, module, and the composition digest (`runtime.Composition.Events`):
 
 ```text
-GET /api/hpd-agent/event-catalog
+GET /api/hpd-agent/composition/events
 ```
 
 The OpenAPI SSE payload is generated from that same event composition. Its

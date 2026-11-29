@@ -202,6 +202,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
                 active.StartedAt ?? DateTimeOffset.UtcNow,
                 null,
                 null,
+                [],
                 [])
             : null;
 

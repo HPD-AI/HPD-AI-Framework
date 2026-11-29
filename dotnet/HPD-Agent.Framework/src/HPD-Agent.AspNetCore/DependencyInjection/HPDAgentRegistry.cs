@@ -43,7 +43,8 @@ internal sealed class HPDAgentRegistry : IAsyncDisposable
             new AgentDefinitionService(host),
             new AgentMiddlewareResponseService(host),
             new AgentStreamingService(host, inputComposition: composition.Inputs),
-            new AgentCapabilityService(host));
+            new AgentCapabilityService(host),
+            new AgentCompositionService(host));
         return new HPDAgentPair(host, services, composition.Events, composition.Inputs);
     }
 

@@ -48,6 +48,7 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
     /// - Committed thread-state snapshots and resumable SSE observation
     /// - Middleware responses (Permissions, Client Tools)
     /// - Agent definition CRUD (Create, List, Get, Update, Delete)
+    /// - Runtime composition (providers, harnesses, middleware, events, inputs)
     /// </remarks>
     /// <remarks>
     /// Endpoint behavior is resolved through <see cref="IHPDAgentHostingServicesProvider"/>
@@ -172,16 +173,6 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         var inputComposition = pair.InputComposition;
         var endpointName = ResolveEndpointName(name);
 
-        routeGroup.MapGet("/event-catalog", () => Results.Json(
-            eventComposition.Catalog,
-            HPDAgentAspNetCoreJsonSerializerContext.Default.AgentEventCatalog))
-            .WithName($"{endpointName}.GetAgentEventCatalog")
-            .WithSummary("Get the immutable agent event compatibility catalog");
-        routeGroup.MapGet("/input-catalog", () => Results.Json(
-            inputComposition.Catalog,
-            HPDAgentAspNetCoreJsonSerializerContext.Default.AgentInputCatalog))
-            .WithName($"{endpointName}.GetAgentInputCatalog")
-            .WithSummary("Get the immutable public and internal agent input compatibility catalog");
         if (options.MapRuntimeExtensions)
         {
             routeGroup.MapGet(
@@ -204,6 +195,8 @@ public static class HPDAgentHostEndpointRouteBuilderExtensions
         }
         if (options.MapCapabilities)
             CapabilityEndpoints.Map(routeGroup, hostingServices.Capabilities, endpointName);
+        if (options.MapComposition)
+            CompositionEndpoints.Map(routeGroup, hostingServices.Composition, endpointName);
         if (options.MapContent)
             ContentEndpoints.Map(routeGroup, hostingServices.Content, endpointName);
         if (options.MapStreaming)

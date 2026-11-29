@@ -135,5 +135,8 @@ public sealed class AgentThreadExecutionService : IAgentThreadExecutionService
                 operation.Completion?.ArtifactReferences,
                 operation.Failure?.Code,
                 operation.Failure?.Message,
-                operation.Metadata)).ToList());
+                operation.Metadata)).ToList(),
+            execution.Models
+                .Select(static model => new ThreadExecutionModelDto(model.ProviderKey, model.ModelId))
+                .ToList());
 }

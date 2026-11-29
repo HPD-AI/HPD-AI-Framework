@@ -74,6 +74,33 @@ public sealed class InMemoryAgentTuiRuntimeTests
         Assert.NotEqual("caller-invented", accepted.ThreadExecutionId);
     }
 
+    [Fact]
+    public async Task Agents_AreTheRuntimesDefinitions_CodeAgentsReadOnly()
+    {
+        await using var agent = await CreateBuilder(false).BuildAsync();
+        await using var runtime = new InMemoryAgentTuiRuntime(agent);
+
+        var created = await runtime.CreateAgentAsync(new AgentTuiCreateAgentRequest(
+            "stored", new AgentConfig { Name = "Stored" }, new Dictionary<string, object?> { ["team"] = "tui" }));
+        var listed = await runtime.ListAgentsAsync();
+        var updated = await runtime.UpdateAgentAsync("stored", new AgentTuiUpdateAgentRequest(new AgentConfig { Name = "Renamed" }));
+
+        Assert.Equal(AgentDefinitionSource.Stored, created.Source);
+        Assert.NotNull(created.CreatedAt);
+        var code = Assert.Single(listed, info => info.Id == "HPD-Agent");
+        Assert.Equal(AgentDefinitionSource.Code, code.Source);
+        Assert.Null(code.UpdatedAt);
+        Assert.Contains(listed, info => info.Id == "stored" && info.Name == "Stored");
+        Assert.Equal("Renamed", updated.Name);
+        Assert.Equal("Renamed", (await agent.Agents.GetAsync("stored"))!.Config.Name);
+        await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() => runtime.UpdateAgentAsync(
+            "HPD-Agent", new AgentTuiUpdateAgentRequest(new AgentConfig { Name = "Shadow" })));
+        await Assert.ThrowsAsync<AgentDefinitionReadOnlyException>(() => runtime.DeleteAgentAsync("HPD-Agent"));
+
+        await runtime.DeleteAgentAsync("stored");
+        Assert.Null(await runtime.GetAgentAsync("stored"));
+    }
+
     private static AgentRuntimeBuilder CreateBuilder(bool fail) => new AgentRuntimeBuilder()
         .WithEventComposition(CoreAgentEventComposition.Instance)
         .AddAgent("HPD-Agent", new AgentConfig

@@ -26,6 +26,23 @@ public sealed record AgentServiceResult(
 
     public static AgentServiceResult Validation(string errorCode, IReadOnlyList<string> errorMessages) =>
         new(AgentServiceStatus.ValidationError, errorCode, null, errorMessages);
+
+    /// <summary>
+    /// The validation errors by error key, set when the refusal is created from keyed errors. Otherwise null, and
+    /// <see cref="ErrorCode"/> and <see cref="ErrorMessages"/> hold the one key and its errors.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]>? Errors { get; init; }
+
+    /// <summary>Creates a validation refusal with errors under one or more keys.</summary>
+    public static AgentServiceResult Validation(IReadOnlyDictionary<string, string[]> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var first = errors.First();
+        return new(AgentServiceStatus.ValidationError, first.Key, null, errors.SelectMany(static pair => pair.Value).ToList())
+        {
+            Errors = errors
+        };
+    }
 }
 
 public sealed record AgentServiceResult<T>(
@@ -52,4 +69,21 @@ public sealed record AgentServiceResult<T>(
 
     public static AgentServiceResult<T> Validation(string errorCode, IReadOnlyList<string> errorMessages) =>
         new(AgentServiceStatus.ValidationError, default, errorCode, null, errorMessages);
+
+    /// <summary>
+    /// The validation errors by error key, set when the refusal is created from keyed errors. Otherwise null, and
+    /// <see cref="ErrorCode"/> and <see cref="ErrorMessages"/> hold the one key and its errors.
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]>? Errors { get; init; }
+
+    /// <summary>Creates a validation refusal with errors under one or more keys.</summary>
+    public static AgentServiceResult<T> Validation(IReadOnlyDictionary<string, string[]> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var first = errors.First();
+        return new(AgentServiceStatus.ValidationError, default, first.Key, null, errors.SelectMany(static pair => pair.Value).ToList())
+        {
+            Errors = errors
+        };
+    }
 }

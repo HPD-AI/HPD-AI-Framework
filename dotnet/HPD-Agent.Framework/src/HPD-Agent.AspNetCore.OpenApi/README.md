@@ -44,7 +44,9 @@ The document adds HPD-specific descriptions for:
 - the application event union, including custom output events, with durability
   and module metadata per event schema;
 - client-tool-provider WebSocket metadata;
-- the immutable agent event catalog.
+- agent definitions (`AgentDefinitionDto`) with their `409` read-only problem;
+- the runtime composition under the `Composition` tag: providers, harnesses,
+  middleware, and the event and input catalogs.
 
 ## Authentication and clients
 

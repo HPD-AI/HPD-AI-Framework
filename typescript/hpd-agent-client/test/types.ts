@@ -5,12 +5,19 @@ import {
   model,
   type AgentConfig,
   type AgentConfigUpdate,
+  type AgentDefinitionDto,
+  type AgentDefinitionSource,
   type AgentRunConfig,
+  type EventCatalogDto,
   type EventHandlers,
+  type InputCatalogDto,
+  type MiddlewareDescriptorDto,
   type MiddlewareReference,
   type ProviderAuthentication,
+  type ProviderDescriptorDto,
   type RequestOptions,
   type ThreadHistory,
+  type ToolHarnessDescriptorDto,
   type ToolHarnessReference,
 } from '../src/index.js';
 
@@ -75,8 +82,15 @@ await thread.graph(requestOptions);
 await thread.update({ name: 'Renamed', description: null, tags: null }, requestOptions);
 await session.update({ metadata: {} }, requestOptions);
 
-await client.agents.list(requestOptions);
-await client.agents.get('assistant', requestOptions);
+const definitions: AgentDefinitionDto[] = await client.agents.list(requestOptions);
+const definition: AgentDefinitionDto = await client.agents.get('assistant', requestOptions);
+const definitionSource: AgentDefinitionSource = definition.source;
+const processLocalPaths: string[] = definitions.flatMap((item) => item.processLocal.map((part) => part.path));
+const providers: ProviderDescriptorDto[] = await client.composition.providers(requestOptions);
+const harnesses: ToolHarnessDescriptorDto[] = await client.composition.harnesses(requestOptions);
+const middleware: MiddlewareDescriptorDto[] = await client.composition.middleware(requestOptions);
+const eventCatalog: EventCatalogDto = await client.composition.events(requestOptions);
+const inputCatalog: InputCatalogDto = await client.composition.inputs(requestOptions);
 await client.evaluations.catalog(requestOptions);
 await client.api.agents.listAgents({}, requestOptions);
 

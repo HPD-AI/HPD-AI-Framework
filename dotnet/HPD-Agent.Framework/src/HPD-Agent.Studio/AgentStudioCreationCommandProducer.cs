@@ -82,7 +82,7 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
         AgentConfig? config = TryDeserializeAndValidate(scope.ServiceProvider, preview.ConfigJson);
         if (config is null) throw new StudioCommandFailedBeforeInfluenceException();
 
-        AgentServiceResult<StoredAgentDto> created;
+        AgentServiceResult<AgentDefinitionDto> created;
         try
         {
             created = await definitions.CreateAgentAsync(
@@ -105,7 +105,7 @@ internal sealed class AgentStudioCreationCommandProducer(IServiceProvider servic
             request.RequestIdentity, request.PreviewChecksum, created.Value.Id, configChecksum,
             created.Value.UpdatedAt.GetValueOrDefault().ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)));
         return Result("execute", request.PreviewChecksum, null, receiptChecksum,
-            created.Value.Id, created.Value.Name, configChecksum, true);
+            created.Value.Id, created.Value.Config.Name, configChecksum, true);
     }
 
     private async ValueTask<bool> AuthorizedAsync(

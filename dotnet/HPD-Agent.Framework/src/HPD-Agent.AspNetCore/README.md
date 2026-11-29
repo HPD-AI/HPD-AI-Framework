@@ -17,3 +17,27 @@ control, runtime state, and committed resumable SSE through ASP.NET Core.
 Register the host with `AddHPDAgentHost(...)` and map its endpoints with
 `MapHPDAgent(...)`. Add `HPD-Agent.AspNetCore.OpenApi` when consumers need
 the generated OpenAPI 3.1 contract or the deterministic HPD C# client.
+
+## Agents and composition routes
+
+Every route is the runtime read of the same name.
+
+| Route | Runtime read |
+| --- | --- |
+| `GET /agents`, `GET /agents/{agentId}` | `runtime.Agents.ListAsync`, `GetAsync`: code and stored agents as `AgentDefinitionDto` |
+| `POST /agents`, `PATCH /agents/{agentId}`, `DELETE /agents/{agentId}` | `runtime.Agents.CreateAsync`, `UpdateAsync`, `DeleteAsync` (stored agents only) |
+| `GET /composition/providers`, `/composition/harnesses`, `/composition/middleware` | `runtime.Composition.Providers`, `.ToolHarnesses`, `.Middleware` |
+| `GET /composition/events`, `/composition/inputs` | `runtime.Composition.Events`, `.Inputs`, with their compatibility digests |
+
+A refused definition returns `400` with validation errors keyed by code
+(`agent_definition_process_local`, `agent_provider_unknown`,
+`agent_provider_family_unsupported`, `agent_harness_unknown`,
+`agent_harness_function_unknown`, `agent_middleware_unknown`, or `config`),
+each naming its definition path. A code agent's id returns `409` as a problem
+whose `code` is `agent_definition_read_only`; an existing stored id on create is
+`agent_definition_exists`, and a stored agent that changed after it was read is
+`agent_definition_changed`.
+
+`MapHPDAgent(options => options.MapComposition = false)` leaves the
+composition routes out; `MapAgents = false` leaves the agent definition routes
+out.

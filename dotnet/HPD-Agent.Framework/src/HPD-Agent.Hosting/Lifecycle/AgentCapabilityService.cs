@@ -16,7 +16,7 @@ public interface IAgentCapabilityService
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>Maps <see cref="Agent.InspectCapabilitiesAsync(string, CancellationToken)"/> to the wire contract.</summary>
+/// <summary>Maps <see cref="AgentRuntime.InspectCapabilitiesAsync(string, CancellationToken)"/> to the wire contract.</summary>
 public sealed class AgentCapabilityService : IAgentCapabilityService
 {
     private readonly HPDAgentHost _host;

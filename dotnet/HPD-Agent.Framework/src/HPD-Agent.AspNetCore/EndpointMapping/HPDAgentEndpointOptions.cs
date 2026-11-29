@@ -9,6 +9,10 @@ public sealed class HPDAgentEndpointOptions
     public bool MapSessions { get; set; } = true;
     public bool MapThreads { get; set; } = true;
     public bool MapCapabilities { get; set; } = true;
+
+    /// <summary>Maps the <c>/composition/*</c> routes: what the runtime can run agents with.</summary>
+    public bool MapComposition { get; set; } = true;
+
     public bool MapContent { get; set; } = true;
     public bool MapStreaming { get; set; } = true;
     public bool MapMiddlewareResponses { get; set; } = true;

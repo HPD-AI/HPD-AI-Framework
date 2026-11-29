@@ -35,6 +35,61 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             .WithMessage("*different*TUI event catalog*");
     }
     [Fact]
+    public async Task ValidateBackendEventCatalogAsync_ReadsTheCompositionEventsRoute()
+    {
+        var handler = new RecordingHandler(CatalogJson(TestEventComposition.Catalog.Digest));
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/") };
+        await using var runtime = new HostedAgentTuiRuntime(http, new HostedAgentTuiRuntimeOptions
+        {
+            EventComposition = TestEventComposition,
+            ProviderComposition = TestProviderComposition,
+            BaseAddress = http.BaseAddress
+        });
+
+        await runtime.ValidateBackendEventCatalogAsync();
+
+        handler.Paths.Should().Equal("/api/hpd-agent/composition/events");
+    }
+
+    [Fact]
+    public async Task ListAgentsAsync_ReadsCodeAndStoredDefinitions()
+    {
+        var handler = new RecordingHandler("""
+            [
+              { "id": "coded", "source": "Code", "config": { "name": "Coded" }, "processLocal": [],
+                "owner": "runtime", "isDefault": true, "isEditable": false },
+              { "id": "stored", "source": "Stored", "config": { "name": "Stored" }, "processLocal": [],
+                "createdAt": "2026-08-26T12:00:00Z", "updatedAt": "2026-08-27T12:00:00Z",
+                "metadata": { "team": "tui" }, "isDefault": false, "isEditable": true }
+            ]
+            """);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1/api/hpd-agent/") };
+        await using var runtime = new HostedAgentTuiRuntime(http, new HostedAgentTuiRuntimeOptions
+        {
+            EventComposition = TestEventComposition,
+            ProviderComposition = TestProviderComposition,
+            BaseAddress = http.BaseAddress
+        });
+
+        var agents = await runtime.ListAgentsAsync();
+
+        handler.Paths.Should().Equal("/api/hpd-agent/agents");
+        agents.Should().HaveCount(2);
+        agents[0].Should().BeEquivalentTo(new
+        {
+            Id = "coded",
+            Name = "Coded",
+            Source = AgentDefinitionSource.Code,
+            CreatedAt = (DateTimeOffset?)null,
+            UpdatedAt = (DateTimeOffset?)null
+        });
+        agents[1].Source.Should().Be(AgentDefinitionSource.Stored);
+        agents[1].UpdatedAt.Should().Be(DateTimeOffset.Parse("2026-08-27T12:00:00Z"));
+        agents[1].Metadata!["team"]!.ToString().Should().Be("tui");
+        agents[1].Config!.Name.Should().Be("Stored");
+    }
+
+    [Fact]
     public async Task GetThreadStateAsync_ProjectsUnifiedOperations()
     {
         using var http = new HttpClient(new JsonHandler("""
@@ -453,6 +508,22 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             });
     }
 
+    private sealed class RecordingHandler(string json) : HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
     private sealed class ResponseHandler(HttpResponseMessage response) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -471,7 +542,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            if (request.RequestUri?.AbsolutePath.EndsWith("/event-catalog", StringComparison.Ordinal) == true)
+            if (request.RequestUri?.AbsolutePath.EndsWith("/composition/events", StringComparison.Ordinal) == true)
                 return Task.FromResult(CatalogResponse());
             Requests.Add(request.RequestUri?.Query ?? string.Empty);
             var evt = events[_index++];
@@ -495,7 +566,7 @@ public sealed class HostedAgentTuiRuntimeValidationTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            if (request.RequestUri?.AbsolutePath.EndsWith("/event-catalog", StringComparison.Ordinal) == true)
+            if (request.RequestUri?.AbsolutePath.EndsWith("/composition/events", StringComparison.Ordinal) == true)
                 return Task.FromResult(CatalogResponse());
             Requests.Add(request.RequestUri?.Query ?? string.Empty);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -507,11 +578,26 @@ public sealed class HostedAgentTuiRuntimeValidationTests
 
     private static HttpResponseMessage CatalogResponse() => new(HttpStatusCode.OK)
     {
-        Content = new StringContent(
-            JsonSerializer.Serialize(TestEventComposition.Catalog, AgentEventJsonContext.Default.AgentEventCatalog),
-            Encoding.UTF8,
-            "application/json")
+        Content = new StringContent(CatalogJson(TestEventComposition.Catalog.Digest), Encoding.UTF8, "application/json")
     };
+
+    /// <summary>The body of <c>GET /composition/events</c>, shaped as the host's <c>EventCatalogDto</c>.</summary>
+    private static string CatalogJson(string digest)
+    {
+        var events = new System.Text.Json.Nodes.JsonArray();
+        foreach (var entry in TestEventComposition.Catalog.Events)
+        {
+            events.Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["discriminator"] = entry.Discriminator,
+                ["contractName"] = entry.ContractName,
+                ["durability"] = entry.Durability.ToString(),
+                ["moduleId"] = entry.ModuleId,
+                ["contractDigest"] = entry.ContractDigest
+            });
+        }
+        return new System.Text.Json.Nodes.JsonObject { ["events"] = events, ["digest"] = digest }.ToJsonString();
+    }
 
     private static string DeliveryJson(AgentEvent evt)
     {

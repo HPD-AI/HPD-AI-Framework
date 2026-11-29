@@ -110,16 +110,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             case "ConnectClientToolProvider":
                 DescribeClientToolWebSocket(operation);
                 break;
-            case "GetAgentEventCatalog":
-                await DescribeTypedResponseAsync<HPD.Agent.Serialization.AgentEventCatalog>(
-                        operation, context, "200", "Immutable event compatibility catalog.", cancellationToken)
-                    .ConfigureAwait(false);
-                break;
-            case "GetAgentInputCatalog":
-                await DescribeTypedResponseAsync<AgentInputCatalog>(
-                        operation, context, "200", "Immutable input compatibility catalog.", cancellationToken)
-                    .ConfigureAwait(false);
-                break;
             case "GetRuntimeAgentExtensionCatalog":
                 await DescribeTypedResponseAsync<RuntimeAgentExtensionCatalog>(
                         operation, context, "200", "Tenant-scoped runtime extension schema catalog.", cancellationToken)
@@ -147,8 +137,9 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
 
         string? tag = GetOperationName(operation.OperationId) switch
         {
-            "GetAgentEventCatalog" or "ObserveLiveEventsWithSse" => "Agent Events",
-            "GetAgentInputCatalog" => "Agent Inputs",
+            "ObserveLiveEventsWithSse" => "Agent Events",
+            "ListCompositionProviders" or "ListCompositionHarnesses" or "ListCompositionMiddleware" or
+                "GetCompositionEvents" or "GetCompositionInputs" => "Composition",
             "GetRuntimeAgentExtensionCatalog" => "Runtime Extensions",
             "RegisterRuntimeAgentExtensionSchema" => "Runtime Extensions",
             "RespondToAgentRequest" => "Agent Interactions",
@@ -175,7 +166,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
             _ when path.Contains("/executions", StringComparison.OrdinalIgnoreCase) => "Executions",
             _ when path.Contains("/responses", StringComparison.OrdinalIgnoreCase) => "Agent Interactions",
             _ when path.EndsWith("/events", StringComparison.OrdinalIgnoreCase) => "Agent Events",
-            _ when path.EndsWith("/event-catalog", StringComparison.OrdinalIgnoreCase) => "Agent Events",
+            _ when path.StartsWith("composition/", StringComparison.OrdinalIgnoreCase) => "Composition",
             _ when path.EndsWith("/runtime-extension-catalog", StringComparison.OrdinalIgnoreCase) => "Runtime Extensions",
             _ when path.Contains("thread-graph", StringComparison.OrdinalIgnoreCase) => "Threads",
             _ when path.Contains("/threads/", StringComparison.OrdinalIgnoreCase) => "Threads",
@@ -492,7 +483,7 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
         operation.Extensions["x-hpd-stream-protocol"] = new JsonNodeExtension(
             JsonValue.Create("committed-sse-v1"));
         operation.Extensions["x-hpd-event-catalog-operation"] = new JsonNodeExtension(
-            JsonValue.Create("GetAgentEventCatalog"));
+            JsonValue.Create("GetCompositionEvents"));
         operation.Extensions["x-hpd-runtime-extension-catalog-operation"] = new JsonNodeExtension(
             JsonValue.Create("GetRuntimeAgentExtensionCatalog"));
         operation.Extensions["x-hpd-cursor-format"] = new JsonNodeExtension(

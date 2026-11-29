@@ -883,10 +883,10 @@ internal static class AuditSuite
 
             using var client = app.GetTestClient();
             using var eventCatalog = await client.GetAsync(
-                "/api/agent/event-catalog",
+                "/api/agent/composition/events",
                 cancellationToken);
             using var inputCatalog = await client.GetAsync(
-                "/api/agent/input-catalog",
+                "/api/agent/composition/inputs",
                 cancellationToken);
             using var sessions = await client.GetAsync(
                 "/api/agent/sessions",

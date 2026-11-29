@@ -2,14 +2,14 @@
 
 - Generator: `0.1.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:7cc77ffe13f3261ac4777e3161769e09dcf956c39818b97106c8b33d7e91824e`
+- OpenAPI SHA-256: `sha256:ea064a0a0bb2d61b4838dd47c2d0509564ae738465dfe1129cb625f4c277b30b`
 - Input digest: `sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0`
-- IR SHA-256: `sha256:16ec63343fe47e513ddad343aac1dd185a94aea4e8da1e636a8980c68fcd5d31`
-- Operations: 72
-- Models: 2677
+- IR SHA-256: `sha256:11348b8b4023e0825e0da9cf8bf97125c210f08edd216f12d1eb7c7258538bed`
+- Operations: 75
+- Models: 2688
 - Events: 138
 - Public inputs: 7
-- Supported capabilities: agents, audio, collapsing, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
+- Supported capabilities: agents, audio, collapsing, composition, content, evaluations, executions, forking, goals, interactions, json, middleware, multimodal-content, provider-authentication, runtime-extensions, server-sent-events, sessions, threads, unknown-events
 
 The generated contract is the primary implementation. The hand-written
 runtime owns fetch, retries, ProblemDetails, SSE framing, cursor state,
@@ -23,8 +23,13 @@ Create a session with `client.sessions.create(...)`, then use the
 returned thread to observe routed events and send input. The client
 exposes generated endpoints through `client.api`.
 
-First-class resources include `client.agents`, `session.threads`,
-`thread.content`, `thread.executions`, and `client.evaluations`.
+First-class resources include `client.agents`, `client.composition`,
+`session.threads`, `thread.content`, `thread.executions`, and
+`client.evaluations`. `client.agents` reads and writes the runtime's
+agent definitions (`AgentDefinitionDto`: code and stored agents with
+their source, portable config, and process-local parts).
+`client.composition` reads what the runtime can run agents with: its
+providers, harnesses, middleware, events, and inputs.
 `thread.history()` returns a finite protocol-level message projection.
 
 Agent definitions and per-run overrides use the generated

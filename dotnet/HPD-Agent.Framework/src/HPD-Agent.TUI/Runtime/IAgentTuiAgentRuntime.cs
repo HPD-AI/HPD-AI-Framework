@@ -37,10 +37,19 @@ public sealed record AgentTuiCreateAgentRequest(
 public sealed record AgentTuiUpdateAgentRequest(
     AgentConfig Config);
 
+/// <summary>One agent definition the runtime runs, as the TUI lists it.</summary>
+/// <param name="Id">The agent id.</param>
+/// <param name="Name">The definition's name, or its id when it has none.</param>
+/// <param name="Source">Where the definition comes from: code (read-only) or the agent store.</param>
+/// <param name="CreatedAt">When a stored agent was created; null for a code agent.</param>
+/// <param name="UpdatedAt">When a stored agent was last saved; null for a code agent.</param>
+/// <param name="Metadata">A stored agent's metadata.</param>
+/// <param name="Config">The definition's portable part.</param>
 public sealed record AgentTuiAgentInfo(
     string Id,
     string Name,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
+    AgentDefinitionSource Source,
+    DateTimeOffset? CreatedAt,
+    DateTimeOffset? UpdatedAt,
     IReadOnlyDictionary<string, object?>? Metadata = null,
     AgentConfig? Config = null);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AgentCapabilitiesDto, StoredAgentDto, ThreadExecutionDto } from "@hpd-research/hpd-agent-client";
+  import type { AgentCapabilitiesDto, AgentDefinitionDto, ThreadExecutionDto } from "@hpd-research/hpd-agent-client";
   import {
     createRuntimeRequestActions,
     createThreadState,
@@ -26,7 +26,8 @@
   const runtime = requireAgentStudioRuntime();
   const client = runtime.agentClient;
 
-  let agent = $state<StoredAgentDto | null>(null);
+  let agent = $state<AgentDefinitionDto | null>(null);
+  let agentName = $derived(agent?.config.name || agentId);
   let capabilities = $state<AgentCapabilitiesDto | null>(null);
   // Where this agent has run: its executions, newest first, grouped by session and thread.
   let executions: ThreadExecutionDto[] = $state([]);
@@ -156,7 +157,7 @@
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
   }
 
-  function chatModel(value: StoredAgentDto | null): { name: string; provider: string } {
+  function chatModel(value: AgentDefinitionDto | null): { name: string; provider: string } {
     const chat = (value?.config as { clients?: { chat?: { modelName?: string; provider?: { key?: string } } } } | undefined)?.clients?.chat;
     return { name: chat?.modelName ?? "Default model", provider: chat?.provider?.key ?? "host" };
   }
@@ -197,7 +198,7 @@
             <span class="truncate font-mono text-body-sm text-studio-muted">Session {shortId(sessionId)} / {threadId}</span>
           {:else}
             <h2 class="text-body font-semibold">Sessions</h2>
-            <span class="text-body-sm text-studio-muted">where {agent?.name ?? agentId} has run</span>
+            <span class="text-body-sm text-studio-muted">where {agentName} has run</span>
           {/if}
           <StudioButton class="pointer-coarse:min-h-11" size="small" type="button" onclick={() => void newSession()}>New session</StudioButton>
         </div>
@@ -216,7 +217,7 @@
         <div class="mx-auto grid max-w-[46rem] gap-3.5">
           {#if !thread}
             {#if sessions.length === 0}
-              <p class="my-16 text-center text-studio-muted">{agent?.name ?? agentId} has not run yet. Start a session to talk to it.</p>
+              <p class="my-16 text-center text-studio-muted">{agentName} has not run yet. Start a session to talk to it.</p>
             {/if}
             {#each sessions as session (session.sessionId)}
               <section class="overflow-hidden rounded-studio border border-studio-line" aria-label={`Session ${session.sessionId}`}>
@@ -238,7 +239,7 @@
             {/each}
           {:else}
             {#if (snapshot?.timeline.length ?? 0) === 0}
-              <p class="my-16 text-center text-studio-muted">Ask {agent?.name ?? agentId} something.</p>
+              <p class="my-16 text-center text-studio-muted">Ask {agentName} something.</p>
             {/if}
             {#each snapshot?.timeline ?? [] as item (item.id)}
               {#if item.type === "message"}
@@ -255,7 +256,7 @@
 
       {#if thread}
         <div class="px-6 pt-2 pb-4 [&_[data-hpd-thread-composer]]:mx-auto [&_[data-hpd-thread-composer]]:max-w-[46rem] [&_[data-hpd-thread-composer]]:rounded-[0.875rem] [&_[data-hpd-thread-composer]]:border [&_[data-hpd-thread-composer]]:border-studio-line [&_[data-hpd-thread-composer]]:bg-studio-panel [&_[data-hpd-thread-composer]]:py-2.5 [&_[data-hpd-thread-composer]]:pr-2.5 [&_[data-hpd-thread-composer]]:pl-3.5 [&_[data-hpd-thread-composer]:focus-within]:border-studio-accent-line [&_[data-hpd-thread-composer-textarea]]:block [&_[data-hpd-thread-composer-textarea]]:w-full [&_[data-hpd-thread-composer-textarea]]:resize-none [&_[data-hpd-thread-composer-textarea]]:bg-transparent [&_[data-hpd-thread-composer-textarea]]:text-studio-ink [&_[data-hpd-thread-composer-textarea]]:outline-none">
-          <ThreadComposer {thread} placeholder={`Message ${agent?.name ?? agentId}`} minRows={1} maxRows={8}>
+          <ThreadComposer {thread} placeholder={`Message ${agentName}`} minRows={1} maxRows={8}>
             {#snippet children({ props })}
               <div class="mt-1.5 flex items-center gap-3 text-body-sm text-studio-muted">
                 <span>{model.name}</span>
@@ -274,7 +275,7 @@
           {#if !wide}
             <button class="absolute top-2 right-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-studio-sm text-studio-muted hover:bg-studio-panel-soft hover:text-studio-ink pointer-coarse:size-11" type="button" aria-label="Close details" onclick={() => (panelChoice = false)}>✕</button>
           {/if}
-          <h2 class="text-heading font-bold">{agent?.name ?? agentId}</h2>
+          <h2 class="text-heading font-bold">{agentName}</h2>
           <p class="mt-1 text-body-sm text-studio-muted"><code class="font-mono">{agentId}</code>{#if agent} · {agent.source === "Stored" ? "Stored, editable" : "Code"}{/if}</p>
         </section>
         {#if thread}
@@ -284,7 +285,7 @@
             <ol class="grid gap-1.5">
               {#each threadRuns as run (run.threadExecutionId)}
                 <li class="grid grid-cols-[1fr_auto] gap-x-2 text-body-sm">
-                  <span class="truncate font-mono" title={run.threadExecutionId}>{run.agentId === agentId ? (agent?.name ?? agentId) : run.agentId}</span>
+                  <span class="truncate font-mono" title={run.threadExecutionId}>{run.agentId === agentId ? agentName : run.agentId}</span>
                   <span class={["text-xs", statusTone(run.status)]}>{run.status}</span>
                   <span class="col-span-2 text-xs text-studio-muted">{when(run.startedAt)}{#if run.error?.message} · {run.error.message}{/if}</span>
                 </li>
@@ -341,7 +342,7 @@
     <div class="flex justify-end"><div class="max-w-[85%] whitespace-pre-wrap rounded-[0.875rem] bg-studio-panel-soft px-3.5 py-2.5">{item.content}</div></div>
   {:else if item.content}
     <div>
-      <p class="mb-1 text-xs font-medium text-studio-muted">{agent?.name ?? "Agent"}</p>
+      <p class="mb-1 text-xs font-medium text-studio-muted">{agent?.config.name || "Agent"}</p>
       <div class="whitespace-pre-wrap text-body">{item.content}</div>
     </div>
   {/if}

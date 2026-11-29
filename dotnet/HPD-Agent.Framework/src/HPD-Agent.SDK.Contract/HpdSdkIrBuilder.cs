@@ -184,6 +184,7 @@ public static class HpdSdkIrBuilder
         {
             ("agents", operation => operation.Tag == "Agents"),
             ("client-tools", operation => operation.Tag == "Client Tools"),
+            ("composition", operation => operation.Tag == "Composition"),
             ("content", operation => operation.Tag == "Content"),
             ("evaluations", operation => operation.Tag == "Evaluations"),
             ("executions", operation => operation.Tag == "Executions"),
