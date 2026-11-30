@@ -3,6 +3,7 @@
 using System.Buffers;
 using System.Net.WebSockets;
 using System.Threading.Tasks.Sources;
+using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
@@ -19,9 +20,21 @@ namespace HPD.Audio.Carriers;
 /// The carrier buffers what it receives and plays it in real time, so the sender keeps that buffer
 /// near <see cref="CarrierAudioCallOptions.PlayoutLead"/>: it sends media while the estimated carrier
 /// buffer is below the lead. The estimate starts from the local clock at each talkspurt and is
-/// corrected by marks: during continuous output a mark named <c>hpd-{n}</c> goes out every second,
-/// and its echo says the carrier has played everything sent before it, which cancels clock drift
-/// between the two sides. Without echoes the local estimate stands.
+/// corrected by marks: during continuous output a mark named <c>hpd-{n}</c> goes out after every
+/// 200 ms of audio, and once the audio stops (nothing to send for 60 ms); its echo says the
+/// carrier has played everything sent before it, and an echo about once a second re-anchors the
+/// estimate, which cancels clock drift between the two sides.
+/// Without echoes the local estimate stands.
+/// </para>
+/// <para>
+/// The sink tracks playback (<see cref="IAudioPlaybackTracker"/>). When the protocol has marks the
+/// played position is what the carrier confirmed (<see cref="AudioPlaybackAccuracy.CarrierConfirmed"/>):
+/// it moves on each echo, so it lags the carrier by at most about 200 ms, and a playback mark sends a
+/// carrier mark at its position and is reached on that mark's echo. Without marks the played position
+/// is what was sent (<see cref="AudioPlaybackAccuracy.Sent"/>). The timeline counts everything queued
+/// here in order, the DTMF tones the call queues behind the audio included. A clear sends the
+/// carrier's clear and reports the cut as the last confirmed position plus the time played since by
+/// the local estimate, at most what was sent; the audio the carrier dropped leaves the timeline.
 /// </para>
 /// <para>
 /// The steady state does not allocate: slots, the message buffer, and the wake-up are reused.
@@ -30,12 +43,17 @@ namespace HPD.Audio.Carriers;
 /// does not allocate per frame either.
 /// </para>
 /// </remarks>
-internal sealed class CarrierOutboundSink : IClearableAudioSink
+internal sealed class CarrierOutboundSink : IClearableAudioSink, IAudioPlaybackTracker
 {
     private const string MarkPrefix = "hpd-";
+    private const int MaxRoutineMarksPending = 64;
     private static readonly TimeSpan IdlePoll = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(1);
     private static readonly TimeSpan FlushSafety = TimeSpan.FromSeconds(5);
+
+    // How long the queue stays empty before the audio counts as stopped and gets its closing mark: long enough that a
+    // real-time producer's timer jitter does not end a talkspurt.
+    private static readonly TimeSpan StopAfter = TimeSpan.FromMilliseconds(60);
 
     private readonly WebSocket socket;
     private readonly ICarrierProtocol protocol;
@@ -66,7 +84,19 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
     private long anchorPlayed;
     private long samplesSinceMark;
     private bool driftMarkDue;
-    private bool marksSupported = true;
+    private bool marksSupported;
+    private readonly bool clearSupported;
+    private readonly long stopTimestampTicks;
+    private readonly long anchorEchoIntervalTicks;
+    private long anchorEchoTimestamp;
+    private bool anchoredByEcho;
+
+    // The playback timeline, in samples: what was sent minus what clears dropped from the carrier's buffer.
+    private IAudioPlaybackObserver? observer;
+    private long discardedSamples;
+    private long confirmedTimeline;
+    private bool playbackActive;
+    private long lastMediaTimestamp;
 
     // Marks sent and not yet echoed, oldest first.
     private PendingMark[] pending = new PendingMark[8];
@@ -97,12 +127,20 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
         frameSamples = ToSamples(options.FrameDuration);
         leadSamples = ToSamples(options.PlayoutLead);
         maxQueuedSamples = Math.Max(frameSamples, ToSamples(options.MaxQueuedDuration));
-        markIntervalSamples = carrierRate;
+        markIntervalSamples = carrierRate / 5;
+        anchorEchoIntervalTicks = time.TimestampFrequency;
+        stopTimestampTicks = (long)(Math.Max(3 * options.FrameDuration.TotalSeconds, StopAfter.TotalSeconds) * time.TimestampFrequency);
         ring = new Slot[(int)((maxQueuedSamples + frameSamples - 1) / frameSamples) + 4];
         for (int i = 0; i < ring.Length; i++)
         {
             ring[i] = new Slot(frameSamples);
         }
+
+        // Whether the carrier has marks and can clear decides how playback is tracked; the sender is not running yet.
+        var probe = new ArrayBufferWriter<byte>(256);
+        marksSupported = protocol.TryWriteMark("hpd-0", probe, out _);
+        probe.ResetWrittenCount();
+        clearSupported = protocol.TryWriteClear(probe, out _);
 
         wake = new WakeSignal(time);
         loop = Task.Run(RunAsync);
@@ -153,6 +191,75 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             {
                 return sentSamples == 0 ? null : ToDuration(BufferedLocked(time.GetTimestamp()));
             }
+        }
+    }
+
+    public AudioPlaybackAccuracy PlaybackAccuracy
+    {
+        get
+        {
+            lock (gate)
+            {
+                return marksSupported ? AudioPlaybackAccuracy.CarrierConfirmed : AudioPlaybackAccuracy.Sent;
+            }
+        }
+    }
+
+    public void GetPlaybackPosition(out TimeSpan played, out TimeSpan written)
+    {
+        lock (gate)
+        {
+            played = ToDuration(PlayedTimelineLocked());
+            written = ToDuration(WrittenTimelineLocked());
+        }
+    }
+
+    /// <summary>
+    /// Places a playback mark at the end of what was written. With carrier marks it queues a carrier mark there (the
+    /// partly filled frame goes out first), unless everything written is already confirmed; its echo reports progress.
+    /// </summary>
+    public TimeSpan MarkPlaybackPosition()
+    {
+        long position;
+        bool queued = false;
+        lock (gate)
+        {
+            if (!stopping && !stopped && !disposed)
+            {
+                // The mark follows everything written: a partly filled frame goes out ahead of it.
+                if (partialSamples > 0)
+                {
+                    CommitPartialLocked();
+                    queued = true;
+                }
+
+                if (marksSupported && WrittenTimelineLocked() > confirmedTimeline)
+                {
+                    Slot mark = TailLocked();
+                    mark.IsMark = true;
+                    mark.Length = 0;
+                    mark.Flush = null;
+                    count++;
+                    queued = true;
+                }
+            }
+
+            position = WrittenTimelineLocked();
+        }
+
+        if (queued)
+        {
+            wake.Set();
+        }
+
+        return ToDuration(position);
+    }
+
+    public void SetPlaybackObserver(IAudioPlaybackObserver? next)
+    {
+        lock (gate)
+        {
+            observer = next;
         }
     }
 
@@ -322,16 +429,34 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
                 return ValueTask.CompletedTask;
             }
 
-            DropQueueLocked();
-            CompletePendingMarksLocked();
+            // The cut: what the carrier confirmed plus what the local estimate says it played since, at most what was sent.
+            long now = time.GetTimestamp();
+            long timelineSent = sentSamples - discardedSamples;
+            long playedAt = timelineSent;
+            long dropped = queuedSamples + partialSamples;
+            if (marksSupported && clearSupported)
+            {
+                playedAt = Math.Min(timelineSent, Math.Max(confirmedTimeline, sentSamples - BufferedLocked(now) - discardedSamples));
+                dropped += timelineSent - playedAt;
+                discardedSamples = sentSamples - playedAt;
+                confirmedTimeline = playedAt;
+            }
 
-            // The carrier drops its buffer: nothing sent so far is still to play.
-            anchorPlayed = sentSamples;
-            anchorTimestamp = time.GetTimestamp();
-            samplesSinceMark = 0;
+            DropQueueLocked();
+            if (clearSupported)
+            {
+                CompletePendingMarksLocked();
+
+                // The carrier drops its buffer: nothing sent so far is still to play.
+                anchorPlayed = sentSamples;
+                anchorTimestamp = now;
+                samplesSinceMark = 0;
+            }
+
             driftMarkDue = false;
             clearPending = true;
             SignalProgressLocked();
+            observer?.OnPlaybackCleared(ToDuration(playedAt), ToDuration(dropped));
         }
 
         wake.Set();
@@ -359,6 +484,7 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
         lock (gate)
         {
             // A carrier may echo marks a clear dropped; those are no longer pending and are ignored.
+            long confirmed = -1;
             while (pendingCount > 0 && pending[pendingHead].Id <= id)
             {
                 PendingMark mark = pending[pendingHead];
@@ -368,11 +494,32 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
                 marksAcknowledged++;
                 if (mark.Id == id)
                 {
-                    anchorTimestamp = time.GetTimestamp();
-                    anchorPlayed = mark.SentSamples;
+                    // Drift is slow: correcting the estimate about once a second cancels it, and correcting it on
+                    // every echo would add each echo's delivery jitter to the pacing instead.
+                    long now = time.GetTimestamp();
+                    if (!anchoredByEcho || now - anchorEchoTimestamp >= anchorEchoIntervalTicks)
+                    {
+                        anchorTimestamp = now;
+                        anchorPlayed = mark.SentSamples;
+                        anchorEchoTimestamp = now;
+                        anchoredByEcho = true;
+                    }
                 }
 
+                confirmed = Math.Max(confirmed, mark.Timeline);
                 mark.Flush?.TrySetResult();
+            }
+
+            if (marksSupported && confirmed > confirmedTimeline)
+            {
+                confirmedTimeline = confirmed;
+                observer?.OnPlaybackProgress(ToDuration(confirmedTimeline));
+                if (playbackActive && count == 0 && confirmedTimeline >= WrittenTimelineLocked())
+                {
+                    // Everything written has played at the carrier.
+                    playbackActive = false;
+                    observer?.OnPlaybackDrained(ToDuration(confirmedTimeline));
+                }
             }
         }
 
@@ -656,22 +803,36 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             {
                 if (buffered <= 0)
                 {
-                    // A new talkspurt: the carrier starts playing what is sent now.
+                    // A new talkspurt: the carrier starts playing what is sent now. The audio sent since the last
+                    // mark is still unconfirmed, so the mark interval keeps counting: a real-time producer can let the
+                    // estimated buffer touch empty between frames, and restarting the count there would postpone the
+                    // next mark for as long as that keeps happening.
                     anchorTimestamp = now;
                     anchorPlayed = sentSamples;
-                    samplesSinceMark = 0;
                 }
 
                 type = protocol.WriteMedia(slot.Data.AsSpan(0, slot.Length), message);
+                if (!playbackActive)
+                {
+                    playbackActive = true;
+                    observer?.OnPlaybackStarted(ToDuration(sentSamples - discardedSamples));
+                }
+
                 sentSamples += slot.Length;
                 queuedSamples -= slot.Length;
                 samplesSinceMark += slot.Length;
+                lastMediaTimestamp = now;
                 Dequeue();
                 mediaMessagesSent++;
-                if (samplesSinceMark >= markIntervalSamples && marksSupported)
+                if (samplesSinceMark >= markIntervalSamples && marksSupported && pendingCount < MaxRoutineMarksPending)
                 {
                     samplesSinceMark = 0;
                     driftMarkDue = true;
+                }
+
+                if (!marksSupported)
+                {
+                    observer?.OnPlaybackProgress(ToDuration(sentSamples - discardedSamples));
                 }
 
                 SignalProgressLocked();
@@ -683,13 +844,53 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             return Next.Wait;
         }
 
-        if (buffered > 0 || pendingCount > 0)
+        // Nothing queued (a partly filled frame waits for the next write, a flush, or a mark).
+        if (marksSupported && samplesSinceMark > 0 && pendingCount < MaxRoutineMarksPending)
+        {
+            // The audio stopped: a mark after its end lets the carrier confirm it has played all of it. The echo comes
+            // when the carrier finishes playing, so sending the mark a little after the last frame costs nothing.
+            long idleFor = now - lastMediaTimestamp;
+            if (idleFor >= stopTimestampTicks)
+            {
+                samplesSinceMark = 0;
+                if (TryWriteMarkLocked(null, out type))
+                {
+                    return Next.Send;
+                }
+            }
+            else
+            {
+                wait = Until(stopTimestampTicks - idleFor);
+            }
+        }
+
+        if (!marksSupported && playbackActive && buffered <= 0)
+        {
+            // Without marks the local estimate says when the carrier has played everything sent.
+            playbackActive = false;
+            observer?.OnPlaybackDrained(ToDuration(sentSamples - discardedSamples));
+        }
+
+        if ((buffered > 0 || pendingCount > 0) && (wait == Timeout.InfiniteTimeSpan || wait > IdlePoll))
         {
             wait = IdlePoll;
         }
 
         return Next.Wait;
     }
+
+    /// <summary>The wait until <paramref name="timestampTicks"/> of the sink's clock have passed, from 1 to 10 ms.</summary>
+    private TimeSpan Until(long timestampTicks) =>
+        TimeSpan.FromTicks(Math.Clamp(timestampTicks * TimeSpan.TicksPerSecond / time.TimestampFrequency, MinWait.Ticks, IdlePoll.Ticks));
+
+    /// <summary>Gets the played position on the timeline: confirmed with carrier marks, sent without.</summary>
+    private long PlayedTimelineLocked() => marksSupported ? confirmedTimeline : sentSamples - discardedSamples;
+
+    /// <summary>
+    /// Gets the end of the written audio on the timeline: sent and queued. A partly filled frame joins it once it is
+    /// queued: when it fills, on a flush, or when a playback mark is placed after it.
+    /// </summary>
+    private long WrittenTimelineLocked() => sentSamples - discardedSamples + queuedSamples;
 
     private void Dequeue()
     {
@@ -709,13 +910,14 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             type = WebSocketMessageType.Text;
             if (flush is not null)
             {
-                AddPendingLocked(new PendingMark(id, sentSamples, flush));
+                AddPendingLocked(new PendingMark(id, sentSamples, sentSamples - discardedSamples, flush));
             }
 
             return false;
         }
 
-        AddPendingLocked(new PendingMark(id, sentSamples, flush));
+        AddPendingLocked(new PendingMark(id, sentSamples, sentSamples - discardedSamples, flush));
+        samplesSinceMark = 0;
         marksSent++;
         return true;
     }
@@ -845,5 +1047,5 @@ internal sealed class CarrierOutboundSink : IClearableAudioSink
             core.OnCompleted(continuation, state, token, flags);
     }
 
-    private readonly record struct PendingMark(long Id, long SentSamples, TaskCompletionSource? Flush);
+    private readonly record struct PendingMark(long Id, long SentSamples, long Timeline, TaskCompletionSource? Flush);
 }

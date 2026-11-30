@@ -142,12 +142,12 @@ public sealed class SipEndpointLifecycleTests
         {
             handled.Add(call);
             await Task.Delay(Timeout.Infinite, token);
-        });
+        }, new AudioCallHostOptions { HandlerStart = AudioCallHandlerStart.Admitted });
         await using EndpointNode far = await EndpointNode.StartAsync("far", configure: o => o with
         {
             Trunks = [LoopbackInbound()],
             IncomingCall = (incoming, _) => ValueTask.FromResult(incoming.CalledNumber!.ToString().EndsWith('9') ? SipCallDecision.Ring : SipCallDecision.Answer)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         var hookEntered = new TaskCompletionSource();
         EndpointNode subject = await EndpointNode.StartAsync("subject", host: host, configure: o => o with
         {
@@ -236,7 +236,7 @@ public sealed class SipEndpointLifecycleTests
                 Interlocked.Increment(ref decisions);
                 return ValueTask.FromResult(incoming.CalledNumber!.ToString().EndsWith('1') ? SipCallDecision.Reject(486) : SipCallDecision.Ring);
             }
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         callee.OnCall = async (call, token) =>
         {
             await ((SipAudioCall)call).RejectAsync(480, cancellationToken: token);

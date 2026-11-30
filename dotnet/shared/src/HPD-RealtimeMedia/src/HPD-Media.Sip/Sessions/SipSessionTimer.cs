@@ -1,7 +1,8 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -175,6 +176,9 @@ internal sealed class SipSessionTimerNegotiator
     /// <summary>Gets the options.</summary>
     public SipSessionTimerOptions Options { get; }
 
+    /// <summary>Gets the logger of responses the negotiation ignores.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
+
     /// <summary>Gets whether a session timer runs on the dialog.</summary>
     public bool Active { get; private set; }
 
@@ -310,7 +314,7 @@ internal sealed class SipSessionTimerNegotiator
         {
             if (!response.Headers.TryGet(SipHeaderFields.MinSE, out SipMinSE? minSE))
             {
-                Trace.TraceWarning($"SIP session {response.CallId}: 422 without Min-SE; not retrying (RFC 4028 section 6).");
+                SipSessionTimerLog.MissingMinSE(Logger, response.CallId);
                 return SipSessionTimerUacAction.Failed;
             }
 
@@ -340,7 +344,7 @@ internal sealed class SipSessionTimerNegotiator
         if (response.Headers.Contains(SipHeaderNames.SessionExpires) &&
             !response.Headers.TryGet(SipHeaderFields.SessionExpires, out se))
         {
-            Trace.TraceWarning($"SIP session {response.CallId}: ignoring a malformed Session-Expires in a {response.StatusCode}.");
+            SipSessionTimerLog.MalformedSessionExpires(Logger, response.CallId, response.StatusCode);
         }
 
         if (se is null)
@@ -644,7 +648,7 @@ internal sealed class SipSessionTimerExtension : ISipSessionExtension
     public SipSessionTimerExtension(ISipSessionExtensionContext context, SipSessionTimerOptions options)
     {
         this.context = context;
-        negotiator = new SipSessionTimerNegotiator(options);
+        negotiator = new SipSessionTimerNegotiator(options) { Logger = context.Host.SessionTimerLogger };
         if (context.Role == SipRole.Uas && context.InviteTransaction is { } invite)
         {
             // The INVITE passed ValidateIncomingInvite; its decision applies when the 2xx goes out.
@@ -836,10 +840,11 @@ internal sealed class SipSessionTimerExtension : ISipSessionExtension
 
         // RFC 4028 section 10: BYE with the reason design section 8.9 gives.
         Disarm();
-        Trace.TraceWarning($"SIP session {context.Dialog?.Id}: session timer expired ({negotiator}); ending the session.");
+        SipSessionTimerLog.SessionExpired(context.Host.SessionTimerLogger, context.Dialog?.Id, negotiator.ToString());
         Task ending = context.EndAsync(SipSessionEndCause.SessionExpired, 408, new SipReason("SIP", 408, "session expired"));
         _ = ending.ContinueWith(
-            static task => Trace.TraceWarning($"SIP session: ending an expired session failed: {task.Exception?.GetBaseException().Message}"),
+            static (task, state) => SipSessionTimerLog.EndFailed((ILogger)state!, task.Exception!.GetBaseException()),
+            context.Host.SessionTimerLogger,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -916,7 +921,7 @@ internal sealed class SipSessionTimerExtension : ISipSessionExtension
                 Schedule(ref refreshTimer, TimeSpan.Zero, OnRefreshDueAsync);
                 break;
             default:
-                Trace.TraceWarning($"SIP session {context.Dialog?.Id}: session refresh rejected with {status}; the session ends at its expiration unless refreshed.");
+                SipSessionTimerLog.RefreshRejected(context.Host.SessionTimerLogger, context.Dialog?.Id, status);
                 break;
         }
     }

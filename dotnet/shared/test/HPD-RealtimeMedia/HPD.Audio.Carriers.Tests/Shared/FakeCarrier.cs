@@ -335,4 +335,33 @@ internal sealed class FakeCarrier(string name = FakeJsonProtocol.Name) : Carrier
         ExtraRequests.Enqueue((path, request));
         return ValueTask.FromResult(new CarrierHttpResponse(204, null, null));
     }
+
+    /// <summary>Gets the webhook URLs dials were placed with, in order.</summary>
+    public ConcurrentQueue<string> PlacedWith { get; } = new();
+
+    /// <summary>Dials through the endpoint; <paramref name="place"/> stands in for the carrier's API and returns the call id (default <c>CA9</c>).</summary>
+    public ValueTask<CarrierAudioCall> DialAsync(
+        string to = "+15557654321",
+        string from = "+15551234567",
+        TimeSpan? ringing = null,
+        Func<string, Task<string>>? place = null,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        CancellationToken cancellationToken = default) =>
+        DialCoreAsync(
+            new CarrierDialRequest
+            {
+                To = to,
+                From = from,
+                RingingTimeout = ringing ?? TimeSpan.FromSeconds(60),
+                Parameters = parameters ?? new Dictionary<string, string>()
+            },
+            (webhookUrl, _) =>
+            {
+                PlacedWith.Enqueue(webhookUrl);
+                return place is null ? Task.FromResult("CA9") : place(webhookUrl);
+            },
+            cancellationToken);
+
+    /// <summary>Reports a dialed call's outcome, as a status callback would.</summary>
+    public bool Report(string callId, AudioCallFailure? failure) => EndDialedCall(callId, failure);
 }

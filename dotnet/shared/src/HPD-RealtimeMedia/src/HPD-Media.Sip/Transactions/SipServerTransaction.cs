@@ -1,6 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
 using HPD.Media.Diagnostics;
 
 namespace HPD.Media.Sip;
@@ -440,7 +439,7 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
         }
         catch (AggregateException exception)
         {
-            Trace.TraceWarning($"SIP CANCEL callback failed: {exception.InnerException?.Message}");
+            SipTransactionLog.CancelCallbackFailed(layer.Logger, exception, Request.CallId);
         }
     }
 
@@ -509,7 +508,7 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
                     TerminateLocked();
                     return () =>
                     {
-                        layer.EmitTimeout(Method, SipTransactionTimer.H, count);
+                        layer.EmitTimeout(Method, SipTransactionTimer.H, count, Request.CallId);
                         AfterTerminate();
                         NotifyFailed(SipServerTransactionFailure.AckTimeout);
                     };
@@ -537,7 +536,7 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
                     {
                         return () =>
                         {
-                            layer.EmitTimeout(Method, SipTransactionTimer.HandlerDeadline, 0);
+                            layer.EmitTimeout(Method, SipTransactionTimer.HandlerDeadline, 0, Request.CallId);
                             AfterPrepare(final);
                             _ = SendAndReportAsync(bytes, final);
                         };
@@ -809,7 +808,7 @@ internal sealed class SipServerTransaction : ISipServerTransaction, ISipTimerOwn
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP transaction user failed on a server transaction failure: {exception.Message}");
+            SipTransactionLog.ServerFailureUserFailed(layer.Logger, exception, Request.Method, failure, Request.CallId);
         }
     }
 }

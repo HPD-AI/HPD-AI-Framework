@@ -4,6 +4,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -41,6 +42,7 @@ internal sealed class SipUdpTransport : IAsyncDisposable
     private readonly SipStunBinding stun;
     private readonly SipTransportCounters counters;
     private readonly SipLocalAddresses addresses;
+    private readonly ILogger logger;
     private readonly SocketAddress receiveAddress;
     private readonly IPEndPoint endPointFactory;
     private readonly Dictionary<SocketAddress, IPEndPoint> receiveCache = [];
@@ -50,8 +52,9 @@ internal sealed class SipUdpTransport : IAsyncDisposable
     private Task receiveLoop = Task.CompletedTask;
     private int disposed;
 
-    private SipUdpTransport(SipListener listener, Socket socket, SipStunBinding stun, SipTransportCounters counters, SipLocalAddresses addresses)
+    private SipUdpTransport(SipListener listener, Socket socket, SipStunBinding stun, SipTransportCounters counters, SipLocalAddresses addresses, ILogger logger)
     {
+        this.logger = logger;
         Listener = listener;
         this.socket = socket;
         this.stun = stun;
@@ -76,8 +79,10 @@ internal sealed class SipUdpTransport : IAsyncDisposable
         SipListenerOptions options,
         SipStunBinding stun,
         SipTransportCounters counters,
-        SipLocalAddresses addresses)
+        SipLocalAddresses addresses,
+        ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(logger);
         var socket = new Socket(options.EndPoint.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
         try
         {
@@ -93,7 +98,7 @@ internal sealed class SipUdpTransport : IAsyncDisposable
 
             socket.Bind(options.EndPoint);
             var bound = (IPEndPoint)socket.LocalEndPoint!;
-            return new SipUdpTransport(new SipListener(id, options, bound), socket, stun, counters, addresses);
+            return new SipUdpTransport(new SipListener(id, options, bound), socket, stun, counters, addresses, logger);
         }
         catch
         {
@@ -313,7 +318,7 @@ internal sealed class SipUdpTransport : IAsyncDisposable
                 {
                     // A sink failure never stops the listener.
                     Interlocked.Increment(ref counters.SinkErrors);
-                    System.Diagnostics.Trace.TraceWarning($"SIP UDP listener {Listener.Id}: message handler failed: {exception.Message}");
+                    SipTransportLog.UdpMessageHandlerFailed(logger, exception, Listener.Id);
                 }
             }
         }

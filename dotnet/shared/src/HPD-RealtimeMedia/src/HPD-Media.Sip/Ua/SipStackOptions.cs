@@ -1,13 +1,15 @@
 #nullable enable
 
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
 /// <summary>
 /// Resource limits of a <see cref="SipStack"/>: parser limits, transaction, dialog and
 /// connection caps, per-source rate limits, and queue capacities. Every limit hit is counted in
-/// <see cref="SipStackStatistics"/> and traced once per source per minute.
+/// <see cref="SipStackStatistics"/> and logged as a warning once per source per minute.
 /// </summary>
 public sealed record SipLimits
 {
@@ -207,11 +209,26 @@ public sealed record SipStackOptions
     /// <summary>Gets the inbound digest authentication of out-of-dialog requests, or null for none.</summary>
     public SipInboundAuthenticationOptions? InboundAuthentication { get; init; }
 
-    /// <summary>Gets the message trace handler, or null for no tracing. It runs on transport threads and must return quickly.</summary>
+    /// <summary>
+    /// Gets the message trace handler, or null for none. It runs on transport threads and must return quickly. The
+    /// <c>HPD.Media.Sip.SipTrace</c> log category also carries every message at Trace level when that level is enabled.
+    /// </summary>
     public Action<SipTraceEntry>? Trace { get; init; }
 
-    /// <summary>Gets what traces hide; credentials and SDES keys by default.</summary>
+    /// <summary>
+    /// Gets what <see cref="Trace"/> entries hide; credentials and SDES keys by default. Messages written to the log always
+    /// hide both (<see cref="SipRedaction.Default"/>), whatever this value says.
+    /// </summary>
     public SipRedaction TraceRedaction { get; init; } = SipRedaction.Default;
+
+    /// <summary>
+    /// Gets the factory of the stack's loggers, or null for <see cref="NullLoggerFactory"/> (no logging). Every component
+    /// the stack creates (transports, transactions, dialogs, sessions, registrations, OPTIONS pingers) logs through it,
+    /// under a category named after its type, such as <c>HPD.Media.Sip.SipStack</c> or
+    /// <c>HPD.Media.Sip.SipRegistration</c>; <c>HPD.Media.Sip.SipTrace</c> carries the redacted messages at Trace level.
+    /// Event ids are in the range 2000-2999. URIs appear only at Debug and Trace; secrets never appear.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
 
     /// <summary>Gets the telemetry emitters (created with <c>SipTelemetry.CreateEmitters</c>), or null.</summary>
     public SipTelemetryEmitters? Telemetry { get; init; }
@@ -314,7 +331,8 @@ public sealed record SipStackOptions
         UdpKeepAliveInterval = UdpKeepAliveInterval,
         RespondToStunBindingRequests = RespondToStunBindingRequests,
         Telemetry = Telemetry,
-        TimeProvider = TimeProvider
+        TimeProvider = TimeProvider,
+        LoggerFactory = LoggerFactory ?? NullLoggerFactory.Instance
     };
 
     private static void Positive(TimeSpan value, string name)

@@ -5,6 +5,8 @@ using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Rtp;
 
@@ -168,6 +170,13 @@ public sealed class RtpAudioSessionOptions
     /// <see cref="TimeProvider.System"/>.
     /// </summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets the factory of the session's logger (category <c>HPD.Audio.Rtp.RtpAudioSession</c>, event ids 5200-5399), or
+    /// null for <see cref="NullLoggerFactory"/> (no logging). The session logs its start and stop, keying, path and remote
+    /// changes, and alerts; never a packet.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
 
     /// <summary>Checks every option up front.</summary>
     internal void Validate()

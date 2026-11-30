@@ -65,7 +65,7 @@ public sealed class SipEndpointInboundTests
         {
             Trunks = [LoopbackInbound()],
             IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
         var ringingSeen = new TaskCompletionSource();
         AudioCallState? handlerSaw = null;
@@ -103,7 +103,7 @@ public sealed class SipEndpointInboundTests
         {
             Trunks = [LoopbackInbound()],
             IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
         callee.OnCall = async (call, token) =>
         {
@@ -129,7 +129,7 @@ public sealed class SipEndpointInboundTests
             Trunks = [LoopbackInbound()],
             RingingTimeout = TimeSpan.FromSeconds(1),
             IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
 
         SipAudioCall outgoing = await caller.Endpoint.PlaceCallAsync(Dial("+15552220000"));
@@ -190,7 +190,7 @@ public sealed class SipEndpointInboundTests
         {
             Trunks = [LoopbackInbound()],
             IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode caller = await EndpointNode.StartAsync("caller", configure: o => o with { Trunks = [callee.TrunkTo()] });
         var tokenFired = new TaskCompletionSource();
         callee.OnCall = async (_, token) =>
@@ -422,5 +422,5 @@ public sealed class SipEndpointInboundTests
         Assert.Equal(0, callee.Endpoint.Trunks[0].ActiveCalls);
     }
 
-    internal static SipPhoneNumber Number(string text) => SipPhoneNumber.TryParse(text, out SipPhoneNumber? number) ? number : throw new FormatException(text);
+    internal static PhoneNumber Number(string text) => PhoneNumber.TryParse(text, out PhoneNumber? number) ? number : throw new FormatException(text);
 }

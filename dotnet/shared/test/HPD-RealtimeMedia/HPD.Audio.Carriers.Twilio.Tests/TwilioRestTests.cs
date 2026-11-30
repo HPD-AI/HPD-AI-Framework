@@ -6,7 +6,7 @@ using System.Text;
 
 namespace HPD.Audio.Carriers.Twilio.Tests;
 
-/// <summary>The REST client against <see cref="FakeTwilioApi"/>: auth, hosts, hang-up, retry, timeout, and dialing.</summary>
+/// <summary>The REST client against <see cref="FakeTwilioApi"/>: auth, hosts, hang-up, retry, and timeout (dialing is in TwilioDialTests).</summary>
 public sealed class TwilioRestTests
 {
     private const string HangUpUrl = $"https://api.twilio.com/2010-04-01/Accounts/{TwilioTestValues.AccountSid}/Calls/{TwilioTestValues.CallSid}.json";
@@ -163,93 +163,6 @@ public sealed class TwilioRestTests
     }
 
     [Fact]
-    public async Task Dial_PostsEveryField_IncludingRepeatedStatusCallbackEvents_AndReadsThe201()
-    {
-        const string dialed = "CAfedcba9876543210fedcba9876543210";
-        var api = new FakeTwilioApi().Respond(HttpStatusCode.Created, $$"""{"sid":"{{dialed}}","status":"queued","direction":"outbound-api","to":"+14158675309"}""");
-        using var carrier = new TwilioCarrier(TwilioTestValues.Options(api));
-
-        TwilioOutboundCall call = await carrier.DialAsync(new TwilioDialRequest
-        {
-            To = "+14158675309",
-            From = "+18005551212",
-            WebhookUrl = "https://example.ngrok.app/phone/twilio",
-            Parameters = new Dictionary<string, string> { ["lobby"] = "a b&c", ["agent"] = "sales" },
-            RingTimeout = TimeSpan.FromSeconds(25),
-            StatusCallbackUrl = "https://example.ngrok.app/phone/twilio/status"
-        });
-
-        Assert.Equal(new TwilioOutboundCall(dialed, "queued"), call);
-        RecordedRequest request = Assert.Single(api.Requests);
-        Assert.Equal($"https://api.twilio.com/2010-04-01/Accounts/{TwilioTestValues.AccountSid}/Calls.json", request.Url);
-        Assert.Equal(
-            [
-                new("To", "+14158675309"),
-                new("From", "+18005551212"),
-                new("Url", "https://example.ngrok.app/phone/twilio?agent=sales&lobby=a%20b%26c"),
-                new("Timeout", "25"),
-                new("StatusCallback", "https://example.ngrok.app/phone/twilio/status"),
-                new("StatusCallbackMethod", "POST"),
-                new("StatusCallbackEvent", "initiated"),
-                new("StatusCallbackEvent", "ringing"),
-                new("StatusCallbackEvent", "answered"),
-                new KeyValuePair<string, string>("StatusCallbackEvent", "completed")
-            ],
-            request.Form);
-
-        // Hanging up the dialed call before it is answered cancels it.
-        Assert.True(await carrier.HangUpAsync(dialed));
-        Assert.Equal([new KeyValuePair<string, string>("Status", "canceled")], api.Requests[1].Form);
-    }
-
-    [Fact]
-    public async Task Dial_AnsweredCall_HangsUpAsCompleted()
-    {
-        const string dialed = "CAfedcba9876543210fedcba9876543210";
-        var api = new FakeTwilioApi().Respond(HttpStatusCode.Created, $$"""{"sid":"{{dialed}}","status":"queued"}""");
-        using var carrier = new TwilioCarrier(TwilioTestValues.Options(api));
-        await carrier.DialAsync(new TwilioDialRequest { To = "+14158675309", From = "+18005551212", WebhookUrl = "https://example.ngrok.app/phone/twilio" });
-
-        // Twilio posts the webhook once the dialed call is answered.
-        carrier.ReadIncomingCall(TwilioCarrierTests.Webhook([new("CallSid", dialed), new("Direction", "outbound-api")]));
-        Assert.True(await carrier.HangUpAsync(dialed));
-
-        // Only To, From and Url: Twilio requests the webhook with POST by default, and trial accounts refuse an explicit Method.
-        Assert.Equal(["To", "From", "Url"], api.Requests[0].Form.Select(field => field.Key));
-        Assert.Equal([new KeyValuePair<string, string>("Status", "completed")], api.Requests[1].Form);
-    }
-
-    [Fact]
-    public async Task Dial_Refused_ThrowsTwilioRestException_WithTheCode()
-    {
-        var api = new FakeTwilioApi().Respond(HttpStatusCode.BadRequest, """{"code":21211,"message":"The 'To' number +1555 is not a valid phone number.","more_info":"https://www.twilio.com/docs/errors/21211","status":400}""");
-        using var carrier = new TwilioCarrier(TwilioTestValues.Options(api));
-
-        TwilioRestException exception = await Assert.ThrowsAsync<TwilioRestException>(() =>
-            carrier.DialAsync(new TwilioDialRequest { To = "+1555", From = "+18005551212", WebhookUrl = "https://example.ngrok.app/phone/twilio" }));
-
-        Assert.Equal(400, exception.Status);
-        Assert.Equal(21211, exception.Code);
-        Assert.Contains("not a valid phone number", exception.Message);
-        Assert.Equal(1, api.Count);
-    }
-
-    [Fact]
-    public async Task Dial_ValidatesTheRequest_BeforeAnyRequest()
-    {
-        var api = new FakeTwilioApi();
-        using var carrier = new TwilioCarrier(TwilioTestValues.Options(api));
-        TwilioDialRequest valid = new() { To = "+14158675309", From = "+18005551212", WebhookUrl = "https://example.ngrok.app/phone/twilio" };
-
-        await Assert.ThrowsAsync<ArgumentException>(() => carrier.DialAsync(new TwilioDialRequest { To = valid.To, From = valid.From, WebhookUrl = "/phone/twilio" }));
-        await Assert.ThrowsAsync<ArgumentException>(() => carrier.DialAsync(new TwilioDialRequest { To = "", From = valid.From, WebhookUrl = valid.WebhookUrl }));
-        await Assert.ThrowsAsync<ArgumentException>(() => carrier.DialAsync(new TwilioDialRequest { To = valid.To, From = valid.From, WebhookUrl = valid.WebhookUrl, Parameters = new Dictionary<string, string> { ["hpd_from"] = "x" } }));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => carrier.DialAsync(new TwilioDialRequest { To = valid.To, From = valid.From, WebhookUrl = valid.WebhookUrl, RingTimeout = TimeSpan.FromSeconds(2) }));
-        await Assert.ThrowsAsync<ArgumentException>(() => carrier.DialAsync(new TwilioDialRequest { To = valid.To, From = valid.From, WebhookUrl = valid.WebhookUrl, StatusCallbackUrl = "ftp://x" }));
-        Assert.Equal(0, api.Count);
-    }
-
-    [Fact]
     public void Options_AreValidated()
     {
         var api = new FakeTwilioApi();
@@ -258,5 +171,6 @@ public sealed class TwilioRestTests
         Assert.Throws<ArgumentException>(() => new TwilioCarrier(new TwilioCarrierOptions { AccountSid = TwilioTestValues.AccountSid, AuthToken = "t", ApiKeySid = "SK1", HttpHandler = api }));
         Assert.Throws<ArgumentException>(() => new TwilioCarrier(new TwilioCarrierOptions { AccountSid = TwilioTestValues.AccountSid, AuthToken = "t", ApiBaseUrl = "not a url", HttpHandler = api }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new TwilioCarrier(new TwilioCarrierOptions { AccountSid = TwilioTestValues.AccountSid, AuthToken = "t", RestTimeout = TimeSpan.Zero, HttpHandler = api }));
+        Assert.Throws<ArgumentException>(() => new TwilioCarrier(new TwilioCarrierOptions { AccountSid = TwilioTestValues.AccountSid, AuthToken = "t", CallerId = "", HttpHandler = api }));
     }
 }

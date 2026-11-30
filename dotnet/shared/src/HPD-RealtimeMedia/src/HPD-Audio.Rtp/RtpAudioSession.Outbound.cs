@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Diagnostics;
+using HPD.Audio.Calls;
 using HPD.Audio.Codecs;
 using HPD.Audio.Primitives;
 using HPD.Media.Rtp.Audio;
@@ -27,10 +28,18 @@ public sealed partial class RtpAudioSession
     /// tones) takes packet-time slots from the same schedule; see the partial part in
     /// <c>RtpAudioSession.OutboundEvents.cs</c>. Everything runs under one gate, so the sequence counter, the
     /// timeline, and the protector are shared without races. Without pacing, a ticker is created once, the first
-    /// time idle fill or a digit needs one.
+    /// time idle fill, a digit, or playback tracking needs one.
+    /// </para>
+    /// <para>
+    /// The sink tracks playback (<see cref="IAudioPlaybackTracker"/>, <see cref="AudioPlaybackAccuracy.Sent"/>): the played
+    /// position grows by each packet of written audio as it is handed to the network, the part of a padded packet that was
+    /// written included and the padding not; idle fill, comfort noise, and DTMF slots never count. A mark is reached when
+    /// the packet that holds its position is sent; a clear reports the exact position sent and the written audio it
+    /// dropped. The queue drains once no written audio is left and the last of it has had its time on the schedule (plus
+    /// 30 ms), the same rule that ends a talkspurt.
     /// </para>
     /// </remarks>
-    private sealed partial class OutboundAudioSink : IClearableAudioSink
+    private sealed partial class OutboundAudioSink : IClearableAudioSink, IAudioPlaybackTracker
     {
         private static readonly long DueToleranceTicks = StopwatchTicks(TimeSpan.FromMilliseconds(1));
         private static readonly long CatchUpTicks = StopwatchTicks(TimeSpan.FromMilliseconds(60));
@@ -81,6 +90,14 @@ public sealed partial class RtpAudioSession
         private bool hasSent;
         private long nextDue;
         private TaskCompletionSource? progress;
+
+        // Playback tracking, all under the gate, in TimeSpan ticks of written audio.
+        private IAudioPlaybackObserver? observer;
+        private long sentTicks;
+        private long queuedRealTicks;
+        private long encodeRealTicks;
+        private bool playbackActive;
+        private long realEndDue;
 
         // Without pacing: where the timeline stands in wall-clock time, and the ticker created once when needed.
         private bool unpacedHasSent;
@@ -162,6 +179,38 @@ public sealed partial class RtpAudioSession
                 lock (gate)
                 {
                     return TimeSpan.FromTicks(queuedUnits * TimeSpan.TicksPerSecond / clockRate);
+                }
+            }
+        }
+
+        public AudioPlaybackAccuracy PlaybackAccuracy => AudioPlaybackAccuracy.Sent;
+
+        public void GetPlaybackPosition(out TimeSpan played, out TimeSpan written)
+        {
+            lock (gate)
+            {
+                played = TimeSpan.FromTicks(sentTicks);
+                written = TimeSpan.FromTicks(WrittenTicksLocked());
+            }
+        }
+
+        public TimeSpan MarkPlaybackPosition()
+        {
+            // The pacer reports each packet as it goes, so a mark needs nothing in the stream.
+            lock (gate)
+            {
+                return TimeSpan.FromTicks(WrittenTicksLocked());
+            }
+        }
+
+        public void SetPlaybackObserver(IAudioPlaybackObserver? next)
+        {
+            lock (gate)
+            {
+                observer = next;
+                if (!paced && next is not null && playbackActive)
+                {
+                    EnsureTickerLocked();
                 }
             }
         }
@@ -293,8 +342,11 @@ public sealed partial class RtpAudioSession
             lock (gate)
             {
                 // Digits are not audio: a digit in progress carries on.
+                long discarded = queuedRealTicks + StagedTicksLocked() + encodeRealTicks;
                 ClearQueueLocked();
                 stagedBytes = 0;
+                encodeRealTicks = 0;
+                observer?.OnPlaybackCleared(TimeSpan.FromTicks(sentTicks), TimeSpan.FromTicks(discarded));
 
                 // What follows is a new talkspurt: marker bit set, timestamp moved past the pause.
                 idle = true;
@@ -400,7 +452,7 @@ public sealed partial class RtpAudioSession
             if (!paced)
             {
                 RtpAudioOutboundStatus status = packetSamples == 0
-                    ? SendUnpacedLocked(new AudioFrameView(pcm, format, frame.SamplesPerChannel), now)
+                    ? SendUnpacedLocked(new AudioFrameView(pcm, format, frame.SamplesPerChannel), now, SampleTicks(frame.SamplesPerChannel))
                     : StageLocked(pcm, now);
                 if (status == RtpAudioOutboundStatus.KeyExpired)
                 {
@@ -421,7 +473,7 @@ public sealed partial class RtpAudioSession
 
             bool wasEmpty = queueCount == 0;
             RtpAudioOutboundStatus encoded = packetSamples == 0
-                ? pump.Encode(new AudioFrameView(pcm, format, frame.SamplesPerChannel), enqueue)
+                ? EncodeRealLocked(new AudioFrameView(pcm, format, frame.SamplesPerChannel))
                 : StageLocked(pcm, now);
             if (encoded != RtpAudioOutboundStatus.Success)
             {
@@ -449,7 +501,7 @@ public sealed partial class RtpAudioSession
                 if (stagedBytes == packetBytes)
                 {
                     stagedBytes = 0;
-                    RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now);
+                    RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now, SampleTicks(packetSamples));
                     if (status != RtpAudioOutboundStatus.Success)
                     {
                         return status;
@@ -468,23 +520,43 @@ public sealed partial class RtpAudioSession
                 return;
             }
 
+            // The written part counts on the playback timeline; the padding does not.
+            long written = SampleTicks(stagedBytes / bytesPerFrame);
             staging.AsSpan(stagedBytes).Clear();
             stagedBytes = 0;
-            RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now);
+            RtpAudioOutboundStatus status = EmitPacketLocked(staging, packetSamples, now, written);
             if (status == RtpAudioOutboundStatus.KeyExpired)
             {
                 keyExpired();
             }
         }
 
-        /// <summary>Encodes one packet of PCM: into the pacing queue, or straight out without pacing.</summary>
-        private RtpAudioOutboundStatus EmitPacketLocked(ReadOnlySpan<byte> pcm, int samples, long now) =>
+        /// <summary>Encodes one packet of PCM, <paramref name="realTicks"/> of it written: into the pacing queue, or straight out without pacing.</summary>
+        private RtpAudioOutboundStatus EmitPacketLocked(ReadOnlySpan<byte> pcm, int samples, long now, long realTicks) =>
             paced
-                ? pump.Encode(new AudioFrameView(pcm, format, samples), enqueue)
-                : SendUnpacedLocked(new AudioFrameView(pcm, format, samples), now);
+                ? EncodeRealLocked(new AudioFrameView(pcm, format, samples), realTicks)
+                : SendUnpacedLocked(new AudioFrameView(pcm, format, samples), now, realTicks);
+
+        /// <summary>Encodes written audio into the pacing queue; its duration goes to the units the encoder produces from it.</summary>
+        private RtpAudioOutboundStatus EncodeRealLocked(in AudioFrameView view, long realTicks = -1)
+        {
+            long ticks = realTicks < 0 ? SampleTicks(view.SamplesPerChannel) : realTicks;
+            encodeRealTicks += ticks;
+            RtpAudioOutboundStatus status = pump.Encode(view, enqueue);
+            if (status != RtpAudioOutboundStatus.Success)
+            {
+                // Nothing of a refused frame reaches the queue.
+                encodeRealTicks = Math.Max(0, encodeRealTicks - ticks);
+            }
+
+            return status;
+        }
 
         /// <summary>Encodes and sends one frame now (no pacing), and moves the wall-clock position of the timeline.</summary>
-        private RtpAudioOutboundStatus SendUnpacedLocked(in AudioFrameView view, long now)
+        /// <param name="view">The frame.</param>
+        /// <param name="now">The time now.</param>
+        /// <param name="realTicks">How much of the frame is written audio, which counts on the playback timeline; 0 for idle fill.</param>
+        private RtpAudioOutboundStatus SendUnpacedLocked(in AudioFrameView view, long now, long realTicks)
         {
             if (comfortNoiseActive)
             {
@@ -502,6 +574,17 @@ public sealed partial class RtpAudioSession
                 long duration = (long)view.SamplesPerChannel * Stopwatch.Frequency / format.SampleRate;
                 unpacedNextDue = (unpacedHasSent && unpacedNextDue >= now - IdleTicks ? unpacedNextDue : now) + duration;
                 unpacedHasSent = true;
+            }
+
+            if (status is RtpAudioOutboundStatus.Success or RtpAudioOutboundStatus.KeyExpired)
+            {
+                // A packet dropped for an expired key is gone all the same: the timeline moves past it.
+                AudioSentLocked(realTicks, status == RtpAudioOutboundStatus.Success ? unpacedNextDue : now);
+                if (realTicks > 0 && observer is not null)
+                {
+                    // The ticker reports the drain once the producer stops.
+                    EnsureTickerLocked();
+                }
             }
 
             return status;
@@ -551,6 +634,11 @@ public sealed partial class RtpAudioSession
                 if (paced && queueCount > 0)
                 {
                     due = Math.Min(due, nextDue);
+                }
+
+                if (!paced && playbackActive)
+                {
+                    due = Math.Min(due, realEndDue + IdleTicks + DueToleranceTicks);
                 }
 
                 if (IdleFillActiveLocked() && sending)
@@ -659,6 +747,7 @@ public sealed partial class RtpAudioSession
                 queueHead = (queueHead + 1) % queue.Length;
                 queueCount--;
                 queuedUnits -= unit.Units;
+                queuedRealTicks -= unit.RealTicks;
                 RtpAudioOutboundStatus status = pump.WritePayload(unit.Data.AsSpan(0, unit.Length), unit.Units, marker, jump, scratch);
                 if (status == RtpAudioOutboundStatus.Success)
                 {
@@ -674,14 +763,62 @@ public sealed partial class RtpAudioSession
                 }
 
                 nextDue += unit.Units * Stopwatch.Frequency / clockRate;
+                AudioSentLocked(unit.RealTicks, nextDue);
                 progressed = true;
                 inline = false;
             }
 
+            CheckDrainedLocked(now);
             if (progressed)
             {
                 SignalProgressLocked();
             }
+        }
+
+        /// <summary>Gets the end of the written audio: sent, queued, staged, and still inside the encoder.</summary>
+        private long WrittenTicksLocked() => sentTicks + queuedRealTicks + StagedTicksLocked() + encodeRealTicks;
+
+        private long StagedTicksLocked() => bytesPerFrame == 0 ? 0 : SampleTicks(stagedBytes / bytesPerFrame);
+
+        private long SampleTicks(int samples) => (long)samples * TimeSpan.TicksPerSecond / format.SampleRate;
+
+        /// <summary>Moves the playback timeline past <paramref name="realTicks"/> of written audio just sent, whose slot ends at <paramref name="endDue"/>.</summary>
+        private void AudioSentLocked(long realTicks, long endDue)
+        {
+            if (realTicks <= 0)
+            {
+                return;
+            }
+
+            if (!playbackActive)
+            {
+                playbackActive = true;
+                observer?.OnPlaybackStarted(TimeSpan.FromTicks(sentTicks));
+            }
+
+            sentTicks += realTicks;
+            realEndDue = endDue;
+            observer?.OnPlaybackProgress(TimeSpan.FromTicks(sentTicks));
+        }
+
+        /// <summary>Reports the drain once no written audio is left and the last of it has had its slot, plus the talkspurt grace.</summary>
+        private void CheckDrainedLocked(long now)
+        {
+            if (!playbackActive || queuedRealTicks > 0 || stagedBytes > 0 || now - realEndDue <= IdleTicks)
+            {
+                return;
+            }
+
+            if (encodeRealTicks > 0)
+            {
+                // Rounding between sample and clock units can leave a sliver unassigned; it went out with the last unit.
+                sentTicks += encodeRealTicks;
+                encodeRealTicks = 0;
+                observer?.OnPlaybackProgress(TimeSpan.FromTicks(sentTicks));
+            }
+
+            playbackActive = false;
+            observer?.OnPlaybackDrained(TimeSpan.FromTicks(sentTicks));
         }
 
         /// <summary>Copies one encoded access unit into the next queue slot, growing the slots when they are all in use.</summary>
@@ -702,6 +839,12 @@ public sealed partial class RtpAudioSession
             frame.Data.CopyTo(unit.Data);
             unit.Length = frame.Data.Length;
             unit.Units = units;
+
+            // Written audio the encoder took in goes to the units it produces, in order; idle fill carries none.
+            long real = Math.Min(encodeRealTicks, units * TimeSpan.TicksPerSecond / clockRate);
+            unit.RealTicks = real;
+            encodeRealTicks -= real;
+            queuedRealTicks += real;
             queueCount++;
             queuedUnits += units;
             return true;
@@ -729,6 +872,7 @@ public sealed partial class RtpAudioSession
             queueHead = 0;
             queueCount = 0;
             queuedUnits = 0;
+            queuedRealTicks = 0;
         }
 
         private Task WaitForProgressLocked() =>
@@ -763,6 +907,9 @@ public sealed partial class RtpAudioSession
             public int Length { get; set; }
 
             public uint Units { get; set; }
+
+            /// <summary>Gets or sets how much of the unit is written audio, in TimeSpan ticks; 0 for idle fill.</summary>
+            public long RealTicks { get; set; }
         }
 
         /// <summary>Receives the encoder's access units into the pacing queue.</summary>

@@ -22,7 +22,7 @@ public sealed class SipEndpointTransferTests
         {
             Trunks = [LoopbackInbound()],
             IncomingCall = (_, _) => ValueTask.FromResult(SipCallDecision.Ring)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         target.OnCall = async (call, token) =>
         {
             await Task.Delay(300, token);
@@ -37,7 +37,7 @@ public sealed class SipEndpointTransferTests
                 asked = request;
                 return ValueTask.FromResult(true);
             }
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode referrer = await EndpointNode.StartAsync("referrer", configure: o => o with { Trunks = [transferee.TrunkTo()] });
 
         SipAudioCall outgoing = await referrer.Endpoint.PlaceCallAsync(Dial("+15552220000"));
@@ -51,6 +51,13 @@ public sealed class SipEndpointTransferTests
         SipAudioCall placed = await transferee.NextSipCallAsync();
         Assert.Equal(AudioCallDirection.Outbound, placed.Direction);
         Assert.Same(original, placed.Info.TransferredFrom);
+
+        // A transferred call is a new call with its own identity: to the Refer-To target, on the original call's route.
+        Assert.Equal(original.Route, placed.Route);
+        Assert.Equal("sip:loopback", placed.Route);
+        Assert.StartsWith("sip:agent@127.0.0.1:", placed.To!.Uri, StringComparison.Ordinal);
+        Assert.Null(placed.To.Number);
+        Assert.NotEqual(original.To, placed.To);
         SipAudioCall reached = await target.NextSipCallAsync();
         Assert.Equal("agent", reached.Info.CalledUri.User);
         Assert.NotNull(reached.Info.Request.Headers.GetAll(SipHeaderNames.ReferredBy).SingleOrDefault());
@@ -88,7 +95,7 @@ public sealed class SipEndpointTransferTests
         {
             Trunks = [LoopbackInbound()],
             TransferRequested = (_, _) => ValueTask.FromResult(true)
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         await using EndpointNode referrer = await EndpointNode.StartAsync("referrer", configure: o => o with { Trunks = [transferee.TrunkTo()] });
 
         SipAudioCall outgoing = await referrer.Endpoint.PlaceCallAsync(Dial("+15552220000"));

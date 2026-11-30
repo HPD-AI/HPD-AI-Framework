@@ -479,7 +479,7 @@ public sealed class RtpAudioCallSessionTests
     private sealed class TestRtpCall : RtpAudioCall
     {
         public TestRtpCall(AudioFormat pcm, TestOptions? options = null)
-            : base("rtp-call", AudioCallDirection.Outbound, options ?? new TestOptions())
+            : base("rtp-call", AudioCallDirection.Outbound, new AudioCallIdentity("test"), options ?? new TestOptions())
         {
             // A call kind with signaling creates both endpoints up front, before any media is negotiated.
             CreateAudioEndpoints(pcm, canReceive: true, canSend: true);

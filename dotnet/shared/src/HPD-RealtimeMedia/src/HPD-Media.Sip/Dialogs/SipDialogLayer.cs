@@ -2,7 +2,8 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -48,6 +49,9 @@ internal sealed class SipDialogLayer : IAsyncDisposable
         Options = options ?? SipDialogLayerOptions.Default;
         Options.Validate();
         Transactions = transactions;
+        Logger = Options.LoggerFactory.CreateLogger(SipLogCategories.DialogLayer);
+        DialogLogger = Options.LoggerFactory.CreateLogger(SipLogCategories.Dialog);
+        ExecutorLogger = Options.LoggerFactory.CreateLogger(SipLogCategories.SerialExecutor);
     }
 
     /// <summary>Gets the transaction layer.</summary>
@@ -55,6 +59,15 @@ internal sealed class SipDialogLayer : IAsyncDisposable
 
     /// <summary>Gets the options.</summary>
     public SipDialogLayerOptions Options { get; }
+
+    /// <summary>Gets the logger of the layer and its dialog sets.</summary>
+    public ILogger Logger { get; }
+
+    /// <summary>Gets the logger of the layer's dialogs.</summary>
+    public ILogger DialogLogger { get; }
+
+    /// <summary>Gets the logger of the dialog sets' executors.</summary>
+    public ILogger ExecutorLogger { get; }
 
     /// <summary>Gets the number of dialogs in the table, lingering ones included.</summary>
     public int DialogCount => Volatile.Read(ref dialogCount);
@@ -328,7 +341,7 @@ internal sealed class SipDialogLayer : IAsyncDisposable
         SipDialogSet? set = FindSet(id.CallId, id.LocalTag);
         if (set is null || !set.TryGetDialog(id.RemoteTag, out SipDialog? dialog))
         {
-            Respond(transaction, 481, null, null);
+            Respond(Logger, transaction, 481, null, null);
             return true;
         }
 
@@ -336,11 +349,11 @@ internal sealed class SipDialogLayer : IAsyncDisposable
         {
             if (set.Executor.IsDisposed)
             {
-                Respond(transaction, 481, null, null);
+                Respond(Logger, transaction, 481, null, null);
             }
             else
             {
-                Respond(transaction, 500, null, static response => response.Headers.Set(SipHeaderNames.RetryAfter, "1"));
+                Respond(Logger, transaction, 500, null, static response => response.Headers.Set(SipHeaderNames.RetryAfter, "1"));
             }
         }
 
@@ -473,7 +486,7 @@ internal sealed class SipDialogLayer : IAsyncDisposable
         }
     }
 
-    internal static void Respond(ISipServerTransaction transaction, int statusCode, string? reasonPhrase, Action<SipResponse>? decorate)
+    internal static void Respond(ILogger logger, ISipServerTransaction transaction, int statusCode, string? reasonPhrase, Action<SipResponse>? decorate)
     {
         _ = SendAsync();
 
@@ -487,7 +500,7 @@ internal sealed class SipDialogLayer : IAsyncDisposable
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"SIP dialog layer: sending a {statusCode.ToString(CultureInfo.InvariantCulture)} response failed: {exception.Message}");
+                SipDialogLog.ResponseSendFailed(logger, exception, statusCode, transaction.Request.Method, transaction.Request.CallId);
             }
         }
     }
@@ -535,7 +548,7 @@ internal sealed class SipDialogLayer : IAsyncDisposable
             catch (Exception) when (transaction.LastResponse is null or { IsProvisional: true })
             {
                 // The handler failed before answering: answer for it so the peer is not left to Timer F, then report.
-                Respond(transaction, 500, null, null);
+                Respond(dialog.Set.Layer.Logger, transaction, 500, null, null);
                 throw;
             }
         }
@@ -590,8 +603,14 @@ internal sealed record SipDialogLayerOptions
     /// <summary>Gets the clock for linger timers and the executors' timers.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
-    /// <summary>Gets the receiver of exceptions thrown by dialog handlers, or null to trace them.</summary>
+    /// <summary>Gets the receiver of exceptions thrown by dialog handlers, or null to log them as errors.</summary>
     public Action<Exception>? UnhandledException { get; init; }
+
+    /// <summary>
+    /// Gets the factory of the loggers of the layer (<c>HPD.Media.Sip.SipDialogLayer</c>), its dialogs
+    /// (<c>HPD.Media.Sip.SipDialog</c>), and its executors (<c>HPD.Media.Sip.SipSerialExecutor</c>).
+    /// </summary>
+    public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
     /// <summary>Validates the options.</summary>
     /// <exception cref="ArgumentException">A value is out of range.</exception>
@@ -615,6 +634,11 @@ internal sealed record SipDialogLayerOptions
         if (TimeProvider is null)
         {
             throw new ArgumentException("TimeProvider is required.", nameof(TimeProvider));
+        }
+
+        if (LoggerFactory is null)
+        {
+            throw new ArgumentException("LoggerFactory is required.", nameof(LoggerFactory));
         }
     }
 }
@@ -712,7 +736,7 @@ internal sealed class SipDialogSet : IAsyncDisposable
         Options = options;
         this.request = request;
         SendOptions = new SipSendOptions { ConnectionId = options.ConnectionId, Transport = options.Transport };
-        Executor = new SipSerialExecutor(layer.Options.QueueCapacity, layer.Options.TimeProvider, layer.Options.UnhandledException);
+        Executor = new SipSerialExecutor(layer.Options.QueueCapacity, layer.Options.TimeProvider, layer.Options.UnhandledException, layer.ExecutorLogger);
     }
 
     /// <summary>Gets the dialog layer.</summary>
@@ -887,7 +911,7 @@ internal sealed class SipDialogSet : IAsyncDisposable
         if (!Layer.TryReserveDialog(force: response.IsSuccess))
         {
             // Over the limit, a provisional creates nothing; a 2xx still gets its dialog so it can be acknowledged and ended.
-            Trace.TraceWarning($"SIP dialog set {CallId}: dialog limit reached; ignoring a forked {response.StatusCode} response.");
+            SipDialogLog.ForkOverDialogLimit(Layer.Logger, CallId, response.StatusCode);
             return new SipDialogResponseResult(SipDialogResponseKind.Ignored, null);
         }
 
@@ -1016,7 +1040,7 @@ internal sealed class SipDialogSet : IAsyncDisposable
         SipRequest current = Request;
         if (!SipRouteSet.TryFromResponse(response, out SipRouteSet? routeSet))
         {
-            Trace.TraceWarning($"SIP dialog set {CallId}: ignoring a malformed Record-Route in a {response.StatusCode} response.");
+            SipDialogLog.DialogSetMalformedRecordRoute(Layer.Logger, CallId, response.StatusCode);
             routeSet = SipRouteSet.Empty;
         }
 

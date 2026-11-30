@@ -1,6 +1,7 @@
 #nullable enable
 
-using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using System.Globalization;
 
 namespace HPD.Media.Sip;
 
@@ -92,7 +93,8 @@ public sealed record SipOptionsPingerOptions
 /// </summary>
 /// <remarks>
 /// One Call-ID per pinger with CSeq + 1 per ping. A ping that times out is abandoned (its transaction still finishes its
-/// timers); the next starts on schedule. Pings never overlap.
+/// timers); the next starts on schedule. Pings never overlap. The pinger logs under <c>HPD.Media.Sip.SipOptionsPinger</c>
+/// through the stack's <see cref="SipStackOptions.LoggerFactory"/>: a peer going down is a warning naming its host and port.
 /// </remarks>
 public sealed class SipOptionsPinger : IAsyncDisposable
 {
@@ -316,11 +318,20 @@ public sealed class SipOptionsPinger : IAsyncDisposable
             stack.Statistics.CountOptionsPingFailure();
         }
 
-        if (next is { } value && health.Set(value) is not null && value == SipPeerHealth.Down)
+        if (next is { } value && health.Set(value) is not null)
         {
-            Trace.TraceWarning($"SIP peer {options.Target} is down: {options.FailureThreshold} OPTIONS pings failed in a row.");
+            ILogger logger = stack.OptionsPingerLogger;
+            SipOptionsPingerLog.PeerHealthChanged(logger, options.Target, value);
+            if (value == SipPeerHealth.Down && logger.IsEnabled(LogLevel.Warning))
+            {
+                SipOptionsPingerLog.PeerDown(logger, PeerName(options.Target), options.FailureThreshold);
+            }
         }
     }
+
+    /// <summary>Names a peer without its user part (which may be a phone number): host, and port when given.</summary>
+    private static string PeerName(SipUri target) =>
+        target.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{target.Host}:{port}") : target.Host;
 
     private static void Observe(Task task) => _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
 }

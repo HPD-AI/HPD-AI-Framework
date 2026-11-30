@@ -1,13 +1,13 @@
 #nullable enable
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -49,7 +49,7 @@ public sealed partial class SipStack : IAsyncDisposable
     private readonly ConcurrentDictionary<SipOptionsPinger, byte> pingers = new();
     private readonly ConcurrentDictionary<string, long> strayResponses = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource disposal = new();
-    private readonly SipTracer? tracer;
+    private readonly SipTracer tracer;
     private readonly ITimer sweepTimer;
     private int inFlightHandlers;
     private int disposing;
@@ -62,9 +62,13 @@ public sealed partial class SipStack : IAsyncDisposable
         innerTransport = transport;
         Resolver = resolver;
         this.ownsResolver = ownsResolver;
+        LoggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
+        Logger = LoggerFactory.CreateLogger(SipLogCategories.Stack);
+        RegistrationLogger = LoggerFactory.CreateLogger(SipLogCategories.Registration);
+        OptionsPingerLogger = LoggerFactory.CreateLogger(SipLogCategories.OptionsPinger);
         Statistics = new SipStackStatistics();
-        Limiter = new SipLimiter(options.Limits, Time);
-        tracer = options.Trace is { } trace ? new SipTracer(trace, options.TraceRedaction, Time) : null;
+        Limiter = new SipLimiter(options.Limits, Time) { Logger = LoggerFactory.CreateLogger(SipLogCategories.Limiter) };
+        tracer = new SipTracer(options.Trace, options.TraceRedaction, Time, LoggerFactory.CreateLogger(SipLogCategories.Trace));
         Transport = new SipStackTransport(transport, Statistics, Limiter, tracer, options.Limits.Parser)
         {
             ConnectionClosed = OnConnectionClosed
@@ -79,7 +83,8 @@ public sealed partial class SipStack : IAsyncDisposable
             TryingDelay = options.TryingDelay,
             UserAgent = options.UserAgent,
             Telemetry = options.Telemetry,
-            StatelessResponseFilter = AllowStatelessResponse
+            StatelessResponseFilter = AllowStatelessResponse,
+            LoggerFactory = LoggerFactory
         });
         Dialogs = new SipDialogLayer(Transactions, new SipDialogLayerOptions
         {
@@ -87,7 +92,8 @@ public sealed partial class SipStack : IAsyncDisposable
             QueueCapacity = options.Limits.DialogQueueCapacity,
             Linger = options.Timers.T1 * 64,
             TimeProvider = Time,
-            UnhandledException = static exception => Trace.TraceWarning($"SIP dialog handler failed: {exception.Message}")
+            UnhandledException = exception => SipStackLog.DialogHandlerFailed(Logger, exception),
+            LoggerFactory = LoggerFactory
         });
         Responder = new SipCoreResponder(options, () => (IReadOnlyCollection<SipMethod>)handlers.Keys, () => Transport.Listeners);
         inbound = Channel.CreateBounded<ISipServerTransaction>(new BoundedChannelOptions(options.Limits.InboundQueueCapacity)
@@ -136,6 +142,18 @@ public sealed partial class SipStack : IAsyncDisposable
     }
 
     internal TimeProvider Time { get; }
+
+    /// <summary>Gets the factory of every logger in the stack (<see cref="NullLoggerFactory"/> when none is configured).</summary>
+    internal ILoggerFactory LoggerFactory { get; }
+
+    /// <summary>Gets the stack's own logger.</summary>
+    internal ILogger Logger { get; }
+
+    /// <summary>Gets the logger of the stack's registrations.</summary>
+    internal ILogger RegistrationLogger { get; }
+
+    /// <summary>Gets the logger of the stack's OPTIONS pingers.</summary>
+    internal ILogger OptionsPingerLogger { get; }
 
     internal SipStackTransport Transport { get; }
 
@@ -204,6 +222,11 @@ public sealed partial class SipStack : IAsyncDisposable
         for (int i = 0; i < count; i++)
         {
             stack.workers.Add(Task.Run(stack.RunWorkerAsync));
+        }
+
+        if (stack.Logger.IsEnabled(LogLevel.Debug))
+        {
+            SipStackLog.StackStarted(stack.Logger, string.Join(", ", stack.Listeners));
         }
 
         return stack;
@@ -383,6 +406,7 @@ public sealed partial class SipStack : IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
+        SipStackLog.StackStopping(Logger, registrations.Count, CountActiveSessions(), Volatile.Read(ref inFlightHandlers));
         sweepTimer.Dispose();
         foreach (SipOptionsPinger pinger in pingers.Keys)
         {
@@ -746,7 +770,7 @@ public sealed partial class SipStack : IAsyncDisposable
                     catch (Exception exception)
                     {
                         Statistics.CountHandlerFailure();
-                        Trace.TraceWarning($"SIP request dispatch failed: {exception.Message}");
+                        SipStackLog.RequestDispatchFailed(Logger, exception, transaction.Request.Method, transaction.Request.CallId);
                         RespondIfUnanswered(transaction, 500);
                     }
                 }
@@ -935,7 +959,7 @@ public sealed partial class SipStack : IAsyncDisposable
                 Statistics.CountHandlerFailure();
                 if (exception is not OperationCanceledException || !disposal.IsCancellationRequested)
                 {
-                    Trace.TraceWarning($"SIP {transaction.Request.Method} handler failed: {exception.Message}");
+                    SipStackLog.RequestHandlerFailed(Logger, exception, transaction.Request.Method, transaction.Request.CallId);
                 }
 
                 RespondIfUnanswered(transaction, 500);
@@ -978,7 +1002,7 @@ public sealed partial class SipStack : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP stack: building a {status.ToString(CultureInfo.InvariantCulture)} response failed: {exception.Message}");
+            SipStackLog.ResponseBuildFailed(Logger, exception, status, transaction.Request.Method, transaction.Request.CallId);
             return;
         }
 
@@ -1070,7 +1094,7 @@ public sealed partial class SipStack : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP stack: acknowledging a stray 2xx failed: {exception.Message}");
+            SipStackLog.StrayResponseAckFailed(Logger, exception, response.CallId);
         }
     }
 
@@ -1120,7 +1144,7 @@ public sealed partial class SipStack : IAsyncDisposable
         {
             if (!stack.Dialogs.TryHandleServerTransactionFailed(transaction, failure) && failure != SipServerTransactionFailure.AckTimeout)
             {
-                Trace.TraceWarning($"SIP {transaction.Request.Method} response could not be delivered ({failure}).");
+                SipStackLog.ResponseUndeliverable(stack.Logger, transaction.Request.Method, transaction.Request.CallId, failure);
             }
         }
     }

@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -525,7 +526,7 @@ public sealed class SipDialog
             }
             else
             {
-                Trace.TraceWarning($"SIP dialog {Id}: ignoring a malformed Record-Route in a {response.StatusCode} response.");
+                SipDialogLog.DialogMalformedRecordRoute(set.Layer.DialogLogger, Id, response.StatusCode);
             }
 
             if (response.IsSuccess)
@@ -682,7 +683,7 @@ public sealed class SipDialog
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"SIP dialog {Id}: applying an abandoned request's response failed: {exception}");
+                SipDialogLog.AbandonedResponseFailed(set.Layer.DialogLogger, exception, Id);
             }
         }
     }
@@ -787,7 +788,7 @@ public sealed class SipDialog
         if (Secure && !target.IsSecure)
         {
             // A response cannot be rejected; the downgrade is ignored (pj/sip_dialog.c:1851-1860).
-            Trace.TraceWarning($"SIP dialog {Id}: ignoring a non-SIPS Contact in a target refresh of a secure dialog.");
+            SipDialogLog.InsecureTargetRefreshIgnored(set.Layer.DialogLogger, Id);
             return;
         }
 

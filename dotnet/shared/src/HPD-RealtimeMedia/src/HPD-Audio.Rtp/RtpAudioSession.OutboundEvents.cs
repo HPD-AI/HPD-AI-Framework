@@ -492,6 +492,7 @@ public sealed partial class RtpAudioSession
         private void ServiceUnpacedLocked(long now)
         {
             _ = ServiceEventsLocked(now);
+            CheckDrainedLocked(now);
             if (EventOwnsSlotsLocked() || !sending || disposed)
             {
                 return;
@@ -505,7 +506,7 @@ public sealed partial class RtpAudioSession
                     {
                         FlushStagingLocked(now);
                     }
-                    else if (SendUnpacedLocked(new AudioFrameView(silence, format, slotSamples), now) == RtpAudioOutboundStatus.KeyExpired)
+                    else if (SendUnpacedLocked(new AudioFrameView(silence, format, slotSamples), now, realTicks: 0) == RtpAudioOutboundStatus.KeyExpired)
                     {
                         keyExpired();
                     }
@@ -635,7 +636,7 @@ public sealed partial class RtpAudioSession
 
                     long now = Stopwatch.GetTimestamp();
                     ServiceUnpacedLocked(now);
-                    bool busy = eventStarted || pendingDigit is not null || (IdleFillActiveLocked() && sending);
+                    bool busy = eventStarted || pendingDigit is not null || (IdleFillActiveLocked() && sending) || playbackActive;
                     SetTickerPeriodLocked(NextTickLocked(Stopwatch.GetTimestamp(), busy ? PacerPeriod : IdleTickerPeriod));
                 }
             }

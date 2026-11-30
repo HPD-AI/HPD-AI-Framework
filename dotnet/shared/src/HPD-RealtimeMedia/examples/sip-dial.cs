@@ -1,121 +1,115 @@
-#:sdk Microsoft.NET.Sdk
+#:sdk Microsoft.NET.Sdk.Worker
 #:property TargetFramework=net10.0
-#:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
+#:package Microsoft.Extensions.Hosting@10.0.13
+#:project ../src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj
 
-// SIP dial: place a call, print how it progresses and its outcome, then talk to the other side.
+// SIP dial: place a call with IAudioCallDialer, print its progress and outcome, then talk.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/sip-dial.cs
 //
-// By default it calls sip:echo@127.0.0.1:5213, the address sip-answer.cs listens on, from its own
-// endpoint on 127.0.0.1:5214. Start sip-answer.cs first. The console prints the progress
-// ("Progress: Trying", "Progress: Ringing" when the far end rings), then "Outcome: connected" or the
-// failure ("Outcome: remote_busy (SIP 486 Busy Here)", "Outcome: not_found (SIP 404 Not Found)", and
-// so on). Connected, it plays a 440 Hz tone for 10 seconds and prints the level it hears back each
-// second (sip-answer echoes the tone, so the level is well above zero), prints the keys the far
-// end sends, then hangs up. A transfer the far end asks for (sip-transfer.cs) is accepted: the call
-// moves to the transfer target and the console says so.
+// It calls sip:echo@127.0.0.1:5213, where sip-answer.cs listens (start it first), from its own
+// endpoint on 127.0.0.1:5214, and prints "Progress: Trying", then "Outcome: connected" or the failure,
+// such as "Outcome: RemoteBusy (SIP 486 Busy Here)". Connected, it plays a 440 Hz tone for 10 s,
+// prints the level heard back each second (sip-answer echoes it) and the far end's keys, then hangs up
+// ("Call ended: HungUp"). A transfer the far end asks for (sip-transfer.cs) is accepted, and the new
+// call carries on the same way. With --check it also tests the call against sip-answer.cs: the echo
+// must come back and DTMF 42# must be read back as 42; it prints "Check passed" and exits with 0, or
+// prints what failed and exits with 1.
 //
-// With --check it tests a call end to end instead, against sip-answer.cs: the echo must come back,
-// and the digits 42 followed by # must be read back as DTMF 42. It prints "Check passed" and exits
-// with 0, or prints what failed and exits with 1.
+// Settings are configuration, here from environment variables: Dial__To (a SIP URI, or a number
+// through a trunk), Dial__From (caller ID), Dial__Digits (DTMF to send on answer), Dial__Seconds
+// (default 10), Sip__Listen (default 127.0.0.1:5214), and a trunk, which every call then goes
+// through. For example, Twilio Elastic SIP Trunking (with a public address for media):
 //
-// Settings come from the command line (--name value) or the environment:
+//   export Sip__Trunks__0__Name=twilio Sip__Trunks__0__Preset=Twilio Sip__Trunks__0__TerminationName=acme
+//   export Sip__Trunks__0__UserName=acme Sip__Trunks__0__Password=... Sip__PublicAddress=198.51.100.7
+//   Dial__To=+15551234567 Dial__From=+15557654321 dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/sip-dial.cs
 //
-//   --to      SIP_TO                  whom to call: a SIP URI, or a number with --trunk
-//   --listen  SIP_LISTEN              address of this side's endpoint (default 127.0.0.1)
-//   --port    SIP_PORT                SIP port of this side's endpoint (default 5214)
-//   --trunk   SIP_TRUNK_ADDRESS       call through a trunk: host[:port], such as acme.pstn.twilio.com
-//   --transport SIP_TRUNK_TRANSPORT   udp, tcp, or tls (default: RFC 3263 selection)
-//   --from    SIP_FROM                caller ID: a number the trunk lets you present
-//   --user    SIP_TRUNK_USER          user name for the trunk's digest challenges;
-//             SIP_TRUNK_PASSWORD      its password (environment only)
-//   --digits  SIP_DIGITS              DTMF to send once the call connects ('w' pauses 0.5 s)
-//   --seconds SIP_SECONDS             how long to stay on the call (default 10)
-//
-// For example, a number through a provider trunk (the call fails with authentication_failed when
-// the credentials are refused, with declined when the caller ID is not allowed):
-//
-//   export SIP_TRUNK_PASSWORD=...
-//   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/sip-dial.cs -- --to +15551234567 \
-//     --trunk acme.pstn.twilio.com --transport tls --from +15557654321 --user acme
-//
-// Calls through a provider need this side reachable for media (a public address); see the docs.
-// In your own app, reference the package instead of the project:
-//   dotnet add package HPD-RealtimeMedia
-// Docs: /guides/sip-outbound-calls, /reference/sip-audio-call, /guides/sip-trunk-providers
+// In your own app, reference the packages instead of the projects:
+//   dotnet add package HPD-RealtimeMedia.Hosting
+//   dotnet add package Microsoft.Extensions.Hosting
+// Docs: /getting-started/place-a-phone-call, /guides/sip-outbound-calls, /reference/audio-call-dialer
 
-using System.Buffers.Binary;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Channels;
 using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Sip;
 using HPD.Media.Sip;
-using HPD.RealtimeMedia;
 
-string to = Setting("to", "SIP_TO") ?? "sip:echo@127.0.0.1:5213";
-IPAddress listen = IPAddress.Parse(Setting("listen", "SIP_LISTEN") ?? "127.0.0.1");
-int port = int.Parse(Setting("port", "SIP_PORT") ?? "5214");
-string? trunkAddress = Setting("trunk", "SIP_TRUNK_ADDRESS");
-string? from = Setting("from", "SIP_FROM");
-string? digitsAfterAnswer = Setting("digits", "SIP_DIGITS");
-int seconds = int.Parse(Setting("seconds", "SIP_SECONDS") ?? "10");
 bool check = args.Contains("--check");
 
-// Every call of this endpoint runs through the host: the call placed here, and the new call of a
-// transfer the far end asks for. The handler keeps each call up until it ends.
-var transferredCalls = Channel.CreateUnbounded<SipAudioCall>();
-await using var calls = new AudioCallHost(async (call, ct) =>
+// No args: --check is this example's switch, not configuration.
+var builder = Host.CreateApplicationBuilder();
+builder.Logging.SetMinimumLevel(LogLevel.Warning); // this console prints its own progress
+IConfigurationSection sip = builder.Configuration.GetSection("Sip");
+sip["Listen"] ??= "127.0.0.1:5214";
+sip["Media:BindAddress"] ??= IPEndPoint.Parse(sip["Listen"]!).Address.ToString();
+IConfigurationSection dial = builder.Configuration.GetSection("Dial");
+
+// Every call runs this once it connects: the call placed here, and the new call of a transfer the far
+// end asks for. It talks until the call ends: a tone out, the level heard back each second, and the
+// far end's keys.
+var echoHeard = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+builder.Services.AddAudioCalls(async (call, ct) =>
 {
-    if (call is SipAudioCall { Info.TransferredFrom: not null } transferred)
+    if (call is SipAudioCall { Info.TransferredFrom: not null })
     {
-        transferredCalls.Writer.TryWrite(transferred);
+        Console.WriteLine($"The call was transferred: connected to {call.To}");
     }
 
-    try
+    await using IAudioSource tone = AudioSources.Tone(440, new AudioFormat { SampleRate = 8000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 });
+    Task playing = call.PlayAsync(tone, ct);
+    _ = Task.Run(async () =>
     {
-        await Task.Delay(Timeout.Infinite, ct);
-    }
-    catch (OperationCanceledException)
+        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync())
+        {
+            Console.WriteLine($"Key {DtmfDigits.ToChar(dtmf.Digit)} from the far end ({dtmf.Source})");
+        }
+    });
+    while (await LoudestAsync(call, TimeSpan.FromSeconds(1), ct) is { } level)
     {
+        Console.WriteLine($"Level heard: {level:F0}");
+        if (level >= 1000)
+        {
+            echoHeard.TrySetResult(level);
+        }
     }
-});
 
-var options = new SipEndpointOptions
-{
-    Listeners =
-    [
-        new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(listen, port) },
-        new SipListenerOptions { Protocol = SipTransportProtocol.Tcp, EndPoint = new IPEndPoint(listen, port) }
-    ],
-    Trunks = trunkAddress is null ? [] : [Trunk(trunkAddress)],
-    Calls = RealtimeMediaDefaults.Sip with { BindAddress = listen },
-    TransferRequested = (request, _) =>
+    await playing;
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+})
+    .AddSip(sip, options => options with
     {
-        Console.WriteLine($"Transfer requested to {request.Target}: accepted");
-        return ValueTask.FromResult(true);
-    }
-};
-await using var endpoint = new SipEndpoint(calls, options);
-await endpoint.StartAsync();
+        TransferRequested = (request, _) =>
+        {
+            Console.WriteLine($"Transfer requested to {request.Target}: accepted");
+            return ValueTask.FromResult(true);
+        }
+    });
+using IHost host = builder.Build();
+await host.StartAsync();
 
-SipAudioCall call;
+AudioCall call;
 try
 {
-    call = await endpoint.PlaceCallAsync(new SipDialRequest { To = to, From = from, DigitsAfterAnswer = digitsAfterAnswer });
+    var request = new AudioCallDialRequest { To = dial["To"] ?? "sip:echo@127.0.0.1:5213", From = dial["From"], DigitsAfterAnswer = dial["Digits"] };
+    call = await host.Services.GetRequiredService<IAudioCallDialer>().DialAsync(request);
 }
 catch (AudioCallException exception)
 {
     // Refused before an INVITE went out: a trunk limit, no free RTP ports, or SRTP over plain signaling.
-    Console.WriteLine($"Outcome: {Wire(exception.Reason)} ({exception.Message})");
+    Console.WriteLine($"Outcome: {exception.Reason} ({exception.Message})");
     return 1;
 }
 
-Console.WriteLine($"Calling {call.Info.CalledUri} from {call.Info.CallerUri}");
+// Progress and the SIP outcome are SIP members: cast for them.
+var placed = (SipAudioCall)call;
+Console.WriteLine($"Calling {call.To} from {call.From} via {call.Route}");
 _ = Task.Run(async () =>
 {
-    await foreach (SipCallProgress progress in call.ReadProgressAsync())
+    await foreach (SipCallProgress progress in placed.ReadProgressAsync())
     {
         if (progress != SipCallProgress.None)
         {
@@ -130,138 +124,52 @@ try
 }
 catch (AudioCallException exception)
 {
-    // The mapped reason, and the exact SIP outcome (status, Reason header) on Termination.
-    SipSessionTermination? termination = call.Termination;
-    string sip = termination?.StatusCode is { } status ? $"SIP {status} {termination.Response?.ReasonPhrase}" : termination?.Cause.ToString() ?? "no response";
-    Console.WriteLine($"Outcome: {Wire(exception.Reason)} ({sip}{(termination?.Reason is { } reason ? $", Reason: {reason}" : "")})");
+    SipSessionTermination? end = placed.Termination;
+    string status = end?.StatusCode is { } code ? $"SIP {code} {end.Response?.ReasonPhrase}" : end?.Cause.ToString() ?? "no response";
+    Console.WriteLine($"Outcome: {exception.Reason} ({status}{(end?.Reason is { } reason ? $", Reason: {reason}" : "")})");
     return 1;
 }
 
 Console.WriteLine("Outcome: connected");
-if (check)
+bool passed = !check || await CheckAsync(call, echoHeard.Task);
+if (!check)
 {
-    bool passed = await CheckAsync(call);
-    await call.HangUpAsync();
-    return passed ? 0 : 1;
-}
-
-using var done = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-SipAudioCall current = call;
-while (!done.IsCancellationRequested)
-{
-    await TalkAsync(current, done.Token);
-    if (current.End != AudioCallEnd.Transferred)
-    {
-        break;
-    }
-
-    // The far end transferred this call: the new call to the transfer target carries on.
-    Console.WriteLine("The call was transferred; following the new call");
+    // Stay on the call, or on the call a transfer moves it to, for the configured time.
+    using var done = new CancellationTokenSource(TimeSpan.FromSeconds(int.Parse(dial["Seconds"] ?? "10")));
     try
     {
-        current = await transferredCalls.Reader.ReadAsync(done.Token);
-        await current.WaitForConnectedAsync(done.Token);
-        Console.WriteLine($"Connected to {current.Info.CalledUri}");
-    }
-    catch (Exception exception) when (exception is OperationCanceledException or AudioCallException)
-    {
-        Console.WriteLine($"The transferred call did not connect: {current.Failure}");
-        break;
-    }
-}
-
-if (current.End is null)
-{
-    await current.HangUpAsync();
-}
-
-Console.WriteLine($"Call ended: {current.End} {current.Failure}");
-return 0;
-
-// Plays a tone and prints the level heard back each second, and the keys the far end sends, until
-// the token fires or the call ends.
-async Task TalkAsync(SipAudioCall talking, CancellationToken ct)
-{
-    using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-    _ = talking.WaitForEndAsync().ContinueWith(_ => stop.Cancel(), TaskScheduler.Default);
-    Task tone = PlayToneAsync(talking.OutboundAudio!, stop.Token);
-    Task keys = Task.Run(async () =>
-    {
-        try
-        {
-            await foreach (DtmfEvent dtmf in talking.ReadDtmfAsync(stop.Token))
-            {
-                Console.WriteLine($"Key {DtmfDigits.ToChar(dtmf.Digit)} from the far end ({dtmf.Source})");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    });
-
-    double loudest = 0;
-    DateTime next = DateTime.UtcNow.AddSeconds(1);
-    try
-    {
-        while (true)
-        {
-            AudioReadResult read = await talking.InboundAudio!.ReadAsync(stop.Token);
-            if (!read.HasFrame)
-            {
-                break;
-            }
-
-            loudest = Math.Max(loudest, Rms(read.Frame));
-            if (DateTime.UtcNow >= next)
-            {
-                Console.WriteLine($"Level heard: {loudest:F0}");
-                loudest = 0;
-                next = next.AddSeconds(1);
-            }
-        }
+        await call.WaitForEndAsync(done.Token);
+        await Task.Delay(call.End == AudioCallEnd.Transferred ? Timeout.Infinite : 0, done.Token);
     }
     catch (OperationCanceledException)
     {
     }
-
-    await stop.CancelAsync();
-    await Task.WhenAll(tone, keys);
 }
 
-// The end-to-end check against sip-answer.cs: the echo comes back, and DTMF 42# is read back as 42.
-async Task<bool> CheckAsync(SipAudioCall checking)
+await call.HangUpAsync();
+await host.StopAsync(); // ends the call a transfer moved to
+return passed ? 0 : 1;
+
+// The end-to-end check against sip-answer.cs: the tone's echo comes back, and DTMF 42# is read back as 42.
+static async Task<bool> CheckAsync(AudioCall call, Task<double> echoHeard)
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-    using var toneStop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-    Task tone = PlayToneAsync(checking.OutboundAudio!, toneStop.Token);
-    double heard = 0;
     try
     {
-        while (heard < 1000)
-        {
-            AudioReadResult read = await checking.InboundAudio!.ReadAsync(timeout.Token);
-            heard = read.HasFrame ? Math.Max(heard, Rms(read.Frame)) : throw new OperationCanceledException();
-        }
+        Console.WriteLine($"Echo heard (level {await echoHeard.WaitAsync(timeout.Token):F0})");
     }
     catch (OperationCanceledException)
     {
-        Console.WriteLine($"Check failed: no echo came back (loudest level {heard:F0})");
+        Console.WriteLine("Check failed: no echo came back");
         return false;
     }
-    finally
-    {
-        await toneStop.CancelAsync();
-        await tone;
-    }
 
-    Console.WriteLine($"Echo heard (level {heard:F0})");
     var readBack = new StringBuilder();
     Task reading = Task.Run(async () =>
     {
-        await foreach (DtmfEvent dtmf in checking.ReadDtmfAsync(timeout.Token))
+        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(timeout.Token))
         {
-            readBack.Append(DtmfDigits.ToChar(dtmf.Digit));
-            if (readBack.Length == 2)
+            if (readBack.Append(DtmfDigits.ToChar(dtmf.Digit)).Length == 2)
             {
                 return;
             }
@@ -269,89 +177,44 @@ async Task<bool> CheckAsync(SipAudioCall checking)
     });
     try
     {
-        await checking.SendDtmfAsync("42#", TimeSpan.FromMilliseconds(120), timeout.Token);
+        await call.SendDtmfAsync("42#", TimeSpan.FromMilliseconds(120), timeout.Token);
         await reading;
     }
     catch (OperationCanceledException)
     {
     }
 
-    if (readBack.ToString() != "42")
-    {
-        Console.WriteLine($"Check failed: sent DTMF 42#, read back '{readBack}'");
-        return false;
-    }
-
-    Console.WriteLine("DTMF 42 read back");
-    Console.WriteLine("Check passed");
-    return true;
+    Console.WriteLine(readBack.ToString() == "42" ? "DTMF 42 read back\nCheck passed" : $"Check failed: sent DTMF 42#, read back '{readBack}'");
+    return readBack.ToString() == "42";
 }
 
-async Task PlayToneAsync(IAudioSink sink, CancellationToken ct)
+// The loudest frame (RMS of its samples) heard within the window, or null once the call's audio ends.
+static async Task<double?> LoudestAsync(AudioCall call, TimeSpan window, CancellationToken cancellationToken)
 {
-    AudioFormat format = sink.PreferredFormat!.Value;
-    int samples = format.SampleRate / 50;
-    using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    timeout.CancelAfter(window);
+    double loudest = 0;
     try
     {
-        for (int frame = 0; await timer.WaitForNextTickAsync(ct); frame++)
+        await foreach (AudioFrame frame in call.ReadAudioAsync(timeout.Token))
         {
-            byte[] pcm = new byte[samples * 2 * format.ChannelCount];
-            for (int i = 0; i < samples; i++)
+            ReadOnlySpan<short> samples = MemoryMarshal.Cast<byte, short>(frame.Data.Span); // PCM16, little-endian
+            double sum = 0;
+            foreach (short sample in samples)
             {
-                short value = (short)(Math.Sin(2 * Math.PI * 440 * ((frame * samples) + i) / format.SampleRate) * 8000);
-                for (int channel = 0; channel < format.ChannelCount; channel++)
-                {
-                    BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * format.ChannelCount) + channel) * 2), value);
-                }
+                sum += (double)sample * sample;
             }
 
-            // Frames written before the call connects are dropped; the call sends nothing before the answer.
-            sink.TryWrite(new AudioFrame { Data = pcm, Format = format, SamplesPerChannel = samples });
+            loudest = Math.Max(loudest, samples.IsEmpty ? 0 : Math.Sqrt(sum / samples.Length));
         }
+    }
+    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+    {
+        return loudest; // the window is over
     }
     catch (OperationCanceledException)
     {
     }
-}
 
-static double Rms(in AudioFrame frame)
-{
-    ReadOnlySpan<byte> data = frame.Data.Span;
-    double sum = 0;
-    int count = data.Length / 2;
-    for (int i = 0; i < count; i++)
-    {
-        double sample = BinaryPrimitives.ReadInt16LittleEndian(data[(i * 2)..]);
-        sum += sample * sample;
-    }
-
-    return count == 0 ? 0 : Math.Sqrt(sum / count);
-}
-
-// The wire name of a failure reason, as problem documents and the docs write it: RemoteBusy is remote_busy.
-static string Wire(AudioCallFailure reason) =>
-    string.Concat(reason.ToString().Select((c, i) => char.IsUpper(c) ? (i > 0 ? "_" : "") + char.ToLowerInvariant(c) : c.ToString()));
-
-SipTrunk Trunk(string address)
-{
-    string? transport = Setting("transport", "SIP_TRUNK_TRANSPORT");
-    string? user = Setting("user", "SIP_TRUNK_USER");
-    return new SipTrunk
-    {
-        Name = "trunk",
-        Outbound = new SipOutboundTrunk
-        {
-            Address = address,
-            Transport = transport is null ? null : Enum.Parse<SipTransportProtocol>(transport, ignoreCase: true),
-            Credentials = user is null ? null : new SipCredentials { UserName = user, Password = Environment.GetEnvironmentVariable("SIP_TRUNK_PASSWORD") },
-            Numbers = from is null ? [] : [from]
-        }
-    };
-}
-
-string? Setting(string name, string variable)
-{
-    int index = Array.IndexOf(args, "--" + name);
-    return index >= 0 && index + 1 < args.Length ? args[index + 1] : Environment.GetEnvironmentVariable(variable);
+    return null;
 }

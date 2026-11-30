@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Audio.Calls</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Audio.Calls</PackageId>
-    <Description>The call model shared by every HPD realtime media call kind: AudioCall, its states and failures, and AudioCallHost, which runs one handler per call.</Description>
+    <Description>The call model shared by every HPD realtime media call kind: AudioCall (identity, states, failures, audio, playback progress, DTMF), AudioCallHost, which runs one handler per call, IAudioCallHandler, IAudioCallDialer, PhoneNumber, and the shared logging, metrics and tracing.</Description>
     <PackageTags>hpd;audio;calls;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -14,6 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
   </ItemGroup>
 
 </Project>

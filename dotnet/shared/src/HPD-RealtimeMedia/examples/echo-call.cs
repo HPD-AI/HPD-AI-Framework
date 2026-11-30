@@ -14,40 +14,29 @@
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /getting-started/answer-a-browser-call
 
-using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5201");
-builder.Services.AddWebRtcAudioCallOpenApi();
+
+// The handler runs once the call connects, and the call hangs up when it returns. A handler that
+// throws while its call is up is logged as an error, and its call ends.
+builder.Services.AddAudioCalls(async (call, ct) =>
+{
+    Console.WriteLine("Call connected");
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    {
+        call.OutboundAudio.TryWrite(frame);
+    }
+
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+})
+    .AddWebRtc(webrtc => webrtc with { OpenApi = true });
 var app = builder.Build();
 
-// The host runs the handler for each call and hangs up when it returns. A handler that throws is
-// reported with Trace.TraceError and its call ends.
-await using var calls = new AudioCallHost(async (call, ct) =>
-{
-    await call.WaitForConnectedAsync(ct);
-    Console.WriteLine("Call connected");
-    while (true)
-    {
-        AudioReadResult frame = await call.InboundAudio!.ReadAsync();
-        if (!frame.HasFrame)
-        {
-            Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-            return;
-        }
-
-        call.OutboundAudio!.TryWrite(frame.Frame);
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
-
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
-app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
+app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
+app.MapOpenApi();    // /openapi/hpd-realtime-media-v2.json
 app.Run();
 
 partial class Program

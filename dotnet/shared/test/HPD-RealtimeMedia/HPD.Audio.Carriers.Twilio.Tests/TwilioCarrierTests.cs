@@ -88,6 +88,44 @@ public sealed partial class TwilioCarrierTests
     }
 
     [Fact]
+    public void Options_AreARecord_ValidatedByTheCarrier_AndToStringNeverRevealsTheSecrets()
+    {
+        var options = new TwilioCarrierOptions
+        {
+            AccountSid = TwilioTestValues.AccountSid,
+            AuthToken = "auth-token-secret",
+            WebhookSharedKeySecret = "shared-key-secret",
+            ApiKeySid = "SK0123",
+            ApiKeySecret = "api-key-secret",
+            CallerId = "+15550001111",
+            Region = "ie1"
+        };
+
+        TwilioCarrierOptions changed = options with { RestTimeout = TimeSpan.FromSeconds(3) };
+        Assert.Equal(TimeSpan.FromSeconds(3), changed.RestTimeout);
+        Assert.Equal(options with { RestTimeout = TimeSpan.FromSeconds(3) }, changed);
+        Assert.Equal((options.AccountSid, options.AuthToken, options.ApiKeySecret), (changed.AccountSid, changed.AuthToken, changed.ApiKeySecret));
+
+        // The record changes nothing about validation: the carrier still refuses invalid options when it is created.
+        Assert.Throws<ArgumentException>(() => new TwilioCarrier(options with { AccountSid = "AC123" }));
+        Assert.Throws<ArgumentException>(() => new TwilioCarrier(options with { AuthToken = "" }));
+        Assert.Throws<ArgumentException>(() => new TwilioCarrier(options with { ApiKeySecret = null }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TwilioCarrier(options with { RestTimeout = TimeSpan.Zero }));
+
+        string text = options.ToString();
+        Assert.Contains(TwilioTestValues.AccountSid, text, StringComparison.Ordinal);
+        Assert.Contains("ie1", text, StringComparison.Ordinal);
+        Assert.Contains("AuthToken = ***", text, StringComparison.Ordinal);
+        Assert.Contains("ApiKeySecret = ***", text, StringComparison.Ordinal);
+        Assert.Contains("WebhookSharedKeySecret = ***", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("auth-token-secret", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("shared-key-secret", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("api-key-secret", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("+15550001111", text, StringComparison.Ordinal);
+        Assert.Contains("WebhookSharedKeySecret = (none)", (options with { WebhookSharedKeySecret = null }).ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Webhook_ThatRepeatsAKey_IsRefused_AndSignatureCheckingCanBeTurnedOff()
     {
         using var carrier = new TwilioCarrier(TwilioTestValues.Options(new FakeTwilioApi()));

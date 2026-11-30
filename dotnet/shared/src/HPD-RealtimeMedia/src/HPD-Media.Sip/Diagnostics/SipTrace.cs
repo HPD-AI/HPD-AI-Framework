@@ -2,6 +2,7 @@
 
 using System.Net;
 using System.Text;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -23,7 +24,9 @@ public enum SipTraceDirection
 /// <remarks>
 /// Entries are produced only when <see cref="SipStackOptions.Trace"/> is set, so tracing costs nothing otherwise. The
 /// handler runs on the receive loop or the sending thread and must return quickly; it must not throw (exceptions are
-/// caught and reported through <see cref="System.Diagnostics.Trace"/>).
+/// caught, and the first of them is logged as a warning under <c>HPD.Media.Sip.SipTrace</c>). Independently of the
+/// handler, that log category receives every message at Trace level, always with <see cref="SipRedaction.Default"/>
+/// applied.
 /// </remarks>
 public sealed class SipTraceEntry
 {
@@ -88,21 +91,43 @@ public sealed class SipTraceEntry
 }
 
 /// <summary>
-/// Produces trace entries for the stack's transport decorator: redacts, timestamps, and calls the handler, isolating it.
+/// Produces trace entries for the stack's transport decorator: redacts, timestamps, and calls the handler, isolating it;
+/// and writes each message to the message trace log category at Trace level.
 /// </summary>
+/// <remarks>
+/// The log always receives messages redacted with <see cref="SipRedaction.Default"/> (credentials and SDES keys hidden),
+/// whatever redaction the handler is configured with: a log is never a place for secrets. When the handler's redaction is
+/// the default, the message is redacted once for both.
+/// </remarks>
 internal sealed class SipTracer
 {
-    private readonly Action<SipTraceEntry> handler;
+    private readonly Action<SipTraceEntry>? handler;
     private readonly SipRedaction redaction;
     private readonly TimeProvider time;
+    private readonly ILogger logger;
     private int failures;
 
-    public SipTracer(Action<SipTraceEntry> handler, SipRedaction redaction, TimeProvider time)
+    /// <summary>Creates the tracer.</summary>
+    /// <param name="handler">The application's trace handler, or null.</param>
+    /// <param name="redaction">What handler entries hide.</param>
+    /// <param name="time">The clock of entry timestamps.</param>
+    /// <param name="logger">The message trace logger (<c>HPD.Media.Sip.SipTrace</c>).</param>
+    public SipTracer(Action<SipTraceEntry>? handler, SipRedaction redaction, TimeProvider time, ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(redaction);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
         this.handler = handler;
         this.redaction = redaction;
         this.time = time;
+        this.logger = logger;
     }
+
+    /// <summary>
+    /// Gets whether a message would go anywhere: a handler is set or the log is enabled at Trace level. Checked per message,
+    /// so a log level changed at run time takes effect at once.
+    /// </summary>
+    public bool IsEnabled => handler is not null || logger.IsEnabled(LogLevel.Trace);
 
     /// <summary>Traces a message; <paramref name="message"/> is copied (or redacted into a new array) before the call returns.</summary>
     public void Trace(
@@ -114,8 +139,25 @@ internal sealed class SipTracer
         ReadOnlySpan<byte> message,
         string? error)
     {
+        bool log = logger.IsEnabled(LogLevel.Trace);
+        if (handler is null && !log)
+        {
+            return;
+        }
+
         byte[] copy = message.ToArray();
-        ReadOnlyMemory<byte> shown = redaction.Apply(copy);
+        ReadOnlyMemory<byte> shown = handler is not null ? redaction.Apply(copy) : default;
+        if (log)
+        {
+            ReadOnlyMemory<byte> logged = handler is not null && redaction == SipRedaction.Default ? shown : SipRedaction.Default.Apply(copy);
+            SipTraceLog.Message(logger, direction, protocol, remote, local, connectionId, error, Encoding.UTF8.GetString(logged.Span));
+        }
+
+        if (handler is null)
+        {
+            return;
+        }
+
         var entry = new SipTraceEntry(direction, protocol, local, remote, connectionId, time.GetUtcNow(), shown, error);
         try
         {
@@ -126,7 +168,7 @@ internal sealed class SipTracer
             // One warning per handler fault burst: a broken tracer must not flood the operator log.
             if (Interlocked.Increment(ref failures) == 1)
             {
-                System.Diagnostics.Trace.TraceWarning($"SIP trace handler failed: {exception.Message}");
+                SipTraceLog.HandlerFailed(logger, exception);
             }
         }
     }

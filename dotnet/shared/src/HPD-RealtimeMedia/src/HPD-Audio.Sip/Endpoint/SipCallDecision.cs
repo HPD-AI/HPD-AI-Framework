@@ -14,6 +14,10 @@ public enum SipCallDecisionKind
     /// Admit the call and ring: 180 Ringing (refreshed while it rings), and the handler runs on a connecting call and answers,
     /// refuses, redirects, or starts early media itself. Not answered within <see cref="SipEndpointOptions.RingingTimeout"/>,
     /// the call is refused with 480 Temporarily Unavailable and fails with <see cref="HPD.Audio.Calls.AudioCallFailure.NoAnswer"/>.
+    /// Ringing needs a host whose handler starts on admission (<see cref="HPD.Audio.Calls.AudioCallHandlerStart.Admitted"/>): under
+    /// the default <see cref="HPD.Audio.Calls.AudioCallHandlerStart.Connected"/> nothing could answer the call, so the endpoint
+    /// refuses it at once with 500 <c>Ringing Needs HandlerStart Admitted</c> and logs an Error, rather than letting it ring
+    /// into the ringing timeout.
     /// </summary>
     Ring = 1,
 
@@ -41,7 +45,10 @@ public sealed record SipCallDecision
     /// <summary>Gets the decision to admit the call and answer it at once (200 OK). This is the default.</summary>
     public static SipCallDecision Answer { get; } = new(SipCallDecisionKind.Answer, 200, null, null);
 
-    /// <summary>Gets the decision to admit the call and ring (180 Ringing); the handler answers it.</summary>
+    /// <summary>
+    /// Gets the decision to admit the call and ring (180 Ringing); the handler answers it, so the host's handler must start on
+    /// admission (<see cref="HPD.Audio.Calls.AudioCallHandlerStart.Admitted"/>; see <see cref="SipCallDecisionKind.Ring"/>).
+    /// </summary>
     public static SipCallDecision Ring { get; } = new(SipCallDecisionKind.Ring, 180, null, null);
 
     /// <summary>Gets what was decided.</summary>

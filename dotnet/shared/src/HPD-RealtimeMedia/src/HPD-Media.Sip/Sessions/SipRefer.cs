@@ -1,10 +1,11 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -361,6 +362,9 @@ internal sealed class SipReferAgent : IDisposable
     internal SipTimerOptions Timers { get; }
 
     internal TimeProvider Time { get; }
+
+    /// <summary>Gets the logger of NOTIFY problems.</summary>
+    internal ILogger Logger { get; init; } = NullLogger.Instance;
 
     internal TimeSpan NotifierExpires { get; }
 
@@ -854,7 +858,7 @@ internal sealed class SipReferSubscriber
         string? reason = null;
         if (!notify.Body.IsEmpty && !SipSipfrag.TryParseStatusLine(notify.Body.Span, out status, out reason))
         {
-            Trace.TraceWarning($"SIP REFER {Dialog.Id} id={Id}: NOTIFY body is not a sipfrag status line.");
+            SipReferLog.NotifyNotSipfrag(agent.Logger, Dialog.Id, Id);
         }
 
         var notification = new SipReferNotification(status, reason, state, notify);
@@ -1220,7 +1224,7 @@ internal sealed class SipReferNotifier
             }
             catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or SipAuthenticationFailedException)
             {
-                Trace.TraceWarning($"SIP REFER {Dialog.Id} id={ReferCSeq}: NOTIFY failed: {exception.Message}");
+                SipReferLog.NotifyFailed(agent.Logger, exception, Dialog.Id, ReferCSeq);
                 await EndAsync().ConfigureAwait(false);
                 return;
             }
@@ -1230,7 +1234,7 @@ internal sealed class SipReferNotifier
             {
                 if (!isFinalNotify)
                 {
-                    Trace.TraceWarning($"SIP REFER {Dialog.Id} id={ReferCSeq}: NOTIFY got {response.StatusCode}; the subscription ends (RFC 6665 section 4.2.2).");
+                    SipReferLog.NotifyRejected(agent.Logger, Dialog.Id, ReferCSeq, response.StatusCode);
                 }
 
                 await EndAsync().ConfigureAwait(false);
@@ -1341,7 +1345,10 @@ internal sealed class SipReferExtension : ISipSessionExtension
             context.Host.Timers(),
             context.Host.Time,
             notifierExpires,
-            async (dialog, transaction, response, token) => await context.SendResponseAsync(dialog, transaction, response, token).ConfigureAwait(false));
+            async (dialog, transaction, response, token) => await context.SendResponseAsync(dialog, transaction, response, token).ConfigureAwait(false))
+        {
+            Logger = context.Host.ReferLogger
+        };
         context.Session.ReferExtension = this;
     }
 

@@ -82,6 +82,40 @@ RtpAudioSession session = await media.StartAsync(negotiated, inbound: null);
 session = await media.ApplyAsync(updated);
 ```
 
+## SIP Endpoint
+
+`SipEndpoint` answers and places calls through trunks and runs each call through an `AudioCallHost`.
+
+- **One public address.** `SipEndpointOptions.PublicAddress` fills every listener's public host
+  and, when it is an IP address, the advertised media address; values that contradict it throw.
+  `SipListenerOptions.Many(endPoint, Udp, Tcp)` builds one listener per transport.
+- **Presets.** `SipTrunkPresets.TwilioElasticSipTrunking(...)` and `SipTrunkPresets.Telnyx(...)`
+  set the provider's documented addresses, transports, source ranges, number format, and limits.
+  Override any value with `with`.
+- **One way to dial.** The endpoint is an `IAudioCallDialer` for the routes `sip:<trunk>` and
+  `sip`. Dial parameters travel as `X-` headers.
+- **Startup checks.** `StartAsync` logs a configuration summary, then warns about setups that
+  connect calls without audio or let anyone call. The checks read configuration only.
+
+## Logging And Metrics
+
+Set `SipEndpointOptions.LoggerFactory`. The endpoint logs under `HPD.Audio.Sip.SipEndpoint`, its
+calls under `HPD.Audio.Sip.SipAudioCall`, and the SIP stack under `HPD.Media.Sip.*`, unless
+`Stack.LoggerFactory` sets another factory.
+
+- **Event ids** are stable and lie in 3000-3299.
+- **Information:** endpoint started (with the summary) and stopped, trunk registered and
+  unregistered.
+- **Warning:** the startup checks, lost registrations, and faults; **Error:** a `Ring` decision on
+  a host whose handler starts on connect.
+- **Personal data and secrets:** numbers and URIs appear only at Debug unless
+  `LogCallerIdentity` is set. Passwords and digest responses never appear.
+
+Metrics go to the `HPD.RealtimeMedia` meter (`MeterFactory`, or the process-wide meter):
+`hpd.sip.trunk.registered` (tags `endpoint`, `trunk`), `hpd.sip.authentication.refused` (tags
+`endpoint`, `limited`), and `hpd.calls.refused` (tags `route`, `reason`) for the calls the endpoint
+refuses. `Name` sets the `endpoint` tag.
+
 ## Use When
 
 Use this package to run the media of a SIP call: to create and answer SDP for a PBX, a carrier

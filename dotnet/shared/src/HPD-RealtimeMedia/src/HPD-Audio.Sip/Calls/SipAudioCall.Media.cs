@@ -1,6 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
 using HPD.Audio.Calls;
 using HPD.Audio.Rtp;
@@ -544,7 +543,7 @@ public sealed partial class SipAudioCall
             }
             catch (Exception exception) when (exception is SipSdpException or InvalidOperationException)
             {
-                Trace.TraceWarning($"SIP call {call.Id}: completing the early answer failed: {exception.Message}");
+                SipEndpointLog.EarlyAnswerFailed(call.logger, exception, call.Id);
             }
         }
 
@@ -690,7 +689,7 @@ public sealed partial class SipAudioCall
         {
             Task queued = RunMediaAsync(work);
             _ = queued.ContinueWith(
-                static (task, state) => Trace.TraceWarning($"SIP call {((SipAudioCall)state!).Id}: media work failed: {task.Exception?.GetBaseException().Message}"),
+                static (task, state) => SipEndpointLog.MediaWorkFailed(((SipAudioCall)state!).logger, task.Exception?.GetBaseException(), ((SipAudioCall)state!).Id),
                 call,
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,

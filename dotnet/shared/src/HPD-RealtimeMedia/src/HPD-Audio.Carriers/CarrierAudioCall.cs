@@ -9,6 +9,8 @@ using HPD.Audio.Codecs;
 using HPD.Audio.Codecs.G711;
 using HPD.Audio.Primitives;
 using HPD.Audio.Resampling;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Carriers;
 
@@ -43,8 +45,10 @@ public interface ICarrierCallControl
 
 /// <summary>
 /// A phone call carried over a carrier's media WebSocket, such as Twilio Media Streams: G.711 audio
-/// both ways, DTMF both ways, and the carrier's marks and clear. The call is connected when
-/// created: the carrier has already answered.
+/// both ways, DTMF both ways, and the carrier's marks and clear. A call the carrier announced is
+/// connected when created: the carrier has already answered. A call this side dialed
+/// (<see cref="Carrier.DialCoreAsync"/>) starts in <see cref="AudioCallState.Connecting"/> without a
+/// stream and connects when the answered call's stream starts.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -74,23 +78,34 @@ public interface ICarrierCallControl
 /// stream stopped), else with the protocol's in-band hang-up when it has one; then the socket closes
 /// with a normal closure.
 /// </para>
+/// <para>
+/// A dialed call has its <see cref="AudioCall.InboundAudio"/> and <see cref="AudioCall.OutboundAudio"/>
+/// from the start, at the carrier's rate (or <see cref="CarrierAudioCallOptions.SampleRate"/>); audio
+/// written before the stream starts is dropped. Hanging it up before then ends it through
+/// <see cref="ICarrierCallControl"/>, which cancels the ringing call, unless the carrier already
+/// reported how it ended.
+/// </para>
 /// </remarks>
-public sealed class CarrierAudioCall : AudioCall
+public sealed partial class CarrierAudioCall : AudioCall
 {
     private static readonly TimeSpan ControlTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PlayoutTick = TimeSpan.FromMilliseconds(10);
 
-    private readonly WebSocket socket;
-    private readonly ICarrierProtocol protocol;
+    private readonly object streamGate = new();
     private readonly CarrierAudioCallOptions options;
     private readonly ICarrierCallControl? control;
+    private readonly ILogger logger;
     private readonly TimeProvider time;
-    private readonly AudioEncoding encoding;
     private readonly int carrierRate;
     private readonly int frameSamples;
     private readonly AudioFormat carrierFormat;
-    private readonly CarrierOutboundSink outbound;
+    private WebSocket? socket;
+    private ICarrierProtocol? protocol;
+    private AudioEncoding encoding;
+    private CarrierOutboundSink? outbound;
+    private CarrierCallInfo info;
+    private bool streamClosed;
     private readonly PcmLossConcealer concealer;
     private readonly CarrierPlayoutBuffer? playout;
     private readonly object playoutGate = new();
@@ -120,14 +135,13 @@ public sealed class CarrierAudioCall : AudioCall
     private long droppedMessages;
     private long concealedSamples;
 
-    private CarrierAudioCall(WebSocket socket, ICarrierProtocol protocol, CarrierCallInfo info, CarrierAudioCallOptions options, ICarrierCallControl? control)
-        : base(info.CallId, info.Direction, options)
+    private CarrierAudioCall(CarrierCallInfo info, CarrierAudioCallOptions options, ICarrierCallControl? control)
+        : base(info.CallId, info.Direction, IdentityOf(info), options)
     {
-        this.socket = socket;
-        this.protocol = protocol;
         this.options = options;
         this.control = control;
-        Info = info;
+        this.info = info;
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger("HPD.Audio.Carriers.CarrierAudioCall");
         time = options.TimeProvider;
         encoding = info.MediaFormat.Encoding;
         carrierRate = info.MediaFormat.SampleRate;
@@ -141,7 +155,6 @@ public sealed class CarrierAudioCall : AudioCall
             playout = new CarrierPlayoutBuffer(paced, carrierRate, frameSamples);
         }
 
-        outbound = new CarrierOutboundSink(socket, protocol, encoding, carrierRate, options);
         deliverDtmf = DeliverDtmf;
         inBandDetected = OnInBandDetected;
         toneBuffer = [];
@@ -162,8 +175,38 @@ public sealed class CarrierAudioCall : AudioCall
         }
     }
 
-    /// <summary>Gets what the carrier said about the call when its stream started.</summary>
-    public CarrierCallInfo Info { get; }
+    /// <summary>
+    /// Gets what the carrier said about the call when its stream started. For a call this side dialed, until its stream
+    /// starts, it is what the dial knew: the carrier, the call id, the parties, the parameters, and the expected media
+    /// format, with no <see cref="CarrierCallInfo.StreamId"/>.
+    /// </summary>
+    public CarrierCallInfo Info => Volatile.Read(ref info);
+
+    /// <summary>Gets or sets a callback the endpoint is told through when the call starts closing; it runs once.</summary>
+    internal Action<CarrierAudioCall>? Closing { get; set; }
+
+    /// <inheritdoc />
+    protected override TimeProvider TimeProvider => time;
+
+    /// <summary>
+    /// Builds the common identity of a carrier call: the route is the carrier's name, and each party's number is the
+    /// carrier's text in E.164 with its plus; text that is not a phone number, such as <c>client:alice</c>, goes in
+    /// <see cref="AudioCallParty.Uri"/> as the carrier sent it.
+    /// </summary>
+    internal static AudioCallIdentity IdentityOf(CarrierCallInfo info) =>
+        new(info.Carrier, Party(info.From), Party(info.To));
+
+    private static AudioCallParty? Party(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        return PhoneNumber.TryParse(text, out PhoneNumber? number) && number.TryFormat(PhoneNumberFormat.E164WithPlus, null, out string? e164)
+            ? new AudioCallParty { Number = e164 }
+            : new AudioCallParty { Uri = text };
+    }
 
     /// <summary>Gets the media counters: media messages received, messages dropped, and no round-trip time.</summary>
     public override AudioCallStatistics Statistics =>
@@ -187,16 +230,17 @@ public sealed class CarrierAudioCall : AudioCall
                 }
             }
 
+            CarrierOutboundSink? sink = Volatile.Read(ref outbound);
             return new CarrierAudioCallStatistics(
                 Interlocked.Read(ref mediaMessagesReceived),
-                outbound.MediaMessagesSent,
+                sink?.MediaMessagesSent ?? 0,
                 Interlocked.Read(ref droppedMessages),
                 TimeSpan.FromTicks(concealed * TimeSpan.TicksPerSecond / carrierRate),
                 underruns,
                 droppedForLatency,
-                outbound.MarksSent,
-                outbound.MarksAcknowledged,
-                outbound.CarrierBuffered);
+                sink?.MarksSent ?? 0,
+                sink?.MarksAcknowledged ?? 0,
+                sink?.CarrierBuffered);
         }
     }
 
@@ -280,36 +324,123 @@ public sealed class CarrierAudioCall : AudioCall
         ArgumentNullException.ThrowIfNull(protocol);
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(options);
-        EncodedAudioFormat media = info.MediaFormat;
+        ValidateFormat(info.MediaFormat, nameof(info));
+        options.Validate(info.MediaFormat.SampleRate);
+        var call = new CarrierAudioCall(info, options, control);
+        call.CreateEndpoints();
+        call.StartStream(socket, protocol, info);
+        call.SetConnected();
+        return call;
+    }
+
+    /// <summary>
+    /// Creates a call this side dialed, before its stream starts: connecting, with its audio endpoints at the format of
+    /// <paramref name="pending"/> and no socket. <see cref="TryAttach"/> gives it its stream.
+    /// </summary>
+    /// <param name="pending">What the dial knows: the call id, the parties (from: the caller ID; to: the dialed party), the parameters, and the carrier's media format.</param>
+    /// <param name="options">The call options.</param>
+    /// <param name="control">Ends the call through the carrier's API, which cancels it while it rings.</param>
+    internal static CarrierAudioCall CreateDialed(CarrierCallInfo pending, CarrierAudioCallOptions options, ICarrierCallControl? control)
+    {
+        ValidateFormat(pending.MediaFormat, nameof(pending));
+        options.Validate(pending.MediaFormat.SampleRate);
+        var call = new CarrierAudioCall(pending, options, control);
+        call.CreateEndpoints();
+        call.Transition(AudioCallState.Connecting);
+        return call;
+    }
+
+    /// <summary>Gives a dialed call the stream of its answered call and connects it; the call owns the socket from here on when attached.</summary>
+    /// <param name="socket">The answered call's media socket.</param>
+    /// <param name="protocol">The protocol that read the start.</param>
+    /// <param name="start">The call the stream's start describes; its rate and channels must match the dialed call's.</param>
+    internal CarrierAttachResult TryAttach(WebSocket socket, ICarrierProtocol protocol, CarrierCallInfo start)
+    {
+        EncodedAudioFormat media = start.MediaFormat;
+        if (!G711Codec.IsSupportedEncoding(media.Encoding) || media.ChannelCount != 1 || media.SampleRate != carrierRate)
+        {
+            return CarrierAttachResult.FormatMismatch;
+        }
+
+        lock (streamGate)
+        {
+            if (streamClosed || this.socket is not null || IsClosing || State is not AudioCallState.Connecting)
+            {
+                return CarrierAttachResult.Ended;
+            }
+
+            StartStream(socket, protocol, start);
+        }
+
+        SetConnected();
+        return CarrierAttachResult.Attached;
+    }
+
+    /// <summary>
+    /// Fails a dialed call that has no stream. <paramref name="carrierEnded"/> says the carrier already ended it, so closing
+    /// does not end it through the carrier again.
+    /// </summary>
+    internal void FailDialed(AudioCallFailure reason, string message, bool carrierEnded)
+    {
+        if (carrierEnded)
+        {
+            stopReceived = true;
+        }
+
+        Fail(reason, message);
+    }
+
+    /// <summary>Ends a dialed call that has no stream because the carrier ended it normally.</summary>
+    internal void EndDialedByCarrier()
+    {
+        stopReceived = true;
+        _ = HangUpAsync(AudioCallEnd.RemoteHungUp);
+    }
+
+    private static void ValidateFormat(EncodedAudioFormat media, string parameter)
+    {
         if (!G711Codec.IsSupportedEncoding(media.Encoding) || media.ChannelCount != 1 ||
             !AudioResampler.IsSupported(media.SampleRate, media.SampleRate, 1))
         {
-            throw new ArgumentException("The carrier's media format must be mono PCMU or PCMA at 8000, 16000, 24000, 32000, 44100, or 48000 Hz.", nameof(info));
+            throw new ArgumentException("The carrier's media format must be mono PCMU or PCMA at 8000, 16000, 24000, 32000, 44100, or 48000 Hz.", parameter);
         }
-
-        options.Validate(media.SampleRate);
-        var call = new CarrierAudioCall(socket, protocol, info, options, control);
-        call.Begin();
-        return call;
     }
 
     /// <summary>Stops the sender (after an in-band hang-up), ends the call at the carrier, and closes the socket.</summary>
     protected override async ValueTask OnClosingAsync()
     {
+        WebSocket? socket;
+        lock (streamGate)
+        {
+            streamClosed = true;
+            socket = this.socket;
+        }
+
+        if (Closing is { } closing)
+        {
+            Closing = null;
+            closing(this);
+        }
+
         bool ended = stopReceived;
+        if (socket is null)
+        {
+            // A dialed call that never got its stream: cancel it at the carrier unless the carrier ended it.
+            if (!ended && control is not null)
+            {
+                await HangUpThroughCarrierAsync(control).ConfigureAwait(false);
+            }
+
+            FinishInBandDtmf();
+            return;
+        }
+
+        CarrierOutboundSink outbound = this.outbound!;
         bool inBand = !ended && control is null;
         bool senderStopped = await outbound.StopAsync(inBand, CloseTimeout).ConfigureAwait(false);
         if (!ended && control is not null)
         {
-            using var timeout = new CancellationTokenSource(ControlTimeout, time);
-            try
-            {
-                await control.HangUpAsync(Info, timeout.Token).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                Trace.TraceWarning($"Ending carrier call '{Info.CallId}' through the carrier failed: {exception.Message}");
-            }
+            await HangUpThroughCarrierAsync(control).ConfigureAwait(false);
         }
 
         if (senderStopped && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
@@ -340,6 +471,23 @@ public sealed class CarrierAudioCall : AudioCall
         socket.Dispose();
     }
 
+    private async ValueTask HangUpThroughCarrierAsync(ICarrierCallControl control)
+    {
+        CarrierCallInfo current = Info;
+        using var timeout = new CancellationTokenSource(ControlTimeout, time);
+        try
+        {
+            if (!await control.HangUpAsync(current, timeout.Token).ConfigureAwait(false))
+            {
+                Log.HangUpRefused(logger, current.CallId, current.Carrier);
+            }
+        }
+        catch (Exception exception)
+        {
+            Log.HangUpFailed(logger, current.CallId, current.Carrier, exception);
+        }
+    }
+
     /// <summary>
     /// Renders each digit as a Q.23 tone for <paramref name="toneDuration"/> plus the generator's gap,
     /// at the carrier's rate, and queues it whole behind the outbound audio already written, so audio
@@ -352,6 +500,7 @@ public sealed class CarrierAudioCall : AudioCall
     protected override async ValueTask SendDtmfCoreAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken)
     {
         DtmfToneGenerator generator = toneGenerator ?? throw new NotSupportedException("This call does not send DTMF tones.");
+        CarrierOutboundSink outbound = Volatile.Read(ref this.outbound) ?? throw new AudioCallException(AudioCallFailure.InvalidState, "The call has no media stream yet.");
         await dtmfSend.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -409,7 +558,8 @@ public sealed class CarrierAudioCall : AudioCall
         };
     }
 
-    private void Begin()
+    /// <summary>Creates the audio endpoints at the call's rate, before any stream.</summary>
+    private void CreateEndpoints()
     {
         int appRate = options.SampleRate ?? carrierRate;
         CreateAudioEndpoints(carrierFormat with { SampleRate = appRate }, canReceive: true, canSend: true);
@@ -418,27 +568,40 @@ public sealed class CarrierAudioCall : AudioCall
             resampler = new ResamplingFrameViewSink(inbound, appRate, options.ResamplerQuality);
         }
 
-        AttachOutbound(appRate == carrierRate
-            ? outbound
-            : new ResamplingAudioSink(outbound, carrierFormat with { SampleRate = appRate }, options.ResamplerQuality, options.FrameDuration, reuseOutputBuffer: true));
-        OpenOutbound();
         if (dtmfDeduplicator is not null)
         {
             releaseTimer = time.CreateTimer(static state => ((CarrierAudioCall)state!).OnReleaseDue(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
+    }
 
+    /// <summary>Takes the stream: the outbound sink and sender, the receive loop, and paced playout.</summary>
+    private void StartStream(WebSocket socket, ICarrierProtocol protocol, CarrierCallInfo start)
+    {
+        this.socket = socket;
+        this.protocol = protocol;
+        encoding = start.MediaFormat.Encoding;
+        Volatile.Write(ref info, start);
+        var sink = new CarrierOutboundSink(socket, protocol, encoding, carrierRate, options);
+        Volatile.Write(ref outbound, sink);
+        int appRate = options.SampleRate ?? carrierRate;
+        // The carrier sink tracks playback, also behind the resampler.
+        AttachOutbound(
+            appRate == carrierRate
+                ? sink
+                : new ResamplingAudioSink(sink, carrierFormat with { SampleRate = appRate }, options.ResamplerQuality, options.FrameDuration, reuseOutputBuffer: true),
+            sink);
+        OpenOutbound();
         receiveLoop = Task.Run(ReceiveLoopAsync);
         if (playout is not null)
         {
             playoutTimer = new PeriodicTimer(PlayoutTick, time);
             playoutLoop = Task.Run(() => PlayoutLoopAsync(playoutTimer));
         }
-
-        SetConnected();
     }
 
     private async Task ReceiveLoopAsync()
     {
+        WebSocket socket = this.socket!;
         int max = options.MaxMessageBytes;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(16 * 1024, max));
         byte[] scratch = ArrayPool<byte>.Shared.Rent(max);
@@ -511,7 +674,7 @@ public sealed class CarrierAudioCall : AudioCall
         CarrierEvent carrierEvent;
         try
         {
-            carrierEvent = protocol.Read(message, type, scratch);
+            carrierEvent = protocol!.Read(message, type, scratch);
         }
         catch (CarrierProtocolException)
         {
@@ -538,10 +701,11 @@ public sealed class CarrierAudioCall : AudioCall
 
                 break;
             case CarrierEventKind.Mark:
-                outbound.Acknowledge(carrierEvent.MarkName);
+                outbound!.Acknowledge(carrierEvent.MarkName);
                 break;
             case CarrierEventKind.Stop:
                 stopReceived = true;
+                Log.StreamStopped(logger, Id);
                 return false;
         }
 
@@ -740,4 +904,30 @@ public sealed class CarrierAudioCall : AudioCall
         {
         }
     }
+
+    // Event ids: HPD.Audio.Carriers owns 4000-4199; CarrierCallEndpoint uses 4000-4099 and CarrierAudioCall 4100-4199.
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = 4100, EventName = "CarrierHangUpFailed", Level = LogLevel.Warning, Message = "Ending call {CallId} through the carrier {Carrier} failed.")]
+        public static partial void HangUpFailed(ILogger logger, string callId, string carrier, Exception exception);
+
+        [LoggerMessage(EventId = 4101, EventName = "CarrierHangUpRefused", Level = LogLevel.Warning, Message = "The carrier {Carrier} did not confirm ending call {CallId}; it refused or could not be reached.")]
+        public static partial void HangUpRefused(ILogger logger, string callId, string carrier);
+
+        [LoggerMessage(EventId = 4102, EventName = "CarrierStreamStopped", Level = LogLevel.Debug, Message = "The carrier stopped the media stream of call {CallId}.")]
+        public static partial void StreamStopped(ILogger logger, string callId);
+    }
+}
+
+/// <summary>What happened when a dialed call was given its stream.</summary>
+internal enum CarrierAttachResult
+{
+    /// <summary>The call took the stream and connected.</summary>
+    Attached,
+
+    /// <summary>The call is ending or already has a stream; the socket is not the call's.</summary>
+    Ended,
+
+    /// <summary>The stream's rate, channels, or encoding cannot carry the call; the socket is not the call's.</summary>
+    FormatMismatch
 }

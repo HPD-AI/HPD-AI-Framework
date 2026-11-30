@@ -1,8 +1,9 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -35,8 +36,8 @@ internal enum SipLimitKind
 /// spoofed-source UDP flood cannot grow memory or starve the known peers.
 /// </para>
 /// <para>
-/// Every limit hit is counted; the first hit of a source in each minute is reported with
-/// <see cref="Trace.TraceWarning(string)"/> (counted and traced once per source per minute).
+/// Every limit hit is counted; the first hit of a source in each minute is logged as a warning (counted always, logged
+/// once per source per minute).
 /// </para>
 /// </remarks>
 internal sealed class SipLimiter
@@ -73,6 +74,9 @@ internal sealed class SipLimiter
             shards[i] = new Shard(rules.Length);
         }
     }
+
+    /// <summary>Gets the logger of limit hits.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
 
     /// <summary>Gets how many times any limit refused a token.</summary>
     public long Hits => Interlocked.Read(ref hits);
@@ -121,7 +125,7 @@ internal sealed class SipLimiter
             Interlocked.Increment(ref hits);
             if (warn)
             {
-                Trace.TraceWarning($"SIP rate limit reached for {address} ({kind.ToString()}); further hits from this source are counted silently for one minute.");
+                SipStackLog.RateLimitReached(Logger, address, kind);
             }
         }
 

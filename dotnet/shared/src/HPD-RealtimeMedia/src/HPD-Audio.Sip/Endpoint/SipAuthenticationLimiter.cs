@@ -1,7 +1,8 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Net;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Sip;
 
@@ -24,12 +25,16 @@ internal sealed class SipAuthenticationLimiter
     private readonly long windowTimestamps;
     private readonly Dictionary<IPAddress, Entry> sources = [];
     private readonly Entry overflow = new();
+    private readonly ILogger logger;
+    private readonly string endpoint;
     private long lastSweep;
 
-    public SipAuthenticationLimiter(SipAuthenticationLimits limits, TimeProvider time)
+    public SipAuthenticationLimiter(SipAuthenticationLimits limits, TimeProvider time, ILogger? logger = null, string endpoint = SipEndpointOptions.DefaultName)
     {
         this.limits = limits;
         this.time = time;
+        this.logger = logger ?? NullLogger.Instance;
+        this.endpoint = endpoint;
         windowTimestamps = Math.Max(1, (long)(limits.Window.TotalSeconds * time.TimestampFrequency));
         lastSweep = time.GetTimestamp();
     }
@@ -71,7 +76,7 @@ internal sealed class SipAuthenticationLimiter
 
         if (warn)
         {
-            Trace.TraceWarning($"SIP endpoint: {address} is over its authentication limit ({limits.MaxFailures} in {limits.Window.TotalSeconds} s); it gets 403 without a challenge. Further hits from it are counted silently for one minute.");
+            SipEndpointLog.SourceOverAuthenticationLimit(logger, endpoint, address, limits.MaxFailures, limits.Window);
         }
 
         return limited;

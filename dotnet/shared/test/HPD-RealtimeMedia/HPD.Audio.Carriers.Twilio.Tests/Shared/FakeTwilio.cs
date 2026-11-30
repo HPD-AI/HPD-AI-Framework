@@ -68,6 +68,19 @@ internal sealed class FakeTwilio : IAsyncDisposable
 
     public int MarksEchoed { get { lock (state) { return marksEchoed; } } }
 
+    /// <summary>Gets how much audio this fake has played out so far, in milliseconds: real time, but never past what it received.</summary>
+    public double PlayedMilliseconds
+    {
+        get
+        {
+            lock (state)
+            {
+                Advance(System.Diagnostics.Stopwatch.GetTimestamp());
+                return played / 8.0;
+            }
+        }
+    }
+
     /// <summary>Gets the messages that named another stream or none.</summary>
     public int WrongStream { get { lock (state) { return wrongStream; } } }
 

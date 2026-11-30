@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -64,7 +65,7 @@ public sealed record SipTrunk
             throw new ArgumentException($"Trunk '{Name}' has no Inbound, Outbound, or Registration part.", "trunk");
         }
 
-        if (DefaultCountryCode is not null && !SipPhoneNumber.IsValidCountryCode(DefaultCountryCode))
+        if (DefaultCountryCode is not null && !PhoneNumber.IsValidCountryCode(DefaultCountryCode))
         {
             throw new ArgumentException(
                 $"Trunk '{Name}': DefaultCountryCode must be 1 to 3 digits without a plus, not starting with 0.", "trunk.DefaultCountryCode");
@@ -145,17 +146,17 @@ internal static class SipTrunkValidation
     }
 
     /// <summary>Parses a list of numbers, refusing malformed entries and duplicates.</summary>
-    public static SipPhoneNumber[] Numbers(IReadOnlyList<string>? numbers, string? defaultCountryCode, string trunk, string paramName)
+    public static PhoneNumber[] Numbers(IReadOnlyList<string>? numbers, string? defaultCountryCode, string trunk, string paramName)
     {
         if (numbers is null)
         {
             throw new ArgumentException($"Trunk '{trunk}': the list must not be null; use an empty list.", paramName);
         }
 
-        var parsed = new SipPhoneNumber[numbers.Count];
+        var parsed = new PhoneNumber[numbers.Count];
         for (int i = 0; i < numbers.Count; i++)
         {
-            if (!SipPhoneNumber.TryParse(numbers[i], out SipPhoneNumber? number))
+            if (!PhoneNumber.TryParse(numbers[i], out PhoneNumber? number))
             {
                 throw new ArgumentException($"Trunk '{trunk}': '{numbers[i]}' is not a telephone number.", paramName);
             }

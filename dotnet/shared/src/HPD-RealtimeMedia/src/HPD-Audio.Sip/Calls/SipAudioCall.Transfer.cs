@@ -269,7 +269,7 @@ public sealed partial class SipAudioCall
             return uri;
         }
 
-        if (!SipPhoneNumber.TryParse(target, out SipPhoneNumber? number))
+        if (!PhoneNumber.TryParse(target, out PhoneNumber? number))
         {
             throw new ArgumentException($"'{target}' is neither a telephone number nor a sip, sips, or tel URI.", nameof(target));
         }
@@ -277,7 +277,7 @@ public sealed partial class SipAudioCall
         SipTrunk? trunk = Info.Trunk;
         if (options.UseTelUri)
         {
-            if (!number.TryFormat(SipNumberFormat.E164WithPlus, trunk?.DefaultCountryCode, out string? e164))
+            if (!number.TryFormat(PhoneNumberFormat.E164WithPlus, trunk?.DefaultCountryCode, out string? e164))
             {
                 throw new ArgumentException($"'{target}' has no E.164 form for a tel URI.", nameof(target));
             }
@@ -292,7 +292,7 @@ public sealed partial class SipAudioCall
 
         // No trunk to route through: the number at the peer's own host.
         SipUri peer = session.RemoteParty.Uri;
-        string user = number.TryFormat(SipNumberFormat.AsDialed, null, out string? dialed) ? dialed : target;
+        string user = number.TryFormat(PhoneNumberFormat.AsDialed, null, out string? dialed) ? dialed : target;
         return peer.IsSip ? SipUri.Create(peer.Scheme, user, peer.Host, peer.Port) : SipUri.CreateTel(user);
     }
 }

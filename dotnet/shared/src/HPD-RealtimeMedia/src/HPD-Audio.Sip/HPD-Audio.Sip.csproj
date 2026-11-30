@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Audio.Sip</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Audio.Sip</PackageId>
-    <Description>SIP media for HPD realtime media: the SIP SDP offer/answer profile (codecs, RFC 4733 telephone events, hold, RTCP, SDES-SRTP) and the RTP media binding a SIP call runs on.</Description>
+    <Description>SIP calls for HPD realtime media: SipEndpoint answers and places calls through SIP trunks, PBXs and proxies (trunk matching, digest, registration, presets for Twilio Elastic SIP Trunking and Telnyx), SipAudioCall with early media, hold, transfer and DTMF, and the SIP SDP and RTP media profile they run on.</Description>
     <PackageTags>hpd;audio;sip;sdp;rtp;srtp;sdes;telephony;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -26,6 +26,10 @@
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
   </ItemGroup>
 
 </Project>

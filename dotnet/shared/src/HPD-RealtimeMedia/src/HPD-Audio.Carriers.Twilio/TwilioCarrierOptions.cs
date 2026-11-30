@@ -1,9 +1,13 @@
 #nullable enable
 
+using System.Text;
+using Microsoft.Extensions.Logging;
+
 namespace HPD.Audio.Carriers.Twilio;
 
-/// <summary>Configures a <see cref="TwilioCarrier"/>.</summary>
-public sealed class TwilioCarrierOptions
+/// <summary>Configures a <see cref="TwilioCarrier"/>. Validated when the carrier is created.</summary>
+/// <remarks><see cref="ToString"/> never reveals the auth token, the SharedKey secret, or the API key secret.</remarks>
+public sealed record TwilioCarrierOptions
 {
     /// <summary>Gets the account SID, <c>AC</c> followed by 32 lowercase hex digits.</summary>
     public required string AccountSid { get; init; }
@@ -49,8 +53,43 @@ public sealed class TwilioCarrierOptions
     /// <summary>Gets how long one REST request may take.</summary>
     public TimeSpan RestTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Gets a callback told about each call-status callback Twilio posts to the carrier's <c>status</c> path, or null.</summary>
+    /// <summary>
+    /// Gets a callback told about each call-status callback Twilio posts to the carrier's <c>status</c> path, or null.
+    /// Dialed calls have their status callback there, so it sees their progress (<c>initiated</c>, <c>ringing</c>,
+    /// <c>answered</c>, and the final status).
+    /// </summary>
     public Action<TwilioCallStatus>? CallStatusChanged { get; init; }
+
+    /// <summary>
+    /// Gets the caller ID dialed calls present when their request names none, such as one of the account's numbers in
+    /// E.164 (<c>+15551234567</c>), or null to require it on each request.
+    /// </summary>
+    public string? CallerId { get; init; }
+
+    /// <summary>Gets the factory for the carrier's logger (category <c>HPD.Audio.Carriers.Twilio.TwilioCarrier</c>), or null for none.</summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
+
+    /// <summary>Returns the account, the REST location, and the checks; which secrets are present, never the secrets themselves.</summary>
+    /// <returns>The options without their secrets.</returns>
+    public override string ToString()
+    {
+        var builder = new StringBuilder("TwilioCarrierOptions { AccountSid = ");
+        builder.Append(AccountSid);
+        builder.Append(", AuthToken = ").Append(Secret(AuthToken));
+        builder.Append(", WebhookSharedKeySecret = ").Append(Secret(WebhookSharedKeySecret));
+        builder.Append(", ApiKeySid = ").Append(ApiKeySid ?? "(none)");
+        builder.Append(", ApiKeySecret = ").Append(Secret(ApiKeySecret));
+        builder.Append(", Region = ").Append(Region ?? "(default)");
+        builder.Append(", Edge = ").Append(Edge ?? "(default)");
+        builder.Append(", ApiBaseUrl = ").Append(ApiBaseUrl ?? "(default)");
+        builder.Append(", ValidateWebhookSignatures = ").Append(ValidateWebhookSignatures);
+        builder.Append(", MediaSocketSignature = ").Append(MediaSocketSignature);
+        builder.Append(", RestTimeout = ").Append(RestTimeout);
+        builder.Append(" }");
+        return builder.ToString();
+    }
+
+    private static string Secret(string? value) => string.IsNullOrEmpty(value) ? "(none)" : "***";
 }
 
 /// <summary>The HMAC a Twilio webhook signature is computed with.</summary>
@@ -63,43 +102,46 @@ public enum TwilioSignatureAlgorithm
     HmacSha256
 }
 
-/// <summary>An outbound call for <see cref="TwilioCarrier.DialAsync"/> to place.</summary>
+/// <summary>An outbound call for <see cref="TwilioCarrier.DialAsync(TwilioDialRequest, CancellationToken)"/> to place.</summary>
 public sealed class TwilioDialRequest
 {
     /// <summary>Gets the number, SIP address, or client to call, such as <c>+15551234567</c>.</summary>
     public required string To { get; init; }
 
-    /// <summary>Gets the caller id: a Twilio number or verified caller id on the account.</summary>
-    public required string From { get; init; }
-
     /// <summary>
-    /// Gets the public URL of this carrier's webhook, such as <c>https://example.ngrok.app/phone/twilio</c>.
-    /// Twilio posts it once the call is answered, and the call reaches the host like an incoming one
-    /// with <see cref="CarrierCallInfo.Direction"/> <see cref="Calls.AudioCallDirection.Outbound"/>.
+    /// Gets the caller ID: a Twilio number or verified caller ID on the account, or null for
+    /// <see cref="TwilioCarrierOptions.CallerId"/>. It is the call's <see cref="Calls.AudioCall.From"/>.
     /// </summary>
-    public required string WebhookUrl { get; init; }
+    public string? From { get; init; }
 
     /// <summary>
-    /// Gets fields added to the webhook URL's query, or null. With the endpoint's default answer they
-    /// arrive in <see cref="CarrierCallInfo.CustomParameters"/>; names starting with <c>hpd_</c> are reserved.
+    /// Gets fields added to the query of the webhook Twilio posts once the call is answered, or null. With the endpoint's
+    /// default answer they arrive in <see cref="CarrierCallInfo.CustomParameters"/>; until the stream starts they are the
+    /// call's custom parameters already. Names starting with <c>hpd_</c> are reserved. The values travel in a URL, so keep
+    /// personal data out of them.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Parameters { get; init; }
 
-    /// <summary>Gets how long Twilio lets the call ring, in whole seconds from 5 to 600, or null for Twilio's default (60 s).</summary>
-    public TimeSpan? RingTimeout { get; init; }
+    /// <summary>
+    /// Gets how long Twilio lets the call ring, in whole seconds from 5 to 600, or null for Twilio's default
+    /// (<see cref="TwilioCarrier.DefaultRingingTimeout"/>, 60 s). A call with neither a media stream nor a final status
+    /// 30 seconds after it fails with <see cref="Calls.AudioCallFailure.NoAnswer"/> and is cancelled.
+    /// </summary>
+    public TimeSpan? RingingTimeout { get; init; }
 
     /// <summary>
-    /// Gets the public URL Twilio posts call progress to (initiated, ringing, answered, completed),
-    /// usually the carrier's <c>status</c> path such as <c>https://example.ngrok.app/phone/twilio/status</c>,
-    /// or null for none.
+    /// Gets DTMF digits Twilio sends once the call is answered, such as an extension: up to 32 of <c>0</c>-<c>9</c>,
+    /// <c>A</c>-<c>D</c>, <c>#</c>, and <c>*</c> (Twilio's <c>SendDigits</c>), or null.
     /// </summary>
-    public string? StatusCallbackUrl { get; init; }
-}
+    public string? DigitsAfterAnswer { get; init; }
 
-/// <summary>A call <see cref="TwilioCarrier.DialAsync"/> placed.</summary>
-/// <param name="CallSid">The call's SID; once answered, it is the <see cref="Calls.AudioCall.Id"/>.</param>
-/// <param name="Status">Twilio's status when the call was created, usually <c>queued</c>.</param>
-public sealed record TwilioOutboundCall(string CallSid, string Status);
+    /// <summary>
+    /// Gets a value indicating whether Twilio also reports the call's progress (<c>initiated</c>, <c>ringing</c>,
+    /// <c>answered</c>) to <see cref="TwilioCarrierOptions.CallStatusChanged"/>. By default only the final status is
+    /// reported, which is all the call needs; trial accounts have refused calls that ask for progress events.
+    /// </summary>
+    public bool ReportProgress { get; init; }
+}
 
 /// <summary>A call-status callback from Twilio.</summary>
 /// <param name="CallSid">The call's SID.</param>

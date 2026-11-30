@@ -1,10 +1,11 @@
 #nullable enable
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using HPD.Audio.Calls;
 using HPD.Media.Sip;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Sip;
 
@@ -37,12 +38,26 @@ namespace HPD.Audio.Sip;
 /// </para>
 /// <para>
 /// <b>Lifecycle.</b> <see cref="StartAsync"/> starts the stack and the trunks' registrations (whose failures are reported in
-/// <see cref="Trunks"/> and retried, never thrown). <see cref="DisposeAsync"/> stops accepting calls, ends the endpoint's own
-/// calls with <see cref="AudioCallEnd.HostStopped"/> (BYE with <c>Reason: Q.850;cause=16</c>, 503 for unanswered incoming
-/// calls), unregisters, and disposes the stack. One endpoint owns its stack; several endpoints may share one host.
+/// <see cref="Trunks"/> and retried, never thrown), logs a summary of the configuration, and warns about configurations
+/// that connect calls without audio or expose the endpoint (configuration only, nothing is sent). <see cref="DisposeAsync"/>
+/// stops accepting calls, ends the endpoint's own calls with <see cref="AudioCallEnd.HostStopped"/> (BYE with
+/// <c>Reason: Q.850;cause=16</c>, 503 for unanswered incoming calls), unregisters, and disposes the stack. One endpoint owns
+/// its stack; several endpoints may share one host.
+/// </para>
+/// <para>
+/// <b>Placing calls the same way on every route.</b> The endpoint is an <see cref="IAudioCallDialer"/> for its routes:
+/// <c>sip:</c> and the name of each trunk that can place calls, and <c>sip</c> for SIP URIs dialed without a trunk
+/// (<see cref="Routes"/>).
+/// </para>
+/// <para>
+/// <b>Observability.</b> Logs go to <see cref="SipEndpointOptions.LoggerFactory"/> (event ids 3000-3299), and metrics to the
+/// <c>HPD.RealtimeMedia</c> meter: <c>hpd.sip.trunk.registered</c> (1 while a registration trunk is registered, else 0;
+/// tags <c>endpoint</c>, <c>trunk</c>), <c>hpd.sip.authentication.refused</c> (INVITEs refused for failed or rate-limited
+/// authentication; tags <c>endpoint</c>, <c>limited</c>), and <c>hpd.calls.refused</c> for the calls the endpoint refuses
+/// before admission (tags <c>route</c>, <c>reason</c>).
 /// </para>
 /// </remarks>
-public sealed partial class SipEndpoint : IAsyncDisposable
+public sealed partial class SipEndpoint : IAsyncDisposable, IAudioCallDialer
 {
     private const int StateCreated = 0;
     private const int StateStarting = 1;
@@ -65,6 +80,13 @@ public sealed partial class SipEndpoint : IAsyncDisposable
     private readonly ConcurrentDictionary<SipAudioCall, TrackedCall> calls = new();
     private readonly CancellationTokenSource stopping = new();
     private readonly object gate = new();
+    private readonly ILogger logger;
+    private readonly ILogger callLogger;
+    private readonly SipEndpointMetrics metrics;
+    private readonly AudioCallMetrics callMetrics;
+    private readonly string name;
+    private readonly List<Task> registrationWatchers = [];
+    private int ringRefusals;
     private SipStack? stack;
     private int state;
     private Task? disposal;
@@ -81,12 +103,19 @@ public sealed partial class SipEndpoint : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
+        options = SipPublicAddress.Apply(options);
         this.host = host;
         this.options = options;
+        name = options.Name;
+        ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
+        logger = loggerFactory.CreateLogger(SipEndpointLog.EndpointCategory);
+        callLogger = loggerFactory.CreateLogger(SipEndpointLog.CallCategory);
+        metrics = SipEndpointMetrics.Get(options.MeterFactory);
+        callMetrics = AudioCallMetrics.Get(options.MeterFactory);
         matcher = new SipTrunkMatcher(options.Trunks);
         time = options.Calls.TimeProvider;
         rejections = new SipRejectionCache(time);
-        authenticationLimiter = new SipAuthenticationLimiter(options.AuthenticationLimits, time);
+        authenticationLimiter = new SipAuthenticationLimiter(options.AuthenticationLimits, time, logger, name);
         directCallOptions = options.MaxCallDuration is { } limit ? options.Calls with { MaxCallDuration = limit } : options.Calls;
 
         byte[] digestKey = options.DigestKey is { } key ? key.ToArray() : RandomNumberGenerator.GetBytes(32);
@@ -101,7 +130,11 @@ public sealed partial class SipEndpoint : IAsyncDisposable
 
         stackOptions = CreateStackOptions(options);
         stackOptions.Validate();
+        routes = CreateRoutes();
     }
+
+    /// <summary>Gets the endpoint's name (<see cref="SipEndpointOptions.Name"/>): the <c>endpoint</c> tag of its metrics.</summary>
+    public string Name => name;
 
     /// <summary>Gets the SIP stack, for what the endpoint does not cover: <see cref="SipStack.MapRequest"/>, OPTIONS pings, statistics.</summary>
     /// <exception cref="InvalidOperationException">The endpoint is not started.</exception>
@@ -137,6 +170,13 @@ public sealed partial class SipEndpoint : IAsyncDisposable
 
     /// <summary>Gets the number of the endpoint's calls that have not finished their teardown (tests).</summary>
     internal int ActiveCallCount => calls.Count;
+
+    /// <summary>Gets the options as the endpoint uses them, with <see cref="SipEndpointOptions.PublicAddress"/> applied (tests).</summary>
+    internal SipEndpointOptions EffectiveOptions => options;
+
+    /// <summary>Gets the call options of a trunk's calls as the endpoint uses them (tests).</summary>
+    internal SipAudioCallOptions CallOptionsOfTrunk(string trunk) =>
+        trunkStates.First(state => string.Equals(state.Trunk.Name, trunk, StringComparison.OrdinalIgnoreCase)).CallOptions;
 
     /// <summary>Gets the number of cached rejections (tests).</summary>
     internal int CachedRejectionCount => rejections.Count;
@@ -190,8 +230,17 @@ public sealed partial class SipEndpoint : IAsyncDisposable
             }
 
             state = StateStarted;
+            foreach (TrunkState trunk in trunkStates)
+            {
+                if (trunk.Registration is { } registration)
+                {
+                    registrationWatchers.Add(Task.Run(() => WatchRegistrationAsync(trunk.Trunk, registration)));
+                }
+            }
         }
 
+        metrics.Add(this);
+        LogStartup(started);
         foreach (TrunkState trunk in trunkStates)
         {
             if (trunk.Registration is { } registration)
@@ -254,9 +303,30 @@ public sealed partial class SipEndpoint : IAsyncDisposable
             started.IncomingInvite = null;
             await DisposeQuietlyAsync(started.DisposeAsync(), "disposing the SIP stack").ConfigureAwait(false);
         }
+
+        metrics.Remove(this);
+        Task[] watchers;
+        lock (gate)
+        {
+            watchers = [.. registrationWatchers];
+        }
+
+        try
+        {
+            // The registrations are disposed, so their state feeds have ended; this only lets the last events be logged.
+            await Task.WhenAll(watchers).WaitAsync(CallTeardownWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        if (started is not null)
+        {
+            SipEndpointLog.Stopped(logger, name);
+        }
     }
 
-    private static async Task EndCallsAsync(TrackedCall[] own)
+    private async Task EndCallsAsync(TrackedCall[] own)
     {
         if (own.Length == 0)
         {
@@ -276,11 +346,11 @@ public sealed partial class SipEndpoint : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: ending its calls did not finish cleanly: {exception.Message}");
+            SipEndpointLog.CallsEndedUncleanly(logger, exception, name);
         }
     }
 
-    private static async Task DisposeQuietlyAsync(ValueTask disposing, string what)
+    private async Task DisposeQuietlyAsync(ValueTask disposing, string what)
     {
         try
         {
@@ -288,11 +358,11 @@ public sealed partial class SipEndpoint : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: {what} failed: {exception.Message}");
+            SipEndpointLog.ShutdownStepFailed(logger, exception, name, what);
         }
     }
 
-    private static async Task RegisterAsync(SipTrunk trunk, SipRegistration registration)
+    private async Task RegisterAsync(SipTrunk trunk, SipRegistration registration)
     {
         try
         {
@@ -300,11 +370,62 @@ public sealed partial class SipEndpoint : IAsyncDisposable
         }
         catch (SipRegistrationException exception)
         {
-            // The registration retries with backoff; the failure shows in Trunks.
-            Trace.TraceWarning($"SIP endpoint: trunk '{trunk.Name}' did not register ({exception.StatusCode}); retrying.");
+            // The registration retries with backoff; the failure shows in Trunks and in hpd.sip.trunk.registered.
+            SipEndpointLog.TrunkRegistrationFailed(logger, name, trunk.Name, exception.StatusCode);
         }
         catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException or InvalidOperationException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Logs a registration trunk's transitions until its registration is disposed: registered and unregistered at
+    /// Information, a lost registration (registered, then failed) at Warning.
+    /// </summary>
+    private async Task WatchRegistrationAsync(SipTrunk trunk, SipRegistration registration)
+    {
+        bool registered = false;
+        try
+        {
+            await foreach (SipRegistrationState current in registration.ReadStateChangesAsync().ConfigureAwait(false))
+            {
+                switch (current)
+                {
+                    case SipRegistrationState.Registered when !registered:
+                        registered = true;
+                        SipEndpointLog.TrunkRegistered(logger, name, trunk.Name);
+                        break;
+                    case SipRegistrationState.Failed when registered:
+                        registered = false;
+                        SipEndpointLog.TrunkRegistrationLost(logger, name, trunk.Name, registration.LastResponse?.StatusCode);
+                        break;
+                    case SipRegistrationState.Unregistered when registered:
+                        registered = false;
+                        SipEndpointLog.TrunkUnregistered(logger, name, trunk.Name);
+                        break;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>Reports whether each registration trunk is registered, for <c>hpd.sip.trunk.registered</c>.</summary>
+    internal void ObserveRegistrations(List<System.Diagnostics.Metrics.Measurement<int>> measurements)
+    {
+        foreach (TrunkState trunk in trunkStates)
+        {
+            if (trunk.Trunk.Registration is null)
+            {
+                continue;
+            }
+
+            int registered = trunk.Registration?.State == SipRegistrationState.Registered ? 1 : 0;
+            measurements.Add(new System.Diagnostics.Metrics.Measurement<int>(
+                registered,
+                new KeyValuePair<string, object?>("endpoint", name),
+                new KeyValuePair<string, object?>("trunk", trunk.Trunk.Name)));
         }
     }
 
@@ -354,7 +475,7 @@ public sealed partial class SipEndpoint : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: call {call.Id} did not end cleanly: {exception.Message}");
+            SipEndpointLog.CallEndedUncleanly(logger, exception, name, call.Id);
         }
         finally
         {
@@ -427,6 +548,11 @@ public sealed partial class SipEndpoint : IAsyncDisposable
             return directCallOptions;
         }
 
+        if (options.PublicAddress is { } publicAddress)
+        {
+            media = SipPublicAddress.ApplyToCalls(media, publicAddress, $"Trunk '{trunk.Name}' Media");
+        }
+
         // The trunk's own longest call wins; otherwise the endpoint's applies.
         return media.MaxCallDuration is null && options.MaxCallDuration is { } limit ? media with { MaxCallDuration = limit } : media;
     }
@@ -475,7 +601,12 @@ public sealed partial class SipEndpoint : IAsyncDisposable
             timers = timers with { ProvisionalRefreshInterval = TimeSpan.FromSeconds(150) };
         }
 
-        return configured with { Listeners = options.Listeners, Timers = timers };
+        return configured with
+        {
+            Listeners = options.Listeners,
+            Timers = timers,
+            LoggerFactory = configured.LoggerFactory ?? options.LoggerFactory
+        };
     }
 
     private static readonly SipTimerOptions DefaultTimers = new();
@@ -486,10 +617,10 @@ public sealed partial class SipEndpoint : IAsyncDisposable
 
     private static string NewCallId() => "sip-" + Guid.NewGuid().ToString("N");
 
-    private static void Observe(Task task, string what) =>
+    private void Observe(Task task, string operation, string callId) =>
         _ = task.ContinueWith(
-            static (completed, state) => Trace.TraceInformation($"SIP endpoint: {state}: {completed.Exception?.GetBaseException().Message}"),
-            what,
+            (completed, _) => SipEndpointLog.CallOperationFailed(logger, completed.Exception?.GetBaseException(), name, operation, callId),
+            null,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

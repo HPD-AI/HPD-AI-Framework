@@ -5,6 +5,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using HPD.Media.Sip.Tests.Transport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip.Tests.Sessions.Invite;
 
@@ -233,7 +234,7 @@ internal sealed class SessionUser(SessionNode node) : ISipTransactionUser
             return;
         }
 
-        SipInviteSession.RespondDirect(transaction, request.Method.IsKnown ? 405 : 501, null, null);
+        SipInviteSession.RespondDirect(NullLogger.Instance, transaction, request.Method.IsKnown ? 405 : 501, null, null);
     }
 
     public bool OnAck(SipRequest ack, ISipServerTransaction? inviteTransaction) => node.Dialogs.OnAck(ack, inviteTransaction);

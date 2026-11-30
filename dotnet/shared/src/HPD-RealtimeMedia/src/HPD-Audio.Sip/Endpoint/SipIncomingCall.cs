@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -26,10 +27,10 @@ public sealed class SipIncomingCall
     public SipTrunk? Trunk => Info.Trunk;
 
     /// <summary>Gets the caller's number, or null when the caller is anonymous or not a number.</summary>
-    public SipPhoneNumber? CallerNumber => Info.CallerNumber;
+    public PhoneNumber? CallerNumber => Info.CallerNumber;
 
     /// <summary>Gets the called number, or null when the called party is not a number.</summary>
-    public SipPhoneNumber? CalledNumber => Info.CalledNumber;
+    public PhoneNumber? CalledNumber => Info.CalledNumber;
 
     /// <summary>Gets the INVITE, for any header not on <see cref="Info"/>.</summary>
     public SipRequest Request => Info.Request;

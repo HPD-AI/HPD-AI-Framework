@@ -2,6 +2,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -12,6 +13,8 @@ using System.Text.Json;
 using HPD.Media.Sdp;
 using HPD.Media.Stun;
 using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.WebRTC;
 
@@ -3140,29 +3143,12 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
             .ConfigureAwait(false);
     }
 
-    /// <summary>Resolves the server and allocates on an ICE factory's socket, which the allocation does not own.</summary>
-    internal static async ValueTask<UdpTurnRelayAllocation?> AllocateSharedAsync(
-        IceServerOptions server,
-        Socket socket,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port))
-        {
-            return null;
-        }
-
-        IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
-        IPAddress? address = SelectCompatibleAddress(addresses, socket.AddressFamily);
-        return address is null
-            ? null
-            : await AllocateOnSocketAsync(server, socket, ownsSocket: false, new IPEndPoint(address, port), TimeSpan.FromSeconds(3), null, cancellationToken)
-                .ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Allocates on a socket the caller owns, such as an ICE agent's. With <paramref name="ownsSocket"/>
     /// false the allocation never reads the socket after the Allocate exchange: whoever reads it hands
     /// TURN control responses to <see cref="DeliverControl"/>, and disposal leaves the socket open.
+    /// With <paramref name="exchange"/>, each Allocate request goes through it instead of a send and receive on the socket
+    /// (an ICE factory's gathering, which runs several server transactions on one socket at once).
     /// </summary>
     internal static async ValueTask<UdpTurnRelayAllocation?> AllocateOnSocketAsync(
         IceServerOptions server,
@@ -3171,7 +3157,8 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         IPEndPoint serverEndPoint,
         TimeSpan effectiveTimeout,
         TurnRefreshPolicy? refreshPolicy,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TurnAllocateExchange? exchange = null)
     {
         if (string.IsNullOrEmpty(server.Username) ||
             string.IsNullOrEmpty(server.Credential) ||
@@ -3213,13 +3200,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                 return null;
             }
 
-            int receivedBytes = await SendReceiveAsync(
-                socket,
-                serverEndPoint,
-                request.AsMemory(0, requestLength),
-                response,
-                effectiveTimeout,
-                cancellationToken).ConfigureAwait(false);
+            int receivedBytes = (exchange is null
+                ? await SendReceiveAsync(socket, serverEndPoint, request.AsMemory(0, requestLength), response, effectiveTimeout, cancellationToken).ConfigureAwait(false)
+                : await exchange(serverEndPoint, request.AsMemory(0, requestLength), response, cancellationToken).ConfigureAwait(false));
             if (receivedBytes <= 0)
             {
                 return null;
@@ -3266,13 +3249,9 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
                     return null;
                 }
 
-                receivedBytes = await SendReceiveAsync(
-                    socket,
-                    serverEndPoint,
-                    request.AsMemory(0, requestLength),
-                    response,
-                    effectiveTimeout,
-                    cancellationToken).ConfigureAwait(false);
+                receivedBytes = (exchange is null
+                    ? await SendReceiveAsync(socket, serverEndPoint, request.AsMemory(0, requestLength), response, effectiveTimeout, cancellationToken).ConfigureAwait(false)
+                    : await exchange(serverEndPoint, request.AsMemory(0, requestLength), response, cancellationToken).ConfigureAwait(false));
                 if (receivedBytes <= 0 ||
                     TurnAllocationMessage.TryParseAllocateSuccessResponse(
                         response.AsSpan(0, receivedBytes),
@@ -3905,7 +3884,7 @@ public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
         }
     }
 
-    private static bool TryGetUdpTurnServerEndPoint(Uri uri, out string host, out int port)
+    internal static bool TryGetUdpTurnServerEndPoint(Uri uri, out string host, out int port)
     {
         host = string.Empty;
         port = 0;
@@ -4043,6 +4022,21 @@ public sealed class IceDatagramPathOptions
     /// Connecting fails sooner once the remote side has ended its candidates and every candidate pair has failed.
     /// </summary>
     public TimeSpan FailedTimeout { get; init; } = TimeSpan.FromSeconds(16);
+
+    /// <summary>
+    /// Gets how long a full ICE factory may spend gathering server-reflexive and relay candidates. Every STUN and TURN
+    /// server is queried at once, each within what is left of this time, so gathering ends by it however many servers
+    /// there are; host candidates are available at once and never wait for it. When it runs out, gathering completes with
+    /// the candidates found so far, and the servers that did not answer are logged as a warning. Five seconds by default.
+    /// </summary>
+    public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets the factory of the logger that reports candidate gathering (category
+    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>, event ids 5150-5199): STUN and TURN servers that cannot be
+    /// resolved, do not answer, or refuse an allocation. Null for <see cref="NullLoggerFactory"/> (no logging).
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
 }
 
 internal static class IceDatagramPathOptionsValidator
@@ -4077,7 +4071,8 @@ internal static class IceDatagramPathOptionsValidator
             options.KeepAliveInterval <= TimeSpan.Zero ||
             options.DegradedTimeout <= TimeSpan.Zero ||
             options.FailedTimeout <= TimeSpan.Zero ||
-            options.MdnsResolutionTimeout <= TimeSpan.Zero)
+            options.MdnsResolutionTimeout <= TimeSpan.Zero ||
+            options.GatheringTimeout <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "ICE pacing and timeout values must be positive.");
         }
@@ -5043,177 +5038,185 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     }
 
     /// <summary>
-    /// Allocates a TURN relay on this factory's own socket and returns the relay candidate. Call it
-    /// before connecting, while nothing else reads the socket; afterwards the ICE agent and the
-    /// selected path read it and hand TURN control responses to the allocation. One relay per factory.
+    /// Starts the STUN transactions of candidate gathering on this factory's socket. Call it before connecting, while
+    /// nothing else reads the socket, and dispose it before the ICE agent starts reading.
     /// </summary>
-    internal async ValueTask<IceCandidate?> AttachRelayAsync(IceServerOptions server, CancellationToken cancellationToken)
+    internal IceServerTransactions StartServerTransactions()
     {
         ThrowIfDisposed();
-        lock (gate)
-        {
-            if (relayAllocation is { } existing)
-            {
-                return existing.Candidate;
-            }
-        }
-
-        UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation
-            .AllocateSharedAsync(server, socket, cancellationToken)
-            .ConfigureAwait(false);
-        if (allocation is null)
-        {
-            return null;
-        }
-
-        lock (gate)
-        {
-            relayAllocation = allocation;
-        }
-
-        return allocation.Candidate;
+        return new IceServerTransactions(socket);
     }
 
     /// <summary>
-    /// Gathers server-reflexive candidates by sending a STUN Binding request (RFC 8489) from this
-    /// factory's own socket to each <c>stun:</c> server, so the mapping learned is the ICE socket's.
-    /// Responses are matched to their request by transaction id and source; requests are retransmitted
-    /// from 250 ms, doubling, for up to 3 seconds, like a TURN allocation. Call it before connecting,
-    /// while nothing else reads the socket. A mapped address equal to the host candidate is not a new
-    /// candidate (RFC 8445 section 5.1.3), and nothing is gathered without a host candidate.
+    /// Learns a server-reflexive candidate from one <c>stun:</c> server: a Binding request (RFC 8489) sent from this
+    /// factory's own socket, so the mapping learned is the ICE socket's, retransmitted from 250 ms, doubling, until
+    /// <paramref name="deadline"/>. A mapped address equal to the host candidate is not a new candidate
+    /// (RFC 8445 section 5.1.3), and nothing is gathered without a host candidate.
     /// </summary>
-    internal async ValueTask<List<IceCandidate>> GatherServerReflexiveAsync(
-        ReadOnlyMemory<IceServerOptions> servers,
+    internal async ValueTask<IceServerAttempt> QueryServerReflexiveAsync(
+        IceServerOptions server,
+        int serverIndex,
+        IceServerTransactions transactions,
+        long deadline,
         CancellationToken cancellationToken)
     {
-        ThrowIfDisposed();
-        List<IceCandidate> gathered = [];
-        if (localCandidate is not { EndPoint: { } host })
+        if (!TryGetUdpStunServer(server.Uri, out string serverHost, out int serverPort))
         {
-            return gathered;
+            return new IceServerAttempt(server.Uri.Scheme, IceServerOutcome.NotApplicable, null);
         }
 
-        List<StunBindingTransaction> pending = [];
-        for (int i = 0; i < servers.Length; i++)
+        string label = $"stun:{serverHost}:{serverPort}";
+        if (localCandidate is not { EndPoint: { } host })
         {
-            IceServerOptions server = servers.Span[i];
-            if (!TryGetUdpStunServer(server.Uri, out string serverHost, out int serverPort))
-            {
-                continue;
-            }
+            return new IceServerAttempt(label, IceServerOutcome.NotApplicable, null);
+        }
 
-            IPAddress? address;
-            if (IPAddress.TryParse(serverHost, out IPAddress? literal))
+        try
+        {
+            (IPAddress? address, IceServerOutcome failure) = await ResolveServerAsync(serverHost, deadline, cancellationToken).ConfigureAwait(false);
+            if (address is null)
             {
-                address = literal;
-            }
-            else
-            {
-                try
-                {
-                    IPAddress[] addresses = await Dns.GetHostAddressesAsync(serverHost, cancellationToken).ConfigureAwait(false);
-                    address = Array.Find(addresses, candidate => candidate.AddressFamily == socket.AddressFamily);
-                }
-                catch (SocketException)
-                {
-                    continue;
-                }
-            }
-
-            if (address is null || address.AddressFamily != socket.AddressFamily)
-            {
-                continue;
+                return new IceServerAttempt(label, failure, null);
             }
 
             byte[] transactionId = new byte[StunMessage.TransactionIdLength];
             StunBindingMessage.CreateTransactionId(transactionId);
             byte[] request = new byte[StunMessage.HeaderLength];
             _ = StunBindingMessage.TryWriteBindingRequest(request, transactionId, out _);
-            pending.Add(new StunBindingTransaction(new IPEndPoint(address, serverPort), transactionId, request, i));
-        }
+            byte[]? response = await transactions.ExchangeAsync(new IPEndPoint(address, serverPort), request, deadline, cancellationToken).ConfigureAwait(false);
+            if (response is null)
+            {
+                return new IceServerAttempt(label, IceServerOutcome.NoAnswer, null);
+            }
 
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        TimeSpan retransmission = ServerReflexiveRetransmissionTimeout;
-        TimeSpan nextSend = TimeSpan.Zero;
-        byte[] buffer = new byte[576];
-        EndPoint any = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
-        while (pending.Count != 0 && clock.Elapsed < ServerReflexiveTimeout)
+            if (!StunBindingMessage.TryParseBindingSuccessResponse(response, transactionId, out IPEndPoint mapped))
+            {
+                return new IceServerAttempt(label, IceServerOutcome.Refused, null);
+            }
+
+            return mapped.Equals(host) || mapped.Equals(localEndPoint)
+                ? new IceServerAttempt(label, IceServerOutcome.Answered, null)
+                : new IceServerAttempt(label, IceServerOutcome.Answered, CreateServerReflexiveCandidate(mapped, host, serverIndex));
+        }
+        catch (Exception exception) when (IsStopped(exception, cancellationToken))
         {
-            if (clock.Elapsed >= nextSend)
-            {
-                foreach (StunBindingTransaction transaction in pending)
-                {
-                    try
-                    {
-                        _ = await socket.SendToAsync(transaction.Request, SocketFlags.None, transaction.Server, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (SocketException)
-                    {
-                        // An unreachable server is retried until the timeout like a lost request.
-                    }
-                }
-
-                nextSend = clock.Elapsed + retransmission;
-                retransmission *= 2;
-            }
-
-            TimeSpan wait = (nextSend < ServerReflexiveTimeout ? nextSend : ServerReflexiveTimeout) - clock.Elapsed;
-            if (wait <= TimeSpan.Zero)
-            {
-                continue;
-            }
-
-            SocketReceiveFromResult received;
-            using (var receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                receiveTimeout.CancelAfter(wait);
-                try
-                {
-                    received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, receiveTimeout.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    continue;
-                }
-                catch (SocketException)
-                {
-                    continue;
-                }
-            }
-
-            if (received.RemoteEndPoint is not IPEndPoint source)
-            {
-                continue;
-            }
-
-            ReadOnlySpan<byte> response = buffer.AsSpan(0, received.ReceivedBytes);
-            for (int i = 0; i < pending.Count; i++)
-            {
-                StunBindingTransaction transaction = pending[i];
-                if (!transaction.Server.Equals(source) ||
-                    !StunBindingMessage.TryParseBindingSuccessResponse(response, transaction.TransactionId, out IPEndPoint mapped))
-                {
-                    continue;
-                }
-
-                pending.RemoveAt(i);
-                if (!mapped.Equals(host) && !mapped.Equals(localEndPoint) &&
-                    !gathered.Exists(candidate => mapped.Equals(candidate.EndPoint)))
-                {
-                    gathered.Add(CreateServerReflexiveCandidate(mapped, host, transaction.ServerIndex));
-                }
-
-                break;
-            }
+            return new IceServerAttempt(label, IceServerOutcome.Stopped, null);
         }
-
-        return gathered;
     }
 
-    private static readonly TimeSpan ServerReflexiveTimeout = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan ServerReflexiveRetransmissionTimeout = TimeSpan.FromMilliseconds(250);
+    /// <summary>
+    /// Allocates a TURN relay on one <c>turn:</c> server, on this factory's own socket, until <paramref name="deadline"/>.
+    /// The first allocation to succeed becomes the factory's relay; a later one is released, so a factory keeps one relay.
+    /// Afterwards the ICE agent and the selected path read the socket and hand TURN control responses to the allocation.
+    /// </summary>
+    internal async ValueTask<IceServerAttempt> AllocateRelayAsync(
+        IceServerOptions server,
+        IceServerTransactions transactions,
+        long deadline,
+        CancellationToken cancellationToken)
+    {
+        if (!UdpTurnRelayAllocation.TryGetUdpTurnServerEndPoint(server.Uri, out string serverHost, out int serverPort))
+        {
+            return new IceServerAttempt(server.Uri.Scheme, IceServerOutcome.NotApplicable, null);
+        }
 
-    private sealed record StunBindingTransaction(IPEndPoint Server, byte[] TransactionId, byte[] Request, int ServerIndex);
+        // The server's host and port only: TURN credentials live in other members and are never part of the label.
+        string label = $"turn:{serverHost}:{serverPort}";
+        if (string.IsNullOrEmpty(server.Username) || string.IsNullOrEmpty(server.Credential))
+        {
+            return new IceServerAttempt(label, IceServerOutcome.MissingCredentials, null);
+        }
+
+        try
+        {
+            (IPAddress? address, IceServerOutcome failure) = await ResolveServerAsync(serverHost, deadline, cancellationToken).ConfigureAwait(false);
+            if (address is null)
+            {
+                return new IceServerAttempt(label, failure, null);
+            }
+
+            int answered = 0;
+            UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateOnSocketAsync(
+                server,
+                socket,
+                ownsSocket: false,
+                new IPEndPoint(address, serverPort),
+                TimeSpan.FromSeconds(3),
+                refreshPolicy: null,
+                cancellationToken,
+                async (endPoint, request, response, token) =>
+                {
+                    byte[]? received = await transactions.ExchangeAsync(endPoint, request, deadline, token).ConfigureAwait(false);
+                    if (received is null)
+                    {
+                        return 0;
+                    }
+
+                    Volatile.Write(ref answered, 1);
+                    int length = Math.Min(received.Length, response.Length);
+                    received.AsSpan(0, length).CopyTo(response);
+                    return length;
+                }).ConfigureAwait(false);
+            if (allocation is null)
+            {
+                return new IceServerAttempt(label, Volatile.Read(ref answered) == 0 ? IceServerOutcome.NoAnswer : IceServerOutcome.Refused, null);
+            }
+
+            bool kept;
+            lock (gate)
+            {
+                kept = !disposed && relayAllocation is null;
+                if (kept)
+                {
+                    relayAllocation = allocation;
+                }
+            }
+
+            if (!kept)
+            {
+                // Another server's relay came first (or the factory closed): release this one on the server.
+                _ = allocation.DisposeAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+                return new IceServerAttempt(label, IceServerOutcome.Answered, null);
+            }
+
+            return new IceServerAttempt(label, IceServerOutcome.Answered, allocation.Candidate);
+        }
+        catch (Exception exception) when (IsStopped(exception, cancellationToken))
+        {
+            return new IceServerAttempt(label, IceServerOutcome.Stopped, null);
+        }
+    }
+
+    private static bool IsStopped(Exception exception, CancellationToken cancellationToken) =>
+        (exception is OperationCanceledException && cancellationToken.IsCancellationRequested) ||
+        exception is ObjectDisposedException;
+
+    /// <summary>Resolves a server's host to an address of the socket's family before <paramref name="deadline"/>.</summary>
+    private async ValueTask<(IPAddress? Address, IceServerOutcome Failure)> ResolveServerAsync(string host, long deadline, CancellationToken cancellationToken)
+    {
+        if (IPAddress.TryParse(host, out IPAddress? literal))
+        {
+            return literal.AddressFamily == socket.AddressFamily ? (literal, IceServerOutcome.Answered) : (null, IceServerOutcome.WrongFamily);
+        }
+
+        using var resolving = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        resolving.CancelAfter(IceServerTransactions.Remaining(deadline));
+        try
+        {
+            IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, resolving.Token).ConfigureAwait(false);
+            IPAddress? address = Array.Find(addresses, candidate => candidate.AddressFamily == socket.AddressFamily);
+            return address is null ? (null, IceServerOutcome.WrongFamily) : (address, IceServerOutcome.Answered);
+        }
+        catch (SocketException)
+        {
+            return (null, IceServerOutcome.Unresolved);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The name did not resolve within the gathering time.
+            return (null, IceServerOutcome.NoAnswer);
+        }
+    }
 
     private static IceCandidate CreateServerReflexiveCandidate(IPEndPoint mapped, IPEndPoint host, int serverIndex)
     {
@@ -5596,10 +5599,13 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
 {
     private readonly PublicHostFullIceDatagramPathFactory inner;
     private readonly IceDatagramPathOptions options;
-    private readonly Queue<IceCandidateEvent> candidateEvents = new();
-    private readonly SemaphoreSlim gatheringGate = new(1, 1);
+    private readonly ILogger logger;
+    private readonly WebRtcAsyncEventQueue<IceCandidateEvent> gatheredEvents = new();
+    private readonly CancellationTokenSource gatheringStop = new();
+    private readonly HashSet<IPEndPoint> gatheredEndPoints = [];
     private readonly object gate = new();
-    private bool candidateGatheringCompleted;
+    private Task? gathering;
+    private bool gatheringCompleteRead;
     private bool disposed;
 
     /// <summary>
@@ -5609,6 +5615,7 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     {
         ArgumentNullException.ThrowIfNull(options);
         this.options = options;
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(IceGatheringLog.Category);
         inner = new PublicHostFullIceDatagramPathFactory(options);
     }
 
@@ -5619,22 +5626,25 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     public IceCredentials LocalCredentials => inner.LocalCredentials;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The first read starts gathering. Host candidates come at once; server-reflexive and relay candidates follow as
+    /// their servers answer, all servers being queried at once; gathering completes once every server has answered or
+    /// <see cref="IceDatagramPathOptions.GatheringTimeout"/> has run out, whichever is first.
+    /// </remarks>
     public async ValueTask<IceCandidateEvent?> ReadCandidateEventAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureCandidateGatheringCompletedAsync(cancellationToken).ConfigureAwait(false);
-
-        lock (gate)
+        StartGathering();
+        if (!Volatile.Read(ref gatheringCompleteRead))
         {
-            if (candidateEvents.Count != 0)
+            IceCandidateEvent? next = await gatheredEvents.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (next is null || next.Value.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
             {
-                return candidateEvents.Dequeue();
+                return next;
             }
 
-            if (disposed)
-            {
-                return null;
-            }
+            Volatile.Write(ref gatheringCompleteRead, true);
+            return next;
         }
 
         return await inner.ReadCandidateEventAsync(cancellationToken).ConfigureAwait(false);
@@ -5665,15 +5675,18 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     }
 
     /// <inheritdoc />
-    public ValueTask<IDatagramPath> ConnectAsync(CancellationToken cancellationToken = default)
+    /// <remarks>Gathering still running stops first: connectivity checks own the socket from here on.</remarks>
+    public async ValueTask<IDatagramPath> ConnectAsync(CancellationToken cancellationToken = default)
     {
-        return inner.ConnectAsync(cancellationToken);
+        await StopGatheringAsync().ConfigureAwait(false);
+        return await inner.ConnectAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ValueTask<IDatagramPath> RestartAsync(IceRestartRequest request, CancellationToken cancellationToken = default)
+    public async ValueTask<IDatagramPath> RestartAsync(IceRestartRequest request, CancellationToken cancellationToken = default)
     {
-        return inner.RestartAsync(request, cancellationToken);
+        await StopGatheringAsync().ConfigureAwait(false);
+        return await inner.RestartAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -5689,91 +5702,211 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             disposed = true;
         }
 
-        gatheringGate.Dispose();
+        await StopGatheringAsync().ConfigureAwait(false);
+        gatheredEvents.Complete();
+        gatheringStop.Dispose();
         await inner.DisposeAsync().ConfigureAwait(false);
     }
 
-    private async ValueTask EnsureCandidateGatheringCompletedAsync(CancellationToken cancellationToken)
+    /// <summary>Hands out the host candidates and starts querying the servers, once.</summary>
+    private void StartGathering()
     {
-        if (candidateGatheringCompleted)
+        lock (gate)
         {
-            return;
-        }
-
-        await gatheringGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (candidateGatheringCompleted)
+            if (gathering is not null || disposed)
             {
                 return;
             }
 
-            while (inner.TryReadCandidateEvent(out IceCandidateEvent innerEvent))
+            // Host candidates exist from construction: they are available at once and never wait for a server.
+            while (inner.TryReadCandidateEvent(out IceCandidateEvent hostEvent))
             {
-                if (innerEvent.Kind == IceCandidateEventKind.LocalCandidateGatheringComplete)
+                if (hostEvent.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
+                {
+                    gatheredEvents.Enqueue(hostEvent);
+                }
+            }
+
+            // The budget starts now, not when the gathering task gets a thread, so a busy thread pool cannot stretch it.
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            CancellationToken stop = gatheringStop.Token;
+            gathering = Task.Run(() => GatherFromServersAsync(started, stop), CancellationToken.None);
+        }
+    }
+
+    private async ValueTask StopGatheringAsync()
+    {
+        Task? running;
+        lock (gate)
+        {
+            running = gathering;
+        }
+
+        if (running is null || running.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            gatheringStop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        await running.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queries every STUN and TURN server at once, each within what is left of the gathering time, hands out each
+    /// candidate as it arrives, and completes gathering.
+    /// </summary>
+    private async Task GatherFromServersAsync(long started, CancellationToken stop)
+    {
+        long deadline = started + (long)(options.GatheringTimeout.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+        var attempts = new List<Task<IceServerAttempt>>();
+        IceServerTransactions? transactions = null;
+        try
+        {
+            IceServerOptions[] servers = options.IceServers.ToArray();
+            for (int i = 0; i < servers.Length; i++)
+            {
+                IceServerOptions server = servers[i];
+                int index = i;
+                bool stun = options.GatheringPolicy == IceGatheringPolicy.All && IsStunServer(server.Uri);
+                bool turn = options.GatheringPolicy != IceGatheringPolicy.HostOnly && IsTurnServer(server.Uri);
+                if (!stun && !turn)
                 {
                     continue;
                 }
 
-                EnqueueCandidateEvent(innerEvent);
+                transactions ??= inner.StartServerTransactions();
+                IceServerTransactions shared = transactions;
+                string label = server.Uri.Scheme + " server " + (index + 1).ToString(CultureInfo.InvariantCulture);
+                attempts.Add(stun
+                    ? AttemptAsync(() => inner.QueryServerReflexiveAsync(server, index, shared, deadline, stop), label)
+                    : AttemptAsync(() => inner.AllocateRelayAsync(server, shared, deadline, stop), label));
             }
 
-            await GatherServerReflexiveCandidatesAsync(cancellationToken).ConfigureAwait(false);
-            await AllocateRelayCandidatesAsync(cancellationToken).ConfigureAwait(false);
-
-            EnqueueCandidateEvent(new IceCandidateEvent
+            if (attempts.Count != 0)
             {
-                Kind = IceCandidateEventKind.LocalCandidateGatheringComplete
-            });
-            candidateGatheringCompleted = true;
+                await Task.WhenAll(attempts).ConfigureAwait(false);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // The factory closed while gathering started.
         }
         finally
         {
-            gatheringGate.Release();
+            try
+            {
+                if (transactions is not null)
+                {
+                    await transactions.DisposeAsync().ConfigureAwait(false);
+                }
+
+                ReportOutcomes(attempts, System.Diagnostics.Stopwatch.GetElapsedTime(started), stop.IsCancellationRequested);
+            }
+            finally
+            {
+                // Whatever happened above, readers learn that gathering is over: a lost completion would leave the caller
+                // waiting for candidates that never come.
+                gatheredEvents.Enqueue(new IceCandidateEvent { Kind = IceCandidateEventKind.LocalCandidateGatheringComplete });
+            }
         }
     }
 
-    private async ValueTask GatherServerReflexiveCandidatesAsync(CancellationToken cancellationToken)
+    private async Task<IceServerAttempt> AttemptAsync(Func<ValueTask<IceServerAttempt>> attempt, string server)
     {
-        if (options.GatheringPolicy != IceGatheringPolicy.All)
+        IceServerAttempt result;
+        try
         {
-            return;
+            result = await attempt().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // A fault in one server's exchange costs that server only; the others and the completion go on.
+            IceGatheringLog.ServerFailed(logger, server, exception);
+            return new IceServerAttempt(server, IceServerOutcome.Failed, null);
         }
 
-        // Sent from the ICE socket itself, so the mapping is the one checks and media will use.
-        foreach (IceCandidate candidate in await inner.GatherServerReflexiveAsync(options.IceServers, cancellationToken).ConfigureAwait(false))
+        if (result.Candidate is { EndPoint: { } endPoint } candidate)
         {
-            EnqueueLocalCandidate(candidate);
+            bool added;
+            lock (gate)
+            {
+                // Two STUN servers behind the same NAT map to the same address: one candidate.
+                added = gatheredEndPoints.Add(endPoint);
+            }
+
+            if (added)
+            {
+                EnqueueLocalCandidate(candidate);
+            }
         }
+
+        return result;
     }
 
-    private async ValueTask AllocateRelayCandidatesAsync(CancellationToken cancellationToken)
+    private void ReportOutcomes(List<Task<IceServerAttempt>> attempts, TimeSpan elapsed, bool stopped)
     {
-        if (options.GatheringPolicy == IceGatheringPolicy.HostOnly)
+        var unanswered = new List<string>();
+        foreach (Task<IceServerAttempt> attempt in attempts)
         {
-            return;
-        }
-
-        // The relay is allocated on the ICE socket itself, so checks and media really go through it.
-        for (int i = 0; i < options.IceServers.Length; i++)
-        {
-            IceServerOptions server = options.IceServers.Span[i];
-            if (!IsTurnServer(server.Uri))
+            if (!attempt.IsCompletedSuccessfully)
             {
                 continue;
             }
 
-            if (await inner.AttachRelayAsync(server, cancellationToken).ConfigureAwait(false) is { } candidate)
+            IceServerAttempt result = attempt.Result;
+            switch (result.Outcome)
             {
-                EnqueueLocalCandidate(candidate);
-                return;
+                case IceServerOutcome.Answered when result.Candidate is { } candidate:
+                    if (candidate.CandidateType == IceCandidateType.Relay)
+                    {
+                        IceGatheringLog.TurnAllocated(logger, result.Server, candidate.EndPoint);
+                    }
+                    else
+                    {
+                        IceGatheringLog.ServerReflexiveGathered(logger, result.Server, candidate.EndPoint);
+                    }
+
+                    break;
+                case IceServerOutcome.NoAnswer:
+                    unanswered.Add(result.Server);
+                    break;
+                case IceServerOutcome.Unresolved:
+                    IceGatheringLog.ServerUnresolved(logger, result.Server);
+                    break;
+                case IceServerOutcome.WrongFamily:
+                    IceGatheringLog.ServerWrongFamily(logger, result.Server, options.BindEndPoint.AddressFamily);
+                    break;
+                case IceServerOutcome.Refused:
+                    IceGatheringLog.ServerRefused(logger, result.Server);
+                    break;
+                case IceServerOutcome.MissingCredentials:
+                    IceGatheringLog.TurnServerWithoutCredentials(logger, result.Server);
+                    break;
             }
+        }
+
+        if (unanswered.Count != 0 && !stopped)
+        {
+            int candidates;
+            lock (gate)
+            {
+                candidates = gatheredEndPoints.Count;
+            }
+
+            IceGatheringLog.ServersUnanswered(logger, string.Join(", ", unanswered), elapsed.TotalMilliseconds, candidates);
         }
     }
 
     private void EnqueueLocalCandidate(in IceCandidate candidate)
     {
-        EnqueueCandidateEvent(new IceCandidateEvent
+        gatheredEvents.Enqueue(new IceCandidateEvent
         {
             Kind = IceCandidateEventKind.LocalCandidateDiscovered,
             Candidate = candidate,
@@ -5785,12 +5918,9 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         });
     }
 
-    private void EnqueueCandidateEvent(in IceCandidateEvent candidateEvent)
+    private static bool IsStunServer(Uri uri)
     {
-        lock (gate)
-        {
-            candidateEvents.Enqueue(candidateEvent);
-        }
+        return uri.Scheme.Equals("stun", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsTurnServer(Uri uri)
@@ -5804,6 +5934,172 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         var writer = new ArrayBufferWriter<char>();
         _ = IceCandidateParser.TryWrite(candidate, writer);
         return new string(writer.WrittenSpan);
+    }
+}
+
+/// <summary>How one STUN or TURN server answered during candidate gathering.</summary>
+internal enum IceServerOutcome
+{
+    /// <summary>The server answered; a candidate came with it unless it adds nothing new.</summary>
+    Answered,
+
+    /// <summary>The server is not one this factory queries over UDP, such as <c>stuns:</c>.</summary>
+    NotApplicable,
+
+    /// <summary>The server did not answer, or its name did not resolve, within the gathering time.</summary>
+    NoAnswer,
+
+    /// <summary>The server's name does not resolve.</summary>
+    Unresolved,
+
+    /// <summary>The server has no address of the ICE socket's family.</summary>
+    WrongFamily,
+
+    /// <summary>The server answered with an error, such as a refused TURN allocation.</summary>
+    Refused,
+
+    /// <summary>A TURN server has no username or credential.</summary>
+    MissingCredentials,
+
+    /// <summary>Gathering stopped (the factory connected or closed) before the server answered.</summary>
+    Stopped,
+
+    /// <summary>Querying the server failed unexpectedly; the failure is logged and gathering goes on.</summary>
+    Failed
+}
+
+/// <summary>One server's part in candidate gathering: its label (scheme, host, and port only), how it went, and its candidate.</summary>
+internal readonly record struct IceServerAttempt(string Server, IceServerOutcome Outcome, IceCandidate? Candidate);
+
+/// <summary>Sends one TURN Allocate request and returns the response's length in <c>response</c>, or 0 when none came.</summary>
+internal delegate ValueTask<int> TurnAllocateExchange(IPEndPoint server, ReadOnlyMemory<byte> request, byte[] response, CancellationToken cancellationToken);
+
+/// <summary>
+/// The STUN transactions of candidate gathering on one shared socket: a single receive loop hands each response to the
+/// request it answers (same source, same transaction id), so Binding and Allocate requests to several servers run at
+/// once. Requests are retransmitted from 250 ms, doubling, until their deadline (RFC 8489 section 6.2.1).
+/// </summary>
+internal sealed class IceServerTransactions : IAsyncDisposable
+{
+    private static readonly TimeSpan InitialRetransmission = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan MaxRetransmission = TimeSpan.FromSeconds(4);
+
+    // Task.WaitAsync counts in whole milliseconds: a shorter wait is no wait at all, so less time than this is no time.
+    private static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(1);
+    private readonly Socket socket;
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<byte[]>> pending = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource stop = new();
+    private readonly Task receiving;
+
+    public IceServerTransactions(Socket socket)
+    {
+        this.socket = socket;
+        receiving = Task.Run(ReceiveLoopAsync);
+    }
+
+    /// <summary>Gets the time left until a <see cref="System.Diagnostics.Stopwatch"/> timestamp, never negative.</summary>
+    public static TimeSpan Remaining(long deadline)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        return now >= deadline ? TimeSpan.Zero : System.Diagnostics.Stopwatch.GetElapsedTime(now, deadline);
+    }
+
+    /// <summary>
+    /// Sends <paramref name="request"/> to <paramref name="server"/> and returns its response, or null when none came before
+    /// the deadline. Requests are resent after 250 ms, doubling up to 4 s; less than a millisecond left counts as none.
+    /// </summary>
+    public async ValueTask<byte[]?> ExchangeAsync(IPEndPoint server, ReadOnlyMemory<byte> request, long deadline, CancellationToken cancellationToken)
+    {
+        string key = Key(server, request.Span.Slice(8, StunMessage.TransactionIdLength));
+        var response = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!pending.TryAdd(key, response))
+        {
+            throw new InvalidOperationException("A STUN transaction with this id is already running.");
+        }
+
+        try
+        {
+            TimeSpan retransmission = InitialRetransmission;
+            while (true)
+            {
+                TimeSpan remaining = Remaining(deadline);
+                if (remaining < MinWait)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    _ = await socket.SendToAsync(request, SocketFlags.None, server, cancellationToken).ConfigureAwait(false);
+                }
+                catch (SocketException)
+                {
+                    // An unreachable server is retried until the deadline, like a lost request.
+                }
+
+                try
+                {
+                    return await response.Task.WaitAsync(retransmission < remaining ? retransmission : remaining, cancellationToken).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                }
+
+                retransmission = retransmission < MaxRetransmission / 2 ? retransmission * 2 : MaxRetransmission;
+            }
+        }
+        finally
+        {
+            pending.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>Stops the receive loop, so the socket is free for the ICE agent.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync().ConfigureAwait(false);
+        await receiving.ConfigureAwait(false);
+        stop.Dispose();
+    }
+
+    private static string Key(IPEndPoint source, ReadOnlySpan<byte> transactionId)
+    {
+        IPAddress address = source.Address.IsIPv4MappedToIPv6 ? source.Address.MapToIPv4() : source.Address;
+        return address + "|" + source.Port.ToString(CultureInfo.InvariantCulture) + "|" + Convert.ToHexString(transactionId);
+    }
+
+    private async Task ReceiveLoopAsync()
+    {
+        byte[] buffer = new byte[1500];
+        EndPoint any = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
+        while (!stop.IsCancellationRequested)
+        {
+            SocketReceiveFromResult received;
+            try
+            {
+                received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            catch (SocketException)
+            {
+                // ICMP port-unreachable from an earlier send surfaces as a reset on some platforms.
+                continue;
+            }
+
+            if (received.ReceivedBytes >= StunMessage.HeaderLength &&
+                received.RemoteEndPoint is IPEndPoint source &&
+                pending.TryRemove(Key(source, buffer.AsSpan(8, StunMessage.TransactionIdLength)), out TaskCompletionSource<byte[]>? waiter))
+            {
+                waiter.TrySetResult(buffer.AsSpan(0, received.ReceivedBytes).ToArray());
+            }
+        }
     }
 }
 
@@ -5929,4 +6225,46 @@ internal sealed class WebRtcAsyncEventQueue<T>
 
         public void Dispose() => cancellationRegistration.Dispose();
     }
+}
+
+/// <summary>
+/// Log events of ICE candidate gathering: ids 5150-5199, in the WebRTC range 5000-5199. Servers appear as scheme, host, and
+/// port, and candidates as addresses; TURN usernames and credentials are never written.
+/// </summary>
+internal static partial class IceGatheringLog
+{
+    /// <summary>The category of candidate gathering.</summary>
+    public const string Category = "HPD.Media.WebRTC.FullIceDatagramPathFactory";
+
+    [LoggerMessage(EventId = 5150, EventName = "IceServerUnresolved", Level = LogLevel.Warning,
+        Message = "The ICE server {Server} could not be resolved; no candidate comes from it.")]
+    public static partial void ServerUnresolved(ILogger logger, string server);
+
+    [LoggerMessage(EventId = 5151, EventName = "IceServerWrongFamily", Level = LogLevel.Warning,
+        Message = "The ICE server {Server} has no {AddressFamily} address, the family of the ICE socket; it is skipped.")]
+    public static partial void ServerWrongFamily(ILogger logger, string server, AddressFamily addressFamily);
+
+    [LoggerMessage(EventId = 5152, EventName = "IceServerReflexiveGathered", Level = LogLevel.Debug,
+        Message = "The STUN server {Server} mapped the ICE socket to {MappedEndPoint}.")]
+    public static partial void ServerReflexiveGathered(ILogger logger, string server, IPEndPoint? mappedEndPoint);
+
+    [LoggerMessage(EventId = 5153, EventName = "IceTurnAllocated", Level = LogLevel.Debug,
+        Message = "The TURN server {Server} allocated the relay {RelayEndPoint}.")]
+    public static partial void TurnAllocated(ILogger logger, string server, IPEndPoint? relayEndPoint);
+
+    [LoggerMessage(EventId = 5154, EventName = "IceServerRefused", Level = LogLevel.Warning,
+        Message = "The ICE server {Server} answered with an error; for a TURN server, check its credentials.")]
+    public static partial void ServerRefused(ILogger logger, string server);
+
+    [LoggerMessage(EventId = 5155, EventName = "IceServersUnanswered", Level = LogLevel.Warning,
+        Message = "Candidate gathering ended after {ElapsedMilliseconds:F0} ms without an answer from {Servers}; it goes on with {GatheredCount} server candidates besides its host candidates.")]
+    public static partial void ServersUnanswered(ILogger logger, string servers, double elapsedMilliseconds, int gatheredCount);
+
+    [LoggerMessage(EventId = 5157, EventName = "IceServerFailed", Level = LogLevel.Warning,
+        Message = "Querying the ICE server {Server} failed; gathering goes on without it.")]
+    public static partial void ServerFailed(ILogger logger, string server, Exception exception);
+
+    [LoggerMessage(EventId = 5156, EventName = "IceTurnServerWithoutCredentials", Level = LogLevel.Warning,
+        Message = "The TURN server {Server} has no username or credential; it is skipped.")]
+    public static partial void TurnServerWithoutCredentials(ILogger logger, string server);
 }

@@ -11,6 +11,8 @@ using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.WebRTC;
 
@@ -40,8 +42,22 @@ public sealed record WebRtcAudioCallOptions : RtpAudioCallOptions
     public IReadOnlyList<SrtpProtectionProfile> SrtpProfiles { get; init; } =
         [SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80];
 
-    /// <summary>Gets how long gathering local candidates may take before the description is written without the rest.</summary>
+    /// <summary>
+    /// Gets how long gathering candidates from STUN and TURN servers may take. Every server is queried at once within this
+    /// time; the description is then written with every candidate found so far (host candidates are always there), and
+    /// the servers that did not answer are logged as a warning. Creating the call fails only when no candidate at all was
+    /// gathered, as with <see cref="IceGatheringPolicy.RelayOnly"/> and no TURN server answering. Five seconds by default.
+    /// </summary>
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Gets the factory of the loggers of calls created with these options and of the <see cref="WebRtcAudioCallEndpoint"/>
+    /// that admits them, or null for <see cref="NullLoggerFactory"/> (no logging). Calls log under
+    /// <c>HPD.Audio.WebRTC.WebRtcAudioCall</c>, the endpoint under <c>HPD.Audio.WebRTC.WebRtcAudioCallEndpoint</c>, their
+    /// media sessions under <c>HPD.Audio.Rtp.RtpAudioSession</c>, and candidate gathering under
+    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>. Event ids are 5000-5199 for WebRTC and 5200-5399 for RTP.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
 }
 
 /// <summary>
@@ -75,6 +91,8 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken ending;
     private readonly SemaphoreSlim negotiation = new(1, 1);
+    private readonly ILoggerFactory loggerFactory;
+    private readonly ILogger logger;
     private RtpAudioMediaMap? map;
     private string? pendingNegotiationId;
     private string remoteUfrag = string.Empty;
@@ -83,14 +101,19 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     private WebRtcAudioCall(
         string id,
         AudioCallDirection direction,
+        AudioCallIdentity identity,
         WebRtcAudioCallOptions options,
         FullIceDatagramPathFactory ice,
         X509Certificate2 certificate,
         bool ownsCertificate,
-        IReadOnlyList<IceCandidate> localCandidates)
-        : base(id, direction, options)
+        IReadOnlyList<IceCandidate> localCandidates,
+        ILoggerFactory loggerFactory,
+        ILogger logger)
+        : base(id, direction, identity, options)
     {
         this.options = options;
+        this.loggerFactory = loggerFactory;
+        this.logger = logger;
         this.ice = ice;
         this.certificate = certificate;
         this.ownsCertificate = ownsCertificate;
@@ -100,6 +123,12 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         ending = lifetime.Token;
     }
 
+    /// <summary>How long past <see cref="WebRtcAudioCallOptions.GatheringTimeout"/> the call waits for the factory to complete gathering.</summary>
+    private static readonly TimeSpan GatheringGrace = TimeSpan.FromSeconds(1);
+
+    /// <summary>The route name of WebRTC calls (<see cref="AudioCall.Route"/>).</summary>
+    public const string RouteName = "webrtc";
+
     /// <summary>Gets the local description to send to the peer: the answer, or the offer.</summary>
     public string LocalDescription { get; private set; } = string.Empty;
 
@@ -107,19 +136,29 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// Answers a remote offer. The call starts connecting at once; send <see cref="LocalDescription"/>
     /// back to the peer. The call's <see cref="AudioCall.Direction"/> is <see cref="AudioCallDirection.Inbound"/>.
     /// </summary>
+    /// <remarks>
+    /// WebRTC signaling carries no identity, so the call knows its parties only from the application: pass the peer that
+    /// offered, such as the authenticated user of the signaling request, as <paramref name="from"/>, and the party it
+    /// called, when the application addresses calls to one, as <paramref name="to"/>. Both become the call's
+    /// <see cref="AudioCall.From"/> and <see cref="AudioCall.To"/> and are fixed for its life.
+    /// </remarks>
     /// <param name="offerSdp">The peer's offer.</param>
     /// <param name="options">The call options.</param>
     /// <param name="id">The call id, or null for a new random one.</param>
+    /// <param name="from">The peer that offered (the caller), or null when the application does not know it.</param>
+    /// <param name="to">The party the peer called, or null.</param>
     /// <param name="cancellationToken">A token that cancels answering.</param>
     /// <exception cref="AudioCallException">The offer was rejected or shares no codec.</exception>
     public static async Task<WebRtcAudioCall> AnswerAsync(
         string offerSdp,
         WebRtcAudioCallOptions options,
         string? id = null,
+        AudioCallParty? from = null,
+        AudioCallParty? to = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
-        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Inbound, options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Inbound, new AudioCallIdentity(RouteName, from, to), options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
         try
         {
             WebRtcMediaGeneration generation = call.ApplyRemoteOfferAndAnswer(offerSdp, previousMap: null);
@@ -138,15 +177,29 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// Creates an offer; send <see cref="LocalDescription"/>, then pass the answer to <see cref="AcceptAnswerAsync"/>.
     /// The call's <see cref="AudioCall.Direction"/> is <see cref="AudioCallDirection.Outbound"/>.
     /// </summary>
+    /// <remarks>
+    /// <see cref="AudioCall.InboundAudio"/> and <see cref="AudioCall.OutboundAudio"/> exist from the offer on, in the format
+    /// of the first available codec. The answer can only narrow what was offered: a different codec is converted at the
+    /// call's edge, and an answer that sends or receives in one direction only completes the other direction's endpoint
+    /// (<see cref="AudioCall.CanSendAudio"/>, <see cref="AudioCall.CanReceiveAudio"/>).
+    /// <para>
+    /// WebRTC signaling carries no identity: pass this side as <paramref name="from"/> and the peer being called as
+    /// <paramref name="to"/> when the application knows them. Both are fixed for the life of the call.
+    /// </para>
+    /// </remarks>
     /// <param name="options">The call options.</param>
     /// <param name="id">The call id, or null for a new random one.</param>
+    /// <param name="from">This side (the caller), or null.</param>
+    /// <param name="to">The peer being called, or null when the application does not know it.</param>
     /// <param name="cancellationToken">A token that cancels creating the offer.</param>
     public static async Task<WebRtcAudioCall> OfferAsync(
         WebRtcAudioCallOptions options,
         string? id = null,
+        AudioCallParty? from = null,
+        AudioCallParty? to = null,
         CancellationToken cancellationToken = default)
     {
-        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Outbound, options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Outbound, new AudioCallIdentity(RouteName, from, to), options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
         try
         {
             if (!WebRtcSessionDescriptionBuilder.TryCreateOffer(call.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus status))
@@ -161,6 +214,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
             call.pendingNegotiationId = negotiationId;
             call.LocalDescription = offer.Sdp;
+            call.CreateAudioEndpoints(OfferFormat(options), canReceive: true, canSend: true);
             return call;
         }
         catch
@@ -193,7 +247,8 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             }
 
             pendingNegotiationId = null;
-            SetMap(generation, previousMap: null);
+            RtpAudioMediaMap negotiated = SetMap(generation, previousMap: null);
+            WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
             await ApplyRemoteIceAsync(generation, cancellationToken).ConfigureAwait(false);
             StartConnecting(generation);
         }
@@ -263,6 +318,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                     throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
                 }
 
+                WebRtcLog.IceRestartStarted(logger, Id);
                 _ = ReportRestartAsync(moved);
                 remoteUfrag = remote.UsernameFragment;
             }
@@ -288,6 +344,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
             await AddRemoteCandidatesAsync(generation, cancellationToken).ConfigureAwait(false);
             LocalDescription = answer.Sdp;
+            WebRtcLog.Renegotiated(logger, Id, next.CanReceive, next.CanSend);
             return answer.Sdp;
         }
         finally
@@ -325,6 +382,8 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// <summary>Stops media, releases the TURN allocation, and closes the socket.</summary>
     protected override async ValueTask OnClosingAsync()
     {
+        // Closing runs on whichever flow ended the call; the media session's final events still name the call.
+        using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         await lifetime.CancelAsync().ConfigureAwait(false);
         try
         {
@@ -352,7 +411,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     /// <summary>Creates a random call id, such as <c>pc_3f9a0c51d2e87b46</c>.</summary>
     public static string NewId() => "pc_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 
-    private static async Task<WebRtcAudioCall> CreateAsync(string? id, AudioCallDirection direction, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
+    private static async Task<WebRtcAudioCall> CreateAsync(string? id, AudioCallDirection direction, AudioCallIdentity identity, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
@@ -364,7 +423,11 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         // Media options are checked here, where a bad value is the caller's mistake, rather than when
         // the session starts after ICE, where it would read as a failed connection.
         ValidateMediaOptions(options);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.GatheringTimeout, TimeSpan.Zero, "options.GatheringTimeout");
 
+        string callId = id ?? NewId();
+        ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
+        ILogger logger = loggerFactory.CreateLogger(WebRtcLog.CallCategory);
         FullIceDatagramPathFactory ice;
         try
         {
@@ -376,7 +439,9 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 AdvertisedAddress = options.AdvertisedAddress,
                 Role = role,
                 GatheringPolicy = options.IcePolicy,
-                IceServers = options.IceServers
+                IceServers = options.IceServers,
+                GatheringTimeout = options.GatheringTimeout,
+                LoggerFactory = options.LoggerFactory
             });
         }
         catch (IOException ex)
@@ -386,10 +451,12 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         var candidates = new List<IceCandidate>();
+        long gatheringStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
+            // The factory completes gathering by GatheringTimeout itself; this is only a backstop.
             using var gathering = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            gathering.CancelAfter(options.GatheringTimeout);
+            gathering.CancelAfter(options.GatheringTimeout + GatheringGrace);
             try
             {
                 while (await ice.ReadCandidateEventAsync(gathering.Token).ConfigureAwait(false) is { } candidateEvent &&
@@ -404,6 +471,18 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 // Gathering ran long; describe what was found.
+                WebRtcLog.GatheringTimedOut(logger, callId, options.GatheringTimeout + GatheringGrace, candidates.Count);
+            }
+
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                WebRtcLog.CandidatesGathered(
+                    logger,
+                    callId,
+                    candidates.Count(candidate => candidate.CandidateType == IceCandidateType.Host),
+                    candidates.Count(candidate => candidate.CandidateType == IceCandidateType.ServerReflexive),
+                    candidates.Count(candidate => candidate.CandidateType == IceCandidateType.Relay),
+                    System.Diagnostics.Stopwatch.GetElapsedTime(gatheringStarted).TotalMilliseconds);
             }
 
             if (candidates.Count == 0)
@@ -418,7 +497,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         X509Certificate2 certificate = options.Certificate ?? CreateCertificate();
-        return new WebRtcAudioCall(id ?? NewId(), direction, options, ice, certificate, ownsCertificate: options.Certificate is null, candidates);
+        return new WebRtcAudioCall(callId, direction, identity, options, ice, certificate, ownsCertificate: options.Certificate is null, candidates, loggerFactory, logger);
     }
 
     private static X509Certificate2 CreateCertificate()
@@ -451,8 +530,9 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             throw new AudioCallException(AudioCallFailure.InvalidState, "The local answer was not accepted.");
         }
 
-        SetMap(generation, previousMap);
+        RtpAudioMediaMap negotiated = SetMap(generation, previousMap);
         LocalDescription = answer.Sdp;
+        WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
         return generation;
     }
 
@@ -479,10 +559,31 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         map = created;
         if (previousMap is null)
         {
-            CreateAudioEndpoints(created);
+            if (AudioEndpointFormat is null)
+            {
+                CreateAudioEndpoints(created);
+            }
+            else
+            {
+                // The offer path created the endpoints at offer time; the answer narrows the directions.
+                RestrictAudioDirections(created.CanReceive, created.CanSend);
+            }
         }
 
         return created;
+    }
+
+    /// <summary>The PCM format of the first available codec, as it decodes: the endpoint format of an offer.</summary>
+    private static AudioFormat OfferFormat(WebRtcAudioCallOptions options)
+    {
+        RtpAudioCodec first = options.Codecs.First(codec => codec.IsAvailable());
+        bool opus = first.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase);
+        return new AudioFormat
+        {
+            SampleFormat = AudioSampleFormat.Pcm16,
+            SampleRate = first.RtpMap.EncodingName.Equals("G722", StringComparison.OrdinalIgnoreCase) ? 16000 : first.RtpMap.ClockRate,
+            ChannelCount = first.RtpMap.ChannelCount ?? (opus ? 2 : 1)
+        };
     }
 
     /// <summary>Creates the inbound pipe and outbound proxy up front, so callers can wire audio before connecting.</summary>
@@ -578,6 +679,9 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     private async Task ConnectAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
     {
+        // Everything the call and its media session log from here on carries the call id and route, including the
+        // session's own loops, which start inside this scope.
+        using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         IDatagramPath path;
         try
         {
@@ -589,8 +693,14 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
         catch (Exception ex)
         {
+            WebRtcLog.IceFailed(logger, Id, ex);
             Fail(AudioCallFailure.IceFailed, "ICE found no working candidate pair: " + ex.Message);
             return;
+        }
+
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            WebRtcLog.IceConnected(logger, Id, path.LocalEndPoint, path.RemoteEndPoint);
         }
 
         // The session starts reading the path at once, so the peer's checks are answered.
@@ -620,7 +730,8 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 Pacing = options.Pacing,
                 Dtmf = options.Dtmf,
                 TelephoneEventReceived = TelephoneEventHandler,
-                Alert = SessionAlertHandler
+                Alert = SessionAlertHandler,
+                LoggerFactory = loggerFactory
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -631,16 +742,19 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         catch (AudioCallException ex)
         {
             await path.DisposeAsync().ConfigureAwait(false);
+            WebRtcLog.DtlsFailed(logger, Id, ex.Reason, ex);
             Fail(ex.Reason, ex.Message);
             return;
         }
         catch (Exception ex)
         {
             await path.DisposeAsync().ConfigureAwait(false);
+            WebRtcLog.DtlsFailed(logger, Id, AudioCallFailure.DtlsFailed, ex);
             Fail(AudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
             return;
         }
 
+        WebRtcLog.MediaStarted(logger, Id, role);
         SetSession(started);
         OpenOutbound();
         SetConnected();
@@ -665,12 +779,19 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 switch (change?.State)
                 {
                     case PathState.Ready:
+                        if (State == AudioCallState.Disconnected)
+                        {
+                            WebRtcLog.PathRecovered(logger, Id);
+                        }
+
                         Transition(AudioCallState.Connected);
                         break;
                     case PathState.Degraded:
+                        WebRtcLog.PathDegraded(logger, Id);
                         Transition(AudioCallState.Disconnected);
                         break;
                     case PathState.Failed:
+                        WebRtcLog.ConsentExpired(logger, Id);
                         Fail(AudioCallFailure.IceFailed, "ICE consent expired.");
                         return;
                     case null:
@@ -697,8 +818,16 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
 
         // A failed restart leaves the call on its old path, which is still valid while consent holds.
+        if (ok)
+        {
+            WebRtcLog.IceRestartCompleted(logger, Id);
+        }
+        else if (!IsClosing)
+        {
+            WebRtcLog.IceRestartFailed(logger, Id);
+        }
+
         Transition(AudioCallState.Connected);
-        _ = ok;
     }
 
     /// <summary>RFC 5763 section 5: active is the DTLS client, passive the server; the offerer's actpass follows the answer.</summary>
@@ -791,5 +920,28 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         payloadTypes.Add(payloadType);
         rtpMaps.Add(new SdpRtpMap { PayloadType = payloadType, EncodingName = "telephone-event", ClockRate = clockRate });
         fmtps.Add(new SdpFmtp { PayloadType = payloadType, Parameters = "0-15" });
+    }
+
+    /// <summary>The log scope of a call's own work: <c>CallId</c> and <c>Route</c>.</summary>
+    private sealed class CallLogScope(string callId) : IReadOnlyList<KeyValuePair<string, object?>>
+    {
+        public int Count => 2;
+
+        public KeyValuePair<string, object?> this[int index] => index switch
+        {
+            0 => new("CallId", callId),
+            1 => new("Route", RouteName),
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
+        };
+
+        public IEnumerator<KeyValuePair<string, object?>> GetEnumerator()
+        {
+            yield return this[0];
+            yield return this[1];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public override string ToString() => $"CallId:{callId} Route:{RouteName}";
     }
 }

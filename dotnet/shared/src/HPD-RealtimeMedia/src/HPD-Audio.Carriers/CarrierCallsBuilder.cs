@@ -1,5 +1,8 @@
 #nullable enable
 
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Logging;
+
 namespace HPD.Audio.Carriers;
 
 /// <summary>
@@ -29,8 +32,23 @@ public sealed class CarrierCallsBuilder
     /// <summary>Gets or sets a callback told about every refused request or call.</summary>
     public Action<CarrierRejection>? Rejected { get; set; }
 
-    /// <summary>Gets or sets the clock for token expiry.</summary>
+    /// <summary>Gets or sets the clock for token expiry and the ringing timeout of dialed calls.</summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+    /// <summary>Gets or sets the path the endpoint's routes are mapped under; see <see cref="CarrierCallEndpointOptions.Path"/>.</summary>
+    public string Path { get; set; } = "/phone";
+
+    /// <summary>Gets or sets the logger factory; see <see cref="CarrierCallEndpointOptions.LoggerFactory"/>.</summary>
+    public ILoggerFactory? LoggerFactory { get; set; }
+
+    /// <summary>Gets or sets the meter factory; see <see cref="CarrierCallEndpointOptions.MeterFactory"/>.</summary>
+    public IMeterFactory? MeterFactory { get; set; }
+
+    /// <summary>Gets or sets whether numbers appear in Information logs; see <see cref="CarrierCallEndpointOptions.LogCallerIdentity"/>.</summary>
+    public bool LogCallerIdentity { get; set; }
+
+    /// <summary>Gets or sets whether request URLs are already public; see <see cref="CarrierCallEndpointOptions.RequestUrlIsPublic"/>.</summary>
+    public bool RequestUrlIsPublic { get; set; }
 
     /// <summary>Gets the carriers added so far.</summary>
     public IReadOnlyList<Carrier> Carriers => carriers;
@@ -59,6 +77,11 @@ public sealed class CarrierCallsBuilder
         TokenLifetime = TokenLifetime,
         TokenKey = TokenKey,
         Rejected = Rejected,
-        TimeProvider = TimeProvider
+        TimeProvider = TimeProvider,
+        Path = Path,
+        LoggerFactory = LoggerFactory,
+        MeterFactory = MeterFactory,
+        LogCallerIdentity = LogCallerIdentity,
+        RequestUrlIsPublic = RequestUrlIsPublic
     };
 }

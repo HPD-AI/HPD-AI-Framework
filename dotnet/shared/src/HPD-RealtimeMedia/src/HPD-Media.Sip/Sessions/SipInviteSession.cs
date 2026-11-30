@@ -1,9 +1,10 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -65,8 +66,38 @@ internal sealed class SipSessionHost
     /// </summary>
     public Func<int, int, int> RandomBetween { get; init; } = static (minimum, maximum) => Random.Shared.Next(minimum, maximum);
 
-    /// <summary>Gets the receiver of exceptions thrown by detached session work and extensions, or null to trace them.</summary>
+    /// <summary>Gets the receiver of exceptions thrown by detached session work and extensions, or null to log them as errors.</summary>
     public Action<Exception>? UnhandledException { get; init; }
+
+    /// <summary>
+    /// Gets the factory of the loggers of sessions (<c>HPD.Media.Sip.SipInviteSession</c>) and their extensions
+    /// (<c>HPD.Media.Sip.SipReliableProvisionals</c>, <c>HPD.Media.Sip.SipSessionTimer</c>, <c>HPD.Media.Sip.SipRefer</c>).
+    /// </summary>
+    public ILoggerFactory LoggerFactory
+    {
+        get => loggerFactory;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            loggerFactory = value;
+            SessionLogger = value.CreateLogger(SipLogCategories.InviteSession);
+            ReliableProvisionalsLogger = value.CreateLogger(SipLogCategories.ReliableProvisionals);
+            SessionTimerLogger = value.CreateLogger(SipLogCategories.SessionTimer);
+            ReferLogger = value.CreateLogger(SipLogCategories.Refer);
+        }
+    }
+
+    /// <summary>Gets the logger of sessions.</summary>
+    public ILogger SessionLogger { get; private init; } = NullLogger.Instance;
+
+    /// <summary>Gets the logger of reliable provisional responses (RFC 3262).</summary>
+    public ILogger ReliableProvisionalsLogger { get; private init; } = NullLogger.Instance;
+
+    /// <summary>Gets the logger of session timers (RFC 4028).</summary>
+    public ILogger SessionTimerLogger { get; private init; } = NullLogger.Instance;
+
+    /// <summary>Gets the logger of REFER (RFC 3515).</summary>
+    public ILogger ReferLogger { get; private init; } = NullLogger.Instance;
 
     /// <summary>
     /// Gets a callback run once for each session the host creates, of either role, when its construction succeeds and
@@ -82,6 +113,8 @@ internal sealed class SipSessionHost
     public Action<SipInviteSession, SipSessionTermination>? SessionTerminated { get; init; }
 
     private static SipTimerOptions DefaultTimers { get; } = new();
+
+    private readonly ILoggerFactory loggerFactory = NullLoggerFactory.Instance;
 
     internal void OnSessionCreated(SipInviteSession session)
     {
@@ -122,7 +155,7 @@ internal sealed class SipSessionHost
             }
         }
 
-        Trace.TraceError("SIP INVITE session: " + exception);
+        SipSessionLog.SessionFault(SessionLogger, exception);
     }
 }
 
@@ -227,7 +260,7 @@ public sealed class SipIncomingInvite
         if (SipInviteSession.FindUnsupported(host, request) is { Count: > 0 } unsupported)
         {
             string value = string.Join(", ", unsupported);
-            SipInviteSession.RespondDirect(transaction, 420, null, response => response.Headers.Set(SipHeaderNames.Unsupported, value));
+            SipInviteSession.RespondDirect(host.SessionLogger, transaction, 420, null, response => response.Headers.Set(SipHeaderNames.Unsupported, value));
             return null;
         }
 
@@ -235,7 +268,7 @@ public sealed class SipIncomingInvite
         {
             if (factory.ValidateIncomingInvite(request) is { } rejection)
             {
-                SipInviteSession.RespondDirect(transaction, rejection.StatusCode, rejection.ReasonPhrase, rejection.Decorate);
+                SipInviteSession.RespondDirect(host.SessionLogger, transaction, rejection.StatusCode, rejection.ReasonPhrase, rejection.Decorate);
                 return null;
             }
         }
@@ -513,7 +546,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
                 out SipDialog? created,
                 out int reject))
         {
-            RespondDirect(transaction, reject, null, reject == 503 ? static response => response.Headers.Set(SipHeaderNames.RetryAfter, "5") : null);
+            RespondDirect(host.SessionLogger, transaction, reject, null, reject == 503 ? static response => response.Headers.Set(SipHeaderNames.RetryAfter, "5") : null);
             throw new SipSessionException(
                 new SipSessionTermination(SipSessionEndCause.LocalReject, SipSessionEndedBy.Local) { StatusCode = reject },
                 reject == 503 ? "The dialog limit is reached; the INVITE was answered 503." : "The INVITE cannot create a dialog (RFC 3261 section 12.1.1); it was answered 400.");
@@ -1019,7 +1052,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     }
 
     /// <summary>Answers a transaction without a dialog (fire and forget; failures traced).</summary>
-    internal static void RespondDirect(ISipServerTransaction transaction, int statusCode, string? reasonPhrase, Action<SipResponse>? decorate)
+    internal static void RespondDirect(ILogger logger, ISipServerTransaction transaction, int statusCode, string? reasonPhrase, Action<SipResponse>? decorate)
     {
         _ = SendAsync();
 
@@ -1033,7 +1066,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"SIP INVITE session: sending a {statusCode.ToString(CultureInfo.InvariantCulture)} failed: {exception.Message}");
+                SipSessionLog.DirectResponseFailed(logger, exception, statusCode, transaction.Request.CallId);
             }
         }
     }
@@ -1281,7 +1314,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
     {
         if (!events.Writer.TryWrite(sessionEvent))
         {
-            Trace.TraceWarning("SIP INVITE session: an event was written after the session ended: " + sessionEvent);
+            SipSessionLog.EventAfterEnd(host.SessionLogger, CallId, sessionEvent.GetType().Name);
         }
     }
 
@@ -1340,7 +1373,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
             return description;
         }
 
-        Trace.TraceWarning($"SIP INVITE session {CallId}: ignoring an unusable body ({response.ContentType}) in a {response.StatusCode.ToString(CultureInfo.InvariantCulture)} response.");
+        SipSessionLog.UnusableBody(host.SessionLogger, CallId, response.ContentType, response.StatusCode);
         return null;
     }
 
@@ -1582,7 +1615,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
             token).ConfigureAwait(false);
         if (!result.Accepted)
         {
-            Trace.TraceWarning($"SIP INVITE session {CallId}: the handler rejected the answer from {tag}: {result.Warning}");
+            SipSessionLog.AnswerRejected(host.SessionLogger, CallId, tag, result.Warning);
         }
 
         return result.Accepted;
@@ -1739,7 +1772,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
                     final: true);
                 if (authFailure is not null)
                 {
-                    Trace.TraceWarning($"SIP INVITE session {CallId}: {authFailure.Message}");
+                    SipSessionLog.AuthenticationFailed(host.SessionLogger, CallId, authFailure.Realm, authFailure.Reason, authFailure.StatusCode);
                 }
 
                 return;
@@ -1839,11 +1872,13 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         }
 
         SipDigestClient client = digest;
+        SipSessionLog.InviteChallenged(host.SessionLogger, CallId, response.StatusCode);
         return RetryCopy(current, request => client.Authorize(request));
     }
 
     private void ScheduleInitialRetry(TimeSpan delay)
     {
+        SipSessionLog.InviteRetryScheduled(host.SessionLogger, CallId, delay);
         glareTimer?.Dispose();
         glareTimer = set.Executor.CreateTimer(async token =>
         {
@@ -2023,7 +2058,7 @@ public sealed partial class SipInviteSession : IAsyncDisposable, ISipDialogHandl
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP INVITE session {CallId}: BYE failed: {exception.Message}");
+            SipSessionLog.ByeFailed(host.SessionLogger, exception, CallId);
         }
     }
 

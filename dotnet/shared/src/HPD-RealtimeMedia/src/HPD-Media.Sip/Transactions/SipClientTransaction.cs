@@ -739,7 +739,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 {
                     SipTransactionTimer timer = kind == KindB ? SipTransactionTimer.B : SipTransactionTimer.InviteFailover;
                     int count = attempt.Retransmissions;
-                    after += () => layer.EmitTimeout(SipMethod.Invite, timer, count);
+                    after += () => layer.EmitTimeout(SipMethod.Invite, timer, count, Request.CallId);
                     FailAttemptLocked(attempt, SipClientTransactionFailure.Timeout, ref after);
                 }
 
@@ -750,7 +750,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 {
                     int count = attempt.Retransmissions;
                     SipMethod method = Request.Method;
-                    after += () => layer.EmitTimeout(method, SipTransactionTimer.F, count);
+                    after += () => layer.EmitTimeout(method, SipTransactionTimer.F, count, Request.CallId);
                     FailAttemptLocked(attempt, SipClientTransactionFailure.Timeout, ref after);
                 }
 
@@ -761,7 +761,7 @@ internal sealed class SipClientTransaction : ISipClientTransaction
                 {
                     // No final response 64·T1 after the CANCEL: the INVITE transaction is over (RFC 3261 section 9.1).
                     int count = attempt.Retransmissions;
-                    after += () => layer.EmitTimeout(SipMethod.Invite, SipTransactionTimer.B, count);
+                    after += () => layer.EmitTimeout(SipMethod.Invite, SipTransactionTimer.B, count, Request.CallId);
                     TerminateAttemptLocked(attempt, ref after);
                     FinishFailureLocked(SipClientTransactionFailure.Timeout, ref after);
                 }

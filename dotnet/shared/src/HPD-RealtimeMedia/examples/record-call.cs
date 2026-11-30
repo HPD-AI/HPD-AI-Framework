@@ -20,58 +20,39 @@
 using System.Buffers.Binary;
 using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5203");
-builder.Services.AddWebRtcAudioCalls();
-var app = builder.Build();
 
 string folder = Path.Combine(Here(), "recordings");
 
-await using var calls = new AudioCallHost(async (call, ct) =>
+builder.Services.AddAudioCalls(async (call, ct) =>
 {
-    try
-    {
-        await call.WaitForConnectedAsync(ct);
-        Console.WriteLine("Call connected");
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}.wav");
-        TimeSpan duration = await RecordAsync(call.InboundAudio!, path);
-        Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-        Console.WriteLine($"Recorded {duration.TotalSeconds:F1} s to {path}");
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
+    Console.WriteLine("Call connected");
+    Directory.CreateDirectory(folder);
+    string path = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}.wav");
+    TimeSpan duration = await RecordAsync(call, path);
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+    Console.WriteLine($"Recorded {duration.TotalSeconds:F1} s to {path}");
+})
+    .AddWebRtc();
+var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc);
+app.MapAudioCalls();
 app.Run();
 
 // Reads frames until the call ends, then returns the recorded duration.
-static async Task<TimeSpan> RecordAsync(IAudioSource inbound, string path)
+static async Task<TimeSpan> RecordAsync(AudioCall call, string path)
 {
     await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     // The sizes are unknown until the call ends: write a placeholder header and patch it then.
     file.Write(new byte[WavHeaderSize]);
 
-    AudioFormat format = inbound.Format;
+    AudioFormat format = call.InboundAudio.Format;
     long dataBytes = 0;
-    while (true)
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
     {
-        AudioReadResult result = await inbound.ReadAsync();
-        if (!result.HasFrame)
-        {
-            break; // The call ended.
-        }
-
-        AudioFrame frame = result.Frame;
         if (dataBytes == 0)
         {
             format = frame.Format;

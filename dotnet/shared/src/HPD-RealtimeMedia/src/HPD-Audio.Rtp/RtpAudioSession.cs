@@ -12,6 +12,8 @@ using HPD.Media.Rtcp;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Rtp;
 
@@ -81,6 +83,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     private static readonly TimeSpan ByeSendTimeout = TimeSpan.FromMilliseconds(250);
 
     private readonly RtpAudioSessionOptions options;
+    private readonly ILogger logger;
     private readonly TimeProvider time;
     private readonly KeyingView keyingView;
     private readonly CancellationTokenSource stop = new();
@@ -121,6 +124,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     private RtpAudioSession(RtpAudioSessionOptions options)
     {
         this.options = options;
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(RtpAudioSessionLog.Category);
         time = options.TimeProvider;
         path = options.Path;
         rtcpPath = options.RtcpPath;
@@ -362,13 +366,23 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
         {
             protection = await options.Keying.EstablishAsync(session.keyingView, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception)
         {
+            if (session.logger.IsEnabled(LogLevel.Debug))
+            {
+                RtpAudioSessionLog.KeyingFailed(session.logger, RtpAudioSessionLog.LocalEndPointOf(session.path), exception);
+            }
+
             await session.DisposeAsync().ConfigureAwait(false);
             throw;
         }
 
         session.Activate(protection);
+        if (session.logger.IsEnabled(LogLevel.Debug))
+        {
+            RtpAudioSessionLog.SessionStarted(session.logger, RtpAudioSessionLog.LocalEndPointOf(session.path), options.MediaMap.CanReceive, options.MediaMap.CanSend);
+        }
+
         return session;
     }
 
@@ -523,6 +537,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
         }
 
         stop.Dispose();
+        RtpAudioSessionLog.SessionStopped(logger, ReceivedRtpPackets, DroppedRtpPackets, ReceivedRtcpPackets, SentRtcpPackets);
     }
 
     /// <summary>
@@ -553,9 +568,10 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             {
                 next = await connect(cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception) when (!stop.IsCancellationRequested)
+            catch (Exception exception) when (!stop.IsCancellationRequested)
             {
                 // Keep using the old path; it is still valid while its ICE consent holds.
+                RtpAudioSessionLog.PathReplaceFailed(logger, exception);
                 return false;
             }
 
@@ -576,6 +592,11 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             {
                 // The old path shares the socket and does not own it; disposing stops its consent checks.
                 await old.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                RtpAudioSessionLog.PathReplaced(logger, RtpAudioSessionLog.LocalEndPointOf(next), RtpAudioSessionLog.RemoteEndPointOf(next));
             }
 
             return true;
@@ -611,12 +632,14 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
                 (!map.SendFormats.TryGetFormat(sink.PayloadType, out RtpAudioFormatBinding sending) ||
                  !RtpAudioMediaMap.SameCodec(sending.EncodedFormat, sink.Binding.EncodedFormat)))
             {
+                RtpAudioSessionLog.MediaMapRejected(logger);
                 return false;
             }
 
             mediaMap = map;
             outbound?.UpdateFormatMap(map);
             ApplyReceiveMapLocked(map);
+            RtpAudioSessionLog.MediaMapUpdated(logger, map.CanReceive, map.CanSend);
             return true;
         }
     }
@@ -657,12 +680,12 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             RestartInactivityLocked();
             if (!SameRemote(oldRtp, latch.RtpRemote))
             {
-                options.RemoteChanged?.Invoke(new RtpRemoteChange(oldRtp, latch.RtpRemote, IsRtcp: false, RtpRemoteChangeReason.Signaled));
+                ReportRemoteChange(new RtpRemoteChange(oldRtp, latch.RtpRemote, IsRtcp: false, RtpRemoteChangeReason.Signaled));
             }
 
             if (rtcpPath is not null && !SameRemote(oldRtcp, latch.RtcpRemote))
             {
-                options.RemoteChanged?.Invoke(new RtpRemoteChange(oldRtcp, latch.RtcpRemote, IsRtcp: true, RtpRemoteChangeReason.Signaled));
+                ReportRemoteChange(new RtpRemoteChange(oldRtcp, latch.RtcpRemote, IsRtcp: true, RtpRemoteChangeReason.Signaled));
             }
         }
 
@@ -699,6 +722,8 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             rtcp?.Rekey(next, RekeyGrace);
             Interlocked.Exchange(ref keyExpiredAlerted, 0);
         }
+
+        RtpAudioSessionLog.KeysUpdated(logger);
     }
 
     private static bool SameRemote(IPEndPoint? left, IPEndPoint? right) =>
@@ -855,7 +880,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
                 if (change is { } moved)
                 {
                     ApplyRemote(source, moved.New);
-                    options.RemoteChanged?.Invoke(moved);
+                    ReportRemoteChange(moved);
                 }
             }
         }
@@ -1028,8 +1053,16 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref keyExpiredAlerted, 1) == 0)
         {
+            RtpAudioSessionLog.KeyExpired(logger);
             options.Alert?.Invoke(RtpSessionAlert.KeyExpired);
         }
+    }
+
+    /// <summary>Logs a change of the remote the session sends to and reports it through <see cref="RtpAudioSessionOptions.RemoteChanged"/>.</summary>
+    private void ReportRemoteChange(in RtpRemoteChange change)
+    {
+        RtpAudioSessionLog.RemoteChanged(logger, change);
+        options.RemoteChanged?.Invoke(change);
     }
 
     private static TimeSpan Randomized(TimeSpan interval) =>

@@ -36,6 +36,10 @@ events in 0xFFFF segments), or as in-band tones on G.711 and L16 when no telepho
 negotiated (`RtpDtmfOptions`); `RtpAudioCall.SendDtmfAsync` uses it, and
 `AudioCallOptions.DetectInBandDtmf` adds an in-band detector on the inbound audio.
 
+`RtpAudioSessionOptions.LoggerFactory` logs the session's start and stop, keying failures, path and remote
+changes, renegotiated media, and alerts under `HPD.Audio.Rtp.RtpAudioSession`, with event ids 5200-5399 and
+never per packet.
+
 ## Install
 
 ```bash

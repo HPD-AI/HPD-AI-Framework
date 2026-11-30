@@ -1,0 +1,63 @@
+# HPD-RealtimeMedia.Hosting
+
+HPD realtime media calls on the .NET generic host, with no web server. `AddAudioCalls` registers
+one handler for every call, with a dependency injection scope per call. `AddSip` adds SIP endpoints
+from configuration, with Twilio Elastic SIP Trunking and Telnyx trunk presets. One
+`IAudioCallDialer` places calls on every route. The routes start and stop with the application,
+health checks report their state, and logs and metrics go through the application's logging and
+meter factories. Native AOT and trim safe: configuration binds through the source generator.
+
+## Install
+
+```bash
+dotnet add package HPD-RealtimeMedia.Hosting
+```
+
+For browser and carrier calls in ASP.NET Core, add `HPD-RealtimeMedia.AspNetCore`, which builds on
+this package.
+
+## Use
+
+```csharp
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddAudioCalls<Agent>()
+    .AddSip(builder.Configuration.GetSection("Sip"));
+builder.Services.AddHealthChecks().AddAudioCalls();
+builder.Build().Run();
+
+sealed class Agent(ILogger<Agent> log) : IAudioCallHandler
+{
+    public async Task HandleAsync(AudioCall call, CancellationToken ct)
+    {
+        log.LogInformation("Call {Id} from {From} via {Route}", call.Id, call.From, call.Route);
+        await call.PlayAsync(new WavAudioSource("greeting.wav"), ct);
+    }
+}
+```
+
+```json
+{
+  "Sip": {
+    "Listen": "0.0.0.0:5060",
+    "Transports": [ "Udp", "Tcp" ],
+    "PublicAddress": "198.51.100.7",
+    "Media": { "Ports": "10000-20000" },
+    "Trunks": [
+      { "Name": "telnyx", "Preset": "Telnyx", "UserName": "acme", "Password": "...", "Numbers": [ "+15557654321" ] }
+    ]
+  }
+}
+```
+
+Invalid configuration fails the application's start with a message naming the key, such as
+`Sip:Trunks:0:AllowedSources:1: '10.0.0.300/24' is not an address range.` With a preset, every
+trunk key you set overrides the preset's value. The `configure` argument of `AddSip` receives the
+options built from configuration, for hooks and other values configuration does not hold:
+`options => options with { IncomingCall = ... }`.
+
+## Use When
+
+Use this package for a SIP-only service, such as an agent that answers a trunk, or as the base of
+`HPD-RealtimeMedia.AspNetCore`. Health checks: `audio-calls-host` is Degraded at 90% of
+`MaxCalls`, and `sip-{name}` is Degraded while a registration trunk is not registered or a trunk
+with `OptionsPing` stops answering.

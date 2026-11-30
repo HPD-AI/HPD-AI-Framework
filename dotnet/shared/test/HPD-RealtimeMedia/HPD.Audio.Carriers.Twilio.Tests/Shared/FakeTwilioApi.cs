@@ -13,20 +13,8 @@ internal static class TwilioTestValues
     public const string CallSid = "CA0123456789abcdef0123456789abcdef";
     public const string StreamSid = "MZ0123456789abcdef0123456789abcdef";
 
-    public static TwilioCarrierOptions Options(FakeTwilioApi api, TwilioCarrierOptions? overrides = null) => new()
-    {
-        AccountSid = overrides?.AccountSid ?? AccountSid,
-        AuthToken = overrides?.AuthToken ?? AuthToken,
-        ApiKeySid = overrides?.ApiKeySid,
-        ApiKeySecret = overrides?.ApiKeySecret,
-        Region = overrides?.Region,
-        Edge = overrides?.Edge,
-        ApiBaseUrl = overrides?.ApiBaseUrl,
-        RestTimeout = overrides?.RestTimeout ?? TimeSpan.FromSeconds(10),
-        MediaSocketSignature = overrides?.MediaSocketSignature ?? CarrierSignatureMode.Required,
-        CallStatusChanged = overrides?.CallStatusChanged,
-        HttpHandler = api
-    };
+    public static TwilioCarrierOptions Options(FakeTwilioApi api, TwilioCarrierOptions? overrides = null) =>
+        (overrides ?? new TwilioCarrierOptions { AccountSid = AccountSid, AuthToken = AuthToken }) with { HttpHandler = api };
 }
 
 /// <summary>A recorded REST request: method, absolute URL, Authorization header, and decoded form body.</summary>

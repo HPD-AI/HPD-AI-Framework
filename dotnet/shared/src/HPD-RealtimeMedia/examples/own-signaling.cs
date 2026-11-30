@@ -21,6 +21,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using HPD.Audio.Calls;
+using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
 using HPD.RealtimeMedia.AspNetCore;
@@ -91,7 +92,7 @@ static async Task HandleAsync(HttpListenerContext context, WebRtcAudioCallEndpoi
     }
     catch (AudioCallException exception)
     {
-        // A refusal: the same problem body and status that MapWebRtcAudioCalls writes.
+        // A refusal: the same problem body and status that MapAudioCalls writes.
         AudioCallProblem problem = AudioCallProblem.From(exception);
         Console.WriteLine($"{request.HttpMethod} {request.Url?.AbsolutePath}: {problem.Status} {problem.Title}");
         await WriteAsync(response, problem.Status, "application/problem+json", problem, AudioCallProblemJsonContext.Default.AudioCallProblem);
@@ -135,23 +136,19 @@ static async Task WriteAsync<T>(HttpListenerResponse response, int status, strin
     await response.OutputStream.WriteAsync(json);
 }
 
-// The host runs this for each call and hangs up when it returns.
+// The host runs this once each call connects, and hangs up when it returns. This host has no
+// logger factory, so the handler reports its own failures.
 static async Task EchoAsync(AudioCall call, CancellationToken ct)
 {
     try
     {
-        await call.WaitForConnectedAsync(ct);
         Console.WriteLine("Call connected");
-        while (await call.InboundAudio!.ReadAsync() is { HasFrame: true } read)
+        await foreach (AudioFrame frame in call.ReadAudioAsync())
         {
-            call.OutboundAudio!.TryWrite(read.Frame);
+            call.OutboundAudio.TryWrite(frame);
         }
 
         Console.WriteLine(call.Failure is { } reason ? $"Call ended: {reason}" : "Call ended");
-    }
-    catch (AudioCallException exception)
-    {
-        Console.WriteLine($"Call not connected: {exception.Reason}");
     }
     catch (Exception exception)
     {

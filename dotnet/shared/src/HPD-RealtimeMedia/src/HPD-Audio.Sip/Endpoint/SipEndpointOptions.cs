@@ -1,6 +1,9 @@
 #nullable enable
 
+using System.Diagnostics.Metrics;
+using System.Net;
 using HPD.Media.Sip;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Audio.Sip;
 
@@ -10,8 +13,35 @@ public sealed record SipEndpointOptions
     /// <summary>The longest <see cref="DecisionTimeout"/>: a provider gives up on an INVITE after 64·T1 (32 s) without a final response.</summary>
     public static readonly TimeSpan MaxDecisionTimeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>Gets the addresses and transports the endpoint listens on (UDP, TCP, TLS); at least one.</summary>
+    /// <summary>The endpoint name used when <see cref="Name"/> is not set.</summary>
+    public const string DefaultName = "sip";
+
+    /// <summary>
+    /// Gets the addresses and transports the endpoint listens on (UDP, TCP, TLS); at least one.
+    /// <see cref="SipListenerOptions.Many(IPEndPoint, SipTransportProtocol[])"/> builds one listener per transport on one address.
+    /// </summary>
     public required IReadOnlyList<SipListenerOptions> Listeners { get; init; }
+
+    /// <summary>
+    /// Gets the endpoint's name: the <c>endpoint</c> tag of its metrics and the name in its logs, so several endpoints in one
+    /// process can be told apart. The default is <c>sip</c>. Names come from configuration and must not hold call data.
+    /// </summary>
+    public string Name { get; init; } = DefaultName;
+
+    /// <summary>
+    /// Gets the one public address of the endpoint, an IP address or a host name, for an endpoint behind a one-to-one NAT or
+    /// a cloud load balancer; or null. It fills each listener's <see cref="SipListenerOptions.PublicHost"/> that is not set
+    /// (signaling: Via and Contact), and, when it is an IP address, the <see cref="HPD.Audio.Rtp.RtpAudioCallOptions.AdvertisedAddress"/>
+    /// of <see cref="Calls"/> and of every trunk's <see cref="SipTrunk.Media"/> that is not set (media: the SDP connection
+    /// address).
+    /// </summary>
+    /// <remarks>
+    /// An explicit <see cref="SipListenerOptions.PublicHost"/> or advertised address that differs from it is a contradiction
+    /// and throws <see cref="ArgumentException"/> when the endpoint is created. A host name is used for signaling only: media
+    /// needs an IP address, so a host name with a wildcard media bind address and no advertised address throws too, and
+    /// asks for the media address explicitly.
+    /// </remarks>
+    public string? PublicAddress { get; init; }
 
     /// <summary>
     /// Gets the trunks: the providers and PBXs that send calls to the endpoint and through which it places calls. Validated
@@ -27,7 +57,8 @@ public sealed record SipEndpointOptions
     /// checks and before admission, with the trunk, numbers, identity, and INVITE in hand; or null to answer every call
     /// (<see cref="SipCallDecision.Answer"/>). It has <see cref="DecisionTimeout"/> to decide: after that, or when it throws,
     /// the INVITE is answered 500 and the call is not admitted. Its token fires at the deadline, when the caller cancels, or
-    /// when the endpoint stops.
+    /// when the endpoint stops. <see cref="SipCallDecision.Ring"/> needs a host whose handler starts on admission
+    /// (<see cref="HPD.Audio.Calls.AudioCallHandlerStart.Admitted"/>); under the default the call is refused with 500.
     /// </summary>
     public Func<SipIncomingCall, CancellationToken, ValueTask<SipCallDecision>>? IncomingCall { get; init; }
 
@@ -92,6 +123,28 @@ public sealed record SipEndpointOptions
     /// </summary>
     public SipStackOptions? Stack { get; init; }
 
+    /// <summary>
+    /// Gets the factory of the endpoint's loggers, or null for none (<see cref="Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory"/>).
+    /// The endpoint logs under <c>HPD.Audio.Sip.SipEndpoint</c> and its calls under <c>HPD.Audio.Sip.SipAudioCall</c>, with
+    /// event ids 3000-3299; the factory is also given to the SIP stack (event ids 2000-2999) unless <see cref="Stack"/> sets
+    /// its own. Phone numbers and URIs appear only at Debug and below unless <see cref="LogCallerIdentity"/> is set; secrets
+    /// never appear.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
+
+    /// <summary>
+    /// Gets whether the endpoint's Information events of incoming and outbound calls name the caller and the called party
+    /// (numbers and URIs). Off by default: they appear only at Debug, since a phone number identifies a person.
+    /// </summary>
+    public bool LogCallerIdentity { get; init; }
+
+    /// <summary>
+    /// Gets the meter factory the endpoint's instruments are created through (the <c>HPD.RealtimeMedia</c> meter:
+    /// <c>hpd.sip.trunk.registered</c>, <c>hpd.sip.authentication.refused</c>, and <c>hpd.calls.refused</c> for the calls
+    /// it refuses), or null for the process-wide meter.
+    /// </summary>
+    public IMeterFactory? MeterFactory { get; init; }
+
     /// <summary>Checks the options and throws on the first problem.</summary>
     /// <exception cref="ArgumentException">A value is missing, malformed, or out of range.</exception>
     internal void Validate()
@@ -107,6 +160,17 @@ public sealed record SipEndpointOptions
             {
                 throw new ArgumentException($"Listener {i} is null.", "options.Listeners");
             }
+        }
+
+        if (string.IsNullOrWhiteSpace(Name) || Name.Trim().Length != Name.Length || Name.Any(char.IsControl))
+        {
+            throw new ArgumentException("The endpoint name must be non-empty text without leading or trailing spaces or control characters.", "options.Name");
+        }
+
+        if (PublicAddress is not null && !SipPublicAddress.IsValid(PublicAddress))
+        {
+            throw new ArgumentException(
+                $"PublicAddress '{PublicAddress}' must be an IP address (not unspecified, multicast, or broadcast) or a host name.", "options.PublicAddress");
         }
 
         if (Trunks is null)

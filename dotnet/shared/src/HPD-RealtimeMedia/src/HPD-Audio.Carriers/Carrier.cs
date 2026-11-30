@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Audio.Calls;
+using HPD.Audio.Codecs;
 
 namespace HPD.Audio.Carriers;
 
@@ -218,8 +219,25 @@ public sealed record CarrierRejection(string Carrier, CarrierRejectionReason Rea
 /// </remarks>
 public abstract class Carrier
 {
+    private static readonly EncodedAudioFormat Pcmu8000 = new() { Encoding = AudioEncoding.Pcmu, SampleRate = 8000, ChannelCount = 1 };
+
+    private CarrierCallEndpoint? endpoint;
+
     /// <summary>Gets the carrier's name, used in paths: lowercase letters, digits, and <c>-</c>.</summary>
     public abstract string Name { get; }
+
+    /// <summary>
+    /// Gets the endpoint that serves the carrier, or null until a <see cref="CarrierCallEndpoint"/> is created with it. A
+    /// carrier is served by one endpoint; calls it places are admitted into that endpoint's host.
+    /// </summary>
+    public CarrierCallEndpoint? Endpoint => Volatile.Read(ref endpoint);
+
+    /// <summary>
+    /// Gets the media format the carrier's streams carry, which a call this side dials is created at before its stream
+    /// starts: G.711 PCMU at 8000 Hz, mono, unless the carrier says otherwise. The stream's start must then carry the same
+    /// rate and channel count; the encoding (PCMU or PCMA) is taken from the start.
+    /// </summary>
+    public virtual EncodedAudioFormat MediaFormat => Pcmu8000;
 
     /// <summary>Gets the extra webhook paths served under the carrier's path, each one segment of lowercase letters, digits, <c>-</c>, or <c>_</c>, other than <c>media</c>.</summary>
     public virtual IReadOnlyList<string> ExtraWebhookPaths => [];
@@ -260,4 +278,89 @@ public abstract class Carrier
     /// <param name="cancellationToken">A token that cancels handling.</param>
     public virtual ValueTask<CarrierHttpResponse> HandleExtraWebhookAsync(string path, CarrierHttpRequest request, CancellationToken cancellationToken) =>
         ValueTask.FromResult(new CarrierHttpResponse(404, null, null));
+
+    /// <summary>
+    /// Places a call through the carrier's API and returns it admitted to the endpoint's host, still connecting: the
+    /// shared part of a provider's dial method. The endpoint refuses the call when the host is full, then
+    /// <paramref name="place"/> asks the carrier to place it, given the public webhook URL the carrier requests once the
+    /// call is answered (<see cref="CarrierCallEndpointOptions.PublicBaseUrl"/>, <see cref="CarrierCallEndpointOptions.Path"/>,
+    /// and the carrier's name), and returns the carrier's id for the call. The call is admitted with that id, in
+    /// <see cref="AudioCallState.Connecting"/>, with its audio endpoints at <see cref="MediaFormat"/> and no stream yet.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When the answered call's media stream starts, the endpoint attaches it to this call instead of admitting a new one,
+    /// and the call connects. A provider reports how an unanswered call ended through <see cref="EndDialedCall"/>. A call
+    /// that sees neither a stream nor an outcome within <see cref="CarrierDialRequest.RingingTimeout"/> plus 30 seconds
+    /// fails with <see cref="AudioCallFailure.NoAnswer"/> and is ended through <see cref="CallControl"/>.
+    /// </para>
+    /// <para>
+    /// The pending call lives in this process only. When the answered call's webhook or stream reaches another instance,
+    /// that instance admits it as a new call with direction outbound, as it would without a dial, and this instance's
+    /// call times out. Behind a load balancer, keep the dial and the media on the same instance (affinity), or share
+    /// <see cref="CarrierCallEndpointOptions.TokenKey"/> and let the handler accept outbound calls it did not dial.
+    /// </para>
+    /// </remarks>
+    /// <param name="request">Who to call, from which caller ID, and how long it may ring.</param>
+    /// <param name="place">Places the call through the carrier's API, given the public webhook URL, and returns the carrier's id for it.</param>
+    /// <param name="cancellationToken">A token that cancels placing the call before it is admitted.</param>
+    /// <exception cref="InvalidOperationException">No endpoint serves the carrier, or the endpoint has no <see cref="CarrierCallEndpointOptions.PublicBaseUrl"/>.</exception>
+    /// <exception cref="AudioCallException">The host is full (<see cref="AudioCallFailure.Busy"/>); nothing was placed, or the placed call was ended again.</exception>
+    /// <exception cref="ObjectDisposedException">The host is disposed.</exception>
+    protected ValueTask<CarrierAudioCall> DialCoreAsync(
+        CarrierDialRequest request,
+        Func<string, CancellationToken, Task<string>> place,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(place);
+        CarrierCallEndpoint served = Endpoint ?? throw new InvalidOperationException(
+            $"The carrier '{Name}' is not served by a CarrierCallEndpoint; create the endpoint with it before dialing.");
+        return served.DialAsync(this, request, place, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends a call this carrier dialed that has not been answered, from the outcome the carrier reported, such as a
+    /// status callback: with a failure, the call fails with it (busy, no answer, unreachable, declined); with none, the
+    /// carrier ended the call normally and it ends with <see cref="AudioCallEnd.RemoteHungUp"/>. Either way the carrier
+    /// already ended the call, so it is not ended through <see cref="CallControl"/> again. An outcome that arrives while
+    /// the call is still being admitted is kept briefly and applied once it is.
+    /// </summary>
+    /// <param name="callId">The carrier's id for the call.</param>
+    /// <param name="failure">The failure, or null when the carrier ended the call normally.</param>
+    /// <returns>True when a dialed call waiting for its stream ended; false when there is none, such as after its stream started.</returns>
+    protected bool EndDialedCall(string callId, AudioCallFailure? failure)
+    {
+        ArgumentNullException.ThrowIfNull(callId);
+        return Endpoint is { } served && served.EndDialedCall(this, callId, failure);
+    }
+
+    /// <summary>Binds the carrier to the endpoint that serves it.</summary>
+    /// <exception cref="ArgumentException">Another endpoint already serves the carrier.</exception>
+    internal void Bind(CarrierCallEndpoint server)
+    {
+        if (Interlocked.CompareExchange(ref endpoint, server, null) is { } existing && !ReferenceEquals(existing, server))
+        {
+            throw new ArgumentException($"The carrier '{Name}' is already served by another CarrierCallEndpoint; a carrier is served by one endpoint.");
+        }
+    }
+}
+
+/// <summary>A call for <see cref="Carrier.DialCoreAsync"/> to place: the parties and how long it may ring.</summary>
+public sealed record CarrierDialRequest
+{
+    /// <summary>Gets who to call, as the carrier accepts it, such as <c>+15551234567</c>.</summary>
+    public required string To { get; init; }
+
+    /// <summary>Gets the caller ID presented to the called party, such as one of the account's numbers.</summary>
+    public required string From { get; init; }
+
+    /// <summary>
+    /// Gets how long the carrier lets the call ring. The endpoint gives up on a call that has neither a stream nor an
+    /// outcome 30 seconds after it.
+    /// </summary>
+    public required TimeSpan RingingTimeout { get; init; }
+
+    /// <summary>Gets the parameters the call carries; they are the dialed call's <see cref="CarrierCallInfo.CustomParameters"/> until its stream starts.</summary>
+    public IReadOnlyDictionary<string, string> Parameters { get; init; } = CarrierCallInfo.EmptyParameters;
 }

@@ -6,88 +6,72 @@
 // Relay only: every call goes through a TURN server, and the answer carries only the relay
 // candidate, so the server's own address never appears in the SDP.
 //
-//   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/relay-only.cs -- turn:host:3478 <username> <password>
+//   export WebRtc__IceServers__0__Url=turn:host:3478
+//   export WebRtc__IceServers__0__UserName=<username>
+//   export WebRtc__IceServers__0__Credential=<password>
+//   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/relay-only.cs
 //
-// or set HPD_TURN_URL (turn:host:port), HPD_TURN_USERNAME, and HPD_TURN_PASSWORD and leave out the
-// arguments. Point it at your TURN server; both this server and the browser must reach it over UDP.
-// Then open http://localhost:5209/ in Chrome and click Call. The server prints the answer's
-// candidates: only `typ relay`, each with `raddr 0.0.0.0 rport 0`. You hear yourself through the relay.
+// Point it at your TURN server; both this server and the browser must reach it over UDP. The
+// WebRtc section configures the route (WebRtc__IcePolicy is RelayOnly unless you set it). Then
+// open http://localhost:5209/ in Chrome and click Call. The server prints the answer's candidates:
+// only `typ relay`, each with `raddr 0.0.0.0 rport 0`. You hear yourself through the relay.
 // The page gets the same TURN server for its own peer connection, filled in when the page is served.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /guides/turn-and-relay, /guides/network-scenarios, /guides/containers
+// Docs: /guides/turn-and-relay, /guides/configuration, /guides/network-scenarios
 
 using System.Text;
 using System.Text.Json;
-using HPD.Audio.Calls;
+using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
-using HPD.Media.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
-string? url = args.ElementAtOrDefault(0) ?? Environment.GetEnvironmentVariable("HPD_TURN_URL");
-string? username = args.ElementAtOrDefault(1) ?? Environment.GetEnvironmentVariable("HPD_TURN_USERNAME");
-string? password = args.ElementAtOrDefault(2) ?? Environment.GetEnvironmentVariable("HPD_TURN_PASSWORD");
-if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password)
-    || !url.StartsWith("turn:", StringComparison.Ordinal) || !Uri.TryCreate(url, UriKind.Absolute, out Uri? turnUri))
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://localhost:5209");
+
+IConfigurationSection webRtc = builder.Configuration.GetSection("WebRtc");
+webRtc["IcePolicy"] ??= "RelayOnly";
+string? url = webRtc["IceServers:0:Url"];
+string? username = webRtc["IceServers:0:UserName"];
+string? password = webRtc["IceServers:0:Credential"];
+if (url?.StartsWith("turn:", StringComparison.Ordinal) != true || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
 {
     Console.Error.WriteLine("""
-        Usage: dotnet run relay-only.cs -- turn:host:port <username> <password>
-           or: set HPD_TURN_URL=turn:host:port, HPD_TURN_USERNAME, and HPD_TURN_PASSWORD
-
+        Set WebRtc__IceServers__0__Url=turn:host:port, WebRtc__IceServers__0__UserName, and
+        WebRtc__IceServers__0__Credential; see the comment at the top of relay-only.cs.
         Give the URL as turn:host:port and nothing more (no ?transport=...).
         """);
     return 1;
 }
 
-var builder = WebApplication.CreateBuilder();
-builder.WebHost.UseUrls("http://localhost:5209");
-builder.Services.AddWebRtcAudioCallOpenApi();
+builder.Services.AddAudioCalls(async (call, ct) =>
+{
+    // The answer is the call's local description: it holds only the relay candidate.
+    Console.WriteLine("Call connected through the relay; answer candidates:");
+    foreach (string line in ((WebRtcAudioCall)call).LocalDescription.Split("\r\n"))
+    {
+        if (line.StartsWith("a=candidate:", StringComparison.Ordinal))
+        {
+            Console.WriteLine("  " + line);
+        }
+    }
+
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    {
+        call.OutboundAudio.TryWrite(frame);
+    }
+
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+})
+    .AddWebRtc(webRtc, route => route with { OpenApi = true });
 var app = builder.Build();
-
-WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with
-{
-    IceServers = new[] { new IceServerOptions { Uri = turnUri, Username = username, Credential = password } },
-    IcePolicy = IceGatheringPolicy.RelayOnly
-};
-
-await using var calls = new AudioCallHost(async (call, ct) =>
-{
-    try
-    {
-        // The handler starts after the answer is written, so LocalDescription is the answer.
-        Console.WriteLine("Answer candidates:");
-        foreach (string line in ((WebRtcAudioCall)call).LocalDescription.Split("\r\n"))
-        {
-            if (line.StartsWith("a=candidate:", StringComparison.Ordinal))
-            {
-                Console.WriteLine("  " + line);
-            }
-        }
-
-        await call.WaitForConnectedAsync(ct);
-        Console.WriteLine("Call connected through the relay");
-        while (await call.InboundAudio!.ReadAsync() is { HasFrame: true } read)
-        {
-            call.OutboundAudio!.TryWrite(read.Frame);
-        }
-
-        Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call failed: {exception.GetType().Name}: {exception.Message}");
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
 
 // The browser needs a TURN server of its own: the relay forwards only from addresses the browser
 // signals, and Chrome's host candidates are mDNS names. The credentials go into the page at request
 // time, never into the source.
 string iceServers = IceServersJson(url, username, password);
 app.MapGet("/", () => Results.Content(Page.Replace("ICE_SERVERS_JSON", iceServers), "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
+app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
 return 0;
 

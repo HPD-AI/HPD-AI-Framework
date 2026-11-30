@@ -13,100 +13,41 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /getting-started/work-with-audio, /concepts/audio-frames
+// Docs: /guides/play-audio, /getting-started/work-with-audio, /concepts/audio-frames
 
 using System.Buffers.Binary;
 using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5202");
-builder.Services.AddWebRtcAudioCalls();
+
+builder.Services.AddAudioCalls(async (call, ct) =>
+{
+    Console.WriteLine("Call connected");
+
+    // PlayAsync paces the tone in real time and converts it to the call's format. A tone with no
+    // duration plays until the call ends.
+    await using IAudioSource tone = AudioSources.Tone(440, new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 });
+    Task<AudioPlaybackResult> playing = call.PlayAsync(tone, ct);
+    await MeasureLevelAsync(call);
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}; the tone played {(await playing).Played.TotalSeconds:F1} s");
+})
+    .AddWebRtc();
 var app = builder.Build();
 
-await using var calls = new AudioCallHost(async (call, ct) =>
-{
-    try
-    {
-        // Frames written before the call connects are dropped.
-        await call.WaitForConnectedAsync(ct);
-        Console.WriteLine("Call connected");
-        using var stop = new CancellationTokenSource();
-        Task tone = SendToneAsync(call.OutboundAudio!, 440, stop.Token);
-        try
-        {
-            await MeasureLevelAsync(call.InboundAudio!);
-        }
-        finally
-        {
-            stop.Cancel();
-            await tone;
-        }
-
-        Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
-
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc);
+app.MapAudioCalls();
 app.Run();
 
-static async Task SendToneAsync(IAudioSink sink, double frequency, CancellationToken cancellationToken)
-{
-    AudioFormat format = sink.PreferredFormat!.Value;
-    int samples = format.SampleRate / 50; // 20 ms
-    byte[] pcm = new byte[samples * format.ChannelCount * 2];
-    long sample = 0;
-    // Nothing paces the output for you: one 20 ms frame per 20 ms tick.
-    using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
-    try
-    {
-        while (await timer.WaitForNextTickAsync(cancellationToken))
-        {
-            // A running sample counter keeps the sine continuous across frames.
-            for (int i = 0; i < samples; i++, sample++)
-            {
-                short value = (short)(Math.Sin(2 * Math.PI * frequency * sample / format.SampleRate) * 8000);
-                for (int channel = 0; channel < format.ChannelCount; channel++)
-                {
-                    BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * format.ChannelCount) + channel) * 2), value);
-                }
-            }
-
-            // The frame is encoded during TryWrite, so the buffer can be reused.
-            if (!sink.TryWrite(new AudioFrame { Data = pcm, Format = format, SamplesPerChannel = samples }))
-            {
-                return;
-            }
-        }
-    }
-    catch (OperationCanceledException)
-    {
-    }
-}
-
-static async Task MeasureLevelAsync(IAudioSource inbound)
+// Prints the level of the caller's audio once a second until the call ends.
+static async Task MeasureLevelAsync(AudioCall call)
 {
     double sumOfSquares = 0;
     long count = 0;
     int samplesThisSecond = 0;
-    while (true)
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
     {
-        AudioReadResult result = await inbound.ReadAsync();
-        if (!result.HasFrame)
-        {
-            return; // The call ended.
-        }
-
-        AudioFrame frame = result.Frame;
         ReadOnlySpan<byte> data = frame.Data.Span;
         for (int offset = 0; offset < data.Length; offset += 2)
         {

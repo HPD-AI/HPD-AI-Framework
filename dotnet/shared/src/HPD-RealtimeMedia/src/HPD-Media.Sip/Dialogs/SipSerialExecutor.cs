@@ -1,7 +1,8 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -39,7 +40,7 @@ internal abstract class SipWorkItem
 /// </para>
 /// <para>
 /// <b>Exceptions.</b> An exception from a posted item is reported to the handler given at construction (or through
-/// <see cref="Trace.TraceError(string)"/> when there is none) and counted in <see cref="FaultCount"/>; the loop goes on with
+/// an error log event when there is none) and counted in <see cref="FaultCount"/>; the loop goes on with
 /// the next item. An exception from an item run through <c>InvokeAsync</c> goes to its caller instead.
 /// <see cref="OperationCanceledException"/> raised after disposal began is not reported.
 /// </para>
@@ -84,6 +85,7 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
     private readonly CancellationTokenSource stopping = new();
     private readonly TimeProvider timeProvider;
     private readonly Action<Exception>? unhandledException;
+    private readonly ILogger logger;
     private readonly Task loop;
     private readonly Lock timersGate = new();
     private readonly HashSet<SerialTimer> timers = [];
@@ -94,15 +96,17 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
     /// <summary>Creates an executor and starts its consumer loop.</summary>
     /// <param name="capacity">How many bounded items may wait; at least 1 (<c>DialogQueueCapacity</c>, 256).</param>
     /// <param name="timeProvider">The clock for <see cref="CreateTimer"/>.</param>
-    /// <param name="unhandledException">Receives exceptions from posted items, or null to trace them.</param>
+    /// <param name="unhandledException">Receives exceptions from posted items, or null to log them as errors.</param>
+    /// <param name="logger">The logger of faults no handler takes, or null for none.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is below 1.</exception>
-    public SipSerialExecutor(int capacity, TimeProvider timeProvider, Action<Exception>? unhandledException = null)
+    public SipSerialExecutor(int capacity, TimeProvider timeProvider, Action<Exception>? unhandledException = null, ILogger? logger = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         ArgumentNullException.ThrowIfNull(timeProvider);
         Capacity = capacity;
         this.timeProvider = timeProvider;
         this.unhandledException = unhandledException;
+        this.logger = logger ?? NullLogger.Instance;
         room = new SemaphoreSlim(capacity, capacity);
         channel = Channel.CreateUnbounded<Entry>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false, AllowSynchronousContinuations = false });
 
@@ -439,7 +443,7 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
         Interlocked.Increment(ref faults);
         if (unhandledException is null)
         {
-            Trace.TraceError("SIP serial executor: a work item failed: " + exception);
+            SipDialogLog.ExecutorWorkItemFailed(logger, exception);
             return;
         }
 
@@ -449,7 +453,7 @@ internal sealed class SipSerialExecutor : IAsyncDisposable
         }
         catch (Exception handlerFailure)
         {
-            Trace.TraceError("SIP serial executor: the exception handler failed: " + handlerFailure);
+            SipDialogLog.ExecutorExceptionHandlerFailed(logger, new AggregateException(exception, handlerFailure));
         }
     }
 

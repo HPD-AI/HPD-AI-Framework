@@ -2,7 +2,6 @@
 #:property TargetFramework=net10.0
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
-#:project ../src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj
 
 // Native AOT: the echo server written for one native executable, with the slim host, and a check
 // at startup that the published binary found its bundled libopus.
@@ -16,65 +15,45 @@
 //   dotnet/shared/src/HPD-RealtimeMedia/examples/artifacts/native-aot/native-aot
 // It prints the libopus version first. Then open http://localhost:5210/ in Chrome and click Call.
 // You hear yourself. On macOS, allow incoming connections if the firewall asks, or the call fails.
-// Phone calls through Twilio reach the same echo at POST /phone/twilio when TWILIO_ACCOUNT_SID,
-// TWILIO_AUTH_TOKEN, and PUBLIC_URL are set (see phone-bridge.cs for the tunnel and the webhook).
-// Without them the carrier routes are still mapped, so the binary carries them, but they refuse
-// every request: the placeholder account has a random auth token nobody can sign with.
+// Phone calls through Twilio reach the same echo at POST /phone/twilio when Twilio__AccountSid,
+// Twilio__AuthToken, and Twilio__PublicBaseUrl are set (see answer-phone-call.cs for the tunnel
+// and the webhook). The configuration binds through the source generator, so it is trim-safe too.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /guides/native-aot, /guides/containers
+// Docs: /guides/native-aot, /guides/configuration, /guides/containers
 
-using System.Security.Cryptography;
-using HPD.Audio.Calls;
-using HPD.Audio.Carriers;
-using HPD.Audio.Carriers.Twilio;
 using HPD.Audio.Primitives;
-using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
+using HPD.RealtimeMedia.Hosting;
 
 // Null means libopus did not load (for example, the binary was copied without it) and calls use PCMU.
 Console.WriteLine($"libopus: {RealtimeMediaDefaults.OpusVersion ?? "not loaded; offering PCMU"}");
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5210");
-builder.Services.AddWebRtcAudioCallOpenApi();
+IAudioCallsBuilder calls = builder.Services.AddAudioCalls(async (call, ct) =>
+{
+    Console.WriteLine($"Call connected on the {call.Route} route");
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
+    {
+        call.OutboundAudio.TryWrite(frame);
+    }
+
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+})
+    .AddWebRtc(webrtc => webrtc with { OpenApi = true });
+if (builder.Configuration.GetSection("Twilio").Exists())
+{
+    calls.AddTwilio(builder.Configuration.GetSection("Twilio"));
+}
+
 var app = builder.Build();
 app.UseWebSockets(); // carrier media streams arrive as WebSockets
 
-await using var calls = new AudioCallHost(async (call, ct) =>
-{
-    try
-    {
-        await call.WaitForConnectedAsync(ct);
-        Console.WriteLine($"{(call is CarrierAudioCall ? "Phone" : "Browser")} call connected");
-        while (await call.InboundAudio!.ReadAsync() is { HasFrame: true } read)
-        {
-            call.OutboundAudio!.TryWrite(read.Frame);
-        }
-
-        Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call failed: {exception.GetType().Name}: {exception.Message}");
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
-
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
-app.MapOpenApi();                // /openapi/hpd-realtime-media-v2.json
-app.MapCarrierCalls(calls, "/phone", carriers => // POST /phone/twilio, its media socket, and /phone/twilio/status
-{
-    carriers.PublicBaseUrl = Environment.GetEnvironmentVariable("PUBLIC_URL");
-    carriers.AddTwilio(new TwilioCarrierOptions
-    {
-        AccountSid = Environment.GetEnvironmentVariable("TWILIO_ACCOUNT_SID") ?? "AC00000000000000000000000000000000",
-        AuthToken = Environment.GetEnvironmentVariable("TWILIO_AUTH_TOKEN") ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
-    });
-});
+app.MapAudioCalls(); // POST, PATCH, and DELETE /offer; with Twilio, POST /phone/twilio, its media socket, and /phone/twilio/status
+app.MapOpenApi();    // /openapi/hpd-realtime-media-v2.json
 app.Run();
 
 partial class Program

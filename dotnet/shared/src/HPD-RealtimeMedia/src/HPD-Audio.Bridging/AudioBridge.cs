@@ -215,14 +215,16 @@ public sealed class AudioBridge : IAsyncDisposable
 
     private static void ValidateLeg(AudioCall call, string paramName)
     {
-        if (call.InboundAudio is null)
+        // A live call whose InboundAudio is already completed delivers its frames to an InboundAudioSink instead.
+        if (!call.CanReceiveAudio ||
+            (call.InboundAudio.State == AudioSourceState.Completed && call.State is not (AudioCallState.Failed or AudioCallState.Closed)))
         {
-            throw new ArgumentException($"Call {call.Id} has no InboundAudio; a bridged call must receive into InboundAudio (no InboundAudioSink).", paramName);
+            throw new ArgumentException($"Call {call.Id} does not receive into InboundAudio; a bridged call must receive into InboundAudio (no InboundAudioSink).", paramName);
         }
 
-        if (call.OutboundAudio is null)
+        if (!call.CanSendAudio)
         {
-            throw new ArgumentException($"Call {call.Id} has no OutboundAudio; a bridged call must send.", paramName);
+            throw new ArgumentException($"Call {call.Id} does not send audio; a bridged call must send.", paramName);
         }
     }
 

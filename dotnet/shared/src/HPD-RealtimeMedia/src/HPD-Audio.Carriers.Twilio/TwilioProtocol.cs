@@ -282,7 +282,7 @@ public sealed class TwilioProtocol : ICarrierProtocol
                     throw new CarrierProtocolException("A Twilio start message has no start object.");
                 }
 
-                streamSid = JsonEncodedText.Encode(start.StreamId);
+                streamSid = JsonEncodedText.Encode(start.StreamId ?? throw new CarrierProtocolException("A Twilio start has no streamSid."));
                 started = true;
                 return CarrierEvent.Started(start);
             case EventKind.Connected:

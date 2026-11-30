@@ -17,8 +17,11 @@ public sealed class CarrierCallInfo
     /// <summary>Gets the carrier's id for the call; it is also the <see cref="Calls.AudioCall.Id"/>.</summary>
     public required string CallId { get; init; }
 
-    /// <summary>Gets the carrier's id for the media stream.</summary>
-    public required string StreamId { get; init; }
+    /// <summary>
+    /// Gets the carrier's id for the media stream, or null for a call this side dialed whose stream has not started yet
+    /// (<see cref="CarrierAudioCall.Info"/> changes to the stream's info when it starts).
+    /// </summary>
+    public string? StreamId { get; init; }
 
     /// <summary>Gets the carrier account the call belongs to, or null when the carrier does not say.</summary>
     public string? AccountId { get; init; }

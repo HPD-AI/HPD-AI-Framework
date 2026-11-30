@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 using SipNameAddress = HPD.Media.Sip.SipNameAddress;
 using static HPD.Audio.Sip.Tests.Trunks.TrunkTestKit;
@@ -40,7 +41,7 @@ public sealed class SipCallIdentityTests
         SipCallIdentity identity = SipCallIdentity.FromInvite(invite, trustIdentity: false);
 
         Assert.Equal("15550001111", identity.CallerNumber?.ToString());
-        Assert.True(identity.CalledNumber!.Matches(SipPhoneNumber.Parse("+15551234567")));
+        Assert.True(identity.CalledNumber!.Matches(PhoneNumber.Parse("+15551234567")));
     }
 
     [Fact]

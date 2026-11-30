@@ -20,4 +20,8 @@
     <ProjectReference Include="..\HPD-Audio.Carriers\HPD-Audio.Carriers.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+  </ItemGroup>
+
 </Project>

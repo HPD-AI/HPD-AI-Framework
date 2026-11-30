@@ -224,9 +224,10 @@ public abstract class RtpAudioCall : AudioCall
     /// <summary>Initializes the call.</summary>
     /// <param name="id">The call id.</param>
     /// <param name="direction">Which side placed the call.</param>
+    /// <param name="identity">Who the call is between and the route that carries it.</param>
     /// <param name="options">The call options.</param>
-    protected RtpAudioCall(string id, AudioCallDirection direction, RtpAudioCallOptions options)
-        : base(id, direction, options)
+    protected RtpAudioCall(string id, AudioCallDirection direction, AudioCallIdentity identity, RtpAudioCallOptions options)
+        : base(id, direction, identity, options)
     {
         resamplerQuality = options.ResamplerQuality;
         TelephoneEventHandler = OnTelephoneEvent;
@@ -371,7 +372,8 @@ public abstract class RtpAudioCall : AudioCall
     /// Sets the running session and sends <see cref="AudioCall.OutboundAudio"/> to it once the outbound path is open
     /// (<see cref="AudioCall.OpenOutbound"/>). Call it again with a replacement session to re-attach the same audio
     /// endpoints to it; they are never recreated. When the session encodes at another rate or channel count than the
-    /// endpoints, the outbound audio is converted to it.
+    /// endpoints, the outbound audio is converted to it. <see cref="AudioCall.Playback"/> follows the session's sent position
+    /// (<see cref="AudioPlaybackAccuracy.Sent"/>); a replacement session continues the timeline from what had been sent.
     /// </summary>
     /// <param name="running">The session; it sends mono or stereo at a rate the resampler supports.</param>
     /// <exception cref="ArgumentException">The session sends a channel count or a rate the call's endpoints cannot be converted to.</exception>
@@ -380,7 +382,9 @@ public abstract class RtpAudioCall : AudioCall
         ArgumentNullException.ThrowIfNull(running);
         IAudioSink? target = AdaptOutbound(running.OutboundAudio);
         Volatile.Write(ref session, running);
-        AttachOutbound(target);
+
+        // The session's sink tracks playback even when a conversion wraps it.
+        AttachOutbound(target, running.OutboundAudio as IAudioPlaybackTracker);
     }
 
     /// <summary>

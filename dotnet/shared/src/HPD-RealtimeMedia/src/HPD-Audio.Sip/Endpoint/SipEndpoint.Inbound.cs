@@ -1,10 +1,9 @@
 #nullable enable
 
-using System.Diagnostics;
-using System.Globalization;
 using System.Net;
 using HPD.Audio.Calls;
 using HPD.Media.Sip;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Audio.Sip;
 
@@ -12,6 +11,9 @@ namespace HPD.Audio.Sip;
 public sealed partial class SipEndpoint
 {
     private static readonly SipHeader RetryAfter = new(SipHeaderNames.RetryAfter, "5");
+
+    /// <summary>The reason phrase of the 500 that refuses a <see cref="SipCallDecision.Ring"/> under <see cref="AudioCallHandlerStart.Connected"/>.</summary>
+    internal const string RingNeedsAdmittedReason = "Ringing Needs HandlerStart Admitted";
 
     /// <summary>
     /// Handles a new INVITE (design section 6.1). The stack has sent 100 Trying and checked <c>Require</c>; this runs the
@@ -42,8 +44,10 @@ public sealed partial class SipEndpoint
         }
 
         // Step 5: capacity of the host and of the trunk. 503 makes providers fail over to another server (decision 18).
+        string route = SipAudioCall.RouteName(trunk?.Trunk.Name);
         if (host.MaxCalls is { } max && host.ActiveCalls >= max)
         {
+            callMetrics.RecordRefused(route, AudioCallRefusalReasons.HostFull);
             await RefuseAsync(invite, 503, null, [RetryAfter], cache: false).ConfigureAwait(false);
             return;
         }
@@ -51,6 +55,7 @@ public sealed partial class SipEndpoint
         SipCallLease? lease = null;
         if (trunk is not null && !trunk.Limiter.TryAcquire(out lease))
         {
+            callMetrics.RecordRefused(route, AudioCallRefusalReasons.TrunkLimit);
             await RefuseAsync(invite, 503, null, [RetryAfter], cache: false).ConfigureAwait(false);
             return;
         }
@@ -123,11 +128,29 @@ public sealed partial class SipEndpoint
             }
 
             decision = decided;
+            SipEndpointLog.IncomingCallDecided(logger, name, request.CallId, decision.Kind);
         }
 
         if (invite.Cancelled.IsCancellationRequested)
         {
             // The caller cancelled while the decision ran; the stack answered 487.
+            return false;
+        }
+
+        if (decision.Kind == SipCallDecisionKind.Ring && replaced is null && host.HandlerStart != AudioCallHandlerStart.Admitted)
+        {
+            // Nothing could answer the ringing call: the handler starts only on connect. Refused at once, loudly, rather
+            // than left to ring into RingingTimeout.
+            if (Interlocked.Increment(ref ringRefusals) == 1)
+            {
+                SipEndpointLog.RingNeedsAdmittedHandlerStart(logger, name, request.CallId);
+            }
+            else
+            {
+                SipEndpointLog.RingNeedsAdmittedHandlerStartAgain(logger, name, request.CallId);
+            }
+
+            await RefuseAsync(invite, 500, RingNeedsAdmittedReason, [], cache: false).ConfigureAwait(false);
             return false;
         }
 
@@ -157,7 +180,8 @@ public sealed partial class SipEndpoint
         }
         catch (AudioCallException exception) when (exception.Reason == AudioCallFailure.Busy)
         {
-            Trace.TraceWarning($"SIP endpoint: refusing a call with 503: {exception.Message}");
+            SipEndpointLog.MediaPortsExhausted(logger, exception, name);
+            callMetrics.RecordRefused(SipAudioCall.RouteName(trunk?.Trunk.Name), AudioCallRefusalReasons.NoMediaPorts);
             await RefuseAsync(invite, 503, null, [RetryAfter], cache: false).ConfigureAwait(false);
             return false;
         }
@@ -168,9 +192,10 @@ public sealed partial class SipEndpoint
         {
             call = await host.AdmitAsync(
                 id,
+                SipAudioCall.RouteName(info.Trunk?.Name),
                 _ =>
                 {
-                    SipAudioCall created = SipAudioCall.CreateIncoming(invite, info, callOptions, binding, id);
+                    SipAudioCall created = SipAudioCall.CreateIncoming(invite, info, callOptions, binding, id, logger: callLogger);
                     if (decision.Kind == SipCallDecisionKind.Ring && replaced is null)
                     {
                         // The handler starts on a ringing call (design 6.1 step 7); the 180 follows right after admission.
@@ -204,6 +229,7 @@ public sealed partial class SipEndpoint
         }
 
         Track(call, trunk, lease);
+        LogCallIdentity(call, request.CallId, incoming: true);
 
         // Steps 9-10: ring or answer without waiting; a caller's CANCEL ends the call RemoteHungUp, a missing ACK fails it.
         if (replaced is not null)
@@ -212,11 +238,11 @@ public sealed partial class SipEndpoint
         }
         else if (decision.Kind == SipCallDecisionKind.Ring)
         {
-            Observe(call.RingAsync(options.RingingTimeout).AsTask(), $"ringing call {call.Id}");
+            Observe(call.RingAsync(options.RingingTimeout).AsTask(), "ringing", call.Id);
         }
         else
         {
-            Observe(call.AnswerAsync().AsTask(), $"answering call {call.Id}");
+            Observe(call.AnswerAsync().AsTask(), "answering", call.Id);
         }
 
         return true;
@@ -246,6 +272,7 @@ public sealed partial class SipEndpoint
                 // Over the source's limit: no challenge (nothing to reflect) and no verification (nothing to guess against).
                 // A bare 403 at a bounded endpoint-wide rate, then silence, as the stack does for its own authentication.
                 Interlocked.Increment(ref authenticationRateLimited);
+                RecordAuthenticationRefused(match.Trunk, limited: true);
                 if (TryTakeLimitedRefusal())
                 {
                     await RefuseAsync(invite, 403, null, [], cache: false).ConfigureAwait(false);
@@ -276,12 +303,16 @@ public sealed partial class SipEndpoint
                     break;
                 case SipDigestVerificationStatus.Malformed:
                     authenticationLimiter.RecordFailure(source);
+                    RecordAuthenticationRefused(match.Trunk, limited: false);
+                    SipEndpointLog.AuthenticationRefused(logger, name, source, "malformed credentials");
                     await RefuseAsync(invite, 400, "Malformed Credentials", [], cache: false).ConfigureAwait(false);
                     return (false, null);
                 case SipDigestVerificationStatus.UnknownUser or SipDigestVerificationStatus.WrongResponse or SipDigestVerificationStatus.Replayed:
                     // A retry with credentials that do not verify: 403, not another challenge (design section 6.1 step 3).
                     authenticationLimiter.RecordFailure(source);
                     Interlocked.Increment(ref authenticationFailures);
+                    RecordAuthenticationRefused(match.Trunk, limited: false);
+                    SipEndpointLog.AuthenticationRefused(logger, name, source, verification.Status.ToString());
                     await RefuseAsync(invite, 403, null, [], cache: true).ConfigureAwait(false);
                     return (false, null);
                 default:
@@ -320,6 +351,19 @@ public sealed partial class SipEndpoint
             default:
                 // 403 unknown source, 404 number not accepted (providers do not fail over on either: the call is
                 // misaddressed), 403 for a foreign user or a caller the trunk does not allow.
+                switch (match.Status)
+                {
+                    case SipTrunkMatchStatus.AuthenticationFailed:
+                        RecordAuthenticationRefused(match.Trunk, limited: false);
+                        break;
+                    case SipTrunkMatchStatus.CallerNotAllowed:
+                        callMetrics.RecordRefused(SipAudioCall.RouteName(match.Trunk?.Name), AudioCallRefusalReasons.CallerNotAllowed);
+                        break;
+                    default:
+                        callMetrics.RecordRefused(SipAudioCall.RouteName(null), AudioCallRefusalReasons.NoTrunk);
+                        break;
+                }
+
                 await RefuseAsync(invite, match.ResponseStatus ?? 403, null, [], cache: true).ConfigureAwait(false);
                 return (false, null);
         }
@@ -361,7 +405,7 @@ public sealed partial class SipEndpoint
         }
         catch (Exception exception) when (exception is TimeoutException || (exception is OperationCanceledException && deadline.IsCancellationRequested))
         {
-            Trace.TraceWarning($"SIP endpoint: the incoming call decision took longer than {options.DecisionTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s; answering 500.");
+            SipEndpointLog.DecisionTimedOut(logger, name, options.DecisionTimeout);
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || stopping.IsCancellationRequested)
@@ -370,7 +414,7 @@ public sealed partial class SipEndpoint
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: the incoming call decision failed; answering 500: {exception.Message}");
+            SipEndpointLog.DecisionFailed(logger, exception, name);
             return null;
         }
     }
@@ -399,6 +443,7 @@ public sealed partial class SipEndpoint
     private async Task RefuseAsync(SipIncomingInvite invite, int status, string? reasonPhrase, IReadOnlyList<SipHeader> headers, bool cache)
     {
         var rejection = new SipRejection(status, reasonPhrase, headers);
+        SipEndpointLog.IncomingCallRefused(logger, name, invite.Request.CallId, invite.Source.RemoteEndPoint, status);
         if (cache && SipRejectionCache.TryGetKey(invite.Request, out var key))
         {
             rejections.Add(key, rejection);
@@ -434,5 +479,36 @@ public sealed partial class SipEndpoint
     }
 
     private const int MaxLimitedRefusalsPerSecond = 10;
+
+    /// <summary>Counts an INVITE refused for its authentication: <c>hpd.sip.authentication.refused</c> and <c>hpd.calls.refused</c>.</summary>
+    private void RecordAuthenticationRefused(SipTrunk? trunk, bool limited)
+    {
+        metrics.RecordAuthenticationRefused(name, limited);
+        callMetrics.RecordRefused(SipAudioCall.RouteName(trunk?.Name), AudioCallRefusalReasons.Authentication);
+    }
+
+    /// <summary>
+    /// Logs who an admitted call is from and to: at Debug, or at Information with
+    /// <see cref="SipEndpointOptions.LogCallerIdentity"/>, since numbers and URIs identify people.
+    /// </summary>
+    private void LogCallIdentity(SipAudioCall call, string sipCallId, bool incoming)
+    {
+        LogLevel level = options.LogCallerIdentity ? LogLevel.Information : LogLevel.Debug;
+        if (!logger.IsEnabled(level))
+        {
+            return;
+        }
+
+        string caller = call.From?.ToString() ?? "unknown";
+        string called = call.To?.ToString() ?? "unknown";
+        if (incoming)
+        {
+            SipEndpointLog.IncomingCallAdmitted(logger, level, name, call.Id, sipCallId, caller, called, call.Route);
+        }
+        else
+        {
+            SipEndpointLog.OutboundCallPlaced(logger, level, name, call.Id, sipCallId, caller, called, call.Route);
+        }
+    }
     private readonly Lock limitedRefusalGate = new();
 }

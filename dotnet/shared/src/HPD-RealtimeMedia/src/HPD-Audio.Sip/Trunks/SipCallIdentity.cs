@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -22,10 +23,10 @@ namespace HPD.Audio.Sip;
 public sealed record SipCallIdentity
 {
     /// <summary>Gets the caller's number (asserted when trusted, else the From user), or null when the caller is anonymous or not a number.</summary>
-    public SipPhoneNumber? CallerNumber { get; init; }
+    public PhoneNumber? CallerNumber { get; init; }
 
     /// <summary>Gets the called number (Request-URI user, else To user), or null when neither is a number.</summary>
-    public SipPhoneNumber? CalledNumber { get; init; }
+    public PhoneNumber? CalledNumber { get; init; }
 
     /// <summary>Gets the From URI as received (an anonymous caller's is <c>sip:anonymous@anonymous.invalid</c>).</summary>
     public required SipUri CallerUri { get; init; }
@@ -79,7 +80,7 @@ public sealed record SipCallIdentity
         SipPrivacy? privacy = invite.Headers.TryGet(SipHeaderFields.Privacy, out SipPrivacy? value) ? value : null;
         bool anonymous = IsAnonymous(from.Uri);
 
-        SipPhoneNumber? callerNumber = AssertedNumber(asserted);
+        PhoneNumber? callerNumber = AssertedNumber(asserted);
         string? displayName = null;
         if (asserted.Count > 0)
         {
@@ -88,7 +89,7 @@ public sealed record SipCallIdentity
 
         if (callerNumber is null && !anonymous)
         {
-            SipPhoneNumber.TryFromUri(from.Uri, out callerNumber);
+            from.Uri.TryGetPhoneNumber(out callerNumber);
         }
 
         if (displayName is null && !anonymous && !string.IsNullOrEmpty(from.DisplayName))
@@ -123,13 +124,13 @@ public sealed record SipCallIdentity
     }
 
     /// <summary>The called number: the Request-URI user, else the To user (design 4.4).</summary>
-    internal static SipPhoneNumber? ReadCalledNumber(SipUri requestUri, SipUri? toUri) =>
-        SipPhoneNumber.TryFromUri(requestUri, out SipPhoneNumber? number) ? number
-        : SipPhoneNumber.TryFromUri(toUri, out number) ? number
+    internal static PhoneNumber? ReadCalledNumber(SipUri requestUri, SipUri? toUri) =>
+        requestUri.TryGetPhoneNumber(out PhoneNumber? number) ? number
+        : toUri.TryGetPhoneNumber(out number) ? number
         : null;
 
     /// <summary>The caller number used for trunk caller filters: the trusted asserted number, else the From user unless anonymous.</summary>
-    internal static SipPhoneNumber? ReadCallerNumber(SipRequest invite, bool trustIdentity)
+    internal static PhoneNumber? ReadCallerNumber(SipRequest invite, bool trustIdentity)
     {
         if (trustIdentity && AssertedNumber(ReadAssertedIdentities(invite)) is { } asserted)
         {
@@ -137,7 +138,7 @@ public sealed record SipCallIdentity
         }
 
         return invite.Headers.TryGet(SipHeaderFields.From, out SipNameAddress? from) && !IsAnonymous(from.Uri) &&
-               SipPhoneNumber.TryFromUri(from.Uri, out SipPhoneNumber? number)
+               from.Uri.TryGetPhoneNumber(out PhoneNumber? number)
             ? number
             : null;
     }
@@ -152,11 +153,11 @@ public sealed record SipCallIdentity
         ReadList<SipNameAddress>(invite, SipHeaderNames.PAssertedIdentity, SipNameAddress.TryParse);
 
     // A tel URI states the number outright; a SIP URI only when its user part is a number.
-    private static SipPhoneNumber? AssertedNumber(IReadOnlyList<SipNameAddress> asserted)
+    private static PhoneNumber? AssertedNumber(IReadOnlyList<SipNameAddress> asserted)
     {
         foreach (SipNameAddress identity in asserted)
         {
-            if (identity.Uri.Scheme == SipUriScheme.Tel && SipPhoneNumber.TryFromUri(identity.Uri, out SipPhoneNumber? number))
+            if (identity.Uri.Scheme == SipUriScheme.Tel && identity.Uri.TryGetPhoneNumber(out PhoneNumber? number))
             {
                 return number;
             }
@@ -164,7 +165,7 @@ public sealed record SipCallIdentity
 
         foreach (SipNameAddress identity in asserted)
         {
-            if (identity.Uri.IsSip && !IsAnonymous(identity.Uri) && SipPhoneNumber.TryFromUri(identity.Uri, out SipPhoneNumber? number))
+            if (identity.Uri.IsSip && !IsAnonymous(identity.Uri) && identity.Uri.TryGetPhoneNumber(out PhoneNumber? number))
             {
                 return number;
             }

@@ -46,7 +46,7 @@ internal static class SipCallSmoke
         {
             Trunks = [new SipTrunk { Name = "loopback", Inbound = loopback with { Numbers = [CalledNumber, BusyNumber] } }],
             IncomingCall = (incoming, _) => ValueTask.FromResult(
-                incoming.CalledNumber?.Matches(SipPhoneNumber.Parse(BusyNumber)) == true ? SipCallDecision.Reject(486) : SipCallDecision.Answer)
+                incoming.CalledNumber?.Matches(PhoneNumber.Parse(BusyNumber)) == true ? SipCallDecision.Reject(486) : SipCallDecision.Answer)
         }, token);
         await caller.StartAsync(Options(calls) with
         {
@@ -75,8 +75,8 @@ internal static class SipCallSmoke
         Require(ReferenceEquals(await caller.NextCallAsync(token), outgoing), "The caller's handler did not run the placed call.");
         await outgoing.WaitForConnectedAsync(token);
         await incoming.WaitForConnectedAsync(token);
-        Require(incoming.Info.CalledNumber?.Matches(SipPhoneNumber.Parse(CalledNumber)) == true, "The callee did not see the called number.");
-        Require(incoming.Info.CallerNumber?.Matches(SipPhoneNumber.Parse(CallerNumber)) == true, "The callee did not see the caller ID.");
+        Require(incoming.Info.CalledNumber?.Matches(PhoneNumber.Parse(CalledNumber)) == true, "The callee did not see the called number.");
+        Require(incoming.Info.CallerNumber?.Matches(PhoneNumber.Parse(CallerNumber)) == true, "The callee did not see the caller ID.");
         Require(incoming.Info.Trunk?.Name == "loopback" && outgoing.Info.Trunk?.Name == "callee", "The calls did not record their trunks.");
         Require(await CarriesToneAsync(outgoing, incoming, token), "The callee did not hear the caller.");
         Require(await CarriesToneAsync(incoming, outgoing, token), "The caller did not hear the callee.");

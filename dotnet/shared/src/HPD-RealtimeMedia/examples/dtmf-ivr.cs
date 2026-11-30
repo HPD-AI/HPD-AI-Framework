@@ -18,59 +18,47 @@
 
 using System.Text;
 using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5212");
-builder.Services.AddWebRtcAudioCalls();
+
+builder.Services.AddAudioCalls(async (call, ct) =>
+{
+    Console.WriteLine($"Call connected; the server can send DTMF: {call.CanSendDtmf}");
+    var entry = new StringBuilder();
+
+    // ReadDtmfAsync ends when the call closes. Each digit arrives once, when its key is released.
+    await foreach (DtmfEvent dtmf in call.ReadDtmfAsync())
+    {
+        char key = DtmfDigits.ToChar(dtmf.Digit);
+        Console.WriteLine($"{key} ({dtmf.Source}, {dtmf.Duration?.TotalMilliseconds:F0} ms)");
+        switch (key)
+        {
+            case '#' when entry.Length > 0:
+                string digits = entry.ToString();
+                entry.Clear();
+                // Sent as RFC 4733 telephone-events; Chrome plays them as tones. Returns after the
+                // last digit's end packets went out.
+                await call.SendDtmfAsync(digits, TimeSpan.FromMilliseconds(120), ct);
+                Console.WriteLine($"Entry {digits}, sent back");
+                break;
+            case '*':
+                entry.Clear();
+                Console.WriteLine("Entry cleared");
+                break;
+            default:
+                entry.Append(key);
+                break;
+        }
+    }
+
+    Console.WriteLine($"Call ended: {call.End} {call.Failure}");
+})
+    .AddWebRtc();
 var app = builder.Build();
 
-await using var calls = new AudioCallHost(async (call, ct) =>
-{
-    try
-    {
-        await call.WaitForConnectedAsync(ct);
-        Console.WriteLine($"Call connected; the server can send DTMF: {call.CanSendDtmf}");
-        var entry = new StringBuilder();
-
-        // ReadDtmfAsync ends when the call closes. Each digit arrives once, when its key is released.
-        await foreach (DtmfEvent dtmf in call.ReadDtmfAsync(ct))
-        {
-            char key = DtmfDigits.ToChar(dtmf.Digit);
-            Console.WriteLine($"{key} ({dtmf.Source}, {dtmf.Duration?.TotalMilliseconds:F0} ms)");
-            switch (key)
-            {
-                case '#' when entry.Length > 0:
-                    string digits = entry.ToString();
-                    entry.Clear();
-                    // Sent as RFC 4733 telephone-events; Chrome plays them as tones. Returns after the
-                    // last digit's end packets went out.
-                    await call.SendDtmfAsync(digits, TimeSpan.FromMilliseconds(120), ct);
-                    Console.WriteLine($"Entry {digits}, sent back");
-                    break;
-                case '*':
-                    entry.Clear();
-                    Console.WriteLine("Entry cleared");
-                    break;
-                default:
-                    entry.Append(key);
-                    break;
-            }
-        }
-
-        Console.WriteLine($"Call ended: {call.State} {call.Failure}");
-    }
-    catch (Exception exception)
-    {
-        Console.WriteLine($"Call ended: {call.State} {call.Failure} ({exception.Message})");
-    }
-});
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
-
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc);
+app.MapAudioCalls();
 app.Run();
 
 partial class Program

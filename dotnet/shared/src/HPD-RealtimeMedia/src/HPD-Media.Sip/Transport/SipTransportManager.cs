@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -92,6 +93,7 @@ internal sealed class SipTransportManager : ISipTransport
         var addresses = new SipLocalAddresses(options.TimeProvider, options.LocalAddressCacheLifetime);
         var stun = new SipStunBinding(options.RespondToStunBindingRequests, counters);
         var connections = new SipConnectionManager(options, counters);
+        ILogger udpLogger = options.LoggerFactory.CreateLogger(SipLogCategories.UdpTransport);
         var listeners = new List<SipListener>();
         var udp = new List<SipUdpTransport>();
         var streams = new List<SipStreamTransport>();
@@ -104,7 +106,7 @@ internal sealed class SipTransportManager : ISipTransport
                 {
                     case SipTransportProtocol.Udp:
                     {
-                        SipUdpTransport transport = SipUdpTransport.Bind($"udp-{udpCount++}", listenerOptions, stun, counters, addresses);
+                        SipUdpTransport transport = SipUdpTransport.Bind($"udp-{udpCount++}", listenerOptions, stun, counters, addresses, udpLogger);
                         udp.Add(transport);
                         listeners.Add(transport.Listener);
                         break;

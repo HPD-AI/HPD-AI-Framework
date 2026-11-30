@@ -87,6 +87,7 @@ SmokeResampler();
 SmokeWebRtcAudioCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
+HostingSmoke.Run();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
 return 0;
@@ -1128,12 +1129,12 @@ static void SmokeRfc4733Calls()
     // Two calls with telephone-event negotiated: digits sent on one arrive on the other as RFC 4733 DtmfEvents.
     WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, RtcpInterval = TimeSpan.FromMilliseconds(200) };
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, null, timeout.Token).GetAwaiter().GetResult();
+    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
     WebRtcAudioCall? answerer = null;
     try
     {
         Require(offerer.LocalDescription.Contains("telephone-event/48000", StringComparison.Ordinal), "The WebRTC offer did not carry telephone-event/48000.");
-        answerer = WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, null, timeout.Token).GetAwaiter().GetResult();
+        answerer = WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
         Require(offerer.CanSendDtmf, "The call cannot send DTMF with telephone-event negotiated.");
@@ -1600,15 +1601,15 @@ static void SmokeWebRtcAudioCall()
         }
     }, new AudioCallHostOptions { MaxCalls = 1 });
     var endpoint = new WebRtcAudioCallEndpoint(host, options);
-    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, "pc_smoke_offerer", timeout.Token).GetAwaiter().GetResult();
+    WebRtcAudioCall offerer = WebRtcAudioCall.OfferAsync(options, "pc_smoke_offerer", cancellationToken: timeout.Token).GetAwaiter().GetResult();
     try
     {
         Require(offerer.Id == "pc_smoke_offerer", "The offering call did not keep its id.");
-        WebRtcOfferResponse answer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, timeout.Token).GetAwaiter().GetResult();
+        WebRtcOfferResponse answer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
         Require(answer.PcId.StartsWith("pc_", StringComparison.Ordinal) && host.ActiveCalls == 1, "The endpoint did not admit the call into the host.");
         try
         {
-            endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, timeout.Token).GetAwaiter().GetResult();
+            endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
             throw new InvalidOperationException("The host admitted a second call beyond MaxCalls = 1.");
         }
         catch (AudioCallException ex) when (ex.Reason == AudioCallFailure.Busy)
@@ -2420,7 +2421,7 @@ internal sealed class SmokeBridgeLeg : AudioCall
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
-        : base(id, AudioCallDirection.Inbound, new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
+        : base(id, AudioCallDirection.Inbound, new AudioCallIdentity("smoke"), new SmokeBridgeLegOptions { InboundFrameCapacity = 200 })
     {
         this.format = format;
         Sent = new SmokeRecordingSink(format);

@@ -5,10 +5,10 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
-using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit.Abstractions;
 
@@ -92,19 +92,19 @@ public sealed class TwilioRealCallTests(ITestOutputHelper output)
         TwilioAccount account = TwilioAccount.Current!;
         await using var server = await RealCallServer.StartAsync(account, output);
 
-        TwilioOutboundCall dialed = await server.Twilio.DialAsync(new TwilioDialRequest
+        CarrierAudioCall dialed = await server.DialAsync(new TwilioDialRequest
         {
             To = account.NumberB!,
             From = account.NumberA,
-            WebhookUrl = account.PublicUrl + "/phone/twilio",
-            StatusCallbackUrl = account.PublicUrl + "/phone/twilio/status",
-            RingTimeout = TimeSpan.FromSeconds(30)
+            RingingTimeout = TimeSpan.FromSeconds(30),
+            ReportProgress = true
         });
-        output.WriteLine($"Dialed {dialed.CallSid} ({dialed.Status}).");
+        output.WriteLine($"Dialed {dialed.Id} ({dialed.State}).");
 
         // B's leg is the inbound call from A; A's leg is the dialed call, admitted after it plays 1234# to B.
         RealCallServer.Leg b = await server.WaitForCallAsync(call => call.Info.Direction == AudioCallDirection.Inbound, AnswerTimeout);
-        RealCallServer.Leg a = await server.WaitForCallAsync(call => call.Id == dialed.CallSid, AnswerTimeout);
+        RealCallServer.Leg a = await server.WaitForCallAsync(call => call.Id == dialed.Id, AnswerTimeout);
+        Assert.Same(dialed, a.Call);
         output.WriteLine($"A {a.Call.Id} ({a.Call.Info.Direction}), B {b.Call.Id} from {b.Call.Info.From}.");
         Assert.Equal(AudioCallDirection.Outbound, a.Call.Info.Direction);
         Assert.Equal(account.NumberA, b.Call.Info.From);
@@ -172,20 +172,19 @@ public sealed class TwilioRealCallTests(ITestOutputHelper output)
         TwilioAccount account = TwilioAccount.Current!;
         await using var server = await RealCallServer.StartAsync(account, output);
 
-        // Only the parameters a trial account accepts: Twilio refuses a trial call that also asks for
-        // status callback events. The status callback is covered against the emulated Twilio.
-        TwilioOutboundCall dialed = await server.Twilio.DialAsync(new TwilioDialRequest
+        // No progress events: Twilio has refused a trial call that asks for status callback events. The final
+        // status callback, which every dial registers, is covered against the emulated Twilio.
+        CarrierAudioCall dialed = await server.DialAsync(new TwilioDialRequest
         {
             To = account.To!,
-            From = account.NumberA,
-            WebhookUrl = account.PublicUrl + "/phone/twilio"
+            From = account.NumberA
         });
-        output.WriteLine($"Dialed {dialed.CallSid}; answer your phone, listen for a tone, then press some keys.");
+        output.WriteLine($"Dialed {dialed.Id}; answer your phone, listen for a tone, then press some keys.");
         if (account.Trial)
         {
             output.WriteLine("Trial account: webhook and upgrade signatures are not checked in this run.");
         }
-        RealCallServer.Leg a = await server.WaitForCallAsync(call => call.Id == dialed.CallSid, AnswerTimeout);
+        RealCallServer.Leg a = await server.WaitForCallAsync(call => call.Id == dialed.Id, AnswerTimeout);
         Assert.Empty(server.Rejections);
         output.WriteLine($"Upgrade signed: {string.Join(", ", server.UpgradeSigned)}.");
 
@@ -222,30 +221,17 @@ public sealed class RealCallCollection
     public const string Name = "Real Twilio calls";
 }
 
-/// <summary>Kestrel on the local port with <see cref="CarrierCallEndpoint"/> mapped by <c>MapCarrierCalls</c>.</summary>
+/// <summary>
+/// Kestrel on the local port serving <see cref="DigitsFirstTwilio"/> as the application's carrier (<c>AddCarriers</c>), its
+/// routes mapped by <c>MapAudioCalls</c> at <c>/phone</c>.
+/// </summary>
 internal sealed class RealCallServer : IAsyncDisposable
 {
     private readonly WebApplication app;
-    private readonly AudioCallHost host;
-    private readonly CarrierCallEndpoint endpoint;
     private readonly ConcurrentQueue<Leg> legs = new();
 
     private RealCallServer(TwilioAccount account, ITestOutputHelper output)
     {
-        var builder = new CarrierCallsBuilder
-        {
-            PublicBaseUrl = account.PublicUrl,
-            Rejected = rejection =>
-            {
-                Rejections.Enqueue(rejection);
-                output.WriteLine($"Rejected: {rejection}.");
-            },
-            Answer = (call, _) =>
-            {
-                Webhooks.Enqueue(call);
-                return ValueTask.FromResult(CarrierAnswer.Connect());
-            }
-        };
         Twilio = new TwilioCarrier(new TwilioCarrierOptions
         {
             AccountSid = account.AccountSid,
@@ -258,18 +244,33 @@ internal sealed class RealCallServer : IAsyncDisposable
                 output.WriteLine($"Status: {status}.");
             }
         });
-        builder.Add(new DigitsFirstTwilio(Twilio, account.NumberB));
-        host = new AudioCallHost(async (call, cancellationToken) =>
-        {
-            var leg = new Leg((CarrierAudioCall)call);
-            legs.Enqueue(leg);
-            await leg.RunAsync(cancellationToken);
-        });
-        endpoint = new CarrierCallEndpoint(host, builder.Build());
+        Served = new DigitsFirstTwilio(Twilio, account.NumberB);
 
         WebApplicationBuilder web = WebApplication.CreateSlimBuilder();
         web.WebHost.UseUrls($"http://127.0.0.1:{account.LocalPort}");
         web.Logging.ClearProviders();
+        web.Services
+            .AddAudioCalls(async (call, cancellationToken) =>
+            {
+                var leg = new Leg((CarrierAudioCall)call);
+                legs.Enqueue(leg);
+                await leg.RunAsync(cancellationToken);
+            })
+            .AddCarriers(carriers =>
+            {
+                carriers.PublicBaseUrl = account.PublicUrl;
+                carriers.Rejected = rejection =>
+                {
+                    Rejections.Enqueue(rejection);
+                    output.WriteLine($"Rejected: {rejection}.");
+                };
+                carriers.Answer = (call, _) =>
+                {
+                    Webhooks.Enqueue(call);
+                    return ValueTask.FromResult(CarrierAnswer.Connect());
+                };
+                carriers.Add(Served);
+            });
         app = web.Build();
         app.UseWebSockets();
         app.Use(async (context, next) =>
@@ -302,10 +303,15 @@ internal sealed class RealCallServer : IAsyncDisposable
                 throw;
             }
         });
-        app.MapCarrierCalls(endpoint, "/phone");
+        app.MapAudioCalls(carrierPattern: "/phone");
     }
 
     public TwilioCarrier Twilio { get; }
+
+    /// <summary>Gets the carrier the endpoint serves, which dials through <see cref="Twilio"/>.</summary>
+    public DigitsFirstTwilio Served { get; }
+
+    public Task<CarrierAudioCall> DialAsync(TwilioDialRequest request) => Served.DialAsync(request);
 
     public ConcurrentQueue<CarrierRejection> Rejections { get; } = new();
 
@@ -341,8 +347,7 @@ internal sealed class RealCallServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await endpoint.DisposeAsync();
-        await host.DisposeAsync();
+        // Stopping the application ends the carrier endpoint's calls and disposes the host.
         await app.StopAsync();
         await app.DisposeAsync();
         Twilio.Dispose();
@@ -464,10 +469,22 @@ internal sealed class RealCallServer : IAsyncDisposable
 
 /// <summary>
 /// Twilio with one change for the two-number call: a dialed call's TwiML pauses and plays
-/// <c>1234#</c> before connecting, so the other leg receives the digits as caller DTMF.
+/// <c>1234#</c> before connecting, so the other leg receives the digits as caller DTMF. It is the
+/// carrier the endpoint serves, so it dials through Twilio's REST client and ends dialed calls from
+/// Twilio's final statuses itself.
 /// </summary>
 internal sealed class DigitsFirstTwilio(TwilioCarrier twilio, string? digitsTo) : Carrier
 {
+    public async Task<CarrierAudioCall> DialAsync(TwilioDialRequest request)
+    {
+        string from = request.From!;
+        _ = TwilioCarrier.BuildDialForm(request, from, "https://validation.invalid/twilio");
+        return await DialCoreAsync(
+            new CarrierDialRequest { To = request.To, From = from, RingingTimeout = request.RingingTimeout ?? TwilioCarrier.DefaultRingingTimeout },
+            (webhookUrl, cancellationToken) => twilio.PlaceAsync(request, from, webhookUrl, cancellationToken),
+            CancellationToken.None);
+    }
+
     public override string Name => twilio.Name;
 
     public override IReadOnlyList<string> ExtraWebhookPaths => twilio.ExtraWebhookPaths;
@@ -495,6 +512,17 @@ internal sealed class DigitsFirstTwilio(TwilioCarrier twilio, string? digitsTo) 
 
     public override bool Matches(CarrierCallInfo start, CarrierIncomingCall? fromToken) => twilio.Matches(start, fromToken);
 
-    public override ValueTask<CarrierHttpResponse> HandleExtraWebhookAsync(string path, CarrierHttpRequest request, CancellationToken cancellationToken) =>
-        twilio.HandleExtraWebhookAsync(path, request, cancellationToken);
+    public override async ValueTask<CarrierHttpResponse> HandleExtraWebhookAsync(string path, CarrierHttpRequest request, CancellationToken cancellationToken)
+    {
+        CarrierHttpResponse response = await twilio.HandleExtraWebhookAsync(path, request, cancellationToken);
+        if (response.Status == 204 && request.Form is { } form &&
+            form.FirstOrDefault(field => field.Key == "CallSid").Value is { } callSid &&
+            form.FirstOrDefault(field => field.Key == "CallStatus").Value is { } status &&
+            TwilioCarrier.TryMapOutcome(status, out AudioCallFailure? failure))
+        {
+            EndDialedCall(callSid, failure);
+        }
+
+        return response;
+    }
 }

@@ -16,39 +16,26 @@
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
-// Docs: /guides/place-a-call, /getting-started/work-with-audio, /guides/multiple-endpoints
+// Docs: /guides/bridge-calls, /getting-started/work-with-audio
 
 using HPD.Audio.Bridging;
 using HPD.Audio.Calls;
-using HPD.Audio.WebRTC;
-using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5206");
-builder.Services.AddWebRtcAudioCalls();
-var app = builder.Build();
 
 var lobby = new Lobby();
-await using var calls = new AudioCallHost(BridgeAsync);
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, RealtimeMediaDefaults.WebRtc);
+builder.Services.AddAudioCalls(BridgeAsync)
+    .AddWebRtc();
+var app = builder.Build();
 
 app.MapGet("/", () => Results.Content(Page, "text/html"));
-app.MapWebRtcAudioCalls(webrtc); // POST, PATCH, and DELETE /offer
+app.MapAudioCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
 
+// Runs once each call connects.
 async Task BridgeAsync(AudioCall call, CancellationToken ct)
 {
-    try
-    {
-        await call.WaitForConnectedAsync(ct);
-    }
-    catch (AudioCallException exception)
-    {
-        Console.WriteLine($"Call not connected: {exception.Reason}");
-        return;
-    }
-
     if (lobby.Join(call) is not { } partner)
     {
         // The first caller waits. The second caller's handler runs the bridge, which hangs up this

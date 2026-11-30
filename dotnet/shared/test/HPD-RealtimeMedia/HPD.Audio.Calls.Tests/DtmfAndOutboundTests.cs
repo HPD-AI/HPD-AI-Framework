@@ -355,16 +355,14 @@ public sealed class DtmfAndOutboundTests
     {
         await using var late = new DtmfCall(createEndpoints: false);
         Assert.Null(late.EndpointFormat);
-        Assert.Null(late.InboundAudio);
-        Assert.Null(late.OutboundAudio);
+        Assert.Throws<InvalidOperationException>(() => late.InboundAudio);
+        Assert.Throws<InvalidOperationException>(() => late.OutboundAudio);
         late.CreateEndpoints();
         Assert.Equal(Pcm, late.EndpointFormat);
 
         await using var call = new DtmfCall();
-        IAudioSource? inbound = call.InboundAudio;
-        IAudioSink? outbound = call.OutboundAudio;
-        Assert.NotNull(inbound);
-        Assert.NotNull(outbound);
+        IAudioSource inbound = call.InboundAudio;
+        IAudioSink outbound = call.OutboundAudio;
         Assert.Equal(Pcm, call.EndpointFormat);
         Assert.Throws<InvalidOperationException>(call.CreateEndpoints);
         Assert.Same(inbound, call.InboundAudio);
@@ -439,7 +437,8 @@ public sealed class DtmfAndOutboundTests
     {
         await using var call = new DtmfCall(canSendAudio: false);
 
-        Assert.Null(call.OutboundAudio);
+        Assert.False(call.CanSendAudio);
+        Assert.Equal(AudioSinkState.Completed, call.OutboundAudio.State);
         await call.ClearOutboundAudioAsync();
     }
 
@@ -534,7 +533,7 @@ public sealed class DtmfAndOutboundTests
         private readonly bool overrideCore;
 
         public DtmfCall(bool canSend = false, bool overrideCore = true, bool canSendAudio = true, AudioCallDirection direction = AudioCallDirection.Inbound, bool createEndpoints = true)
-            : base("dtmf", direction, new DtmfCallOptions())
+            : base("dtmf", direction, new AudioCallIdentity("test"), new DtmfCallOptions())
         {
             this.canSend = canSend;
             this.overrideCore = overrideCore;

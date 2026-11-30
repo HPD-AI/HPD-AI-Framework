@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="HPD.RealtimeMedia.Hosting.Tests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
@@ -39,6 +40,10 @@
     <!-- The emulated Twilio media socket and REST API from the Twilio tests, for the phone bridge test. -->
     <Compile Include="..\HPD.Audio.Carriers.Twilio.Tests\Shared\FakeTwilio.cs" Link="Shared\FakeTwilio.cs" />
     <Compile Include="..\HPD.Audio.Carriers.Twilio.Tests\Shared\FakeTwilioApi.cs" Link="Shared\FakeTwilioApi.cs" />
+    <!-- Log capture from the hosting tests. -->
+    <Compile Include="..\HPD.RealtimeMedia.Hosting.Tests\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+    <!-- The independent SIP oracle, which calls into the hosted SIP endpoint. -->
+    <Compile Include="../Shared/Sip/*.cs" LinkBase="Shared/Sip" />
   </ItemGroup>
 
 </Project>

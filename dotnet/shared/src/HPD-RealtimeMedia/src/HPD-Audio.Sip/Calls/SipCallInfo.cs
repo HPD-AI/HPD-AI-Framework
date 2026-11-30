@@ -28,10 +28,10 @@ public sealed record SipCallInfo
     public AudioCallDirection Direction { get; init; }
 
     /// <summary>Gets the caller's number, or null when the caller is anonymous or not a number.</summary>
-    public SipPhoneNumber? CallerNumber { get; init; }
+    public PhoneNumber? CallerNumber { get; init; }
 
     /// <summary>Gets the called number, or null when the called party is not a number.</summary>
-    public SipPhoneNumber? CalledNumber { get; init; }
+    public PhoneNumber? CalledNumber { get; init; }
 
     /// <summary>Gets the caller's URI: the From of the INVITE (an anonymous caller's is <c>sip:anonymous@anonymous.invalid</c>).</summary>
     public required SipUri CallerUri { get; init; }
@@ -128,10 +128,10 @@ public sealed record SipCallInfo
         }
 
         SipPrivacy? privacy = invite.Headers.TryGet(SipHeaderFields.Privacy, out SipPrivacy? value2) ? value2 : null;
-        SipPhoneNumber? caller = null;
+        PhoneNumber? caller = null;
         if (!anonymous)
         {
-            SipPhoneNumber.TryFromUri(from.Uri, out caller);
+            from.Uri.TryGetPhoneNumber(out caller);
         }
 
         return new SipCallInfo
@@ -149,5 +149,120 @@ public sealed record SipCallInfo
             IsPrivate = anonymous || (privacy is not null && (privacy.Id || privacy.User || privacy.Header)),
             Request = invite
         };
+    }
+
+    /// <summary>
+    /// Builds the common identity of the call (<see cref="AudioCall.From"/>, <see cref="AudioCall.To"/>,
+    /// <see cref="AudioCall.Route"/>): numbers in E.164 with the trunk's default country code, URIs, and the caller's display
+    /// name; the asserted identity of a trusted trunk wins over the From; a private caller has no number or URI and the
+    /// display name <c>Anonymous</c>.
+    /// </summary>
+    internal AudioCallIdentity ToAudioCallIdentity() => BuildIdentity(
+        Trunk,
+        CallerNumber,
+        CallerUri,
+        CallerDisplayName,
+        Direction == AudioCallDirection.Inbound ? AssertedIdentities : [],
+        IsPrivate,
+        CalledNumber,
+        CalledUri,
+        Request.To.DisplayName);
+
+    /// <summary>
+    /// Builds the common identity of an outbound call from the INVITE it will send, before the INVITE exists: the caller
+    /// is the From, the called party the Request-URI (and its number the Request-URI user, else the To user). The headers
+    /// <see cref="SipInviteOptions.Decorate"/> adds are read too, so a call that asks for privacy (<c>Privacy: id</c>,
+    /// <c>user</c>, or <c>header</c>, set by an anonymous dial or by a trunk or call header) has an anonymous caller, the
+    /// same as <see cref="IsPrivate"/> of its <see cref="SipAudioCall.Info"/>.
+    /// </summary>
+    /// <param name="invite">Where the INVITE goes and from whom.</param>
+    /// <param name="trunk">The trunk it goes through, or null.</param>
+    internal static AudioCallIdentity OutboundIdentity(SipInviteOptions invite, SipTrunk? trunk)
+    {
+        SipNameAddress from = invite.From;
+        SipNameAddress to = invite.To ?? new SipNameAddress(invite.Target);
+        bool isPrivate = SipCallIdentity.IsAnonymous(from.Uri) || AsksForPrivacy(invite);
+        PhoneNumber? caller = null;
+        if (!isPrivate)
+        {
+            from.Uri.TryGetPhoneNumber(out caller);
+        }
+
+        return BuildIdentity(
+            trunk,
+            caller,
+            from.Uri,
+            isPrivate ? null : from.DisplayName,
+            [],
+            isPrivate,
+            SipCallIdentity.ReadCalledNumber(invite.Target, to.Uri),
+            invite.Target,
+            to.DisplayName);
+    }
+
+    // The Privacy the INVITE will carry: the decoration runs on a scratch request, since it only adds headers.
+    private static bool AsksForPrivacy(SipInviteOptions invite)
+    {
+        if (invite.Decorate is not { } decorate)
+        {
+            return false;
+        }
+
+        var scratch = new SipRequest(SipMethod.Invite, invite.Target);
+        decorate(scratch);
+        return scratch.Headers.TryGet(SipHeaderFields.Privacy, out SipPrivacy? privacy) && (privacy.Id || privacy.User || privacy.Header);
+    }
+
+    private static AudioCallIdentity BuildIdentity(
+        SipTrunk? trunk,
+        PhoneNumber? callerNumber,
+        SipUri callerUri,
+        string? callerDisplayName,
+        IReadOnlyList<SipNameAddress> asserted,
+        bool isPrivate,
+        PhoneNumber? calledNumber,
+        SipUri calledUri,
+        string? calledDisplayName)
+    {
+        AudioCallParty from;
+        if (isPrivate)
+        {
+            from = new AudioCallParty { DisplayName = "Anonymous" };
+        }
+        else
+        {
+            SipNameAddress? assertedIdentity = null;
+            foreach (SipNameAddress candidate in asserted)
+            {
+                if (candidate.Uri.IsSip)
+                {
+                    assertedIdentity = candidate;
+                    break;
+                }
+
+                assertedIdentity ??= candidate;
+            }
+
+            from = new AudioCallParty
+            {
+                Number = E164(callerNumber, trunk),
+                Uri = (assertedIdentity?.Uri ?? callerUri).ToString(),
+                DisplayName = assertedIdentity?.DisplayName ?? callerDisplayName
+            };
+        }
+
+        var to = new AudioCallParty
+        {
+            Number = E164(calledNumber, trunk),
+            Uri = calledUri.ToString(),
+            DisplayName = calledDisplayName
+        };
+        return new AudioCallIdentity(SipAudioCall.RouteName(trunk?.Name), from, to);
+    }
+
+    private static string? E164(PhoneNumber? number, SipTrunk? trunk)
+    {
+        string? countryCode = PhoneNumber.IsValidCountryCode(trunk?.DefaultCountryCode) ? trunk!.DefaultCountryCode : null;
+        return number is not null && number.TryFormat(PhoneNumberFormat.E164WithPlus, countryCode, out string? text) ? text : null;
     }
 }

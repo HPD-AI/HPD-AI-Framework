@@ -1,0 +1,141 @@
+#nullable enable
+
+using HPD.Audio.Calls;
+using Microsoft.Extensions.Logging;
+
+namespace HPD.Audio.WebRTC;
+
+/// <summary>
+/// The logger categories and events of WebRTC calls. Each category names the type whose work it reports, so an application
+/// filters by type (for example <c>"HPD.Audio.WebRTC.WebRtcAudioCall": "Debug"</c>). Loggers come from
+/// <see cref="WebRtcAudioCallOptions.LoggerFactory"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Event ids.</b> WebRTC owns the event id range 5000-5199 and RTP the range 5200-5399; no other package uses them:
+/// </para>
+/// <list type="table">
+/// <listheader><term>Ids</term><description>Area</description></listheader>
+/// <item><term>5000-5049</term><description>The signaling endpoint (<see cref="WebRtcAudioCallEndpoint"/>).</description></item>
+/// <item><term>5050-5149</term><description>WebRTC calls (<see cref="WebRtcAudioCall"/>).</description></item>
+/// <item><term>5150-5199</term><description>ICE candidate gathering (<c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>).</description></item>
+/// <item><term>5200-5399</term><description>RTP audio sessions (<c>HPD.Audio.Rtp.RtpAudioSession</c>).</description></item>
+/// </list>
+/// <para>
+/// <b>Levels.</b> Information reports a call restarted by its client and the endpoint stopping; Warning reports a failed
+/// DTLS handshake and a failed ICE restart; Debug reports offers, renegotiations, candidate gathering, and ICE state.
+/// No event is written per media packet.
+/// </para>
+/// <para>
+/// <b>Personal data.</b> A caller's identity (<see cref="AudioCallParty"/>) appears only at Debug. Addresses of
+/// candidates and paths appear only at Debug. Certificates, fingerprints, ICE passwords, and SRTP keys are never written.
+/// </para>
+/// </remarks>
+internal static partial class WebRtcLog
+{
+    /// <summary>The category of <see cref="WebRtcAudioCallEndpoint"/>.</summary>
+    public const string EndpointCategory = "HPD.Audio.WebRTC.WebRtcAudioCallEndpoint";
+
+    /// <summary>The category of <see cref="WebRtcAudioCall"/>.</summary>
+    public const string CallCategory = "HPD.Audio.WebRTC.WebRtcAudioCall";
+
+    // The endpoint: 5000-5049.
+
+    [LoggerMessage(EventId = 5000, EventName = "WebRtcOfferAnswered", Level = LogLevel.Debug,
+        Message = "WebRTC offer answered: call {CallId} admitted.")]
+    public static partial void OfferAnswered(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5001, EventName = "WebRtcCallerIdentified", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId} is from {Caller}.")]
+    public static partial void CallerIdentified(ILogger logger, string callId, AudioCallParty caller);
+
+    [LoggerMessage(EventId = 5002, EventName = "WebRtcCallRestarted", Level = LogLevel.Information,
+        Message = "WebRTC call {CallId} restarted by its client (restart_pc): the old call ended and a new one takes its id.")]
+    public static partial void CallRestarted(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5003, EventName = "WebRtcOfferRenegotiated", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: a new offer renegotiated the running call.")]
+    public static partial void OfferRenegotiated(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5004, EventName = "WebRtcOfferRefused", Level = LogLevel.Debug,
+        Message = "WebRTC offer for {CallId} refused: {Failure}.")]
+    public static partial void OfferRefused(ILogger logger, string callId, AudioCallFailure failure, Exception exception);
+
+    [LoggerMessage(EventId = 5005, EventName = "WebRtcOfferAfterStop", Level = LogLevel.Debug,
+        Message = "WebRTC offer refused: the endpoint is stopped.")]
+    public static partial void OfferAfterStop(ILogger logger);
+
+    [LoggerMessage(EventId = 5006, EventName = "WebRtcCandidateIgnored", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: a trickled candidate is ignored ({Reason}).")]
+    public static partial void CandidateIgnored(ILogger logger, string callId, string reason);
+
+    [LoggerMessage(EventId = 5007, EventName = "WebRtcHangUpReceived", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: the client hung up.")]
+    public static partial void HangUpReceived(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5008, EventName = "WebRtcEndpointStopped", Level = LogLevel.Information,
+        Message = "WebRTC endpoint stopped; {CallCount} running calls ended.")]
+    public static partial void EndpointStopped(ILogger logger, int callCount);
+
+    [LoggerMessage(EventId = 5009, EventName = "WebRtcCallAdmittedAfterStop", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId} finished setting up after the endpoint stopped; it is ended.")]
+    public static partial void CallAdmittedAfterStop(ILogger logger, string callId);
+
+    // Calls: 5050-5149.
+
+    [LoggerMessage(EventId = 5050, EventName = "WebRtcCandidatesGathered", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: gathered {HostCount} host, {ServerReflexiveCount} server-reflexive, and {RelayCount} relay candidates in {ElapsedMilliseconds:F0} ms.")]
+    public static partial void CandidatesGathered(ILogger logger, string callId, int hostCount, int serverReflexiveCount, int relayCount, double elapsedMilliseconds);
+
+    [LoggerMessage(EventId = 5051, EventName = "WebRtcGatheringTimedOut", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: candidate gathering ran past {Timeout}; the description carries the {Count} candidates found.")]
+    public static partial void GatheringTimedOut(ILogger logger, string callId, TimeSpan timeout, int count);
+
+    [LoggerMessage(EventId = 5052, EventName = "WebRtcIceConnected", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: ICE connected from {LocalEndPoint} to {RemoteEndPoint}.")]
+    public static partial void IceConnected(ILogger logger, string callId, System.Net.IPEndPoint localEndPoint, System.Net.IPEndPoint remoteEndPoint);
+
+    [LoggerMessage(EventId = 5053, EventName = "WebRtcIceFailed", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: ICE found no working candidate pair.")]
+    public static partial void IceFailed(ILogger logger, string callId, Exception exception);
+
+    [LoggerMessage(EventId = 5054, EventName = "WebRtcDtlsFailed", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: the DTLS-SRTP handshake failed ({Failure}).")]
+    public static partial void DtlsFailed(ILogger logger, string callId, AudioCallFailure failure, Exception exception);
+
+    [LoggerMessage(EventId = 5055, EventName = "WebRtcMediaStarted", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: DTLS-SRTP keyed as the DTLS {Role}; media started.")]
+    public static partial void MediaStarted(ILogger logger, string callId, HPD.Media.Transport.DtlsRole role);
+
+    [LoggerMessage(EventId = 5056, EventName = "WebRtcPathDegraded", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: ICE consent checks are failing; the call is disconnected until they recover.")]
+    public static partial void PathDegraded(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5057, EventName = "WebRtcPathRecovered", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: ICE consent recovered.")]
+    public static partial void PathRecovered(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5058, EventName = "WebRtcConsentExpired", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: ICE consent expired; the call fails.")]
+    public static partial void ConsentExpired(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5059, EventName = "WebRtcIceRestartStarted", Level = LogLevel.Information,
+        Message = "WebRTC call {CallId}: the peer restarted ICE; audio stays on the old path until the new one connects.")]
+    public static partial void IceRestartStarted(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5060, EventName = "WebRtcIceRestartCompleted", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: the ICE restart moved the call to a new path.")]
+    public static partial void IceRestartCompleted(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5061, EventName = "WebRtcIceRestartFailed", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: the ICE restart found no working path; the call stays on its old path while consent holds.")]
+    public static partial void IceRestartFailed(ILogger logger, string callId);
+
+    [LoggerMessage(EventId = 5062, EventName = "WebRtcRenegotiated", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: renegotiated (receiving {CanReceive}, sending {CanSend}).")]
+    public static partial void Renegotiated(ILogger logger, string callId, bool canReceive, bool canSend);
+
+    [LoggerMessage(EventId = 5063, EventName = "WebRtcAnswerApplied", Level = LogLevel.Debug,
+        Message = "WebRTC call {CallId}: negotiated audio (receiving {CanReceive}, sending {CanSend}); connecting.")]
+    public static partial void Negotiated(ILogger logger, string callId, bool canReceive, bool canSend);
+}

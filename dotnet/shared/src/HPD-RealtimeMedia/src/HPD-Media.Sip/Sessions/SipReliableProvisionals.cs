@@ -2,6 +2,8 @@
 
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -187,6 +189,9 @@ internal sealed class SipReliableProvisionalReceiver
 {
     private readonly Dictionary<string, Leg> legs = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Gets the logger of ignored responses.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
+
     /// <summary>
     /// Classifies a received response to an INVITE and, for <see cref="SipReliableProvisionalCheck.Acknowledge"/>, records
     /// its RSeq as the last in-order one for its fork.
@@ -204,14 +209,14 @@ internal sealed class SipReliableProvisionalReceiver
 
         if (!response.Headers.TryGet(SipHeaderFields.RSeq, out SipRSeq value) || value.Value == 0)
         {
-            Trace.TraceWarning($"SIP session {response.CallId}: ignoring a reliable {response.StatusCode} without a valid RSeq.");
+            SipReliableProvisionalsLog.InvalidRSeq(Logger, response.CallId, response.StatusCode);
             return SipReliableProvisionalCheck.Invalid;
         }
 
         // A reliable provisional response must establish a dialog (RFC 3262 section 4), which needs a To tag.
         if (response.To.Tag is not { Length: > 0 } tag)
         {
-            Trace.TraceWarning($"SIP session {response.CallId}: ignoring a reliable {response.StatusCode} without a To tag.");
+            SipReliableProvisionalsLog.MissingToTag(Logger, response.CallId, response.StatusCode);
             return SipReliableProvisionalCheck.Invalid;
         }
 
@@ -230,7 +235,7 @@ internal sealed class SipReliableProvisionalReceiver
 
         if (rseq != leg.RSeq + 1)
         {
-            Trace.TraceWarning($"SIP session {response.CallId}: ignoring a reliable {response.StatusCode} out of order (expected RSeq {leg.RSeq + 1}, got {rseq}).");
+            SipReliableProvisionalsLog.OutOfOrder(Logger, response.CallId, response.StatusCode, leg.RSeq + 1, rseq);
             return SipReliableProvisionalCheck.OutOfOrder;
         }
 
@@ -334,6 +339,7 @@ internal sealed class SipReliableProvisionalSender : IDisposable
     private readonly TimeProvider time;
     private readonly SipTimerOptions timers;
     private readonly uint inviteCSeq;
+    private readonly string callId;
     private readonly SipMethod inviteMethod;
     private readonly Func<SipResponse, CancellationToken, ValueTask> send;
     private readonly Func<SipResponse, CancellationToken, ValueTask> resend;
@@ -382,12 +388,16 @@ internal sealed class SipReliableProvisionalSender : IDisposable
         this.time = time;
         this.timers = timers;
         inviteCSeq = invite.CSeq.Number;
+        callId = invite.CallId;
         inviteMethod = invite.CSeq.Method;
         this.send = send;
         this.resend = resend;
         this.timedOut = timedOut;
         nextRSeq = initialRSeq ?? SipReliableProvisionalRules.CreateInitialRSeq();
     }
+
+    /// <summary>Gets the logger of send and retransmission failures.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
 
     /// <summary>Gets whether a sent reliable provisional response is waiting for its PRACK, or one is queued behind it.</summary>
     public bool HasPending => outstanding is not null || queue.Count > 0;
@@ -642,7 +652,7 @@ internal sealed class SipReliableProvisionalSender : IDisposable
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or OperationCanceledException)
                 {
-                    Trace.TraceWarning($"SIP session: a queued reliable provisional response could not be sent: {exception.Message}");
+                    SipReliableProvisionalsLog.QueuedSendFailed(state.Sender.Logger, exception, state.Sender.callId);
                     state.Sender.StartNextQueued();
                 }
             },
@@ -698,7 +708,7 @@ internal sealed class SipReliableProvisionalSender : IDisposable
         catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException)
         {
             // The transaction moved on (a final response, a CANCEL); OnFinalResponseSent or disposal follows.
-            Trace.TraceWarning($"SIP session: retransmitting a reliable provisional response failed: {exception.Message}");
+            SipReliableProvisionalsLog.RetransmitFailed(Logger, exception, callId);
             return;
         }
 
@@ -906,12 +916,13 @@ internal sealed class SipReliableProvisionalsExtension : ISipSessionExtension
     private readonly ISipSessionExtensionContext context;
     private readonly SipReliableProvisionals policy;
     private readonly bool offerToPeers;
-    private readonly SipReliableProvisionalReceiver receiver = new();
+    private readonly SipReliableProvisionalReceiver receiver;
     private SipReliableProvisionalSender? sender;
 
     public SipReliableProvisionalsExtension(ISipSessionExtensionContext context, SipReliableProvisionals policy, bool offerToPeers)
     {
         this.context = context;
+        receiver = new SipReliableProvisionalReceiver { Logger = context.Host.ReliableProvisionalsLogger };
         this.policy = policy;
         this.offerToPeers = offerToPeers;
     }
@@ -1143,7 +1154,10 @@ internal sealed class SipReliableProvisionalsExtension : ISipSessionExtension
                 // RFC 3262 section 3: reject the INVITE with a 5xx (504, design section 8.8).
                 End(SipSessionEndCause.PrackTimeout, 504, null);
                 return ValueTask.CompletedTask;
-            });
+            })
+        {
+            Logger = context.Host.ReliableProvisionalsLogger
+        };
 
     private void SendPrack(SipDialog dialog, SipResponse response, uint rseq, SipBody? answer)
     {
@@ -1154,7 +1168,7 @@ internal sealed class SipReliableProvisionalsExtension : ISipSessionExtension
         }
         catch (InvalidOperationException exception)
         {
-            Trace.TraceWarning($"SIP session {dialog.Id}: no PRACK for a reliable {response.StatusCode}: {exception.Message}");
+            SipReliableProvisionalsLog.NotAcknowledged(context.Host.ReliableProvisionalsLogger, exception, dialog.Id, response.StatusCode);
             return;
         }
 
@@ -1170,7 +1184,7 @@ internal sealed class SipReliableProvisionalsExtension : ISipSessionExtension
             SipResponse result = await dialog.SendRequestAsync(prack, token).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
-                Trace.TraceWarning($"SIP session {dialog.Id}: PRACK for RSeq {rseq} got {result.StatusCode}.");
+                SipReliableProvisionalsLog.PrackRejected(context.Host.ReliableProvisionalsLogger, dialog.Id, rseq, result.StatusCode);
             }
         });
     }
@@ -1179,7 +1193,8 @@ internal sealed class SipReliableProvisionalsExtension : ISipSessionExtension
     {
         Task ending = context.EndAsync(cause, rejectStatus, reason);
         _ = ending.ContinueWith(
-            static task => Trace.TraceWarning($"SIP session: ending after a 100rel failure failed: {task.Exception?.GetBaseException().Message}"),
+            static (task, state) => SipReliableProvisionalsLog.EndFailed((ILogger)state!, task.Exception!.GetBaseException()),
+            context.Host.ReliableProvisionalsLogger,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

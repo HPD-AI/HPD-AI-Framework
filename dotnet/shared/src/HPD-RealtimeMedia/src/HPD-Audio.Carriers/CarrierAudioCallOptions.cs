@@ -2,6 +2,7 @@
 
 using HPD.Audio.Calls;
 using HPD.Audio.Resampling;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Audio.Carriers;
 
@@ -80,6 +81,12 @@ public sealed record CarrierAudioCallOptions : AudioCallOptions
 
     /// <summary>Gets the clock for pacing, playout, DTMF timestamps, and timeouts.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets the factory for the call's logger (category <c>HPD.Audio.Carriers.CarrierAudioCall</c>), or null for none. A
+    /// <see cref="CarrierCallEndpoint"/> fills it with <see cref="CarrierCallEndpointOptions.LoggerFactory"/> when it is null.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; init; }
 
     /// <summary>Checks every value, throwing <see cref="ArgumentOutOfRangeException"/> for the first one out of range.</summary>
     internal void Validate(int carrierRate)

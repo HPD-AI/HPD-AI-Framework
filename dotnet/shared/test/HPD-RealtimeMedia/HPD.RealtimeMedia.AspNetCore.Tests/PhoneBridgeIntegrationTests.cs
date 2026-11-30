@@ -19,15 +19,16 @@ using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
 namespace HPD.RealtimeMedia.AspNetCore.Tests;
 
 /// <summary>
 /// A phone call and a browser call bridged on one host: the emulated Twilio drives a carrier call
-/// through <c>MapCarrierCalls</c> with signed webhooks and a signed media socket, a loopback
-/// <see cref="WebRtcAudioCall"/> stands in for the browser through <c>MapWebRtcAudioCalls</c> with
-/// Opus, and the host's handler pairs the two with <see cref="AudioBridge.RunAsync"/>.
+/// through <c>AddTwilio</c> and <c>MapAudioCalls</c> with signed webhooks and a signed media socket, a
+/// loopback <see cref="WebRtcAudioCall"/> stands in for the browser through <c>AddWebRtc</c> with
+/// Opus, and the application's handler pairs the two with <see cref="AudioBridge.RunAsync"/>.
 /// </summary>
 public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 {
@@ -140,25 +141,21 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The host (test server, one <see cref="AudioCallHost"/>, both mappings, a handler that pairs
+    /// The host (test server, <c>AddAudioCalls</c> with WebRTC and Twilio, a handler that pairs
     /// a phone call with a browser call), a connected loopback browser sending 440 Hz, and the
     /// emulated Twilio sending 1 kHz in real time.
     /// </summary>
     private sealed class Rig : IAsyncDisposable
     {
         private readonly WebApplication app;
-        private readonly AudioCallHost calls;
-        private readonly WebRtcAudioCallEndpoint webrtc;
         private readonly WebRtcAudioCall client;
         private readonly CancellationTokenSource sending = new();
         private Task browserAudio = Task.CompletedTask;
         private Task phoneAudio = Task.CompletedTask;
 
-        private Rig(WebApplication app, AudioCallHost calls, WebRtcAudioCallEndpoint webrtc, WebRtcAudioCall client, FakeTwilioApi api, Pairing pairing)
+        private Rig(WebApplication app, WebRtcAudioCall client, FakeTwilioApi api, Pairing pairing)
         {
             this.app = app;
-            this.calls = calls;
-            this.webrtc = webrtc;
             this.client = client;
             Api = api;
             Pairing = pairing;
@@ -192,20 +189,19 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
             var pairing = new Pairing();
             WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
+            builder.Services.AddAudioCalls(pairing.HandleAsync)
+
+                // The browser leg plays received audio out in real time into the bridge: jitter buffer on.
+                .AddWebRtc(webrtc => webrtc with { Calls = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, JitterBuffer = new() } })
+                .AddTwilio(_ => TwilioTestValues.Options(api));
             WebApplication app = builder.Build();
             app.UseWebSockets();
-            var calls = new AudioCallHost(pairing.HandleAsync);
-
-            // The browser leg plays received audio out in real time into the bridge: jitter buffer on.
-            WebRtcAudioCallOptions serverOptions = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, JitterBuffer = new() };
-            var webrtc = new WebRtcAudioCallEndpoint(calls, serverOptions);
-            app.MapWebRtcAudioCalls(webrtc);
-            app.MapCarrierCalls(calls, "/phone", carriers => carriers.AddTwilio(TwilioTestValues.Options(api)));
+            app.MapAudioCalls();
             await app.StartAsync();
 
             WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(
                 RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback, JitterBuffer = new() });
-            var rig = new Rig(app, calls, webrtc, client, api, pairing);
+            var rig = new Rig(app, client, api, pairing);
             try
             {
                 await rig.ConnectBrowserAsync();
@@ -234,8 +230,6 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 
             Client.Dispose();
             await app.StopAsync();
-            await webrtc.DisposeAsync();
-            await calls.DisposeAsync();
             await app.DisposeAsync();
             sending.Dispose();
         }

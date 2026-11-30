@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -29,7 +30,7 @@ public sealed record SipInboundTrunk
     public IReadOnlyList<SipAddressRange> AllowedSources { get; init; } = [];
 
     /// <summary>
-    /// Gets the called numbers this trunk accepts, compared by digits (<see cref="SipPhoneNumber.Matches"/>). Empty (the
+    /// Gets the called numbers this trunk accepts, compared by digits (<see cref="PhoneNumber.Matches"/>). Empty (the
     /// default) accepts any number. The called number is the Request-URI user, else the To user.
     /// </summary>
     public IReadOnlyList<string> Numbers { get; init; } = [];

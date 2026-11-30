@@ -1,6 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Net;
 using HPD.Audio.Calls;
 using HPD.Media.Sip;
@@ -60,18 +59,46 @@ public sealed partial class SipEndpoint
     {
         SipStack sipStack = Stack;
         TrunkState? trunk = placement.Trunk;
-        SipCallLease? lease = trunk is null ? null : await trunk.Limiter.AcquireAsync(cancellationToken).ConfigureAwait(false);
+        string route = SipAudioCall.RouteName(trunk?.Trunk.Name);
+        SipCallLease? lease = null;
+        if (trunk is not null)
+        {
+            try
+            {
+                lease = await trunk.Limiter.AcquireAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (AudioCallException exception) when (exception.Reason == AudioCallFailure.Busy)
+            {
+                callMetrics.RecordRefused(route, AudioCallRefusalReasons.TrunkLimit);
+                SipEndpointLog.OutboundCallRefused(logger, name, route, AudioCallRefusalReasons.TrunkLimit);
+                throw;
+            }
+        }
+
         SipAudioCall call;
         try
         {
             ThrowIfNotRunning();
             string callId = id ?? NewCallId();
-            SipCallMediaBinding binding = SipCallMediaBinding.Bind(placement.CallOptions);
+            SipCallMediaBinding binding;
+            try
+            {
+                binding = SipCallMediaBinding.Bind(placement.CallOptions);
+            }
+            catch (AudioCallException exception) when (exception.Reason == AudioCallFailure.Busy)
+            {
+                callMetrics.RecordRefused(route, AudioCallRefusalReasons.NoMediaPorts);
+                SipEndpointLog.OutboundCallRefused(logger, name, route, AudioCallRefusalReasons.NoMediaPorts);
+                throw;
+            }
+
             try
             {
                 call = await host.AdmitAsync(
                     callId,
-                    _ => Task.FromResult(SipAudioCall.CreateOutbound(sipStack, placement.Invite, trunk?.Trunk, placement.CallOptions, binding, callId, transferredFrom)),
+                    route,
+                    _ => Task.FromResult(SipAudioCall.CreateOutbound(
+                        sipStack, placement.Invite, trunk?.Trunk, placement.CallOptions, binding, callId, transferredFrom, callLogger)),
                     cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -87,6 +114,7 @@ public sealed partial class SipEndpoint
         }
 
         Track(call, trunk, lease);
+        LogCallIdentity(call, call.Info.Request.CallId, incoming: false);
         try
         {
             // Runs the attempts (488 retry, redirects, ringing CANCEL) and maps the outcome; never faults.
@@ -179,7 +207,7 @@ public sealed partial class SipEndpoint
         var direct = new SipTrunk
         {
             Name = "direct",
-            Outbound = new SipOutboundTrunk { Address = targetHost, FromHost = fromHost.Trim('[', ']'), NumberFormat = SipNumberFormat.AsDialed }
+            Outbound = new SipOutboundTrunk { Address = targetHost, FromHost = fromHost.Trim('[', ']'), NumberFormat = PhoneNumberFormat.AsDialed }
         };
 
         SipOutboundAddressing addressing;
@@ -285,7 +313,7 @@ public sealed partial class SipEndpoint
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: sending digits after answer on call {call.Id} failed: {exception.Message}");
+            SipEndpointLog.DigitsAfterAnswerFailed(logger, exception, name, call.Id);
         }
     }
 

@@ -5,35 +5,37 @@ using System.Net;
 using HPD.Audio.Calls;
 using HPD.Audio.Sip;
 using HPD.Media.Sip;
-using HPD.RealtimeMedia.AspNetCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace HPD.RealtimeMedia.AspNetCore.Tests;
 
-/// <summary><c>AddSipEndpoint</c> (design section 6.4) with a real host: the endpoints start and stop with the application.</summary>
+/// <summary><c>AddSip</c> with a real host: the endpoints start and stop with the application.</summary>
 public sealed class SipEndpointHostingTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
     [Fact]
-    public async Task AddSipEndpoint_StartsWithTheHost_RunsCallsThroughTheHostsHandler_StopsWithTheHost()
+    public async Task AddSip_StartsWithTheHost_RunsCallsThroughTheHostsHandler_StopsWithTheHost()
     {
         var handled = new ConcurrentQueue<AudioCall>();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Services.AddSingleton(new AudioCallHost(async (call, token) =>
-        {
-            handled.Enqueue(call);
-            await Task.Delay(System.Threading.Timeout.Infinite, token);
-        }));
-        builder.Services.AddSipEndpoint(_ => Options());
-        builder.Services.AddSipEndpoint(_ => Options());
+        builder.Services.AddAudioCalls(async (call, token) =>
+            {
+                handled.Enqueue(call);
+                await Task.Delay(System.Threading.Timeout.Infinite, token);
+            })
+            .AddSip(_ => Options() with { Name = "first" })
+            .AddSip(_ => Options() with { Name = "second" });
 
         using IHost host = builder.Build();
         SipEndpoint[] endpoints = [.. host.Services.GetServices<SipEndpoint>()];
         Assert.Equal(2, endpoints.Length);
         Assert.NotSame(endpoints[0], endpoints[1]);
         Assert.Same(endpoints[1], host.Services.GetRequiredService<SipEndpoint>());
+        Assert.Same(endpoints[0], host.Services.GetRequiredKeyedService<SipEndpoint>("first"));
+        Assert.Same(endpoints[1], host.Services.GetRequiredKeyedService<SipEndpoint>("second"));
+        Assert.Null(host.Services.GetKeyedService<SipEndpoint>("third"));
         Assert.Throws<InvalidOperationException>(() => endpoints[0].Stack);
 
         await host.StartAsync();
@@ -46,7 +48,7 @@ public sealed class SipEndpointHostingTests
         SipAudioCall incoming = handled.OfType<SipAudioCall>().Single(call => call.Direction == AudioCallDirection.Inbound);
         Assert.Equal("bob", incoming.Info.CalledUri.User);
 
-        // Hosted services stop in reverse order: the second endpoint ends its call (BYE), which the first one's call hears.
+        // Routes stop in reverse order: the second endpoint ends its call (BYE), which the first one's call hears.
         await host.StopAsync();
         Assert.Equal(AudioCallEnd.HostStopped, outgoing.End);
         Assert.Equal(AudioCallEnd.RemoteHungUp, incoming.End);
@@ -55,11 +57,10 @@ public sealed class SipEndpointHostingTests
     }
 
     [Fact]
-    public async Task AddSipEndpoint_InvalidOptions_FailTheHostStart()
+    public async Task AddSip_InvalidOptions_FailTheHostStart()
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Services.AddSingleton(new AudioCallHost((_, _) => Task.CompletedTask));
-        builder.Services.AddSipEndpoint(_ => Options() with { Listeners = [] });
+        builder.Services.AddAudioCalls((_, _) => Task.CompletedTask).AddSip(_ => Options() with { Listeners = [] });
 
         using IHost host = builder.Build();
         await Assert.ThrowsAsync<ArgumentException>(() => host.StartAsync());

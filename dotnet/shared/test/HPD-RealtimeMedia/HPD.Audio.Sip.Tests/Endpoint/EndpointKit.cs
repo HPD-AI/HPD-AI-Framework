@@ -22,12 +22,12 @@ internal sealed class EndpointNode : IAsyncDisposable
     private readonly List<SipTraceEntry> traces = [];
     private readonly bool ownsHost;
 
-    private EndpointNode(string name, SipTransportProtocol protocol, AudioCallHost? host, int? maxCalls)
+    private EndpointNode(string name, SipTransportProtocol protocol, AudioCallHost? host, int? maxCalls, AudioCallHandlerStart handlerStart)
     {
         Name = name;
         Protocol = protocol;
         ownsHost = host is null;
-        Host = host ?? new AudioCallHost(HandleAsync, new AudioCallHostOptions { MaxCalls = maxCalls });
+        Host = host ?? new AudioCallHost(HandleAsync, new AudioCallHostOptions { MaxCalls = maxCalls, HandlerStart = handlerStart });
     }
 
     public string Name { get; }
@@ -48,16 +48,18 @@ internal sealed class EndpointNode : IAsyncDisposable
 
     /// <summary>
     /// Starts a node. <paramref name="configure"/> adjusts the options after the listener, loopback call options, and stack
-    /// trace are set.
+    /// trace are set. <paramref name="handlerStart"/> is <see cref="AudioCallHandlerStart.Admitted"/> for a node whose handler
+    /// must see calls before they connect: ringing calls it answers or rejects, and calls that fail before connecting.
     /// </summary>
     public static async Task<EndpointNode> StartAsync(
         string name,
         SipTransportProtocol protocol = SipTransportProtocol.Udp,
         Func<SipEndpointOptions, SipEndpointOptions>? configure = null,
         int? maxCalls = null,
-        AudioCallHost? host = null)
+        AudioCallHost? host = null,
+        AudioCallHandlerStart handlerStart = AudioCallHandlerStart.Connected)
     {
-        var node = new EndpointNode(name, protocol, host, maxCalls);
+        var node = new EndpointNode(name, protocol, host, maxCalls, handlerStart);
         SipEndpointOptions options = EndpointKit.Options(protocol, entry =>
         {
             lock (node.traces)

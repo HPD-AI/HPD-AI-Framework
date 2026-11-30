@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -25,16 +26,18 @@ namespace HPD.Media.Sip;
 /// Server: a certificate (sent with its chain) or an SNI selection callback; client certificates requested only when
 /// required (mutual TLS trunks), validated by a callback or against the chain policy. Protocol versions are left to the
 /// operating system (TLS 1.2 and 1.3) unless configured. Handshakes are bounded by their timeouts; a handshake failure or
-/// a rejected certificate is counted, emitted as telemetry, and traced as an operator warning.
+/// a rejected certificate is counted, emitted as telemetry, and logged as a warning.
 /// </para>
 /// </remarks>
 internal sealed class SipTlsTransport : SipStreamTransport
 {
     private readonly SslStreamCertificateContext? serverContext;
+    private readonly ILogger logger;
 
     private SipTlsTransport(SipListener? listener, Socket? listenSocket, SipConnectionManager connections, SipTransportOptions options)
         : base(SipTransportProtocol.Tls, listener, listenSocket, connections, options)
     {
+        logger = options.LoggerFactory.CreateLogger(SipLogCategories.TlsTransport);
         if (listener?.Options.Tls is { Certificate: { } certificate })
         {
             serverContext = SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true);
@@ -101,7 +104,7 @@ internal sealed class SipTlsTransport : SipStreamTransport
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException or OperationCanceledException or SocketException)
         {
-            System.Diagnostics.Trace.TraceWarning($"SIP TLS listener {Listener.Id}: handshake with {socket.RemoteEndPoint} failed: {exception.Message}");
+            SipTransportLog.TlsInboundHandshakeFailed(logger, exception, Listener!.Id, socket.RemoteEndPoint);
             await ssl.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -164,9 +167,15 @@ internal sealed class SipTlsTransport : SipStreamTransport
             SipTransportError error = rejected ? SipTransportError.TlsCertificateRejected : SipTransportError.TlsHandshakeFailed;
             Interlocked.Increment(ref Connections.Counters.TlsHandshakeFailures);
             Connections.EmitFailure(Protocol, error);
-            System.Diagnostics.Trace.TraceWarning(rejected
-                ? $"SIP TLS: the certificate of {target.EndPoint} does not validate for '{identity}'."
-                : $"SIP TLS: handshake with {target.EndPoint} ('{identity}') failed: {exception.Message}");
+            if (rejected)
+            {
+                SipTransportLog.TlsCertificateRejected(logger, exception, target.EndPoint, identity);
+            }
+            else
+            {
+                SipTransportLog.TlsOutboundHandshakeFailed(logger, exception, target.EndPoint, identity);
+            }
+
             throw new SipTransportException(
                 error,
                 rejected ? $"The TLS certificate of {target.EndPoint} was rejected for '{identity}'." : $"The TLS handshake with {target.EndPoint} failed.",

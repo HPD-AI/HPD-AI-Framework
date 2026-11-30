@@ -42,6 +42,28 @@ public sealed class WebRtcAudioCallTests
     }
 
     [Fact]
+    public async Task OfferPath_EndpointsExistFromTheOffer_AndStayTheSameAfterTheAnswer()
+    {
+        await using WebRtcAudioCall offerer = await WebRtcAudioCall.OfferAsync(Options);
+        IAudioSource inbound = offerer.InboundAudio;
+        IAudioSink outbound = offerer.OutboundAudio;
+        Assert.True(offerer.CanReceiveAudio);
+        Assert.True(offerer.CanSendAudio);
+        Assert.Equal(WebRtcAudioCall.RouteName, offerer.Route);
+        Assert.Null(offerer.From);
+        Assert.Null(offerer.To);
+
+        await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offerer.LocalDescription, Options);
+        await offerer.AcceptAnswerAsync(answerer.LocalDescription);
+        await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
+
+        Assert.Same(inbound, offerer.InboundAudio);
+        Assert.Same(outbound, offerer.OutboundAudio);
+        Assert.Equal("webrtc", answerer.Route);
+        await AssertToneBothWaysAsync(offerer, answerer);
+    }
+
+    [Fact]
     public async Task RelayOnly_CallConnectsThroughTheTurnServerAndHostsStayHidden()
     {
         await using var turn = new RelayingTurnServer();

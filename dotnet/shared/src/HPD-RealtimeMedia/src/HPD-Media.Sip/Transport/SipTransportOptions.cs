@@ -3,6 +3,8 @@
 using System.Net;
 using System.Net.Sockets;
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -36,6 +38,108 @@ public sealed record SipListenerOptions
 
     /// <summary>Gets the TLS server configuration; required when <see cref="Protocol"/> is <see cref="SipTransportProtocol.Tls"/>.</summary>
     public SipTlsServerOptions? Tls { get; init; }
+
+    /// <summary>The port TLS takes when the other transports are on 5060 (RFC 3261 section 26.2: <c>sips:</c> defaults to 5061).</summary>
+    private const int DefaultTlsPort = 5061;
+
+    /// <summary>
+    /// Builds one listener per transport on one address: <c>Many(new IPEndPoint(IPAddress.Any, 5060), Udp, Tcp)</c> listens for
+    /// UDP and TCP on port 5060. For TLS use the overload that takes the TLS server options.
+    /// </summary>
+    /// <param name="endPoint">The address and port every listener binds.</param>
+    /// <param name="protocols">The transports, each at most once; at least one.</param>
+    /// <returns>The listeners, in the order of <paramref name="protocols"/>.</returns>
+    /// <exception cref="ArgumentException">No transport, a transport listed twice, an undefined transport, or TLS without TLS server options.</exception>
+    public static IReadOnlyList<SipListenerOptions> Many(IPEndPoint endPoint, params SipTransportProtocol[] protocols) =>
+        Create(endPoint, null, null, protocols);
+
+    /// <summary>
+    /// Builds one listener per transport on one address, TLS included. TLS listens on 5061 when the address's port is 5060
+    /// (the default SIP ports), and on the same port otherwise; TCP and TLS cannot share a port, so a port other than 5060
+    /// or 0 with both needs the overload that takes the TLS port.
+    /// </summary>
+    /// <param name="endPoint">The address and port the listeners bind.</param>
+    /// <param name="tls">The TLS server options of the TLS listener.</param>
+    /// <param name="protocols">The transports, each at most once; at least one.</param>
+    /// <returns>The listeners, in the order of <paramref name="protocols"/>.</returns>
+    /// <exception cref="ArgumentException">No transport, a transport listed twice, an undefined transport, or TCP and TLS on one port.</exception>
+    public static IReadOnlyList<SipListenerOptions> Many(IPEndPoint endPoint, SipTlsServerOptions tls, params SipTransportProtocol[] protocols)
+    {
+        ArgumentNullException.ThrowIfNull(tls);
+        return Create(endPoint, tls, null, protocols);
+    }
+
+    /// <summary>Builds one listener per transport on one address, with TLS on <paramref name="tlsPort"/>.</summary>
+    /// <param name="endPoint">The address and port the listeners other than TLS bind.</param>
+    /// <param name="tls">The TLS server options of the TLS listener.</param>
+    /// <param name="tlsPort">The port of the TLS listener, 0 for an ephemeral port.</param>
+    /// <param name="protocols">The transports, each at most once; at least one.</param>
+    /// <returns>The listeners, in the order of <paramref name="protocols"/>.</returns>
+    /// <exception cref="ArgumentException">No transport, a transport listed twice, an undefined transport, or TCP and TLS on one port.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tlsPort"/> is not a port.</exception>
+    public static IReadOnlyList<SipListenerOptions> Many(IPEndPoint endPoint, SipTlsServerOptions tls, int tlsPort, params SipTransportProtocol[] protocols)
+    {
+        ArgumentNullException.ThrowIfNull(tls);
+        ArgumentOutOfRangeException.ThrowIfNegative(tlsPort);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(tlsPort, IPEndPoint.MaxPort);
+        return Create(endPoint, tls, tlsPort, protocols);
+    }
+
+    private static SipListenerOptions[] Create(IPEndPoint endPoint, SipTlsServerOptions? tls, int? tlsPort, SipTransportProtocol[] protocols)
+    {
+        ArgumentNullException.ThrowIfNull(endPoint);
+        ArgumentNullException.ThrowIfNull(protocols);
+        if (protocols.Length == 0)
+        {
+            throw new ArgumentException("Name at least one transport.", nameof(protocols));
+        }
+
+        bool tcp = false;
+        bool hasTls = false;
+        for (int i = 0; i < protocols.Length; i++)
+        {
+            SipTransportProtocol protocol = protocols[i];
+            if (!Enum.IsDefined(protocol))
+            {
+                throw new ArgumentException($"Unknown SIP transport protocol {protocol}.", nameof(protocols));
+            }
+
+            if (Array.IndexOf(protocols, protocol) != i)
+            {
+                throw new ArgumentException($"{protocol} is listed twice; one address takes one listener per transport.", nameof(protocols));
+            }
+
+            tcp |= protocol == SipTransportProtocol.Tcp;
+            hasTls |= protocol == SipTransportProtocol.Tls;
+        }
+
+        if (hasTls && tls is null)
+        {
+            throw new ArgumentException("A TLS listener needs TLS server options; use the overload that takes them.", nameof(protocols));
+        }
+
+        if (!hasTls && tls is not null)
+        {
+            throw new ArgumentException("TLS server options were given but TLS is not one of the transports.", nameof(tls));
+        }
+
+        int port = tlsPort ?? (endPoint.Port == 5060 ? DefaultTlsPort : endPoint.Port);
+        if (hasTls && tcp && port == endPoint.Port && port != 0)
+        {
+            throw new ArgumentException(
+                $"TCP and TLS cannot both listen on port {port}: pass a TLS port, or use port 5060 so TLS takes 5061.", nameof(protocols));
+        }
+
+        var listeners = new SipListenerOptions[protocols.Length];
+        for (int i = 0; i < protocols.Length; i++)
+        {
+            listeners[i] = protocols[i] == SipTransportProtocol.Tls
+                ? new SipListenerOptions { Protocol = SipTransportProtocol.Tls, EndPoint = new IPEndPoint(endPoint.Address, port), Tls = tls }
+                : new SipListenerOptions { Protocol = protocols[i], EndPoint = endPoint };
+        }
+
+        return listeners;
+    }
 
     internal void Validate(string parameterName)
     {
@@ -246,6 +350,9 @@ internal sealed record SipTransportOptions
     /// <summary>Gets the clock for every transport timer.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
+    /// <summary>Gets the factory of the transports' loggers.</summary>
+    public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
+
     /// <summary>Gets the source of uniform values in [0, 1) for keep-alive jitter (deterministic in tests).</summary>
     public Func<double> JitterSource { get; init; } = Random.Shared.NextDouble;
 
@@ -256,6 +363,7 @@ internal sealed record SipTransportOptions
         ArgumentNullException.ThrowIfNull(TlsClient);
         ArgumentNullException.ThrowIfNull(TimeProvider);
         ArgumentNullException.ThrowIfNull(JitterSource);
+        ArgumentNullException.ThrowIfNull(LoggerFactory);
         if (Listeners.Count == 0)
         {
             throw new ArgumentException("At least one SIP listener is required.", nameof(Listeners));

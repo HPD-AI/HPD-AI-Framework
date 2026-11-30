@@ -14,21 +14,32 @@ dotnet add package HPD-Audio.Carriers.Twilio
 
 ## Use
 
+In ASP.NET Core, add Twilio to the application's audio calls from configuration
+(`HPD-RealtimeMedia.AspNetCore`); `MapAudioCalls` maps the webhook, the media socket, and the
+status callback:
+
+```csharp
+builder.Services.AddAudioCalls(handler)
+    .AddTwilio(builder.Configuration.GetSection("Twilio")); // AccountSid, AuthToken, PublicBaseUrl, ...
+```
+
+With another web framework, build the carrier endpoint yourself and map its methods onto your
+routes:
+
 ```csharp
 var carriers = new CarrierCallsBuilder { PublicBaseUrl = "https://example.ngrok.app" };
-TwilioCarrier twilio = carriers.AddTwilio(new TwilioCarrierOptions
-{
-    AccountSid = Environment.GetEnvironmentVariable("TWILIO_ACCOUNT_SID")!,
-    AuthToken = Environment.GetEnvironmentVariable("TWILIO_AUTH_TOKEN")!
-});
+TwilioCarrier twilio = carriers.AddTwilio(new TwilioCarrierOptions { AccountSid = accountSid, AuthToken = authToken });
 await using var endpoint = new CarrierCallEndpoint(host, carriers.Build());
 ```
 
-Set the number's voice webhook to `POST {PublicBaseUrl}/phone/twilio` (the path your framework maps
-the endpoint under). Calls arrive in the `AudioCallHost` as `CarrierAudioCall`s with the caller's
-number in `Info.From`.
+Set the number's voice webhook to `POST {PublicBaseUrl}/phone/twilio` (the path the endpoint is
+mapped under, `CarrierCallEndpointOptions.Path`). Calls arrive in the `AudioCallHost` as
+`CarrierAudioCall`s with the caller in `From` and the called number in `To`: E.164 numbers, or the
+raw text in `Uri` when it is not a number.
 
 ## Use When
 
-Use this package to take or place phone calls through Twilio. Map `CarrierCallEndpoint` with your
-web framework; `TwilioCarrier.DialAsync` places a call that reaches the same host once answered.
+Use this package to take or place phone calls through Twilio. `TwilioCarrier.DialAsync` (or `IAudioCallDialer` on the `twilio` route) places a
+call and returns it admitted to the host and still connecting; it connects when the answered call's
+media stream starts, and fails with `RemoteBusy`, `NoAnswer`, `Unreachable`, or `Declined` when
+Twilio reports so. Dialing needs `PublicBaseUrl`.

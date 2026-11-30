@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.RealtimeMedia.Hosting</RootNamespace>
+    <AssemblyName>HPD.RealtimeMedia.Hosting</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-RealtimeMedia.Hosting</PackageId>
+    <Description>Generic-host integration for HPD realtime media calls: AddAudioCalls with a dependency injection scope per call, SIP endpoints from configuration (AddSip, with Twilio and Telnyx trunk presets), one IAudioCallDialer across every route, start and stop with the application, health checks, and logs and metrics through the application's logging and meter factories. Needs no web server.</Description>
+    <PackageTags>hpd;audio;calls;realtime-media;sip;telephony;hosting;dependency-injection;configuration;health-checks</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <!-- Configuration binding through the source generator, so binding is trim- and AOT-safe. -->
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
+    <ProjectReference Include="..\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions" Version="10.0.13" />
+    <!-- IHealthChecksBuilder and HealthCheckServiceOptions live here, not in the abstractions package. -->
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.RealtimeMedia.Hosting.Tests" />
+  </ItemGroup>
+
+</Project>

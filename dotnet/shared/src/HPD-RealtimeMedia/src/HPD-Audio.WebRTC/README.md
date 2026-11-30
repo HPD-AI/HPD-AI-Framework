@@ -8,6 +8,17 @@ Descriptions offer RFC 4733 telephone events with Chrome's numbers (`telephone-e
 `TelephoneEvents = false`), and answers keep only the event types whose clock matches a chosen
 codec, so `SendDtmfAsync` and `ReadDtmfAsync` work with browsers' `RTCDTMFSender` and NetEq.
 
+WebRTC signaling carries no identity, so the application passes the caller to
+`WebRtcAudioCallEndpoint.HandleOfferAsync` (for example the authenticated user as `AudioCallParty.UserId`); it
+becomes the call's `From`, and `To` is null. A `restart_pc` offer keeps the old call's caller unless the request
+names one. `WebRtcAudioCall.AnswerAsync` and `OfferAsync` take `from` and `to` directly. Disposing the endpoint
+cancels offers still being answered, ends the calls it admitted with `HostStopped`, and refuses later offers.
+
+Calls, the endpoint, their media sessions, and candidate gathering log through
+`WebRtcAudioCallOptions.LoggerFactory` with `[LoggerMessage]` events: ids 5000-5149 in this package
+(`HPD.Audio.WebRTC.WebRtcAudioCallEndpoint` and `HPD.Audio.WebRTC.WebRtcAudioCall`), 5150-5199 for candidate
+gathering, and 5200-5399 for RTP sessions. Nothing is logged per packet, and callers appear only at Debug.
+
 ## Install
 
 ```bash

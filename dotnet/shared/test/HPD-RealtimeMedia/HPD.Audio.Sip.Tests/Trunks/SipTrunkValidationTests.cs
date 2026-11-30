@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 using SipNameAddress = HPD.Media.Sip.SipNameAddress;
 
@@ -25,7 +26,7 @@ public sealed class SipTrunkValidationTests
     {
         var outbound = new SipOutboundTrunk { Address = "acme.pstn.twilio.com" };
         Assert.Null(outbound.Transport);
-        Assert.Equal(SipNumberFormat.E164WithPlus, outbound.NumberFormat);
+        Assert.Equal(PhoneNumberFormat.E164WithPlus, outbound.NumberFormat);
         Assert.False(outbound.UserEqualsPhone);
         Assert.Empty(outbound.Numbers);
         Assert.Empty(outbound.Headers);
@@ -71,7 +72,7 @@ public sealed class SipTrunkValidationTests
         {
             Name = "telnyx",
             Registration = Registration(),
-            Outbound = new SipOutboundTrunk { Address = "sip.telnyx.com:5061", NumberFormat = SipNumberFormat.E164 }
+            Outbound = new SipOutboundTrunk { Address = "sip.telnyx.com:5061", NumberFormat = PhoneNumberFormat.E164 }
         }.Validate();
 
         new SipTrunk { Name = "ipv6", Outbound = new SipOutboundTrunk { Address = "[2001:db8::10]:5060" } }.Validate();
@@ -209,7 +210,7 @@ public sealed class SipTrunkValidationTests
         Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", FromHost = "example.com:5060" }).Validate);
         Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", FromHost = "0.0.0.0" }).Validate);
         Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", OutboundProxy = [SipUri.Parse("tel:+15551234567")] }).Validate);
-        Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", NumberFormat = (SipNumberFormat)7 }).Validate);
+        Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", NumberFormat = (PhoneNumberFormat)7 }).Validate);
         Assert.Throws<ArgumentException>(Outbound(new SipOutboundTrunk { Address = "example.com", Transport = (SipTransportProtocol)9 }).Validate);
         Outbound(new SipOutboundTrunk { Address = "example.com", OutboundProxy = [SipUri.Parse("sip:edge.example.com;lr")] }).Validate();
     }

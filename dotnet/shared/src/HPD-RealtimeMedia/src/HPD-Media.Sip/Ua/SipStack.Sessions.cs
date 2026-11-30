@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using HPD.Media.Diagnostics;
 
@@ -114,7 +113,8 @@ public sealed partial class SipStack
             OutboundRoute = Options.OutboundProxy is { } proxy ? [proxy] : null,
             SessionCreated = OnSessionCreated,
             SessionTerminated = OnSessionTerminated,
-            UnhandledException = static exception => Trace.TraceWarning($"SIP INVITE session failed: {exception.Message}")
+            UnhandledException = exception => SipStackLog.SessionWorkFailed(Logger, exception),
+            LoggerFactory = LoggerFactory
         };
 
         // Supported and the Require check list exactly what is implemented and enabled (design 10.6).
@@ -186,7 +186,7 @@ public sealed partial class SipStack
                 Statistics.CountHandlerFailure();
                 if (exception is not OperationCanceledException || !linked.IsCancellationRequested)
                 {
-                    Trace.TraceWarning($"SIP INVITE handler failed: {exception.Message}");
+                    SipStackLog.InviteHandlerFailed(Logger, exception, transaction.Request.CallId);
                 }
 
                 if (transaction.LastResponse is null or { IsProvisional: true })

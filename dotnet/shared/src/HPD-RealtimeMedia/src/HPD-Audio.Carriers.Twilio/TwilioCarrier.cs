@@ -6,6 +6,8 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using HPD.Audio.Calls;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Carriers.Twilio;
 
@@ -35,15 +37,30 @@ namespace HPD.Audio.Carriers.Twilio;
 /// </para>
 /// <para>
 /// <b>Status callback.</b> <see cref="ExtraWebhookPaths"/> holds <c>status</c>; Twilio's call-status
-/// callbacks posted there are signature-checked and passed to
-/// <see cref="TwilioCarrierOptions.CallStatusChanged"/>, which is how a dialed call that is busy,
-/// unanswered, or failed is reported.
+/// callbacks posted there are signature-checked, end a dialed call that was not answered (<c>busy</c>
+/// as <see cref="AudioCallFailure.RemoteBusy"/>, <c>no-answer</c> as <see cref="AudioCallFailure.NoAnswer"/>,
+/// <c>failed</c> as <see cref="AudioCallFailure.Unreachable"/>, <c>canceled</c> as
+/// <see cref="AudioCallFailure.Declined"/>, and <c>completed</c> without a stream as
+/// <see cref="AudioCallEnd.RemoteHungUp"/>), and are passed to <see cref="TwilioCarrierOptions.CallStatusChanged"/>.
+/// </para>
+/// <para>
+/// <b>Dialing.</b> <see cref="DialAsync(TwilioDialRequest, CancellationToken)"/>, and the route-level
+/// <see cref="IAudioCallDialer"/> for the <c>twilio</c> route, place a call through the REST API and return
+/// it admitted to the endpoint's host, connecting, with <see cref="AudioCall.Id"/> its CallSid. Twilio posts
+/// the endpoint's webhook once the call is answered, and the call connects when its media stream starts.
+/// Dialing needs the carrier to be served by a <see cref="CarrierCallEndpoint"/> with a
+/// <see cref="CarrierCallEndpointOptions.PublicBaseUrl"/>; see <see cref="Carrier.DialCoreAsync"/> for the
+/// ringing timeout and for deployments with several instances.
+/// </para>
+/// <para>
+/// Logging (event ids 4200-4399, category <c>HPD.Audio.Carriers.Twilio.TwilioCarrier</c>) never includes the auth
+/// token, API key secret, SharedKey secret, or signatures; numbers appear only at Debug.
 /// </para>
 /// <para>
 /// The carrier owns an <see cref="HttpClient"/>; dispose it when the application stops.
 /// </para>
 /// </remarks>
-public sealed partial class TwilioCarrier : Carrier, IDisposable
+public sealed partial class TwilioCarrier : Carrier, IAudioCallDialer, IDisposable
 {
     /// <summary>The carrier's name and path segment: <c>twilio</c>.</summary>
     public const string CarrierName = "twilio";
@@ -51,16 +68,27 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
     /// <summary>The extra webhook path Twilio's call-status callbacks are posted to: <c>status</c>.</summary>
     public const string StatusPath = "status";
 
+    /// <summary>
+    /// How long Twilio lets a dialed call ring when <see cref="TwilioDialRequest.RingingTimeout"/> is null: 60 seconds,
+    /// Twilio's default for the <c>Timeout</c> parameter of a new call.
+    /// </summary>
+    // Twilio, https://www.twilio.com/docs/voice/api/call-resource (Create a Call, Timeout: "The default is 60 seconds
+    // and the maximum is 600 seconds."), fetched 2026-11-29.
+    public static readonly TimeSpan DefaultRingingTimeout = TimeSpan.FromSeconds(60);
+
+    private const int MaxSendDigits = 32;
+    private static readonly IReadOnlyDictionary<string, string> NoParameters = new Dictionary<string, string>(StringComparer.Ordinal);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan UnansweredLifetime = TimeSpan.FromMinutes(15);
     private static readonly string[] StatusCallbackEvents = ["initiated", "ringing", "answered", "completed"];
 
     private readonly TwilioCarrierOptions options;
     private readonly TwilioRestClient rest;
+    private readonly ILogger logger;
     private readonly ConcurrentDictionary<string, long> unanswered = new(StringComparer.Ordinal);
 
     /// <summary>Initializes a carrier for one Twilio account.</summary>
-    /// <exception cref="ArgumentException">The account SID is not <c>AC</c> and 32 lowercase hex digits, the auth token is empty, only one of the API key SID and secret is set, or the API base URL is not absolute http or https.</exception>
+    /// <exception cref="ArgumentException">The account SID is not <c>AC</c> and 32 lowercase hex digits, the auth token is empty, only one of the API key SID and secret is set, the API base URL is not absolute http or https, or the caller ID is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The REST timeout is not positive.</exception>
     public TwilioCarrier(TwilioCarrierOptions options)
     {
@@ -86,8 +114,14 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             throw new ArgumentException("The API base URL must be an absolute http or https URL.", nameof(options));
         }
 
+        if (options.CallerId is { Length: 0 })
+        {
+            throw new ArgumentException("The caller ID must not be empty; leave it null for none.", nameof(options));
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.RestTimeout, TimeSpan.Zero, "options.RestTimeout");
         this.options = options;
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger("HPD.Audio.Carriers.Twilio.TwilioCarrier");
         rest = new TwilioRestClient(options);
         CallControl = new TwilioCallControl(this);
     }
@@ -103,6 +137,9 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
 
     /// <summary>Gets the call control that ends calls through <see cref="HangUpAsync"/>.</summary>
     public override ICarrierCallControl CallControl { get; }
+
+    /// <summary>Gets the route this carrier dials on: <see cref="CarrierName"/>.</summary>
+    public IReadOnlyList<string> Routes { get; } = [CarrierName];
 
     /// <summary>Computes a Twilio webhook signature.</summary>
     /// <param name="secret">The auth token, or a SharedKey secret.</param>
@@ -242,7 +279,8 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
 
     /// <summary>
     /// Handles a call-status callback on <see cref="StatusPath"/>: reads <c>CallSid</c>,
-    /// <c>CallStatus</c>, and <c>Direction</c>, tells <see cref="TwilioCarrierOptions.CallStatusChanged"/>,
+    /// <c>CallStatus</c>, and <c>Direction</c>, ends a dialed call still waiting for its stream when the
+    /// status is final (see the class remarks), tells <see cref="TwilioCarrierOptions.CallStatusChanged"/>,
     /// and answers 204; 400 when the form lacks the fields, 404 for another path.
     /// </summary>
     public override ValueTask<CarrierHttpResponse> HandleExtraWebhookAsync(string path, CarrierHttpRequest request, CancellationToken cancellationToken)
@@ -260,9 +298,15 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             return ValueTask.FromResult(new CarrierHttpResponse(400, null, null));
         }
 
+        Log.CallStatusReceived(logger, callSid, status);
         if (status is not ("queued" or "initiated" or "ringing"))
         {
             unanswered.TryRemove(callSid, out _);
+        }
+
+        if (TryMapOutcome(status, out AudioCallFailure? failure))
+        {
+            EndDialedCall(callSid, failure);
         }
 
         if (options.CallStatusChanged is { } changed)
@@ -273,7 +317,7 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"The Twilio call-status callback for '{callSid}' threw: {exception.Message}");
+                Log.CallStatusCallbackFailed(logger, callSid, exception);
             }
         }
 
@@ -307,6 +351,7 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
                 if (response.Status == HttpStatusCode.OK)
                 {
                     unanswered.TryRemove(callSid, out _);
+                    Log.CallEnded(logger, callSid, status);
                     return true;
                 }
 
@@ -319,7 +364,7 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
                 retry = (int)response.Status >= 500;
                 if (!retry || attempt > 0)
                 {
-                    Trace.TraceWarning($"Twilio refused to end call '{callSid}': HTTP {(int)response.Status}.");
+                    Log.HangUpRefused(logger, callSid, (int)response.Status, response.ReadError()?.Code);
                 }
             }
             catch (Exception exception) when (exception is HttpRequestException or TimeoutException)
@@ -327,7 +372,7 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
                 retry = true;
                 if (attempt > 0)
                 {
-                    Trace.TraceWarning($"Ending Twilio call '{callSid}' failed: {exception.Message}");
+                    Log.HangUpFailed(logger, callSid, exception);
                 }
             }
 
@@ -336,39 +381,81 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
                 return false;
             }
 
+            Log.HangUpRetry(logger, callSid);
+
             await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Places an outbound call that, once answered, posts <see cref="TwilioDialRequest.WebhookUrl"/>
-    /// and so reaches the host like an incoming call, with direction outbound. Not retried.
+    /// Places a call through the REST API and returns it admitted to the endpoint's host, in
+    /// <see cref="AudioCallState.Connecting"/>, with <see cref="AudioCall.Id"/> its CallSid and
+    /// <see cref="AudioCall.From"/> the caller ID, <see cref="AudioCall.To"/> the dialed party. Twilio posts the
+    /// endpoint's webhook (<c>{PublicBaseUrl}{Path}/twilio</c>, with <see cref="TwilioDialRequest.Parameters"/> in its
+    /// query) once the call is answered, and the call connects when its media stream starts. Its status callback goes to
+    /// the carrier's <c>status</c> path, which ends the call when Twilio reports it busy, unanswered, failed, or canceled.
+    /// The REST request is not retried.
     /// </summary>
-    /// <exception cref="ArgumentException">A field of <paramref name="request"/> is missing or invalid.</exception>
+    /// <param name="request">The call to place.</param>
+    /// <param name="cancellationToken">A token that cancels placing the call before it is admitted.</param>
+    /// <exception cref="ArgumentException">A field of <paramref name="request"/> is missing or invalid, or neither it nor <see cref="TwilioCarrierOptions.CallerId"/> gives a caller ID.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The ringing timeout is not whole seconds from 5 to 600.</exception>
+    /// <exception cref="InvalidOperationException">No <see cref="CarrierCallEndpoint"/> serves the carrier, or it has no public base URL.</exception>
+    /// <exception cref="AudioCallException">The host is full (<see cref="AudioCallFailure.Busy"/>); nothing was placed, or the placed call was cancelled again.</exception>
     /// <exception cref="TwilioRestException">Twilio did not create the call.</exception>
     /// <exception cref="HttpRequestException">Twilio could not be reached.</exception>
     /// <exception cref="TimeoutException">Twilio did not answer within <see cref="TwilioCarrierOptions.RestTimeout"/>.</exception>
-    public async Task<TwilioOutboundCall> DialAsync(TwilioDialRequest request, CancellationToken cancellationToken = default)
+    public async Task<CarrierAudioCall> DialAsync(TwilioDialRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        List<KeyValuePair<string, string>> form = BuildDialForm(request);
-        TwilioRestResponse response = await rest.PostFormAsync($"/2010-04-01/Accounts/{options.AccountSid}/Calls.json", form, cancellationToken).ConfigureAwait(false);
-        if (response.Status == HttpStatusCode.Created &&
-            response.ReadCall() is { Sid: { } sid } call && IsSid(sid, "CA"))
+        string from = request.From ?? options.CallerId ?? throw new ArgumentException(
+            "The request has no caller ID: set TwilioDialRequest.From or TwilioCarrierOptions.CallerId.", nameof(request));
+
+        // Checked before anything is sent; the form is built again with the endpoint's webhook URL.
+        _ = BuildDialForm(request, from, "https://validation.invalid/twilio");
+        var dial = new CarrierDialRequest
         {
-            string status = call.Status ?? "queued";
-            PruneUnanswered();
-            unanswered[sid] = Stopwatch.GetTimestamp();
-            return new TwilioOutboundCall(sid, status);
+            To = request.To,
+            From = from,
+            RingingTimeout = request.RingingTimeout ?? DefaultRingingTimeout,
+            Parameters = request.Parameters ?? NoParameters
+        };
+        return await DialCoreAsync(dial, (webhookUrl, token) => PlaceAsync(request, from, webhookUrl, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Places a call on the <c>twilio</c> route, as <see cref="DialAsync(TwilioDialRequest, CancellationToken)"/> does:
+    /// <see cref="AudioCallDialRequest.To"/>, <see cref="AudioCallDialRequest.From"/> (null for
+    /// <see cref="TwilioCarrierOptions.CallerId"/>), <see cref="AudioCallDialRequest.RingingTimeout"/>,
+    /// <see cref="AudioCallDialRequest.DigitsAfterAnswer"/> (Twilio's <c>SendDigits</c>), and
+    /// <see cref="AudioCallDialRequest.Parameters"/> (the webhook's query, which the endpoint's default answer passes to
+    /// the stream as custom parameters). <see cref="AudioCallDialRequest.Id"/> must be null: Twilio assigns the id, the
+    /// call's CallSid.
+    /// </summary>
+    /// <exception cref="ArgumentException">The request names another route, sets <see cref="AudioCallDialRequest.Id"/>, or has an invalid field.</exception>
+    public async ValueTask<AudioCall> DialAsync(AudioCallDialRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Route is { } route && !string.Equals(route, CarrierName, StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The route '{route}' is not this carrier's; it dials on '{CarrierName}'.", nameof(request));
         }
 
-        TwilioRestError? error = response.ReadError();
-        throw new TwilioRestException(
-            (int)response.Status,
-            error?.Code,
-            error?.Message ?? (response.Status == HttpStatusCode.Created
-                ? "Twilio created the call but its response has no valid sid."
-                : $"Twilio refused the call with HTTP {(int)response.Status}."));
+        if (request.Id is not null)
+        {
+            throw new ArgumentException("Twilio assigns the call's id, its CallSid; leave AudioCallDialRequest.Id null.", nameof(request));
+        }
+
+        return await DialAsync(
+            new TwilioDialRequest
+            {
+                To = request.To,
+                From = request.From,
+                RingingTimeout = request.RingingTimeout,
+                DigitsAfterAnswer = request.DigitsAfterAnswer,
+                Parameters = request.Parameters.Count == 0 ? null : request.Parameters
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Disposes the REST client.</summary>
@@ -376,24 +463,37 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
 
     internal TwilioRestClient Rest => rest;
 
-    internal static List<KeyValuePair<string, string>> BuildDialForm(TwilioDialRequest request)
+    /// <summary>
+    /// Maps a call status to the outcome of a dialed call that was not answered: <c>busy</c>, <c>no-answer</c>,
+    /// <c>failed</c>, and <c>canceled</c> to a failure, <c>completed</c> to none (ended normally); false for statuses that
+    /// are not final.
+    /// </summary>
+    internal static bool TryMapOutcome(string status, out AudioCallFailure? failure)
+    {
+        failure = status switch
+        {
+            "busy" => AudioCallFailure.RemoteBusy,
+            "no-answer" => AudioCallFailure.NoAnswer,
+            "failed" => AudioCallFailure.Unreachable,
+            "canceled" => AudioCallFailure.Declined,
+            _ => null
+        };
+        return failure is not null || status == "completed";
+    }
+
+    /// <summary>
+    /// Builds the <c>Calls.json</c> form: <c>To</c>, <c>From</c>, <c>Url</c> (the webhook with the parameters in its
+    /// query), <c>Timeout</c>, <c>SendDigits</c>, and the status callback to the carrier's <c>status</c> path, with every
+    /// progress event when <see cref="TwilioDialRequest.ReportProgress"/> asks for them.
+    /// </summary>
+    internal static List<KeyValuePair<string, string>> BuildDialForm(TwilioDialRequest request, string from, string webhookUrl)
     {
         ArgumentException.ThrowIfNullOrEmpty(request.To, "request.To");
-        ArgumentException.ThrowIfNullOrEmpty(request.From, "request.From");
-        if (!IsHttpUrl(request.WebhookUrl))
-        {
-            throw new ArgumentException("The webhook URL must be an absolute http or https URL.", nameof(request));
-        }
-
-        if (request.StatusCallbackUrl is { } statusUrl && !IsHttpUrl(statusUrl))
-        {
-            throw new ArgumentException("The status callback URL must be an absolute http or https URL.", nameof(request));
-        }
-
-        var url = new StringBuilder(request.WebhookUrl);
+        ArgumentException.ThrowIfNullOrEmpty(from, "request.From");
+        var url = new StringBuilder(webhookUrl);
         if (request.Parameters is { Count: > 0 } parameters)
         {
-            char separator = request.WebhookUrl.Contains('?') ? '&' : '?';
+            char separator = webhookUrl.Contains('?') ? '&' : '?';
             foreach ((string key, string value) in parameters.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
             {
                 if (string.IsNullOrEmpty(key) || key.StartsWith(TwilioProtocol.ReservedParameterPrefix, StringComparison.Ordinal))
@@ -409,24 +509,39 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
         var form = new List<KeyValuePair<string, string>>
         {
             new("To", request.To),
-            new("From", request.From),
+            new("From", from),
             new("Url", url.ToString())   // Twilio requests it with POST, its default
         };
-        if (request.RingTimeout is { } ring)
+        if (request.RingingTimeout is { } ring)
         {
             double seconds = ring.TotalSeconds;
             if (seconds < 5 || seconds > 600 || seconds != Math.Floor(seconds))
             {
-                throw new ArgumentOutOfRangeException(nameof(request), "The ring timeout must be whole seconds from 5 to 600.");
+                throw new ArgumentOutOfRangeException(nameof(request), "The ringing timeout must be whole seconds from 5 to 600.");
             }
 
             form.Add(new("Timeout", ((int)seconds).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        if (request.StatusCallbackUrl is { } callback)
+        if (request.DigitsAfterAnswer is { } digits)
         {
-            form.Add(new("StatusCallback", callback));
-            form.Add(new("StatusCallbackMethod", "POST"));
+            // Twilio, https://www.twilio.com/docs/voice/api/call-resource (Create a Call, SendDigits: digits 0-9, A, B, C,
+            // D, '#', and '*', at most 32), fetched 2026-11-29.
+            if (digits.Length is 0 or > MaxSendDigits || !digits.All(static c => char.IsAsciiDigit(c) || c is 'A' or 'B' or 'C' or 'D' or '#' or '*'))
+            {
+                throw new ArgumentException("The digits after answer must be 1 to 32 of 0-9, A-D, '#', and '*'.", nameof(request));
+            }
+
+            form.Add(new("SendDigits", digits));
+        }
+
+        // Without StatusCallbackEvent Twilio sends only the completed event, which carries the final status (busy,
+        // no-answer, failed, canceled, or completed): all a dialed call needs. StatusCallbackMethod is left out: POST is
+        // Twilio's default. Twilio, https://www.twilio.com/docs/voice/api/call-resource (Create a Call, StatusCallback,
+        // StatusCallbackEvent, StatusCallbackMethod), fetched 2026-11-29.
+        form.Add(new("StatusCallback", webhookUrl + "/" + StatusPath));
+        if (request.ReportProgress)
+        {
             foreach (string kind in StatusCallbackEvents)
             {
                 form.Add(new("StatusCallbackEvent", kind));
@@ -494,6 +609,30 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
         }
     }
 
+    /// <summary>Posts <c>Calls.json</c> and returns the new call's SID; the REST half of dialing.</summary>
+    internal async Task<string> PlaceAsync(TwilioDialRequest request, string from, string webhookUrl, CancellationToken cancellationToken)
+    {
+        List<KeyValuePair<string, string>> form = BuildDialForm(request, from, webhookUrl);
+        TwilioRestResponse response = await rest.PostFormAsync($"/2010-04-01/Accounts/{options.AccountSid}/Calls.json", form, cancellationToken).ConfigureAwait(false);
+        if (response.Status == HttpStatusCode.Created &&
+            response.ReadCall() is { Sid: { } sid } call && IsSid(sid, "CA"))
+        {
+            PruneUnanswered();
+            unanswered[sid] = Stopwatch.GetTimestamp();
+            Log.CallPlaced(logger, sid, call.Status ?? "queued", request.To);
+            return sid;
+        }
+
+        TwilioRestError? error = response.ReadError();
+        Log.DialRefused(logger, (int)response.Status, error?.Code);
+        throw new TwilioRestException(
+            (int)response.Status,
+            error?.Code,
+            error?.Message ?? (response.Status == HttpStatusCode.Created
+                ? "Twilio created the call but its response has no valid sid."
+                : $"Twilio refused the call with HTTP {(int)response.Status}."));
+    }
+
     private sealed class TwilioCallControl(TwilioCarrier carrier) : ICarrierCallControl
     {
         public ValueTask<bool> HangUpAsync(CarrierCallInfo call, CancellationToken cancellationToken)
@@ -501,5 +640,33 @@ public sealed partial class TwilioCarrier : Carrier, IDisposable
             ArgumentNullException.ThrowIfNull(call);
             return carrier.HangUpAsync(call.CallId, cancellationToken);
         }
+    }
+
+    // Event ids: HPD.Audio.Carriers.Twilio owns 4200-4399. Never the auth token, secrets, or signatures; numbers at Debug only.
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = 4200, EventName = "TwilioCallStatusCallbackFailed", Level = LogLevel.Warning, Message = "The CallStatusChanged callback for Twilio call {CallSid} failed.")]
+        public static partial void CallStatusCallbackFailed(ILogger logger, string callSid, Exception exception);
+
+        [LoggerMessage(EventId = 4201, EventName = "TwilioHangUpRefused", Level = LogLevel.Warning, Message = "Twilio refused to end call {CallSid}: HTTP {HttpStatus}, error code {TwilioErrorCode}.")]
+        public static partial void HangUpRefused(ILogger logger, string callSid, int httpStatus, int? twilioErrorCode);
+
+        [LoggerMessage(EventId = 4202, EventName = "TwilioHangUpFailed", Level = LogLevel.Warning, Message = "Ending Twilio call {CallSid} failed.")]
+        public static partial void HangUpFailed(ILogger logger, string callSid, Exception exception);
+
+        [LoggerMessage(EventId = 4203, EventName = "TwilioHangUpRetry", Level = LogLevel.Debug, Message = "Ending Twilio call {CallSid} failed on Twilio's side or in transport; retrying once.")]
+        public static partial void HangUpRetry(ILogger logger, string callSid);
+
+        [LoggerMessage(EventId = 4204, EventName = "TwilioCallPlaced", Level = LogLevel.Debug, Message = "Twilio created call {CallSid} to {To} ({Status}).")]
+        public static partial void CallPlaced(ILogger logger, string callSid, string status, string to);
+
+        [LoggerMessage(EventId = 4205, EventName = "TwilioDialRefused", Level = LogLevel.Warning, Message = "Twilio did not create a call: HTTP {HttpStatus}, error code {TwilioErrorCode}.")]
+        public static partial void DialRefused(ILogger logger, int httpStatus, int? twilioErrorCode);
+
+        [LoggerMessage(EventId = 4206, EventName = "TwilioCallStatusReceived", Level = LogLevel.Debug, Message = "Twilio reported call {CallSid} {Status}.")]
+        public static partial void CallStatusReceived(ILogger logger, string callSid, string status);
+
+        [LoggerMessage(EventId = 4207, EventName = "TwilioCallEnded", Level = LogLevel.Debug, Message = "Twilio ended call {CallSid} ({Status}).")]
+        public static partial void CallEnded(ILogger logger, string callSid, string status);
     }
 }

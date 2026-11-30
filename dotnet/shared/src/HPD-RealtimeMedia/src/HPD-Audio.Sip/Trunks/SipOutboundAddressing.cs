@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -88,7 +89,7 @@ public sealed record SipOutboundAddressing
             throw new ArgumentException("The display name must be non-empty text without control characters; pass null for none.", nameof(displayName));
         }
 
-        SipNumberFormat format = outbound?.NumberFormat ?? SipNumberFormat.AsDialed;
+        PhoneNumberFormat format = outbound?.NumberFormat ?? PhoneNumberFormat.AsDialed;
         bool userPhone = outbound?.UserEqualsPhone == true;
         (SipUriScheme scheme, string host, int? port) = Target(trunk, outbound, registration);
 
@@ -112,7 +113,7 @@ public sealed record SipOutboundAddressing
         }
         else
         {
-            if (!SipPhoneNumber.TryParse(target, out SipPhoneNumber? number))
+            if (!PhoneNumber.TryParse(target, out PhoneNumber? number))
             {
                 throw new ArgumentException($"'{to}' is neither a telephone number nor a sip or sips URI.", nameof(to));
             }
@@ -211,7 +212,7 @@ public sealed record SipOutboundAddressing
         SipOutboundTrunk? outbound,
         SipTrunkRegistration? registration,
         string? from,
-        SipNumberFormat format,
+        PhoneNumberFormat format,
         bool userPhone,
         string? displayName,
         bool required)
@@ -248,10 +249,10 @@ public sealed record SipOutboundAddressing
         SipUriScheme scheme = aor?.Scheme ?? SipUriScheme.Sip;
         string user;
         SipParameters parameters = SipParameters.Empty;
-        if (SipPhoneNumber.TryParse(caller, out SipPhoneNumber? number))
+        if (PhoneNumber.TryParse(caller, out PhoneNumber? number))
         {
             if (outbound is { Numbers.Count: > 0 } &&
-                !outbound.Numbers.Any(listed => SipPhoneNumber.TryParse(listed, out SipPhoneNumber? allowed) && allowed.Matches(number, trunk.DefaultCountryCode)))
+                !outbound.Numbers.Any(listed => PhoneNumber.TryParse(listed, out PhoneNumber? allowed) && allowed.Matches(number, trunk.DefaultCountryCode)))
             {
                 throw new ArgumentException($"The caller ID '{caller}' is not one of trunk '{trunk.Name}''s numbers.", nameof(from));
             }
@@ -280,11 +281,11 @@ public sealed record SipOutboundAddressing
         return new SipNameAddress(SipUri.Create(scheme, user, host, null, parameters), displayName);
     }
 
-    private static string FormatNumber(SipPhoneNumber number, SipNumberFormat format, string? defaultCountryCode, string paramName) =>
+    private static string FormatNumber(PhoneNumber number, PhoneNumberFormat format, string? defaultCountryCode, string paramName) =>
         number.TryFormat(format, defaultCountryCode, out string? text)
             ? text
             : throw new ArgumentException(
-                $"The number '{number}' has no {format} form; dial it as a SIP URI or through a trunk with SipNumberFormat.AsDialed.", paramName);
+                $"The number '{number}' has no {format} form; dial it as a SIP URI or through a trunk with PhoneNumberFormat.AsDialed.", paramName);
 
     // The To is the Request-URI without routing parameters (transport, maddr, lr, ttl, method) or URI headers.
     private static SipUri WithoutRoutingParameters(SipUri uri)

@@ -14,18 +14,18 @@ namespace HPD.Media.Sip;
 /// <remarks>
 /// The decorator adds no allocation on the steady-state path: statistics read the start line in place, and the bytes of
 /// an outgoing request are read from the transport's own pooled encoding buffer. Trace entries copy the message only when
-/// a tracer is configured.
+/// a trace handler is configured or the message trace log category is enabled at Trace level.
 /// </remarks>
 internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
 {
     private readonly ISipTransport inner;
     private readonly SipStackStatistics statistics;
     private readonly SipLimiter limiter;
-    private readonly SipTracer? tracer;
+    private readonly SipTracer tracer;
     private readonly SipParserLimits parserLimits;
     private ISipTransportSink? sink;
 
-    public SipStackTransport(ISipTransport inner, SipStackStatistics statistics, SipLimiter limiter, SipTracer? tracer, SipParserLimits parserLimits)
+    public SipStackTransport(ISipTransport inner, SipStackStatistics statistics, SipLimiter limiter, SipTracer tracer, SipParserLimits parserLimits)
     {
         this.inner = inner;
         this.statistics = statistics;
@@ -119,7 +119,7 @@ internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
             statistics.CountReceived(in info);
         }
 
-        if (tracer is not null)
+        if (tracer.IsEnabled)
         {
             string? error = peeked ? SipTracer.DescribeParseFailure(message, source.IsReliable, parserLimits) : "MalformedStartLine";
             tracer.Trace(SipTraceDirection.Received, source.Protocol, source.LocalEndPoint, source.RemoteEndPoint, source.ConnectionId, message, error);
@@ -131,7 +131,11 @@ internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
     /// <inheritdoc />
     public void OnFramingError(SipFramingError error, ReadOnlySpan<byte> head, in SipTransportSource source)
     {
-        tracer?.Trace(SipTraceDirection.Received, source.Protocol, source.LocalEndPoint, source.RemoteEndPoint, source.ConnectionId, head, "Framing: " + error.ToString());
+        if (tracer.IsEnabled)
+        {
+            tracer.Trace(SipTraceDirection.Received, source.Protocol, source.LocalEndPoint, source.RemoteEndPoint, source.ConnectionId, head, "Framing: " + error.ToString());
+        }
+
         sink?.OnFramingError(error, head, in source);
     }
 
@@ -149,7 +153,10 @@ internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
             statistics.CountSent(in info);
         }
 
-        tracer?.Trace(SipTraceDirection.Sent, protocol, local, remote, connectionId, message, null);
+        if (tracer.IsEnabled)
+        {
+            tracer.Trace(SipTraceDirection.Sent, protocol, local, remote, connectionId, message, null);
+        }
     }
 
     /// <summary>
@@ -198,7 +205,7 @@ internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
 
             if (traced is not null)
             {
-                owner.tracer!.Trace(
+                owner.tracer.Trace(
                     SipTraceDirection.Sent,
                     route.Protocol,
                     route.Connection?.LocalEndPoint ?? route.Listener.BoundEndPoint,
@@ -213,7 +220,7 @@ internal sealed class SipStackTransport : ISipTransport, ISipTransportSink
         {
             // The encoder runs once per route tried (UDP to TCP switch); the last encoding is the one that went out.
             peeked = SipMessagePeekInfo.TryRead(bytes, out info);
-            if (owner.tracer is not null)
+            if (owner.tracer.IsEnabled)
             {
                 traced = bytes.ToArray();
             }

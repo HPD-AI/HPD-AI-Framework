@@ -1,11 +1,12 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
 using HPD.Audio.Calls;
 using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Sip;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Audio.Sip;
 
@@ -87,6 +88,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
     private int answering;
     private int rekeying;
     private long lastRekeyTimestamp;
+    private readonly ILogger logger;
     private volatile bool dialTimedOut;
     private volatile bool incomingTransferAccepted;
     private long retiredReceived;
@@ -95,14 +97,17 @@ public sealed partial class SipAudioCall : RtpAudioCall
     private SipAudioCall(
         string id,
         AudioCallDirection direction,
+        AudioCallIdentity identity,
         SipAudioCallOptions options,
         SipRtpMedia media,
         SdesMode sdes,
         bool refusesEverything,
         Func<ISipSessionDescriptionHandler, SipInviteSession> createSession,
-        Func<SipInviteSession, SipCallInfo> createInfo)
-        : base(id, direction, options)
+        Func<SipInviteSession, SipCallInfo> createInfo,
+        ILogger logger)
+        : base(id, direction, identity, options)
     {
+        this.logger = logger;
         callOptions = options;
         time = options.TimeProvider;
         infoDeduplicator = new SipDtmfDeduplicator(time);
@@ -120,6 +125,13 @@ public sealed partial class SipAudioCall : RtpAudioCall
 
     /// <summary>Gets who the call is from and to, the trunk, and the INVITE.</summary>
     public SipCallInfo Info { get; }
+
+    /// <inheritdoc />
+    protected override TimeProvider TimeProvider => time;
+
+    /// <summary>Gets the route name of SIP calls through a trunk: <c>sip:</c> and the trunk's name, or <c>sip</c> without a trunk.</summary>
+    /// <param name="trunkName">The trunk's name, or null for calls without a trunk.</param>
+    public static string RouteName(string? trunkName) => string.IsNullOrEmpty(trunkName) ? "sip" : "sip:" + trunkName;
 
     /// <summary>
     /// Gets the SIP session of the call, for what the call does not expose: custom in-dialog requests
@@ -190,6 +202,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
     /// <param name="media">The bound RTP ports; the call takes them, also when creation fails.</param>
     /// <param name="id">The call id, or null for a new one.</param>
     /// <param name="uas">Session options (Contact, credentials, response headers), or null.</param>
+    /// <param name="logger">The logger of the call's events (category <c>HPD.Audio.Sip.SipAudioCall</c>), or null for none.</param>
     /// <exception cref="ArgumentException">An option is invalid.</exception>
     /// <exception cref="SipSessionException">The INVITE cannot create a dialog; the stack already answered it (400, or 503 at the dialog limit).</exception>
     /// <exception cref="InvalidOperationException">The INVITE was already accepted or rejected.</exception>
@@ -199,8 +212,10 @@ public sealed partial class SipAudioCall : RtpAudioCall
         SipAudioCallOptions options,
         SipCallMediaBinding media,
         string? id = null,
-        SipUasOptions? uas = null)
+        SipUasOptions? uas = null,
+        ILogger? logger = null)
     {
+        logger ??= NullLogger.Instance;
         ArgumentNullException.ThrowIfNull(invite);
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(media);
@@ -214,17 +229,19 @@ public sealed partial class SipAudioCall : RtpAudioCall
             created = new SipAudioCall(
                 id ?? NewId(),
                 AudioCallDirection.Inbound,
+                info.ToAudioCallIdentity(),
                 options,
                 bound,
                 sdes,
                 refusesEverything,
                 handler => invite.Accept(handler, WithDecoration(uas, response => created!.DecorateResponse(response))),
-                _ => info);
+                _ => info,
+                logger);
             return created;
         }
         catch
         {
-            _ = ReleaseAsync(bound);
+            _ = ReleaseAsync(bound, logger);
             throw;
         }
     }
@@ -241,6 +258,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
     /// <param name="media">The bound RTP ports; the call takes them, also when creation fails.</param>
     /// <param name="id">The call id, or null for a new one.</param>
     /// <param name="transferredFrom">The call an accepted REFER transferred to this one, or null.</param>
+    /// <param name="logger">The logger of the call's events (category <c>HPD.Audio.Sip.SipAudioCall</c>), or null for none.</param>
     /// <exception cref="ArgumentException">An option is invalid.</exception>
     /// <exception cref="AudioCallException">
     /// <see cref="AudioCallFailure.NotAcceptable"/>: <see cref="SipMediaEncryption.Required"/> over signaling that is not TLS
@@ -254,8 +272,10 @@ public sealed partial class SipAudioCall : RtpAudioCall
         SipAudioCallOptions options,
         SipCallMediaBinding media,
         string? id = null,
-        SipAudioCall? transferredFrom = null)
+        SipAudioCall? transferredFrom = null,
+        ILogger? logger = null)
     {
+        logger ??= NullLogger.Instance;
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(invite);
         ArgumentNullException.ThrowIfNull(media);
@@ -276,12 +296,14 @@ public sealed partial class SipAudioCall : RtpAudioCall
                 return new SipAudioCall(
                     id ?? NewId(),
                     AudioCallDirection.Outbound,
+                    SipCallInfo.OutboundIdentity(invite, trunk),
                     options,
                     bound,
                     sdes,
                     refusesEverything: false,
                     handler => stack.CreateInvite(invite, handler),
-                    created => SipCallInfo.ForOutbound(created.Request, trunk) with { TransferredFrom = transferredFrom });
+                    created => SipCallInfo.ForOutbound(created.Request, trunk) with { TransferredFrom = transferredFrom },
+                    logger);
             }
             catch (InvalidOperationException exception)
             {
@@ -290,7 +312,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
         }
         catch
         {
-            _ = ReleaseAsync(bound);
+            _ = ReleaseAsync(bound, logger);
             throw;
         }
     }
@@ -841,7 +863,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP call {Id}: disposing the session failed: {exception.Message}");
+            SipEndpointLog.SessionDisposeFailed(logger, exception, Id);
         }
     }
 
@@ -937,7 +959,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP call {Id}: the session event loop failed: {exception.Message}");
+            SipEndpointLog.EventLoopFailed(logger, exception, Id);
             sessionEnded.TrySetResult();
             _ = HangUpAsync(AudioCallEnd.HungUp);
         }
@@ -1130,7 +1152,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
                 long last = Interlocked.Read(ref lastRekeyTimestamp);
                 if (last != 0 && time.GetElapsedTime(last) < MinRekeyInterval)
                 {
-                    Trace.TraceWarning($"SIP call {Id}: SRTP keys expired again within {MinRekeyInterval.TotalSeconds:0} s of the last rekey; not re-INVITEing again yet.");
+                    SipEndpointLog.RekeyThrottled(logger, Id, MinRekeyInterval);
                     break;
                 }
 
@@ -1342,7 +1364,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
 
     private static string NewId() => "sip-" + Guid.NewGuid().ToString("N");
 
-    private static async Task ReleaseAsync(SipRtpMedia media)
+    private static async Task ReleaseAsync(SipRtpMedia media, ILogger logger)
     {
         try
         {
@@ -1350,7 +1372,7 @@ public sealed partial class SipAudioCall : RtpAudioCall
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP call: releasing media failed: {exception.Message}");
+            SipEndpointLog.MediaReleaseFailed(logger, exception);
         }
     }
 

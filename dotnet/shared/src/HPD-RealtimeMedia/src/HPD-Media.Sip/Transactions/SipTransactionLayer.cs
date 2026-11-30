@@ -2,11 +2,12 @@
 
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using HPD.Media.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Media.Sip;
 
@@ -52,12 +53,16 @@ internal sealed record SipTransactionLayerOptions
     /// </summary>
     public Func<IPEndPoint, int, bool>? StatelessResponseFilter { get; init; }
 
+    /// <summary>Gets the factory of the layer's logger (category <c>HPD.Media.Sip.SipTransactionLayer</c>).</summary>
+    public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
+
     /// <summary>Throws when a value is out of range.</summary>
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Timers);
         Timers.Validate();
         ArgumentNullException.ThrowIfNull(TimeProvider);
+        ArgumentNullException.ThrowIfNull(LoggerFactory);
         ArgumentNullException.ThrowIfNull(Parser);
         Parser.Validate();
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxServerTransactions, 1, nameof(MaxServerTransactions));
@@ -221,6 +226,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
         Resolver = resolver;
         Options = options;
         Time = options.TimeProvider;
+        Logger = options.LoggerFactory.CreateLogger(SipLogCategories.Transactions);
         timers = options.Timers;
         serverLookup = servers.GetAlternateLookup<ReadOnlySpan<char>>();
         clientLookup = clients.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -238,6 +244,9 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
 
     /// <summary>Gets the clock.</summary>
     public TimeProvider Time { get; }
+
+    /// <summary>Gets the logger of the layer and its transactions.</summary>
+    public ILogger Logger { get; }
 
     /// <summary>Gets the counters.</summary>
     public SipTransactionStatistics Statistics { get; } = new();
@@ -435,7 +444,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
     private void DropFailedReceive(Exception exception)
     {
         Interlocked.Increment(ref Statistics.ReceiveFailures);
-        Trace.TraceError("SIP transaction layer: a received message was dropped because handling it failed: " + exception);
+        SipTransactionLog.ReceivedMessageDropped(Logger, exception);
     }
 
     /// <inheritdoc />
@@ -784,7 +793,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP transaction user failed on an unmatched response: {exception.Message}");
+            SipTransactionLog.UnmatchedResponseHandlerFailed(Logger, exception, response.StatusCode, response.CallId);
             taken = false;
         }
 
@@ -905,7 +914,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"SIP BYE watcher failed: {exception.Message}");
+                SipTransactionLog.ByeWatcherFailed(layer.Logger, exception, Key.CallId);
             }
         }
 
@@ -963,7 +972,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
             }
             catch (Exception exception)
             {
-                Trace.TraceWarning($"SIP transaction user failed on a request: {exception.Message}");
+                SipTransactionLog.RequestUserFailed(Logger, exception, created.Request.Method, created.Request.CallId);
             }
         }
 
@@ -1050,7 +1059,7 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP transaction user failed on an ACK: {exception.Message}");
+            SipTransactionLog.AckUserFailed(Logger, exception, ack.CallId);
             taken = false;
         }
 
@@ -1426,9 +1435,10 @@ internal sealed class SipTransactionLayer : ISipTransactionLayer, ISipTransportS
     internal static bool IsTransportError(Exception exception) =>
         exception is SipTransportException or IOException or System.Net.Sockets.SocketException or ObjectDisposedException;
 
-    internal void EmitTimeout(SipMethod method, SipTransactionTimer timer, int retransmissions)
+    internal void EmitTimeout(SipMethod method, SipTransactionTimer timer, int retransmissions, string callId)
     {
         Statistics.CountTimeout(timer);
+        SipTransactionLog.TransactionTimedOut(Logger, method, timer, retransmissions, callId);
         if (Options.Telemetry is { } telemetry)
         {
             _ = telemetry.TransactionTimeout.Emit(new SipTransactionTimeoutSample { Method = TelemetryMethod(method), Timer = timer, Retransmissions = retransmissions });

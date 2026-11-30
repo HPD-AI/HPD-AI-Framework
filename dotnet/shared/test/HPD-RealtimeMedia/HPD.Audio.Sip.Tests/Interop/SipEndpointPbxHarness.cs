@@ -125,9 +125,12 @@ internal sealed class PbxEndpointNode : IAsyncDisposable
         Name = name;
         Pbx = pbx;
         this.log = log;
+        // The PBX scenarios ring calls and answer them from the handler, start early media, and watch calls that fail
+        // before connecting, so the handler starts on admission.
         Host = new AudioCallHost(HandleAsync, new AudioCallHostOptions
         {
             MaxCalls = maxCalls,
+            HandlerStart = AudioCallHandlerStart.Admitted,
             HandlerFailed = (call, exception) => log($"{name}: handler of {call.Id} failed: {exception.GetType().Name}: {exception.Message}")
         });
     }

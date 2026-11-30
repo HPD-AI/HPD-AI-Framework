@@ -1,6 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
 using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
@@ -54,7 +53,8 @@ public sealed partial class SipEndpoint
             }
             catch (ArgumentException exception)
             {
-                Trace.TraceWarning($"SIP endpoint: refusing a REFER on call {call.Id}: {exception.Message}");
+                SipEndpointLog.ReferRefused(logger, name, call.Id);
+                SipEndpointLog.ReferRefusedDetail(logger, exception, name, call.Id);
                 await RejectReferAsync(refer, 400, "Bad Refer-To").ConfigureAwait(false);
                 return;
             }
@@ -69,6 +69,7 @@ public sealed partial class SipEndpoint
             }
 
             // From here a BYE from the referrer ends the call as transferred, not as hung up.
+            SipEndpointLog.TransferAccepted(logger, name, call.Id);
             call.MarkIncomingTransferAccepted();
             SipAudioCall transferred;
             try
@@ -77,7 +78,7 @@ public sealed partial class SipEndpoint
             }
             catch (Exception exception) when (exception is AudioCallException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
-                Trace.TraceWarning($"SIP endpoint: the call for a transfer of {call.Id} could not be placed: {exception.Message}");
+                SipEndpointLog.TransferCallNotPlaced(logger, exception, name, call.Id);
                 call.MarkIncomingTransferFailed();
                 await NotifyAsync(refer, 503, "Service Unavailable").ConfigureAwait(false);
                 return;
@@ -94,7 +95,7 @@ public sealed partial class SipEndpoint
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: the transfer of call {call.Id} failed: {exception.Message}");
+            SipEndpointLog.TransferFailed(logger, exception, name, call.Id);
             call.MarkIncomingTransferFailed();
         }
         finally
@@ -119,7 +120,7 @@ public sealed partial class SipEndpoint
         }
         catch (Exception exception)
         {
-            Trace.TraceWarning($"SIP endpoint: the transfer decision for call {request.Call.Id} failed or took too long; answering 500: {exception.Message}");
+            SipEndpointLog.TransferDecisionFailed(logger, exception, name, request.Call.Id);
             return null;
         }
     }
@@ -312,7 +313,7 @@ public sealed partial class SipEndpoint
 
     private static string NumberOf(SipUri target)
     {
-        if (SipPhoneNumber.TryFromUri(target, out SipPhoneNumber? number) && number.TryFormat(SipNumberFormat.AsDialed, null, out string? text))
+        if (target.TryGetPhoneNumber(out PhoneNumber? number) && number.TryFormat(PhoneNumberFormat.AsDialed, null, out string? text))
         {
             return text;
         }

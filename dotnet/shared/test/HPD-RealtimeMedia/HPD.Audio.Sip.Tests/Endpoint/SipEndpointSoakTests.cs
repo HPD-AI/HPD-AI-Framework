@@ -56,7 +56,7 @@ public sealed class SipEndpointSoakTests(ITestOutputHelper output)
                 SoakMode.Refused => SipCallDecision.Reject(486),
                 _ => SipCallDecision.Answer
             })
-        });
+        }, handlerStart: AudioCallHandlerStart.Admitted);
         toCallee.Server = new IPEndPoint(IPAddress.Loopback, callee.Port);
         callee.OnCall = (call, token) => CalleeAsync((SipAudioCall)call, token);
 
@@ -212,7 +212,7 @@ public sealed class SipEndpointSoakTests(ITestOutputHelper output)
         await Task.Delay(Timeout.Infinite, token);
     }
 
-    private static SoakMode Mode(SipPhoneNumber called)
+    private static SoakMode Mode(PhoneNumber called)
     {
         string text = called.ToString();
         return (SoakMode)(text[^1] - '0');

@@ -23,6 +23,7 @@
     <Project Path="src/HPD-Audio.Sip/HPD-Audio.Sip.csproj" />
     <Project Path="src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj" />
     <Project Path="src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj" />
+    <Project Path="src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj" />
     <Project Path="src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj" />
   </Folder>
   <Folder Name="/Media/">
@@ -52,12 +53,15 @@
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.Dtls.BouncyCastle.Tests/HPD.Media.Dtls.BouncyCastle.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/HPD.Media.WebRTC.BrowserHarness.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.RealtimeMedia.AspNetCore.Tests/HPD.RealtimeMedia.AspNetCore.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.RealtimeMedia.Hosting.Tests/HPD.RealtimeMedia.Hosting.Tests.csproj" />
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.RealtimeMedia.Examples.Tests/HPD.RealtimeMedia.Examples.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.RealtimeMedia.Sdk.Tests/HPD.RealtimeMedia.Sdk.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Buffers/">
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Buffers.Tests.Ownership/HPD.Buffers.Tests.Ownership.csproj" />
   </Folder>
   <Folder Name="/Tests/Audio/">
+    <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Primitives.Tests/HPD.Audio.Primitives.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Tests.Allocation/HPD.Audio.Codecs.Tests.Allocation.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Codecs.Opus.Tests/HPD.Audio.Codecs.Opus.Tests.csproj" />
     <Project Path="../../test/HPD-RealtimeMedia/HPD.Audio.Resampling.Tests/HPD.Audio.Resampling.Tests.csproj" />

@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The gated real-call test hosts Kestrel itself with MapCarrierCalls. -->
+    <!-- The gated real-call test hosts Kestrel itself with AddAudioCalls and MapAudioCalls. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

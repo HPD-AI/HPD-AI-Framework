@@ -4,13 +4,18 @@ Realtime media test projects live here:
 
 ```text
 HPD.Buffers.Tests.Ownership
-HPD.Audio.Calls.Tests                 AudioCallHost admission, handler lifetime, call state
+HPD.Audio.Primitives.Tests            AudioSources, WavAudioSource
+HPD.Audio.Calls.Tests                 AudioCallHost admission and handler start, identity and phone numbers, PlayAsync, playback progress, DTMF
 HPD.Audio.Codecs.Tests.Allocation
 HPD.Audio.Codecs.Opus.Tests
 HPD.Audio.Resampling.Tests            AudioResampler response, streaming, and the adapters
 HPD.Audio.Pump.Tests.Allocation
 HPD.Audio.Rtp.Tests.Pipeline          RtpAudioSession, the RTP audio pumps, RTCP
-HPD.Media.Architecture.Tests
+HPD.Audio.Carriers.Tests              CarrierAudioCall, CarrierCallEndpoint, stream tokens, marks
+HPD.Audio.Carriers.Twilio.Tests       TwilioCarrier, Twilio Media Streams, dialing, the Twilio conformance fixtures
+HPD.Audio.Bridging.Tests              AudioBridge, ChannelMixingAudioSink
+HPD.Audio.Sip.Tests                   SipEndpoint, SipAudioCall, trunks and presets, SIP media, the PBX interop suites
+HPD.Media.Architecture.Tests          the package dependency graph, the publish workflow, the SIP oracle's independence
 HPD.Media.Diagnostics.Tests.Telemetry
 HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcAudioCall end-to-end tests
 HPD.Media.Rtp.Tests.Vectors
@@ -21,32 +26,46 @@ HPD.Media.Rtcp.Tests.Vectors
 HPD.Media.Rtcp.Feedback.Tests.Vectors
 HPD.Media.Rtcp.Twcc.Tests.Vectors
 HPD.Media.Sdp.Tests.Vectors
+HPD.Media.Sdes.Tests.Vectors          a=crypto lines against RFC 4568
 HPD.Media.Sip.Tests                   the SIP signaling core (HPD.Media.Sip)
 HPD.Media.Srtp.Tests.Vectors
 HPD.Media.Stun.Tests.Vectors          the STUN codec against RFC 5769
 HPD.Media.Transport.Tests.Datagrams
 HPD.Media.WebRTC.Tests.AotSmoke
 HPD.Media.AotSmoke.App
-HPD.RealtimeMedia.AspNetCore.Tests    the HTTP mapping (POST, PATCH, DELETE) and contracts/hpd-realtime-media-v2.json
-HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance (19 fixtures)
+HPD.RealtimeMedia.Hosting.Tests       AddAudioCalls and AddSip on the generic host, configuration, health checks
+HPD.RealtimeMedia.AspNetCore.Tests    AddWebRtc, AddTwilio, MapAudioCalls (POST, PATCH, DELETE, carrier routes) and contracts/hpd-realtime-media-v2.json
+HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance (26 fixtures)
+HPD.RealtimeMedia.Examples.Tests      builds every example with no warnings and runs the SIP examples (HPD_EXAMPLES_TESTS=1)
 HPD.Media.WebRTC.BrowserHarness       manual interop with a real browser
 ```
 
 `Shared/` holds sources compiled into several test projects as links: `RelayingTurnServer.cs` (a
-relaying TURN server), `ManualTimeProvider.cs` (a clock whose timers fire only when advanced), and
-`Sip/` (`ScriptedSipPeer` and `SipWireMessage`, the independent SIP oracle, which never references
-`HPD.Media.Sip`).
+relaying TURN server), `LoopbackStunServer.cs` (a STUN server that answers with a mapped address it
+chooses), `ManualTimeProvider.cs` (a clock whose timers fire only when advanced), and `Sip/`
+(`ScriptedSipPeer`, `SipWireMessage`, and `StaticNonceDigestChallenger`, the independent SIP
+oracle, which never references `HPD.Media.Sip`).
 
 The committed signaling contract is `dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json`
 (version 2.3.0: `SendOffer`, `SendCandidates`, and `HangUp` on one path). The conformance
 fixtures in `contracts/conformance/signaling.json` (26) run in the TypeScript client
-(`npm test` in `typescript/hpd-realtime-media-client`) and in `HPD.RealtimeMedia.Sdk.Tests`.
+(`npm test` in `typescript/hpd-realtime-media-client`) and in `HPD.RealtimeMedia.Sdk.Tests`. The
+carrier fixtures in `contracts/conformance/carriers/twilio.json` (63) run in
+`HPD.Audio.Carriers.Twilio.Tests`.
 After an intended change to the signaling surface, rewrite it from the served document, then
 regenerate the TypeScript client from it:
 
 ```bash
 HPD_REALTIME_MEDIA_UPDATE_CONTRACT=1 dotnet test dotnet/shared/test/HPD-RealtimeMedia/HPD.RealtimeMedia.AspNetCore.Tests -f net11.0
 dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator -- --target typescript --input dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json --output typescript/hpd-realtime-media-client
+```
+
+`HPD.RealtimeMedia.Examples.Tests` builds and runs the file-based apps in
+`dotnet/shared/src/HPD-RealtimeMedia/examples` with the .NET SDK, one at a time, which takes a few
+minutes; without `HPD_EXAMPLES_TESTS=1` its tests are skipped:
+
+```bash
+HPD_EXAMPLES_TESTS=1 dotnet test dotnet/shared/test/HPD-RealtimeMedia/HPD.RealtimeMedia.Examples.Tests
 ```
 
 Build and test output should filter warning lines when possible so failures

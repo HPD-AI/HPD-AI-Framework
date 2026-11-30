@@ -23,8 +23,12 @@ public sealed class FullIceDatagramPathFactoryTests
         });
 
         IceCandidateEvent? host = await factory.ReadCandidateEventAsync();
-        IceCandidateEvent? srflx = await factory.ReadCandidateEventAsync();
-        IceCandidateEvent? relay = await factory.ReadCandidateEventAsync();
+
+        // Both servers are queried at once, so their candidates come in whichever order they answer.
+        IceCandidateEvent? first = await factory.ReadCandidateEventAsync();
+        IceCandidateEvent? second = await factory.ReadCandidateEventAsync();
+        IceCandidateEvent? srflx = first?.Candidate.CandidateType == IceCandidateType.ServerReflexive ? first : second;
+        IceCandidateEvent? relay = first?.Candidate.CandidateType == IceCandidateType.Relay ? first : second;
         IceCandidateEvent? complete = await factory.ReadCandidateEventAsync();
         ValueTask<IceCandidateEvent?> pendingEnd = factory.ReadCandidateEventAsync();
 

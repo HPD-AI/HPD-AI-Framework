@@ -7,7 +7,7 @@
 // RTCDTMFSender.insertDTMF(tones, 100, 70) through call.sendDtmf, HPD reads it with ReadDtmfAsync (/status "dtmf"),
 // then POST /dtmf/send?digits=9 makes HPD send "9" (RFC 4733) and the page detects 852 + 1477 Hz in the played audio.
 // SIP bridge scenario (design 12.4 of T-S7): --sip 127.0.0.1:5060 [--sip-extension bridge-test] [--recording <wav>]
-// starts a SipEndpoint on the same AudioCallHost. Each browser call then dials sip:<extension>@<peer> through it (From
+// adds a SIP endpoint (AddSip) beside the browser routes, so its calls run through the same handler. Each browser call then dials sip:<extension>@<peer> through it (From
 // "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with AudioBridge. The page's "Run SIP
 // bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
 // /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
@@ -29,7 +29,7 @@ using HPD.Audio.WebRTC;
 using HPD.Media.Sip;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
-using HPD.RealtimeMedia.AspNetCore;
+using HPD.RealtimeMedia.Hosting;
 using Microsoft.Extensions.FileProviders;
 
 int port = 5199;
@@ -69,43 +69,36 @@ WebRtcAudioCallOptions options = defaults with
 };
 string codec = opus?.Version ?? RealtimeMediaDefaults.OpusVersion ?? "PCMU";
 
-// One host runs every call, whichever endpoint admitted it: browser calls, and in the SIP bridge scenario the SIP calls
-// the bridge places (which the bridge drives, so their handler only waits).
-SipBridge? sipBridge = null;
-await using var calls = new AudioCallHost((call, ct) => call switch
-{
-    WebRtcAudioCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
-    WebRtcAudioCall browser => RunProbe(browser, ct),
-    _ => Task.Delay(Timeout.Infinite, ct)
-});
-Task RunProbe(WebRtcAudioCall browser, CancellationToken ct)
-{
-    probe.Mode = "browser offers";
-    return probe.RunAsync(browser, ct);
-}
-
-if (sipPeer is not null)
-{
-    sipBridge = new SipBridge(address, sipPeer, sipExtension, recording);
-    await sipBridge.StartAsync(calls);
-}
-await using var webrtc = new WebRtcAudioCallEndpoint(calls, options);
-await using var gcmWebrtc = new WebRtcAudioCallEndpoint(calls, options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] });
+// One handler runs every call, whichever route admitted it: browser calls on either offer route, and in the SIP bridge
+// scenario the SIP calls the bridge places (which the bridge drives, so their handler only waits).
+SipBridge? sipBridge = sipPeer is null ? null : new SipBridge(address, sipPeer, sipExtension, recording);
 WebRtcAudioCall? offered = null;
 
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
-builder.Services.AddWebRtcAudioCallOpenApi();
+IAudioCallsBuilder audioCalls = builder.Services
+    .AddAudioCalls((call, ct) => call switch
+    {
+        WebRtcAudioCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
+        WebRtcAudioCall browser => RunProbe(browser, ct),
+        _ => Task.Delay(Timeout.Infinite, ct)
+    })
+    // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
+    .AddWebRtc(webrtc => webrtc with { OpenApi = true, Calls = options })
+    .AddWebRtc(webrtc => webrtc with { Pattern = "/gcm/offer", Calls = options with { SrtpProfiles = [SrtpProtectionProfile.AeadAes128Gcm] } });
+if (sipBridge is not null)
+{
+    audioCalls.AddSip(_ => sipBridge.EndpointOptions);
+}
+
 WebApplication app = builder.Build();
+sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
 
 // The browser side: the built client, straight from the TypeScript package.
 string client = Path.Combine(FindRepository(), "typescript", "hpd-realtime-media-client", "dist");
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("index.html")!, "text/html; charset=utf-8"));
-
-// The whole server side of a browser call.
-app.MapWebRtcAudioCalls(webrtc);
-app.MapWebRtcAudioCalls(gcmWebrtc, "/gcm/offer");
+app.MapAudioCalls();
 app.MapOpenApi();
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
@@ -136,9 +129,11 @@ app.MapPost("/dtmf/send", async (HttpRequest request) =>
 Console.WriteLine($"HPD WebRTC harness on http://localhost:{port}/ (ICE address {address}, codec {codec}, client {client})" +
                   (sipPeer is null ? string.Empty : $"; SIP bridge to sip:{sipExtension}@{sipPeer}"));
 await app.RunAsync();
-if (sipBridge is not null)
+
+Task RunProbe(WebRtcAudioCall browser, CancellationToken ct)
 {
-    await sipBridge.DisposeAsync();
+    probe.Mode = "browser offers";
+    return probe.RunAsync(browser, ct);
 }
 
 static string FindRepository()
@@ -378,11 +373,11 @@ internal sealed class Probe
 }
 
 /// <summary>
-/// The SIP bridge scenario: a <see cref="SipEndpoint"/> on the harness's host; each browser call dials the PBX extension and
+/// The SIP bridge scenario: a <see cref="SipEndpoint"/> added beside the browser routes; each browser call dials the PBX extension and
 /// is bridged to it with <see cref="AudioBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
 /// received, and the SNR of the browser's tone in the PBX's recording.
 /// </summary>
-internal sealed class SipBridge(IPAddress address, string peer, string extension, string? recording) : IAsyncDisposable
+internal sealed class SipBridge(IPAddress address, string peer, string extension, string? recording)
 {
     private const double BrowserTone = 440;
     private readonly object gate = new();
@@ -397,18 +392,18 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     private TimeSpan? sipSetup;
     private string? error;
 
-    public async Task StartAsync(AudioCallHost host)
+    /// <summary>Gets the options of the bridge's SIP endpoint, which the application starts and stops with its other routes.</summary>
+    public SipEndpointOptions EndpointOptions => new()
     {
-        endpoint = new SipEndpoint(host, new SipEndpointOptions
-        {
-            Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(address, 0) }],
-            // G.711 toward the PBX; RTP on every interface with the LAN address advertised, so a container reaches it.
-            Calls = RealtimeMediaDefaults.Sip with { BindAddress = IPAddress.Any, AdvertisedAddress = address },
-            Trunks = [new SipTrunk { Name = "pbx", Outbound = new SipOutboundTrunk { Address = peer } }],
-            Stack = new SipStackOptions { Listeners = [], UserAgent = "HPD-BrowserHarness-SipBridge" }
-        });
-        await endpoint.StartAsync();
-    }
+        Listeners = [new SipListenerOptions { Protocol = SipTransportProtocol.Udp, EndPoint = new IPEndPoint(address, 0) }],
+        // G.711 toward the PBX; RTP on every interface with the LAN address advertised, so a container reaches it.
+        Calls = RealtimeMediaDefaults.Sip with { BindAddress = IPAddress.Any, AdvertisedAddress = address },
+        Trunks = [new SipTrunk { Name = "pbx", Outbound = new SipOutboundTrunk { Address = peer } }],
+        Stack = new SipStackOptions { Listeners = [], UserAgent = "HPD-BrowserHarness-SipBridge" }
+    };
+
+    /// <summary>Sets the endpoint the bridge places its calls on, once the application is built.</summary>
+    public void Attach(SipEndpoint sipEndpoint) => endpoint = sipEndpoint;
 
     public async Task RunAsync(WebRtcAudioCall call, CancellationToken cancellationToken)
     {
@@ -515,14 +510,6 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         }
 
         return JsonSerializer.Serialize(status, HarnessJson.Default.DictionaryStringObject);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (endpoint is not null)
-        {
-            await endpoint.DisposeAsync();
-        }
     }
 
     private async Task ReadDigitsAsync(AudioCall call, List<string> into, CancellationToken cancellationToken)

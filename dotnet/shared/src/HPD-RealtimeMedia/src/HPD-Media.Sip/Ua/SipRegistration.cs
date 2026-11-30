@@ -1,9 +1,9 @@
 #nullable enable
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Media.Sip;
 
@@ -188,6 +188,11 @@ public sealed class SipRegistrationException : Exception
 /// kept for refreshes. A pinned connection that closes or a keep-alive that fails re-registers at once.
 /// </para>
 /// <para>All work runs on one sequential loop, so attempts never overlap; timers and callbacks only post to it.</para>
+/// <para>
+/// The registration logs under <c>HPD.Media.Sip.SipRegistration</c> through the stack's
+/// <see cref="SipStackOptions.LoggerFactory"/>: each failed attempt and its retry delay at Debug, every third failure in a
+/// row as a warning naming the domain of the address of record (not its user part).
+/// </para>
 /// </remarks>
 public sealed class SipRegistration : IAsyncDisposable
 {
@@ -195,6 +200,7 @@ public sealed class SipRegistration : IAsyncDisposable
 
     private readonly SipStack stack;
     private readonly SipRegistrationOptions options;
+    private readonly ILogger logger;
     private readonly SipStateBroadcast<SipRegistrationState> state = new(SipRegistrationState.Idle);
     private readonly Channel<Command> commands = Channel.CreateUnbounded<Command>(new UnboundedChannelOptions { SingleReader = true });
     private readonly SipDigestClient? digest;
@@ -232,6 +238,7 @@ public sealed class SipRegistration : IAsyncDisposable
         options.Validate();
         this.stack = stack;
         this.options = options;
+        logger = stack.RegistrationLogger;
         digest = options.Credentials is { } credentials ? new SipDigestClient(credentials) : null;
         callId = SipDialogId.CreateCallId(null);
         fromTag = SipDialogId.CreateTag();
@@ -485,7 +492,7 @@ public sealed class SipRegistration : IAsyncDisposable
     private void OnKeepAliveFailed(SipKeepAlive flow, SipKeepAliveFailure failure)
     {
         stack.Statistics.CountKeepAliveFailure();
-        Trace.TraceWarning($"SIP registration keep-alive to {flow.Options.RemoteEndPoint} failed ({failure}); re-registering.");
+        SipRegistrationLog.KeepAliveFailed(logger, Domain, flow.Options.RemoteEndPoint, failure);
         Post(new Command(CommandKind.FlowFailed));
     }
 
@@ -535,7 +542,7 @@ public sealed class SipRegistration : IAsyncDisposable
                 }
                 catch (Exception exception)
                 {
-                    Trace.TraceWarning($"SIP registration of {options.AddressOfRecord.Uri} failed unexpectedly: {exception.Message}");
+                    SipRegistrationLog.RegistrationFaulted(logger, exception, Domain);
                 }
 
                 command.Done?.TrySetResult();
@@ -591,7 +598,7 @@ public sealed class SipRegistration : IAsyncDisposable
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
             {
-                Trace.TraceWarning($"SIP unregistration of {options.AddressOfRecord.Uri} failed: {exception.Message}");
+                SipRegistrationLog.UnregistrationFailed(logger, exception, Domain);
             }
         }
 
@@ -934,6 +941,7 @@ public sealed class SipRegistration : IAsyncDisposable
         }
 
         stack.Statistics.CountRegistrationSuccess();
+        SipRegistrationLog.Registered(logger, options.AddressOfRecord.Uri, lifetime);
         SetState(SipRegistrationState.Registered);
         UpdateKeepAlive();
         timer.Change(RefreshDelay(lifetime), Timeout.InfiniteTimeSpan);
@@ -991,9 +999,10 @@ public sealed class SipRegistration : IAsyncDisposable
             delay = TimeSpan.FromSeconds(retryAfter.Seconds);
         }
 
+        SipRegistrationLog.RetryScheduled(logger, options.AddressOfRecord.Uri, error.StatusCode, count, delay);
         if (count % 3 == 0)
         {
-            Trace.TraceWarning($"SIP registration of {options.AddressOfRecord.Uri} has failed {count} times in a row (last: {error.StatusCode}); retrying in {delay.TotalSeconds:F0} s.");
+            SipRegistrationLog.RegistrationFailingRepeatedly(logger, Domain, count, error.StatusCode, delay);
         }
 
         if (Volatile.Read(ref disposed) == 0)
@@ -1072,7 +1081,7 @@ public sealed class SipRegistration : IAsyncDisposable
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or SipTransportException or ObjectDisposedException)
         {
-            Trace.TraceWarning($"SIP registration keep-alive could not start: {exception.Message}");
+            SipRegistrationLog.KeepAliveNotStarted(logger, exception, Domain);
             return;
         }
 
@@ -1130,6 +1139,9 @@ public sealed class SipRegistration : IAsyncDisposable
 
         return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Gets the domain of the address of record: how warnings name the registration without its user part.</summary>
+    private string Domain => options.AddressOfRecord.Uri.Host;
 
     private void SetState(SipRegistrationState next)
     {

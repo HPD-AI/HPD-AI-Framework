@@ -161,13 +161,13 @@ public sealed partial class RtpAudioSession
         if (change is { } moved)
         {
             ApplyRemote(Volatile.Read(ref path), moved.New);
-            options.RemoteChanged?.Invoke(moved);
+            ReportRemoteChange(moved);
         }
 
         if (rtcpChange is { } followed && rtcpPath is not null)
         {
             ApplyRemote(rtcpPath, followed.New);
-            options.RemoteChanged?.Invoke(followed);
+            ReportRemoteChange(followed);
         }
 
         return verdict;
@@ -738,6 +738,7 @@ public sealed partial class RtpAudioSession
     private void CheckInactivity()
     {
         bool expired = false;
+        TimeSpan expiredAfter = TimeSpan.Zero;
         lock (mediaGate)
         {
             if (disposing || options.Inactivity is not { } inactivity)
@@ -765,11 +766,13 @@ public sealed partial class RtpAudioSession
             {
                 inactivityAlerted = true;
                 expired = true;
+                expiredAfter = limit;
             }
         }
 
         if (expired)
         {
+            RtpAudioSessionLog.MediaTimeout(logger, expiredAfter);
             options.Alert?.Invoke(RtpSessionAlert.MediaTimeout);
         }
     }

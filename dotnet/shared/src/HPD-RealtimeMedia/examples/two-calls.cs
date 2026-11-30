@@ -11,11 +11,12 @@
 // times arrive, or 1 when they do not.
 // In your own app, reference the package instead of the project:
 //   dotnet add package HPD-RealtimeMedia
-// Docs: /guides/place-a-call, /getting-started/work-with-audio, /guides/call-quality
+// Docs: /guides/place-a-call, /guides/play-audio, /guides/call-quality
 
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.WebRTC;
 using HPD.RealtimeMedia;
@@ -39,14 +40,18 @@ await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsy
 Console.WriteLine($"{offerer.Id} {offerer.State}, {answerer.Id} {answerer.State}");
 
 // Two seconds of 440 Hz from the offerer. The answerer sends silence at the same time: a call
-// reports a round-trip time only after it has sent RTP of its own.
-const int Frames = 100; // 100 x 20 ms
-Task<short[]> heard = ReceiveAsync(answerer.InboundAudio!, Frames);
-await Task.WhenAll(
-    SendAsync(offerer.OutboundAudio!, frequency: 440, Frames),
-    SendAsync(answerer.OutboundAudio!, frequency: 0, Frames));
+// reports a round-trip time only after it has sent RTP of its own. PlayAsync paces both in real
+// time and converts them to each call's format.
+var mono = new AudioFormat { SampleRate = 48000, ChannelCount = 1, SampleFormat = AudioSampleFormat.Pcm16 };
+TimeSpan length = TimeSpan.FromSeconds(2);
+Task<short[]> heard = ReceiveAsync(answerer, length);
+await using (IAudioSource tone = AudioSources.Tone(440, mono, length))
+await using (IAudioSource silence = AudioSources.Silence(mono, length))
+{
+    await Task.WhenAll(offerer.PlayAsync(tone), answerer.PlayAsync(silence));
+}
 
-int sampleRate = answerer.InboundAudio!.Format.SampleRate;
+int sampleRate = answerer.InboundAudio.Format.SampleRate;
 short[] samples = await heard.WaitAsync(TimeSpan.FromSeconds(10));
 if (samples.Length < sampleRate / 2)
 {
@@ -54,7 +59,7 @@ if (samples.Length < sampleRate / 2)
     return 1;
 }
 
-Console.WriteLine($"Answerer received {Frames} frames at {sampleRate} Hz, {answerer.InboundAudio.Format.ChannelCount} ch");
+Console.WriteLine($"Answerer received {samples.Length} samples at {sampleRate} Hz, {answerer.InboundAudio.Format.ChannelCount} ch");
 
 // Compare the energy at 440 Hz with a frequency nobody sent, skipping the first 100 ms while the
 // decoder settles.
@@ -85,48 +90,23 @@ Console.WriteLine($"Offerer round-trip time {offererRtt.TotalMilliseconds:F1} ms
 Console.WriteLine($"Answerer round-trip time {answererRtt.TotalMilliseconds:F1} ms");
 return 0; // await using hangs up both calls.
 
-// Writes one 20 ms frame per 20 ms tick, in the format the call negotiated. Frequency 0 is silence.
-static async Task SendAsync(IAudioSink sink, double frequency, int frames)
-{
-    AudioFormat format = sink.PreferredFormat!.Value;
-    int samples = format.SampleRate / 50;
-    byte[] pcm = new byte[samples * format.ChannelCount * 2];
-    long sample = 0;
-    using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
-    for (int frame = 0; frame < frames; frame++)
-    {
-        await timer.WaitForNextTickAsync();
-        for (int i = 0; i < samples; i++, sample++)
-        {
-            short value = (short)(Math.Sin(2 * Math.PI * frequency * sample / format.SampleRate) * 10000);
-            for (int channel = 0; channel < format.ChannelCount; channel++)
-            {
-                BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(((i * format.ChannelCount) + channel) * 2), value);
-            }
-        }
-
-        // The frame is encoded during TryWrite, so the buffer can be reused.
-        sink.TryWrite(new AudioFrame { Data = pcm, Format = format, SamplesPerChannel = samples });
-    }
-}
-
-// Reads frames and keeps the first channel of each.
-static async Task<short[]> ReceiveAsync(IAudioSource source, int frames)
+// Reads the first channel of the call's audio for about the given length.
+static async Task<short[]> ReceiveAsync(AudioCall call, TimeSpan length)
 {
     var samples = new List<short>();
-    for (int i = 0; i < frames; i++)
+    int wanted = (int)(call.InboundAudio.Format.SampleRate * length.TotalSeconds);
+    await foreach (AudioFrame frame in call.ReadAudioAsync())
     {
-        AudioReadResult result = await source.ReadAsync();
-        if (!result.HasFrame)
-        {
-            break; // The call ended.
-        }
-
-        ReadOnlySpan<byte> data = result.Frame.Data.Span;
-        int stride = result.Frame.Format.ChannelCount * 2;
+        ReadOnlySpan<byte> data = frame.Data.Span;
+        int stride = frame.Format.ChannelCount * 2;
         for (int offset = 0; offset < data.Length; offset += stride)
         {
             samples.Add(BinaryPrimitives.ReadInt16LittleEndian(data[offset..]));
+        }
+
+        if (samples.Count >= wanted)
+        {
+            break;
         }
     }
 

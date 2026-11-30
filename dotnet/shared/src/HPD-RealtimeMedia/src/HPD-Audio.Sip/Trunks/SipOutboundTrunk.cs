@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Collections.Frozen;
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -59,8 +60,13 @@ public sealed record SipOutboundTrunk
     /// <summary>Gets the host written in the From URI, or null for the host of <see cref="Address"/>.</summary>
     public string? FromHost { get; init; }
 
-    /// <summary>Gets how numbers are written in the Request-URI, To, and From. The default is <see cref="SipNumberFormat.E164WithPlus"/>.</summary>
-    public SipNumberFormat NumberFormat { get; init; } = SipNumberFormat.E164WithPlus;
+    /// <summary>
+    /// Gets how numbers are written in the Request-URI, To, and From. The default is <see cref="PhoneNumberFormat.E164WithPlus"/>,
+    /// what Twilio Elastic SIP Trunking requires in the Request-URI (<c>sip:+E164@{trunk}.pstn.twilio.com</c>, else the request
+    /// is dropped); <see cref="PhoneNumberFormat.E164"/> is the form without the plus some providers use, and
+    /// <see cref="PhoneNumberFormat.AsDialed"/> keeps PBX extensions, short codes, and prefixed dial plans as dialed.
+    /// </summary>
+    public PhoneNumberFormat NumberFormat { get; init; } = PhoneNumberFormat.E164WithPlus;
 
     /// <summary>Gets whether number URIs carry <c>;user=phone</c> (RFC 3261 section 19.1.6). Off by default.</summary>
     public bool UserEqualsPhone { get; init; }

@@ -2,6 +2,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 
 namespace HPD.Audio.Sip;
@@ -60,10 +61,10 @@ public sealed record SipTrunkMatch
     public SipTrunk? Trunk { get; init; }
 
     /// <summary>Gets the called number (Request-URI user, else To user), or null when neither is a number.</summary>
-    public SipPhoneNumber? CalledNumber { get; init; }
+    public PhoneNumber? CalledNumber { get; init; }
 
     /// <summary>Gets the caller number the caller filter used (asserted when the trunk is trusted, else the From user), or null.</summary>
-    public SipPhoneNumber? CallerNumber { get; init; }
+    public PhoneNumber? CallerNumber { get; init; }
 
     /// <summary>Gets whether a trunk accepts the call.</summary>
     [MemberNotNullWhen(true, nameof(Trunk))]
@@ -240,7 +241,7 @@ public sealed class SipTrunkMatcher
         ArgumentNullException.ThrowIfNull(invite);
         SipUri requestUri = invite.RequestUri;
         SipUri? toUri = invite.Headers.TryGet(SipHeaderFields.To, out SipNameAddress? to) ? to.Uri : null;
-        SipPhoneNumber? called = SipCallIdentity.ReadCalledNumber(requestUri, toUri);
+        PhoneNumber? called = SipCallIdentity.ReadCalledNumber(requestUri, toUri);
 
         if (MatchRegistration(requestUri, context.ConnectionId ?? invite.Transport?.ConnectionId, context.Registrations) is { } registration)
         {
@@ -295,7 +296,7 @@ public sealed class SipTrunkMatcher
 
     private static bool CanPlaceCalls(SipTrunk trunk) => trunk.Outbound is not null || trunk.Registration is not null;
 
-    private static SipTrunkMatch Authorize(Entry entry, SipRequest invite, SipPhoneNumber? called, SipTrunkMatchContext context)
+    private static SipTrunkMatch Authorize(Entry entry, SipRequest invite, PhoneNumber? called, SipTrunkMatchContext context)
     {
         SipInboundTrunk? options = entry.Trunk.Inbound;
         if (options?.Authentication is { } credentials)
@@ -311,7 +312,7 @@ public sealed class SipTrunkMatcher
             }
         }
 
-        SipPhoneNumber? caller = SipCallIdentity.ReadCallerNumber(invite, options?.TrustIdentity == true);
+        PhoneNumber? caller = SipCallIdentity.ReadCallerNumber(invite, options?.TrustIdentity == true);
         if (entry.Callers.Length > 0 && !entry.AcceptsCaller(caller))
         {
             return new SipTrunkMatch { Status = SipTrunkMatchStatus.CallerNotAllowed, Trunk = entry.Trunk, CalledNumber = called, CallerNumber = caller };
@@ -375,7 +376,7 @@ public sealed class SipTrunkMatcher
     // there, or a third trunk that outranks both.
     private static void CheckAmbiguity(Entry a, Entry b, List<Entry> all)
     {
-        List<SipPhoneNumber>? sharedNumbers = SharedNumbers(a, b, out bool anyNumber);
+        List<PhoneNumber>? sharedNumbers = SharedNumbers(a, b, out bool anyNumber);
         if (!anyNumber && sharedNumbers!.Count == 0)
         {
             return;
@@ -402,7 +403,7 @@ public sealed class SipTrunkMatcher
             // trunk with numbers and a source prefix at least as long, containing the whole shared range, outranks both.
             int prefix = Math.Max(aPrefix, bPrefix);
             Entry byNumber = a.NumberSpecific > b.NumberSpecific ? a : b;
-            foreach (SipPhoneNumber number in sharedNumbers!)
+            foreach (PhoneNumber number in sharedNumbers!)
             {
                 if (!all.Exists(other => other.NumberSpecific > 0 && other.Covers(range!, prefix, number, byNumber.Trunk.DefaultCountryCode)))
                 {
@@ -452,7 +453,7 @@ public sealed class SipTrunkMatcher
     }
 
     // The numbers both trunks accept: anyNumber when neither lists numbers; else the listed numbers the other accepts.
-    private static List<SipPhoneNumber>? SharedNumbers(Entry a, Entry b, out bool anyNumber)
+    private static List<PhoneNumber>? SharedNumbers(Entry a, Entry b, out bool anyNumber)
     {
         anyNumber = a.Numbers.Length == 0 && b.Numbers.Length == 0;
         if (anyNumber)
@@ -465,10 +466,10 @@ public sealed class SipTrunkMatcher
             return [.. (a.Numbers.Length == 0 ? b : a).Numbers];
         }
 
-        var shared = new List<SipPhoneNumber>();
-        foreach (SipPhoneNumber x in a.Numbers)
+        var shared = new List<PhoneNumber>();
+        foreach (PhoneNumber x in a.Numbers)
         {
-            foreach (SipPhoneNumber y in b.Numbers)
+            foreach (PhoneNumber y in b.Numbers)
             {
                 if (x.Matches(y, a.Trunk.DefaultCountryCode) || x.Matches(y, b.Trunk.DefaultCountryCode))
                 {
@@ -497,9 +498,9 @@ public sealed class SipTrunkMatcher
 
         public SipAddressRange[] Sources { get; }
 
-        public SipPhoneNumber[] Numbers { get; }
+        public PhoneNumber[] Numbers { get; }
 
-        public SipPhoneNumber[] Callers { get; }
+        public PhoneNumber[] Callers { get; }
 
         public string? AorUser { get; }
 
@@ -558,23 +559,23 @@ public sealed class SipTrunkMatcher
             return false;
         }
 
-        public bool AcceptsNumber(SipPhoneNumber? number) => Numbers.Length == 0 || Accepts(Numbers, number);
+        public bool AcceptsNumber(PhoneNumber? number) => Numbers.Length == 0 || Accepts(Numbers, number);
 
         // Whether every call from range to number reaches this trunk with a source prefix of at least prefix.
-        public bool Covers(SipAddressRange range, int prefix, SipPhoneNumber number, string? otherCountryCode) =>
+        public bool Covers(SipAddressRange range, int prefix, PhoneNumber number, string? otherCountryCode) =>
             Array.Exists(Sources, own => own.Contains(range) && own.PrefixLength >= prefix) &&
             Array.Exists(Numbers, own => own.Matches(number, Trunk.DefaultCountryCode) || own.Matches(number, otherCountryCode));
 
-        public bool AcceptsCaller(SipPhoneNumber? number) => Callers.Length == 0 || Accepts(Callers, number);
+        public bool AcceptsCaller(PhoneNumber? number) => Callers.Length == 0 || Accepts(Callers, number);
 
-        private bool Accepts(SipPhoneNumber[] list, SipPhoneNumber? number)
+        private bool Accepts(PhoneNumber[] list, PhoneNumber? number)
         {
             if (number is null)
             {
                 return false;
             }
 
-            foreach (SipPhoneNumber candidate in list)
+            foreach (PhoneNumber candidate in list)
             {
                 if (candidate.Matches(number, Trunk.DefaultCountryCode))
                 {

@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Audio.Calls;
 using HPD.Media.Sip;
 using SipNameAddress = HPD.Media.Sip.SipNameAddress;
 
@@ -65,14 +66,14 @@ public sealed class SipOutboundAddressingTests
 
     // Design 16: Telnyx takes numbers without the plus by default; Bandwidth E.164 with the plus.
     [Theory]
-    [InlineData(SipNumberFormat.E164WithPlus, null, "+15551234567", "+15550001111")]
-    [InlineData(SipNumberFormat.E164, null, "15551234567", "15550001111")]
-    [InlineData(SipNumberFormat.AsDialed, null, "5551234567", "+15550001111")]
-    [InlineData(SipNumberFormat.E164WithPlus, "1", "+15551234567", "+15550001111")]
-    public void Create_NumberFormats(SipNumberFormat format, string? countryCode, string expectedUser, string expectedFrom)
+    [InlineData(PhoneNumberFormat.E164WithPlus, null, "+15551234567", "+15550001111")]
+    [InlineData(PhoneNumberFormat.E164, null, "15551234567", "15550001111")]
+    [InlineData(PhoneNumberFormat.AsDialed, null, "5551234567", "+15550001111")]
+    [InlineData(PhoneNumberFormat.E164WithPlus, "1", "+15551234567", "+15550001111")]
+    public void Create_NumberFormats(PhoneNumberFormat format, string? countryCode, string expectedUser, string expectedFrom)
     {
         SipTrunk trunk = Twilio(outbound => outbound with { NumberFormat = format }) with { DefaultCountryCode = countryCode };
-        string target = countryCode is null && format != SipNumberFormat.AsDialed ? "+15551234567" : "5551234567";
+        string target = countryCode is null && format != PhoneNumberFormat.AsDialed ? "+15551234567" : "5551234567";
 
         SipOutboundAddressing addressing = SipOutboundAddressing.Create(trunk, target);
 
@@ -253,7 +254,7 @@ public sealed class SipOutboundAddressingTests
     [Fact]
     public void Create_RegisteredTrunkWithOutboundUsesTheAorHost()
     {
-        SipTrunk trunk = Pbx() with { Outbound = new SipOutboundTrunk { Address = "sip.telnyx.com", NumberFormat = SipNumberFormat.E164 } };
+        SipTrunk trunk = Pbx() with { Outbound = new SipOutboundTrunk { Address = "sip.telnyx.com", NumberFormat = PhoneNumberFormat.E164 } };
 
         SipOutboundAddressing addressing = SipOutboundAddressing.Create(trunk, "+15551234567", from: "+15550001111");
 

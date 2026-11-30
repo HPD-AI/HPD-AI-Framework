@@ -1,9 +1,9 @@
 # @hpd/realtime-media-client
 
 Browser client for HPD realtime media audio calls. It talks to a `WebRtcAudioCallEndpoint`
-(mapped in ASP.NET Core with `MapWebRtcAudioCalls`) and handles everything after the first
-offer: the call id, trickled candidates, ICE restart with the same call, reconnection,
-microphone and playback, stats, DTMF, and typed errors.
+(mapped in ASP.NET Core with `AddWebRtc` and `MapAudioCalls`) and handles everything after
+the first offer: the call id, trickled candidates, ICE restart with the same call,
+reconnection, microphone and playback, stats, DTMF, and typed errors.
 
 ```ts
 import { RealtimeAudioCall, RealtimeMediaError } from '@hpd/realtime-media-client';

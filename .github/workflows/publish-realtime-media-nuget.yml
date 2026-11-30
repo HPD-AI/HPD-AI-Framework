@@ -52,9 +52,61 @@ jobs:
 
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+  stage-libopus:
+    # HPD-Audio.Codecs.Opus.Native packs one libopus per RID, and each RID builds on its own platform.
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: macos-14, name: osx, rids: "--rid osx-arm64 --rid osx-x64" }
+          - { runner: ubuntu-24.04, name: linux-x64, rids: "--rid linux-x64" }
+          - { runner: ubuntu-24.04-arm, name: linux-arm64, rids: "--rid linux-arm64" }
+          - { runner: windows-2025, name: win-x64, rids: "--rid win-x64" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build libopus
+        if: runner.os != 'Windows'
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack ${{ matrix.rids }}
+
+      - name: Build libopus (MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio with the x64 C++ tools was not found.' }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack ${{ matrix.rids }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload staged libopus
+        uses: actions/upload-artifact@v4
+        with:
+          name: libopus-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/runtimes/
+            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/libopus-manifest.json
+            dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack/opus-COPYING.txt
+
   publish:
     runs-on: ubuntu-latest
-    needs: determine-version
+    needs: [determine-version, stage-libopus]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -70,20 +122,50 @@ jobs:
             10.0.x
             11.0.x
 
+      - name: Download staged libopus
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libopus-*
+          path: ${{ runner.temp }}/libopus
+
+      - name: Merge staged libopus
+        shell: bash
+        run: |
+          set -euo pipefail
+          OPUS_PACK=dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/obj/OpusPack
+          mkdir -p "$OPUS_PACK/runtimes"
+          for STAGED in "$RUNNER_TEMP"/libopus/*/; do
+            cp -R "${STAGED}runtimes/." "$OPUS_PACK/runtimes/"
+            cp "${STAGED}opus-COPYING.txt" "$OPUS_PACK/opus-COPYING.txt"
+          done
+          jq -s 'if (map(.version) | unique | length) != 1 then error("staged libopus versions differ") else . end
+                 | reduce .[] as $m ({}; . * $m)
+                 | .runtimes |= (to_entries | sort_by(.key) | from_entries)' \
+            "$RUNNER_TEMP"/libopus/*/libopus-manifest.json > "$OPUS_PACK/libopus-manifest.json"
+          cat "$OPUS_PACK/libopus-manifest.json"
+
       - name: Pack HPD-RealtimeMedia packages
         run: |
           mkdir -p ./nupkg-realtime-media
 
+          # Every project under src/, dependencies first. PublishWorkflowTests keeps this list
+          # equal to the packable projects in src/.
           PROJECTS=(
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Primitives/HPD-Audio.Primitives.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Calls/HPD-Audio.Calls.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Connections/HPD-Audio.Connections.csproj"
-            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers/HPD-Audio.Carriers.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdp/HPD-Media.Sdp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Transport/HPD-Media.Transport.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Stun/HPD-Media.Stun.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp/HPD-Media.Rtcp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj"
@@ -92,8 +174,16 @@ jobs:
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio.Sdp/HPD-Media.Rtp.Audio.Sdp.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdes/HPD-Media.Sdes.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Sip/HPD-Media.Sip.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.WebRTC/HPD-Media.WebRTC.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Sip/HPD-Audio.Sip.csproj"
             "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj"
+            "dotnet/shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj"
           )
 
           VERSION_PREFIX="${{ needs.determine-version.outputs.version_prefix }}"
