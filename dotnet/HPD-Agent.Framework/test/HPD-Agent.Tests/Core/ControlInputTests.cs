@@ -12,7 +12,7 @@ public sealed class ControlInputTests
     {
         var client = new BlockingChatClient();
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("cancel-input-test", new AgentConfig { Name = "cancel-input-test" }
                 .WithChatClient(client))
             .BuildAsync();
@@ -42,7 +42,7 @@ public sealed class ControlInputTests
     public async Task CancelInput_RequiresExactlyOneTarget()
     {
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("cancel-target-test", new AgentConfig { Name = "cancel-target-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
@@ -61,7 +61,7 @@ public sealed class ControlInputTests
     public async Task RespondInput_ForUnknownRequest_ReportsItWasNotAccepted()
     {
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("respond-input-test", new AgentConfig { Name = "respond-input-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
@@ -80,7 +80,7 @@ public sealed class ControlInputTests
     public async Task RespondInput_RejectsAnEventThatIsNotAResponse()
     {
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("respond-type-test", new AgentConfig { Name = "respond-type-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();

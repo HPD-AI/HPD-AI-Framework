@@ -12,7 +12,7 @@ public sealed class AgentAsyncDisposalTests
     public async Task DisposeAsync_IsAwaitablyIdempotentAndRejectsEveryNewWorkEntryPoint()
     {
         var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("async-disposal-test", new AgentConfig { Name = "async-disposal-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
@@ -32,7 +32,7 @@ public sealed class AgentAsyncDisposalTests
     {
         var client = new BlockingChatClient();
         var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("turn-drain-test", new AgentConfig
             {
                 Name = "turn-drain-test",
@@ -74,7 +74,7 @@ public sealed class AgentAsyncDisposalTests
             }
         };
         await using var runtime = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .BuildAsync();
         // The probe is the agent's own middleware, so this agent runs its runtime start and stop hooks.
         var build = new AgentInstanceBuilder(config, runtime, config.Name, sourceDirectory: null);

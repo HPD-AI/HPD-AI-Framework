@@ -57,7 +57,7 @@ public sealed class SessionStoreQueryExtensionsTests
 
     private static Task<AgentRuntime> BuildAsync() =>
         new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("store-query-test", new AgentConfig { Name = "store-query-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();

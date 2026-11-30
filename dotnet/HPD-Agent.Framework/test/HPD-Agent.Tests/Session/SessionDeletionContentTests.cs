@@ -8,7 +8,7 @@ public sealed class SessionDeletionContentTests
     public async Task DeletingASession_RemovesItsContent()
     {
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("deletion-test", new AgentConfig { Name = "deletion-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
@@ -26,7 +26,7 @@ public sealed class SessionDeletionContentTests
     public async Task DeletingAThread_RemovesOnlyItsContent()
     {
         await using var agent = await new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("thread-deletion-test", new AgentConfig { Name = "thread-deletion-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();

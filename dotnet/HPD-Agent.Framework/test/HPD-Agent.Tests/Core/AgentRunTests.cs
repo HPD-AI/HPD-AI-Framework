@@ -103,7 +103,7 @@ public sealed class AgentRunTests
 
     private static Task<AgentRuntime> BuildAsync(IChatClient client) =>
         new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("agent-run-test", new AgentConfig { Name = "agent-run-test", Compaction = new CompactionConfig() }
                 .WithChatClient(client))
             .BuildAsync();

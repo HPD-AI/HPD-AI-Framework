@@ -233,7 +233,7 @@ public sealed class AgentEventSubscriptionTests
 
     private static Task<HPD.Agent.AgentRuntime> BuildAgentAsync() =>
         new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("event-routing-test", new AgentConfig { Name = "event-routing-test" }
                 .WithChatClient(new MinimalChatClient()))
             .BuildAsync();

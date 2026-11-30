@@ -101,7 +101,7 @@ public sealed class ThreadCreationTests
 
     private static Task<AgentRuntime> BuildAsync() =>
         new AgentRuntimeBuilder()
-            .WithEventApplicationIdentity("HPD-Agent")
+            .WithEventComposition(TestEventApplication.Composition)
             .AddAgent("thread-creation-test", new AgentConfig { Name = "thread-creation-test" }
                 .WithChatClient(new FakeChatClient()))
             .BuildAsync();
