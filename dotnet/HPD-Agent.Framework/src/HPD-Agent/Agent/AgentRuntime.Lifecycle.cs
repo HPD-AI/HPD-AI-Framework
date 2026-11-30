@@ -18,6 +18,11 @@ public sealed partial class AgentRuntime
     /// </summary>
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
+        foreach (var feature in _features)
+        {
+            await feature.OnBuildingAsync(new AgentRuntimeFeatureContext(this, feature), cancellationToken)
+                .ConfigureAwait(false);
+        }
         if (SharedMiddlewares.Count == 0)
             return;
         var pipeline = new AgentMiddlewarePipeline(SharedMiddlewares);

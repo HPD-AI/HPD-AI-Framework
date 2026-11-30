@@ -1208,6 +1208,7 @@ export interface HPDAgentAgentCapabilityRefreshPublishedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1231,6 +1232,7 @@ export interface HPDAgentAgentCapabilityRefreshRejectedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1253,6 +1255,7 @@ export interface HPDAgentAgentCapabilityRefreshStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1277,6 +1280,7 @@ export interface HPDAgentAgentCompletionEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1302,6 +1306,7 @@ export interface HPDAgentAgentDecisionEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1324,6 +1329,7 @@ export interface HPDAgentAgentOperationNotificationDeliveredEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1358,6 +1364,7 @@ export interface HPDAgentAgentOperationNotificationQueuedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1381,6 +1388,7 @@ export interface HPDAgentAgentOperationNotificationSuppressedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1402,6 +1410,7 @@ export interface HPDAgentAgentOperationRegisteredEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1423,6 +1432,7 @@ export interface HPDAgentAgentOperationTombstonedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1447,6 +1457,7 @@ export interface HPDAgentAgentOperationTransitionedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1474,6 +1485,7 @@ export interface HPDAgentAgentRequestTerminatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1492,6 +1504,7 @@ export interface HPDAgentAgentTurnCapabilitiesPinnedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1524,6 +1537,7 @@ export interface HPDAgentAgentTurnFinishedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1545,6 +1559,7 @@ export interface HPDAgentAgentTurnStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1582,6 +1597,7 @@ export interface HPDAgentCircuitBreakerTriggeredEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1616,6 +1632,7 @@ export interface HPDAgentClientToolsClientToolInvokeOutcomeEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1645,6 +1662,7 @@ export interface HPDAgentClientToolsClientToolInvokeRequestEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1689,6 +1707,7 @@ export interface HPDAgentCollapsedToolsVisibleEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1713,6 +1732,7 @@ export interface HPDAgentCollapsingStateEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1758,6 +1778,7 @@ export interface HPDAgentCompactionEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1783,6 +1804,7 @@ export interface HPDAgentContainerExpandedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1812,6 +1834,7 @@ export interface HPDAgentContentAddedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1837,6 +1860,7 @@ export interface HPDAgentContentCaptureFinalizedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1862,6 +1886,7 @@ export interface HPDAgentContentReadEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1883,6 +1908,7 @@ export interface HPDAgentContentScopeCleanedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1910,6 +1936,7 @@ export interface HPDAgentContinuationRequestEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1936,6 +1963,7 @@ export interface HPDAgentContinuationResponseEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1956,6 +1984,7 @@ export interface HPDAgentDeltaSendingActivatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -1980,6 +2009,7 @@ export interface HPDAgentDocumentProcessedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2003,6 +2033,7 @@ export interface HPDAgentEventDroppedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2024,6 +2055,7 @@ export interface HPDAgentFunctionInvocationAuditedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2050,6 +2082,7 @@ export interface HPDAgentFunctionRetryEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2083,6 +2116,7 @@ export interface HPDAgentGoalsGoalAwaitingInputEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2105,6 +2139,7 @@ export interface HPDAgentGoalsGoalBlockedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2127,6 +2162,7 @@ export interface HPDAgentGoalsGoalBlockerRejectedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2149,6 +2185,7 @@ export interface HPDAgentGoalsGoalBlockerReportedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2171,6 +2208,7 @@ export interface HPDAgentGoalsGoalClearedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2194,6 +2232,7 @@ export interface HPDAgentGoalsGoalCompletedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2216,6 +2255,7 @@ export interface HPDAgentGoalsGoalCompletionProposedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2238,6 +2278,7 @@ export interface HPDAgentGoalsGoalCompletionRejectedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2260,6 +2301,7 @@ export interface HPDAgentGoalsGoalContinuationScheduledEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2282,6 +2324,7 @@ export interface HPDAgentGoalsGoalContinuationSkippedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2304,6 +2347,7 @@ export interface HPDAgentGoalsGoalContinuationStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2326,6 +2370,7 @@ export interface HPDAgentGoalsGoalEditedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2348,6 +2393,7 @@ export interface HPDAgentGoalsGoalFaultedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2371,6 +2417,7 @@ export interface HPDAgentGoalsGoalPausedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2393,6 +2440,7 @@ export interface HPDAgentGoalsGoalProgressAccountedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2415,6 +2463,7 @@ export interface HPDAgentGoalsGoalResumedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2437,6 +2486,7 @@ export interface HPDAgentGoalsGoalStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2459,6 +2509,7 @@ export interface HPDAgentGoalsGoalUpdatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2481,6 +2532,7 @@ export interface HPDAgentGoalsGoalUsageLimitedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2505,6 +2557,7 @@ export interface HPDAgentInternalMessagePreparedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2534,6 +2587,7 @@ export interface HPDAgentInternalParallelToolExecutionEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2557,6 +2611,7 @@ export interface HPDAgentInterruptionHandledEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2583,6 +2638,7 @@ export interface HPDAgentIterationStartEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2606,6 +2662,7 @@ export interface HPDAgentMaxConsecutiveErrorsExceededEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2637,6 +2694,7 @@ export interface HPDAgentMessageTurnErrorEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2666,6 +2724,7 @@ export interface HPDAgentMessageTurnFinishedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2692,6 +2751,7 @@ export interface HPDAgentMessageTurnStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2713,6 +2773,7 @@ export interface HPDAgentMiddlewareContentReferenceResolutionFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2737,6 +2798,7 @@ export interface HPDAgentMiddlewareContentReferenceResolvedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2758,6 +2820,7 @@ export interface HPDAgentMiddlewareContentUploadFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2781,6 +2844,7 @@ export interface HPDAgentMiddlewareContentUploadedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2802,6 +2866,7 @@ export interface HPDAgentMiddlewareHostedFileUploadFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2825,6 +2890,7 @@ export interface HPDAgentMiddlewareHostedFileUploadedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2848,6 +2914,7 @@ export interface HPDAgentMiddlewareErrorEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2876,6 +2943,7 @@ export interface HPDAgentMiddlewareStateChangedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2904,6 +2972,7 @@ export interface HPDAgentMiddlewareStateSnapshotEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2930,6 +2999,7 @@ export interface HPDAgentModelCallRetryEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2952,6 +3022,7 @@ export interface HPDAgentNestedAgentInvokedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2975,6 +3046,7 @@ export interface HPDAgentOperationExecutionOwnerCleanupFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -2998,6 +3070,7 @@ export interface HPDAgentPIIDetectedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3022,6 +3095,7 @@ export interface HPDAgentParentQuestionRequestEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3051,6 +3125,7 @@ export interface HPDAgentPermissionEvaluatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3088,6 +3163,7 @@ export interface HPDAgentPermissionRequestEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3119,6 +3195,7 @@ export interface HPDAgentPermissionResolvedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3146,6 +3223,7 @@ export interface HPDAgentPermissionResponseEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3170,6 +3248,7 @@ export interface HPDAgentPlanUpdatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3201,6 +3280,7 @@ export interface HPDAgentProviderOperationUsageEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3224,6 +3304,7 @@ export interface HPDAgentProviderValuationObservationEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3250,6 +3331,7 @@ export interface HPDAgentQuestionResponseEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3271,6 +3353,7 @@ export interface HPDAgentReasoningDeltaEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3292,6 +3375,7 @@ export interface HPDAgentReasoningMessageEndEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3314,6 +3398,7 @@ export interface HPDAgentReasoningMessageStartEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3337,6 +3422,7 @@ export interface HPDAgentRequestEventProcessedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3363,6 +3449,7 @@ export interface HPDAgentRuntimeAgentDurableEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3404,6 +3491,7 @@ export interface HPDAgentRuntimeAgentLiveEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3426,6 +3514,7 @@ export interface HPDAgentSkillActivatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3449,6 +3538,7 @@ export interface HPDAgentSkillActivationFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3471,6 +3561,7 @@ export interface HPDAgentSkillActivationStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3493,6 +3584,7 @@ export interface HPDAgentSkillResourceReadCompletedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3516,6 +3608,7 @@ export interface HPDAgentSkillResourceReadFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3538,6 +3631,7 @@ export interface HPDAgentSkillResourceReadStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3560,6 +3654,7 @@ export interface HPDAgentSkillScriptCompletedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3583,6 +3678,7 @@ export interface HPDAgentSkillScriptFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3606,6 +3702,7 @@ export interface HPDAgentSkillScriptStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3628,6 +3725,7 @@ export interface HPDAgentSkillScriptTimedOutEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3656,6 +3754,7 @@ export interface HPDAgentStateSnapshotEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3681,6 +3780,7 @@ export interface HPDAgentStructuredOutputCompleteEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3704,6 +3804,7 @@ export interface HPDAgentStructuredOutputErrorEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3728,6 +3829,7 @@ export interface HPDAgentStructuredOutputPartialEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3751,6 +3853,7 @@ export interface HPDAgentStructuredOutputStartEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3771,6 +3874,7 @@ export interface HPDAgentSubAgentChildRegisteredEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3796,6 +3900,7 @@ export interface HPDAgentSubAgentContextReceivedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3817,6 +3922,7 @@ export interface HPDAgentSubAgentCreationAdvancedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3838,6 +3944,7 @@ export interface HPDAgentSubAgentCreationReservedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3862,6 +3969,7 @@ export interface HPDAgentSubAgentInvocationCancelledEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3884,6 +3992,7 @@ export interface HPDAgentSubAgentInvocationCompletedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3907,6 +4016,7 @@ export interface HPDAgentSubAgentInvocationFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3935,6 +4045,7 @@ export interface HPDAgentSubAgentInvocationStartedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3955,6 +4066,7 @@ export interface HPDAgentSubAgentParentOperationEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -3979,6 +4091,7 @@ export interface HPDAgentSubAgentQuestionRaisedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4003,6 +4116,7 @@ export interface HPDAgentSubAgentResultSubmittedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4026,6 +4140,7 @@ export interface HPDAgentTextDeltaEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4047,6 +4162,7 @@ export interface HPDAgentTextMessageEndEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4076,6 +4192,7 @@ export interface HPDAgentTextMessageStartEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4108,6 +4225,7 @@ export interface HPDAgentThreadCreatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4134,6 +4252,7 @@ export interface HPDAgentThreadExecutionFinishedEvent {
   sessionId?: string | null;
   threadId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4156,6 +4275,7 @@ export interface HPDAgentThreadExecutionStartedEvent {
   sessionId?: string | null;
   threadId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4175,6 +4295,7 @@ export interface HPDAgentThreadForkOperationChangedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4206,6 +4327,7 @@ export interface HPDAgentThreadHistoryCompactionCheckpointEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4229,6 +4351,7 @@ export interface HPDAgentThreadMessageReplacedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4250,6 +4373,7 @@ export interface HPDAgentThreadMiddlewareStateCommittedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4281,6 +4405,7 @@ export interface HPDAgentThreadUpdatedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4305,6 +4430,7 @@ export interface HPDAgentToolBodyOperationCommittedFailureEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4327,6 +4453,7 @@ export interface HPDAgentToolCallArgsEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4351,6 +4478,7 @@ export interface HPDAgentToolCallEndEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4377,6 +4505,7 @@ export interface HPDAgentToolCallResultEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4402,6 +4531,7 @@ export interface HPDAgentToolCallStartEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4428,6 +4558,7 @@ export interface HPDAgentToolOutputProjectedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4453,6 +4584,7 @@ export interface HPDAgentToolOutputProjectionFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4477,6 +4609,7 @@ export interface HPDAgentTotalErrorThresholdExceededEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4502,6 +4635,7 @@ export interface HPDAgentUserAudioTranscriptCompletedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4526,6 +4660,7 @@ export interface HPDAgentUserAudioTranscriptDeltaEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4551,6 +4686,7 @@ export interface HPDAgentUserAudioTranscriptFailedEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4573,6 +4709,7 @@ export interface HPDAgentUserMessageEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -4609,6 +4746,7 @@ export interface HPDAgentUserQuestionRequestEvent {
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: AgentMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -21009,6 +21147,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultEventsItemMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -21046,6 +21185,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultFinishedMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;
@@ -21108,6 +21248,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   threadId?: string | null;
   threadExecutionId?: string | null;
   metadata?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedMetadata | null;
+  labels?: Record<string, string> | null;
   traceId?: string | null;
   spanId?: string | null;
   parentSpanId?: string | null;

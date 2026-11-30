@@ -45,6 +45,15 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private readonly TaskCompletionSource _disposeCompletion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private readonly IReadOnlyList<IAgentRuntimeFeature> _features;
+
+    /// <summary>The feature of this type that the builder added.</summary>
+    /// <exception cref="InvalidOperationException">The runtime was built without it.</exception>
+    public TFeature GetFeature<TFeature>() where TFeature : class, IAgentRuntimeFeature =>
+        _features.OfType<TFeature>().FirstOrDefault()
+        ?? throw new InvalidOperationException(
+            $"This runtime was built without the '{typeof(TFeature).Name}' feature.");
+
     internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
     {
         ArgumentNullException.ThrowIfNull(composition);
@@ -92,6 +101,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             .Select(factory => factory(_eventCoordinator))
             .ToList();
 
+        _features = composition.Features;
         Agents = new AgentDefinitions(Catalog);
         Executions = new AgentExecutions(this);
         Content = new AgentContent(this);
@@ -209,7 +219,12 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ThrowIfDisposed();
         var signal = new AgentRunStartSignal();
         var completion = RouteAsync(
-            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+            input with
+            {
+                RunStart = signal,
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                Scope = AgentRunScope.From(options) ?? input.Scope
+            },
             cancellationToken);
         _ = completion.ContinueWith(
             static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
@@ -309,8 +324,27 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return await agent.RunStructuredAsync<T>(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Runs structured output with run options and returns the completed typed value.</summary>
+    /// <returns>The final deserialized value.</returns>
+    public Task<T> RunStructuredAsync<T>(
+        AgentInputEvent input,
+        AgentRunOptions? options,
+        CancellationToken cancellationToken = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return RunStructuredAsync<T>(
+            input with
+            {
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                Scope = AgentRunScope.From(options) ?? input.Scope
+            },
+            cancellationToken);
+    }
+
     private async Task<AgentInputResult> RouteAsync(AgentInputEvent input, CancellationToken cancellationToken)
     {
+        if (IsRuntimeResponse(input))
+            return await RespondToRuntimeRequestAsync((RespondInputEvent)input, cancellationToken).ConfigureAwait(false);
         var target = await ResolveTargetAsync(input, caller: null, cancellationToken).ConfigureAwait(false);
         // An input that names its agent keeps the name (a coordinator-assigned reservation proof covers it); an input
         // routed to the thread's running execution or to the default agent runs without one.
@@ -500,6 +534,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             try { await cleanup().ConfigureAwait(false); }
             catch (Exception ex) { failures.Add(ex); }
         }
+
+        // Features stop first, while their agents still exist, and their pending requests are withdrawn.
+        _requestCancellation.Cancel();
+        foreach (var feature in _features.Reverse())
+            await AttemptAsync(feature.DisposeAsync).ConfigureAwait(false);
 
         // Agents stop after the work that used them; then the shared middleware stops, once, and is disposed.
         await AttemptAsync(() => Catalog.DisposeAsync()).ConfigureAwait(false);

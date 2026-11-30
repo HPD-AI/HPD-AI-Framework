@@ -228,7 +228,7 @@ public sealed class AgentDefinitions
     private IEnumerable<AgentDefinition> CodeDefinitions()
     {
         // The default agent first, then every other code definition in id order.
-        var definitions = _catalog.CodeDefinitions;
+        var definitions = _catalog.CodeDefinitions.Where(definition => !_catalog.IsHidden(definition.Id)).ToList();
         foreach (var definition in definitions.Where(definition => definition.Id == _catalog.DefaultAgentId))
             yield return Code(definition.Id, definition.Config, definition.Owner, isDefault: true);
         foreach (var definition in definitions.Where(definition => definition.Id != _catalog.DefaultAgentId))

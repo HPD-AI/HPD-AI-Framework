@@ -920,11 +920,11 @@ internal sealed partial class Agent : IAsyncDisposable
                     ?? (_activeRuntimeInputs.Count == 1 ? _activeRuntimeInputs.Values.First() : null))?.ThreadExecutionId;
             }
         }
-        return evt with
+        return AgentEventRoutes.Label(_eventCoordinator, evt with
         {
             Metadata = evt.Metadata ?? AgentMetadata,
             ThreadExecutionId = evt.ThreadExecutionId ?? threadExecutionId
-        };
+        });
     }
 
     private async Task CommitThreadMessagesAsync(
@@ -1736,6 +1736,8 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             var reservation = input.WorkIdentityReservation as CoordinatorWorkReservation
                 ?? throw new InvalidOperationException("Coordinator-assigned work lacks its promotion reservation.");
+            using var assignedScope = AgentEventRoutes.EnterExecution(
+                _eventCoordinator, input.Scope, reservation.ThreadExecutionId);
             input.RunStart?.Started(reservation.ThreadExecutionId, DateTimeOffset.UtcNow);
             var finished = false;
             try
@@ -1787,6 +1789,8 @@ internal sealed partial class Agent : IAsyncDisposable
             throw new InvalidOperationException("Coordinated work requires an admitted execution identity.");
 
         var controller = ThreadExecutionControllerRegistry.For(executionStore);
+        using var admittedScope = AgentEventRoutes.EnterExecution(
+            _eventCoordinator, input.Scope, input.ThreadExecutionId);
         var acquired = await controller.TryAcquireAsync(
             new ThreadExecutionStartRequest(
                 new ThreadKey(executionSessionId, executionThreadId),
@@ -2607,11 +2611,14 @@ internal sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException("Work requires the agent's session store.");
         var controller = ThreadExecutionControllerRegistry.For(store);
         var executionId = Guid.NewGuid().ToString("N");
+        // Entered before the thread is acquired, so the execution's started event is already in scope.
+        var scope = AgentEventRoutes.EnterExecution(_eventCoordinator, input.Scope, executionId);
         var acquired = await controller.TryAcquireAsync(
             new ThreadExecutionStartRequest(new ThreadKey(input.SessionId!, input.ThreadId!), executionId, this),
             cancellationToken).ConfigureAwait(false);
         if (!acquired.Acquired || acquired.Lease is not { } lease)
         {
+            scope?.Dispose();
             input.RunStart?.Busy(acquired.ActiveThreadExecutionId);
             return (null, acquired.ActiveThreadExecutionId);
         }
@@ -2620,12 +2627,18 @@ internal sealed partial class Agent : IAsyncDisposable
         var released = 0;
         reservation.BindPromotion(
             static _ => ValueTask.CompletedTask,
-            (outcome, error, token) => Interlocked.Exchange(ref released, 1) != 0
-                ? ValueTask.CompletedTask
-                : controller.ReleaseAsync(
-                    lease,
-                    new ThreadExecutionTerminalResult(outcome, error?.GetType().Name, error?.Message),
-                    token));
+            async (outcome, error, token) =>
+            {
+                if (Interlocked.Exchange(ref released, 1) != 0)
+                    return;
+                using (scope)
+                {
+                    await controller.ReleaseAsync(
+                        lease,
+                        new ThreadExecutionTerminalResult(outcome, error?.GetType().Name, error?.Message),
+                        token).ConfigureAwait(false);
+                }
+            });
         input.RunStart?.Started(executionId, lease.StartedAt);
         return (reservation, null);
     }

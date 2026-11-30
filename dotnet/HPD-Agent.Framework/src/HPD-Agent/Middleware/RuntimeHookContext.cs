@@ -125,6 +125,7 @@ public sealed class AgentRuntimeContext :
         if (!codec.TryGetByType(evt.GetType(), out _))
             throw new InvalidOperationException($"Agent event type '{evt.GetType().FullName}' is not present in codec '{codec.Digest}'.");
         var live = evt with { ThreadSequenceNumber = 0 };
+        live = AgentEventRoutes.Label(EventCoordinator, live);
         await EventCoordinator.EmitAsync(live, AgentEventRoutes.Create(EventCoordinator, live), cancellationToken).ConfigureAwait(false);
         return live;
     }

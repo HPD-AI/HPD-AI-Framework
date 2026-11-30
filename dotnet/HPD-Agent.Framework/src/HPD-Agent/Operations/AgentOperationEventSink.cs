@@ -25,6 +25,7 @@ internal sealed class AgentOperationEventSink(
             return;
         }
 
+        operationEvent = AgentEventRoutes.Label(events, operationEvent);
         await events.EmitAsync(operationEvent, AgentEventRoutes.Create(events, operationEvent), cancellationToken).ConfigureAwait(false);
     }
 }

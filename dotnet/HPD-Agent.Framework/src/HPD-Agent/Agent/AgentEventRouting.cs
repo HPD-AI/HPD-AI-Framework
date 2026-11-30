@@ -63,8 +63,7 @@ internal static class AgentEventRoutes
     {
         ArgumentNullException.ThrowIfNull(coordinator);
         ArgumentNullException.ThrowIfNull(parent);
-        var parentResolver = GetResolver(parent);
-        Bindings.GetValue(coordinator, static _ => new ResolverBinding(new AgentEventLineageResolver())).Resolver = parentResolver;
+        Binding(coordinator).Follow(Binding(parent));
     }
 
     internal static void RegisterChild(IEventCoordinator coordinator, ThreadKey child, ThreadKey parent)
@@ -73,6 +72,35 @@ internal static class AgentEventRoutes
         Validate(child, nameof(child));
         Validate(parent, nameof(parent));
         GetResolver(coordinator).RegisterChild(child, parent);
+    }
+
+    /// <summary>
+    /// Applies a run's scope to one of its executions until the returned registration is disposed. The registration
+    /// is shared by every agent of one runtime, so events from any of them follow it.
+    /// </summary>
+    internal static IDisposable? EnterExecution(IEventCoordinator coordinator, AgentRunScope? scope, string? executionId)
+    {
+        ArgumentNullException.ThrowIfNull(coordinator);
+        if (scope is null || string.IsNullOrWhiteSpace(executionId))
+            return null;
+        var resolver = GetResolver(coordinator);
+        resolver.SetScope(executionId, scope);
+        return new ExecutionScopeRegistration(resolver, executionId);
+    }
+
+    internal static AgentRunScope? ScopeOf(IEventCoordinator coordinator, string? executionId) =>
+        GetResolver(coordinator).ScopeOf(executionId);
+
+    /// <summary>Stamps the labels of the event's execution on it, when it has none of its own.</summary>
+    internal static TEvent Label<TEvent>(IEventCoordinator coordinator, TEvent evt)
+        where TEvent : AgentEvent =>
+        evt.Labels is null && ScopeOf(coordinator, evt.ThreadExecutionId)?.Labels is { } labels
+            ? (TEvent)(evt with { Labels = labels })
+            : evt;
+
+    private sealed class ExecutionScopeRegistration(AgentEventLineageResolver resolver, string executionId) : IDisposable
+    {
+        public void Dispose() => resolver.RemoveScope(executionId);
     }
 
     internal static ThreadKey? ValidateParentPair(string? parentSessionId, string? parentThreadId)
@@ -96,7 +124,8 @@ internal static class AgentEventRoutes
         if (string.IsNullOrWhiteSpace(evt.SessionId) || string.IsNullOrWhiteSpace(evt.ThreadId))
             return null;
         var origin = new ThreadKey(evt.SessionId, evt.ThreadId);
-        return new AgentEventRouteDescriptor(origin, GetResolver(coordinator).Resolve(origin), evt.ThreadExecutionId);
+        return new AgentEventRouteDescriptor(
+            origin, GetResolver(coordinator).Resolve(origin, evt.ThreadExecutionId), evt.ThreadExecutionId);
     }
 
     internal static async ValueTask<AgentEventRouteDescriptor> CreateFromStoreAsync(
@@ -134,17 +163,27 @@ internal static class AgentEventRoutes
             AgentDeliveryProjector.Instance,
             options);
 
-    private static AgentEventLineageResolver GetResolver(IEventCoordinator coordinator) =>
-        Bindings.GetValue(coordinator, static _ => new ResolverBinding(new AgentEventLineageResolver())).Resolver;
+    private static ResolverBinding Binding(IEventCoordinator coordinator) =>
+        Bindings.GetValue(coordinator, static _ => new ResolverBinding(new AgentEventLineageResolver()));
 
-    private sealed class ResolverBinding(AgentEventLineageResolver resolver)
+    private static AgentEventLineageResolver GetResolver(IEventCoordinator coordinator) => Binding(coordinator).Resolver;
+
+    // An attached coordinator follows its parent rather than copying the parent's resolver, so a coordinator attached
+    // to an agent before the agent is attached to its runtime still reaches the runtime's.
+    private sealed class ResolverBinding(AgentEventLineageResolver own)
     {
-        private AgentEventLineageResolver _resolver = resolver;
+        private ResolverBinding? _parent;
 
-        internal AgentEventLineageResolver Resolver
+        internal AgentEventLineageResolver Resolver => Volatile.Read(ref _parent) is { } parent ? parent.Resolver : own;
+
+        internal void Follow(ResolverBinding parent)
         {
-            get => Volatile.Read(ref _resolver);
-            set => Volatile.Write(ref _resolver, value);
+            for (var current = parent; current is not null; current = Volatile.Read(ref current._parent))
+            {
+                if (ReferenceEquals(current, this))
+                    return;
+            }
+            Volatile.Write(ref _parent, parent);
         }
     }
 }
@@ -153,6 +192,24 @@ internal sealed class AgentEventLineageResolver
 {
     private readonly object _gate = new();
     private readonly Dictionary<ThreadKey, ThreadKey> _parents = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AgentRunScope> _scopes =
+        new(StringComparer.Ordinal);
+
+    internal void SetScope(string executionId, AgentRunScope scope) => _scopes[executionId] = scope;
+
+    internal void RemoveScope(string executionId) => _scopes.TryRemove(executionId, out _);
+
+    internal AgentRunScope? ScopeOf(string? executionId) =>
+        executionId is not null && _scopes.TryGetValue(executionId, out var scope) ? scope : null;
+
+    /// <summary>The thread's path, beneath the event root of the execution when it has one.</summary>
+    internal ImmutableArray<ThreadKey> Resolve(ThreadKey origin, string? executionId)
+    {
+        var path = Resolve(origin);
+        if (ScopeOf(executionId)?.EventRoot is not { } root || path.Contains(root))
+            return path;
+        return [.. Resolve(root).Where(key => !path.Contains(key)), .. path];
+    }
 
     internal void RegisterChild(ThreadKey child, ThreadKey parent)
     {

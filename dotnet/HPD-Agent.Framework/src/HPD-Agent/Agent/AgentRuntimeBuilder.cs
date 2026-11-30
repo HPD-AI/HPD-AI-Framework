@@ -70,6 +70,7 @@ public sealed partial class AgentRuntimeBuilder
     private LoggingMiddlewareOptions? _logging;
     private bool _sensitiveLogging;
     private readonly List<AgentRegistration> _agents = [];
+    private readonly List<IAgentRuntimeFeature> _features = [];
     private int _buildState;
 
     /// <summary>Creates a runtime builder over the application's generated provider composition.</summary>
@@ -402,6 +403,21 @@ public sealed partial class AgentRuntimeBuilder
         _eventApplicationIdentity = applicationAssemblyIdentity;
         _eventComposition = null;
         return this;
+    }
+
+    /// <summary>
+    /// Returns the builder's feature of this type, adding the one <paramref name="create"/> makes the first time.
+    /// Packages call it from their builder extensions, so that repeated calls configure one instance.
+    /// </summary>
+    public TFeature GetOrAddFeature<TFeature>(Func<TFeature> create)
+        where TFeature : class, IAgentRuntimeFeature
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        if (_features.OfType<TFeature>().FirstOrDefault() is { } existing)
+            return existing;
+        var feature = create() ?? throw new InvalidOperationException("The feature factory returned null.");
+        _features.Add(feature);
+        return feature;
     }
 
     /// <summary>Selects the effective durability for one generated event type.</summary>
@@ -746,6 +762,7 @@ public sealed partial class AgentRuntimeBuilder
                 ToolSerializerOptions = _toolSerializerOptions,
                 RuntimeRunConfig = _runtimeRunConfig,
                 SharedMiddlewares = _middlewares.ToArray(),
+                Features = _features.ToArray(),
                 AgentComposition = agentComposition,
                 ChatClientMiddleware = _chatClientMiddleware.ToArray(),
                 EventSubscriptionFactories = _eventSubscriptionFactories.ToArray(),
@@ -970,6 +987,7 @@ public sealed partial class AgentRuntimeBuilder
     /// <summary>The composition <see cref="BuildAsync"/> fixed: what every agent of the runtime shares.</summary>
     internal sealed class Composition
     {
+        public required IReadOnlyList<IAgentRuntimeFeature> Features { get; init; }
         public required IProviderRegistry ProviderRegistry { get; init; }
         public IServiceProvider? HostServices { get; init; }
         public ILoggerFactory? LoggerFactory { get; init; }

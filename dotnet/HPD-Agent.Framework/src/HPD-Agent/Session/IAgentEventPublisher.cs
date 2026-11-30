@@ -88,7 +88,7 @@ public sealed class AgentEventPublisher : IAgentEventPublisher
         ArgumentNullException.ThrowIfNull(value);
         if (!EventCodec.TryGetByType(value.GetType(), out _))
             throw new InvalidOperationException($"Agent event type '{value.GetType().FullName}' is not present in codec '{EventCodec.Digest}'.");
-        var live = value with { ThreadSequenceNumber = 0 };
+        var live = AgentEventRoutes.Label(_coordinator, value) with { ThreadSequenceNumber = 0 };
         await _coordinator.EmitAsync(live, AgentEventRoutes.Create(_coordinator, live), cancellationToken).ConfigureAwait(false);
         await _archiver.ArchiveAsync(EventCodec, live, cancellationToken).ConfigureAwait(false);
         return live;
@@ -118,7 +118,7 @@ public sealed class AgentEventPublisher : IAgentEventPublisher
         foreach (var evt in proposedEvents)
             EventCodec.RequireDurable(evt);
         var scoped = proposedEvents.Select(evt => ThreadEventValidation.PrepareForAppend(
-            thread.SessionId, thread.ThreadId, evt)).ToArray();
+            thread.SessionId, thread.ThreadId, AgentEventRoutes.Label(_coordinator, evt))).ToArray();
         var result = await _store.AppendThreadEventsAsync(thread, scoped, condition, cancellationToken)
             .ConfigureAwait(false);
         foreach (var committed in result.CommittedEvents)
@@ -136,6 +136,7 @@ public sealed class AgentEventPublisher : IAgentEventPublisher
         CancellationToken cancellationToken = default)
     {
         EventCodec.RequireDurable(delta);
+        delta = AgentEventRoutes.Label(_coordinator, delta);
         if (_store is not IThreadDeltaStore deltaStore)
         {
             var fallbackScoped = ThreadEventValidation.PrepareForAppend(thread.SessionId, thread.ThreadId, delta) with
@@ -165,6 +166,7 @@ public sealed class AgentEventPublisher : IAgentEventPublisher
         CancellationToken cancellationToken = default)
     {
         EventCodec.RequireDurable(messageEnd);
+        messageEnd = AgentEventRoutes.Label(_coordinator, messageEnd);
         if (_store is not IThreadDeltaStore deltaStore)
         {
             var fallbackStaging = NonDurableDeltaStages.GetValue(_store, static _ => new NonDurableDeltaStaging());

@@ -443,6 +443,7 @@ public sealed class AgentContext
         if (!codec.TryGetByType(evt.GetType(), out _))
             throw new InvalidOperationException($"Agent event type '{evt.GetType().FullName}' is not present in codec '{codec.Digest}'.");
         var live = evt with { ThreadSequenceNumber = 0 };
+        live = AgentEventRoutes.Label(_events, live);
         await _events.EmitAsync(live, AgentEventRoutes.Create(_events, live), cancellationToken).ConfigureAwait(false);
         return live;
     }
@@ -471,6 +472,7 @@ public sealed class AgentContext
                 request);
         }
 
+        request = AgentEventRoutes.Label(_events, request);
         // The route is what thread-scoped pending request lookups match on.
         var route = AgentEventRoutes.Create(_events, request);
         var handle = _events.RegisterRequest<TRequest, TResponse>(

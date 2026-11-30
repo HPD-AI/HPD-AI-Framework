@@ -17,6 +17,15 @@ public sealed record AgentRunOptions
 {
     /// <summary>What the run does when its thread is busy. Defaults to <see cref="AgentBusyBehavior.Wait"/>.</summary>
     public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Wait;
+
+    /// <summary>
+    /// A thread this run's events are also routed beneath, so observing it and its descendants sees them. Pending
+    /// request lookups follow the same route. Child agents inherit it. It applies to this run only.
+    /// </summary>
+    public ThreadKey? EventRoot { get; init; }
+
+    /// <summary>Labels stamped on this run's events as <see cref="AgentEvent.Labels"/>. Child agents inherit them.</summary>
+    public IReadOnlyDictionary<string, string>? Labels { get; init; }
 }
 
 /// <summary>How a run started.</summary>

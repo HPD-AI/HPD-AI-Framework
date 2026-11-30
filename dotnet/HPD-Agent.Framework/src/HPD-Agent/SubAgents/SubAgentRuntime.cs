@@ -1065,7 +1065,11 @@ internal static class SubAgentRuntime
             AgentId = childAgent.AgentId,
             ThreadExecutionId = threadExecutionId,
             RunConfig = runConfig,
-            SubAgentRunConfigs = CreateDescendantRunConfigs(childRun)
+            SubAgentRunConfigs = CreateDescendantRunConfigs(childRun),
+            // A child belongs to the same run as its parent.
+            Scope = controllingContext?.GetParentEventCoordinator() is { } parentEvents
+                ? AgentEventRoutes.ScopeOf(parentEvents, controllingContext.ThreadExecutionId)
+                : null
         };
         var reservation = new CoordinatorWorkReservation(
             childAgent.AgentId, childThread.SessionId, childThread.ThreadId, threadExecutionId);

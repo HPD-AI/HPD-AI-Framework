@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:0ff5f30cdb92c899a9ca98b97fe2192c35703e038accfb2f7e40e4efa2480f76",
-  "eventDigest": "aff61175e25fd9a9e858feb02ef426c87a31eb1174692a002bc1078b5915a820",
+  "sourceOpenApiSha256": "sha256:b81321a3a5d76901fa801ba82636ae2f4173eb57c854d0469bab1ea5ecc74aa1",
+  "eventDigest": "905cde98fe8f67a74e4adb1d4f0ce6a2dbd7652dfa6a6ec97eeb41dd903ef78e",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -10228,6 +10228,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -10342,7 +10356,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "595f35ee29f1faf5aafef426bf766bc55fb300e4191459710b1932adb8374062",
+          "x-hpd-event-contract-digest": "702b8ac5fec082e3f6e8caaa7d17b76576b8682b908bd1a59f04bb6d24a1841b",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -10443,6 +10457,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -10560,7 +10588,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6a887251a71be41adfa690d9780d7e1d689e3e33b48854f5c3efeec7028cb41a",
+          "x-hpd-event-contract-digest": "82a08cc66d597e9dc810b6d254cce638aaea3fe7c5e7207f79b04b86c495f236",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_REJECTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -10652,6 +10680,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -10768,7 +10810,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "1a5fd73ed3b2c8e059b868f2ecaba3d4ca258106aaa3fd9a0c9b917daeb08df2",
+          "x-hpd-event-contract-digest": "6cc6f9bd2855c1920ebb6134504ff5badd6bab225f341a9a7eead134a6182c45",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -10884,6 +10926,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -10990,7 +11046,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "d90d44eaaa425a49f12cf499e887aa479968ab61ae504b7fc0c290444b315ca7",
+          "x-hpd-event-contract-digest": "ff94af5448b78270f1bce95ba1d5cc5a585a68770319e653106f2d430e862cc7",
           "x-hpd-event-discriminator": "AGENT_COMPLETION",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -11129,6 +11185,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -11236,7 +11306,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2b6298df2b628bea466209d306f102b88de4164b2d95c3c299190264722c440d",
+          "x-hpd-event-contract-digest": "7486e54860133284ec1f6dc1c40870b7ab951f7093fb474f2d1fa8f0d5699586",
           "x-hpd-event-discriminator": "AGENT_DECISION",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -11334,6 +11404,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -11441,7 +11525,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c1082bd45800306546fbba335601883c458f43f78cecc912192e109fde32dff3",
+          "x-hpd-event-contract-digest": "523d93fca680cc998e8e4e1dc258a207bfa09d3ebe93686f1a12c88d95d2f468",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -11643,6 +11727,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -11747,7 +11845,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c40975e56530b433823e64485fe1b21b599d3e5799316bcade07b27b81705362",
+          "x-hpd-event-contract-digest": "2250fd0387cf26c43334f2de45dd605f913918b1ad76634874e447a9ccf4b272",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -11857,6 +11955,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -11962,7 +12074,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "d1305286fa358a60332df968c3d1575ee0e1c5c08d0fa87818bd60a4bc78f6ea",
+          "x-hpd-event-contract-digest": "ceb51a9a329d30e8a27ec1061a412e3d397cf7229c9f01f8b5d493001ace137b",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -12050,6 +12162,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -12156,7 +12282,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e2fcacfcffcf01f8004597584acb270cf6ba7d02bee8334ef32215bb2d83ed32",
+          "x-hpd-event-contract-digest": "311cf1d8818f093d83566fe0ca9d09f12eec7fa4a27df670496fbb1c92203854",
           "x-hpd-event-discriminator": "AGENT_OPERATION_REGISTERED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -12244,6 +12370,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -12350,7 +12490,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2b2aeedd65566838e61835bdbd61e11a9b1b152440ef654cd58ac1bc5681903c",
+          "x-hpd-event-contract-digest": "9fa904ab2d518cc982e0d73de8b9b30366543be9d1bf713584cd71c6856dc495",
           "x-hpd-event-discriminator": "AGENT_OPERATION_TOMBSTONED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -12472,6 +12612,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -12577,7 +12731,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4dd777ff3130826f82ff91f3cfb79970b3b0d30c37ef7e2acfa02a6d9a0e6fb5",
+          "x-hpd-event-contract-digest": "0f10c1768fed0b1e95f2475ec922d3e44b97f9512b88b7970736cd7c032c6ed9",
           "x-hpd-event-discriminator": "AGENT_OPERATION_TRANSITIONED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -12727,6 +12881,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -12815,7 +12983,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "460de9d63cd5bf6c907392011961fa972cf0764cc4bde4bce8c897aa77c35cde",
+          "x-hpd-event-contract-digest": "ede57603eea9152d5abcdde2170c7835426d21226f3ced37852cf0b0d9cb3b26",
           "x-hpd-event-discriminator": "AGENT_REQUEST_TERMINATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -12894,6 +13062,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -13009,7 +13191,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7bba24d67b42f65c86d6b0f24535d31c366fe6e1e2b952017f7295a9ccdd9fa1",
+          "x-hpd-event-contract-digest": "bac3f02d11f94609b724badffb9c6ae88b4057a7f16244c05350ec64835e0646",
           "x-hpd-event-discriminator": "AGENT_TURN_CAPABILITIES_PINNED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -13198,6 +13380,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -13306,7 +13502,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2fe706274194a119791f87e33254f792451c7afe1386dd73933af875dba2a86b",
+          "x-hpd-event-contract-digest": "55f53b2e3b80b7eedea34713e77463c85fe8e38ba795a6f0d70eb78e373a1f48",
           "x-hpd-event-discriminator": "AGENT_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -13398,6 +13594,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -13504,7 +13714,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "eb3655f5b420e1301c51bac5b370ef2f07e1303a8148cf03c7c5fb9fc0b0ea70",
+          "x-hpd-event-contract-digest": "23c7d83c9f911bfa7e04a224801624a042c1b3659d267c6517c09dbbafd49085",
           "x-hpd-event-discriminator": "AGENT_TURN_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -13788,6 +13998,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -13886,7 +14110,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a57f3413f53a69e181f339ef60d681adae6af2074ce3966d8be2944c5c317512",
+          "x-hpd-event-contract-digest": "ed50fb67cc40661d4ed3e1c1cb1fdda75783574cfe48019390ef87a5a0bafa7c",
           "x-hpd-event-discriminator": "CIRCUIT_BREAKER_TRIGGERED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -14115,6 +14339,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -14201,7 +14439,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c883901e9b309e29b30e0dcdf0278f18c179f04d603bd32da15ddce3682d59c5",
+          "x-hpd-event-contract-digest": "cddb41d3c1bb812bcb1bc2664dc5e9dac58b1145fc38974d51869e71c6a696db",
           "x-hpd-event-discriminator": "CLIENT_TOOL_INVOKE_OUTCOME",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -14385,6 +14623,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -14483,7 +14735,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "352f34d3ed63faa28fca141b53e1aca5d8bdf06d6d649a3c4f26e065f4215aba",
+          "x-hpd-event-contract-digest": "7b39ba6373f49e684f63ed8871dc5c41b249e31ee046c007153cdfd491b4a58f",
           "x-hpd-event-discriminator": "CLIENT_TOOL_INVOKE_REQUEST",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -14813,6 +15065,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -14922,7 +15188,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "00aeebe7777e37a23555853b026c6cae62d3fe58734eb18ce0a402e42f0741ed",
+          "x-hpd-event-contract-digest": "7d5c25dcaa4ba5651be7a63c3a03a1e73f412f6ee8c44daf81d51552831e6709",
           "x-hpd-event-discriminator": "COLLAPSED_TOOLS_VISIBLE",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -15052,6 +15318,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -15159,7 +15439,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4f60c7b0d3d21f3a3ee6e051e074fd01bcebf93f90e1f80e76c1dd24ae5da265",
+          "x-hpd-event-contract-digest": "ad4352af6f391443ea817baa436e3f5c94450351883e041be65a0fd1414a6445",
           "x-hpd-event-discriminator": "COLLAPSING_STATE",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -15479,6 +15759,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -15595,7 +15889,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "8c9ff5db3dbdd0378b786a8761e792df5edc509bc26b268f340510b3013932df",
+          "x-hpd-event-contract-digest": "6ecac476a4a6e2b3875516477130a4e9544bcff7730e80819c53a4c22d5644e7",
           "x-hpd-event-discriminator": "COMPACTION",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -15721,6 +16015,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -15828,7 +16136,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "235460e9b42849fc31399c3d253e2be0a8450063761fe4d6455a01f242abd2e8",
+          "x-hpd-event-contract-digest": "001c3b89b27e6c5ce943956c235a34e8a02b1b065bf5c0073137a71d20302f68",
           "x-hpd-event-discriminator": "CONTAINER_EXPANDED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -16129,6 +16437,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -16243,7 +16565,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "bd99e44dc3ca549e2402545fd29fd0168e97bfd5122ae45b913a0208a0300975",
+          "x-hpd-event-contract-digest": "1bec95bd65ef9890210168f487c9b31180bf13bdad5456b47b68c9ef84141d75",
           "x-hpd-event-discriminator": "CONTENT_ADDED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -16365,6 +16687,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -16480,7 +16816,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "fa092bc2945b3581b377797f490e9edd9b11c09146840040b438d974a07e5201",
+          "x-hpd-event-contract-digest": "23ddda73cd7eaafdbdec6dc069db4e679b75f4193541ae3495b28c47cebe6341",
           "x-hpd-event-discriminator": "CONTENT_CAPTURE_FINALIZED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -16602,6 +16938,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -16717,7 +17067,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6412451e97079ce560c3f378d834b7883b111280401924ec0140a6d7dd1d1fe5",
+          "x-hpd-event-contract-digest": "f2bae75b1ee85e1c4e298647cedfcb903dff2a1ef7c6a19b585ed2a314860990",
           "x-hpd-event-discriminator": "CONTENT_READ",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -16796,6 +17146,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -16911,7 +17275,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "097554116cc1e9d8bfa29d115582962f6c1cd7c5df18943002d116f1048ed9e4",
+          "x-hpd-event-contract-digest": "209422b217e6d6df3e21bc0e297690ce70be3a76570c1754c6bff6a5293fa31d",
           "x-hpd-event-discriminator": "CONTENT_SCOPE_CLEANED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -17055,6 +17419,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -17152,7 +17530,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "268211e5fc5ef97dc95990bb430293ef6b38d4b0749b41c9354c600883987117",
+          "x-hpd-event-contract-digest": "47c1faf46a5bd0c164f67d0cdd898b77821a064c6c154674aea2dc15392da90b",
           "x-hpd-event-discriminator": "CONTINUATION_REQUEST",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -17302,6 +17680,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -17389,7 +17781,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "43140e285bb94bb95f571de089a8f8957ffeee19a60f5b6f41634b8a41116eb1",
+          "x-hpd-event-contract-digest": "f3f111f8d8ea22c3877b1734642c856f4442da42f52e539bafdf32e5f178f69d",
           "x-hpd-event-discriminator": "CONTINUATION_RESPONSE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -17490,6 +17882,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -17598,7 +18004,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "10910bddf6fbc0060959d8719477c083647c7109de72f89b96f9470390d84140",
+          "x-hpd-event-contract-digest": "76143452d03ce253c7f6391b469dc31c1b18e3563a4270633e0f23b6f5499e7e",
           "x-hpd-event-discriminator": "DELTA_SENDING_ACTIVATED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -17723,6 +18129,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -17830,7 +18250,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5c8d295712d5f7d2fc0ba054545a35b551a1c36b3dab67fea79660a0b2396768",
+          "x-hpd-event-contract-digest": "53b7dd8f7a719920f8324398808b2c739e7b074a017014de611dde93605d1048",
           "x-hpd-event-discriminator": "DOCUMENT_PROCESSED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -17943,6 +18363,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -18048,7 +18482,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "10fcb966df84c1633d3f8ccb60c1249a80f108a3f66fed38cc6659100ce32a93",
+          "x-hpd-event-contract-digest": "264208549e5ccadafc9c6feb711c9ccb63636a469c65ea0d334ab31523d20292",
           "x-hpd-event-discriminator": "EVENT_DROPPED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -18136,6 +18570,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -18242,7 +18690,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "9eba60b97b27e58c4b6c9b2337f0ce89370f2799704af7785cb1ab0d70f9c57b",
+          "x-hpd-event-contract-digest": "8c569d28c3ae3cbc7145f6c767ccd97414df4b1affe6422755c985800b93fbca",
           "x-hpd-event-discriminator": "FUNCTION_INVOCATION_AUDITED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -18389,6 +18837,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -18497,7 +18959,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "8d413c586a8b1ce9643c53ef28ec10ab54fb7aa2825ea285e2bb03a458050600",
+          "x-hpd-event-contract-digest": "b00a1f1a40c483f085866169d5daca7cd36b528ce97b6a8971fbfe4a87cf0054",
           "x-hpd-event-discriminator": "FUNCTION_RETRY",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -18685,6 +19147,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -18798,7 +19274,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_AWAITING_INPUT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -18886,6 +19362,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -19002,7 +19492,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -19090,6 +19580,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -19206,7 +19710,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKER_REJECTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -19294,6 +19798,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -19410,7 +19928,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKER_REPORTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -19498,6 +20016,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -19614,7 +20146,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CLEARED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -19711,6 +20243,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -19827,7 +20373,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c14c078c61f73cf62dca9fb3bd7b73aed0606a1aa10ca2a4c13951c92f802755",
+          "x-hpd-event-contract-digest": "e6b42f9aef6b8ef26889aac002ed98e3b290a055a73b4892a03184cfa5b0c000",
           "x-hpd-event-discriminator": "GOAL_COMPLETED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -19915,6 +20461,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -20031,7 +20591,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_COMPLETION_PROPOSED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -20119,6 +20679,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -20235,7 +20809,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_COMPLETION_REJECTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -20323,6 +20897,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -20439,7 +21027,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_SCHEDULED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -20527,6 +21115,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -20643,7 +21245,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_SKIPPED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -20731,6 +21333,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -20847,7 +21463,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -20935,6 +21551,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -21051,7 +21681,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_EDITED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -21139,6 +21769,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -21255,7 +21899,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_FAULTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -21352,6 +21996,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -21468,7 +22126,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "957a076bbc92187f436715549ce42ae8d3c4c7162f490362378158d7aeebbbc5",
+          "x-hpd-event-contract-digest": "c3cded0ffeab16e182dbf936cefcd0d236ac8f6dcdf019693356cd8660108af6",
           "x-hpd-event-discriminator": "GOAL_PAUSED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -21556,6 +22214,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -21672,7 +22344,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_PROGRESS_ACCOUNTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -21760,6 +22432,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -21876,7 +22562,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_RESUMED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -21964,6 +22650,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -22080,7 +22780,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -22168,6 +22868,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -22284,7 +22998,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_UPDATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -22372,6 +23086,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -22488,7 +23216,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5a5f24ece12a572fa999465a4728a92b815852e0c50d4054868ea4c519521c03",
+          "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_USAGE_LIMITED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -22605,6 +23333,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -22711,7 +23453,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "cf7efdab1fca670723d2ae69b25a83e92ee2c83e50a7efbdb56e1d170e371d5d",
+          "x-hpd-event-contract-digest": "5875c338bbf3b3ed19220816b64afacf6c140d4915600bca3c59c1bf65b7e7a2",
           "x-hpd-event-discriminator": "INTERNAL_MESSAGE_PREPARED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -22900,6 +23642,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -23011,7 +23767,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "8f550e06844ae185de88a2324195bac979ca06106a32260c42ea699c644d701a",
+          "x-hpd-event-contract-digest": "801ee4bc67355d2db97e3c8211a7a53800a5d5462060932b256130c49231917c",
           "x-hpd-event-discriminator": "INTERNAL_PARALLEL_TOOL_EXECUTION",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -23120,6 +23876,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -23215,7 +23985,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "afc8df5579aff4efd45692d1f4792a562a3fd267abb8856b14e547dcb0de6ac7",
+          "x-hpd-event-contract-digest": "b1e6222a5025bb7c575a4bb772f24ad52682af3062267b4ad96b2070c504ea9f",
           "x-hpd-event-discriminator": "INTERRUPTION_HANDLED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -23384,6 +24154,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -23493,7 +24277,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6e59d4245d87a5394b426e1269243a0a9107978a33c02440145b9b4d49b633c3",
+          "x-hpd-event-contract-digest": "f500fa57dbbdac9773bdb7e97414823233c1ada15e3c351237905cf046f90c66",
           "x-hpd-event-discriminator": "ITERATION_START",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -23614,6 +24398,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -23729,7 +24527,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b8caaf86a4c856016106acceeb81dad5686b4538bbd02fb9c58aa2fe363eeefa",
+          "x-hpd-event-contract-digest": "48808a6c9e5938d6647f02ac403c6fae06b4e777c4f236a363757e2aa78e3b20",
           "x-hpd-event-discriminator": "MAX_CONSECUTIVE_ERRORS_EXCEEDED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -23901,6 +24699,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -24006,7 +24818,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "f436bc765d8e171fbcde9d507612f1dc7fd10d6653b19006ddf367281b77ecb5",
+          "x-hpd-event-contract-digest": "82540d4421600631e0b953fa6e39c48cf970d6c38960ba1153f4e937f2bdd297",
           "x-hpd-event-discriminator": "MESSAGE_TURN_ERROR",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -24180,6 +24992,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -24288,7 +25114,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "6c6e2424c06a25a193d3dc434071361a2853828ad3c5ac4b9422e10a9b90e85a",
+          "x-hpd-event-contract-digest": "402a84edad970ab86758937097dfff1e29cdfd050607a8cadc213a655b02cfa4",
           "x-hpd-event-discriminator": "MESSAGE_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -24428,6 +25254,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -24534,7 +25374,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5ed15031ae8ebc2362206be59eaa0421d9e55f0e96a26dff1b137960c0315422",
+          "x-hpd-event-contract-digest": "ad5fa6600e4a9b500e51809ff0e4f04e47419fad3aa096c0b7d69cd439b02b62",
           "x-hpd-event-discriminator": "MESSAGE_TURN_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -24623,6 +25463,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -24739,7 +25593,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4c1b5a667efb3b5e7edcc66ceee117a26e3d0ae50c75e664061f8004b1320acf",
+          "x-hpd-event-contract-digest": "13445d371771c2b783878455aad528b8ad24d67650aae6dd864cb31e3e629fc9",
           "x-hpd-event-discriminator": "CONTENT_REFERENCE_RESOLUTION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -24850,6 +25704,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -24967,7 +25835,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "f6e20f6cc0d7791b598939fef55a930605508994276fcac63c1ed2f4664e5729",
+          "x-hpd-event-contract-digest": "797c388b548a1fe9f8768c58a2cafde3c43c6af89ce6a62ed918bbcb48725998",
           "x-hpd-event-discriminator": "CONTENT_REFERENCE_RESOLVED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -25046,6 +25914,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -25161,7 +26043,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a989b15d58f505c69a793f6390233a499f159b68ed2040432b94963608e78c89",
+          "x-hpd-event-contract-digest": "a3c347c782c128c8d7539e5e3d925bcf879f270c7490bfb790f5db24da192459",
           "x-hpd-event-discriminator": "CONTENT_UPLOAD_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -25262,6 +26144,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -25379,7 +26275,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7d8902084276bcef2790412f569aeabb6b8e10f9821eb0ddad2176860f072c83",
+          "x-hpd-event-contract-digest": "0010afd473128ec204e47e7215f2ec19caa910be59acf7f2ff720b12c84a723c",
           "x-hpd-event-discriminator": "CONTENT_UPLOADED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -25458,6 +26354,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -25573,7 +26483,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a989b15d58f505c69a793f6390233a499f159b68ed2040432b94963608e78c89",
+          "x-hpd-event-contract-digest": "a3c347c782c128c8d7539e5e3d925bcf879f270c7490bfb790f5db24da192459",
           "x-hpd-event-discriminator": "HOSTED_FILE_UPLOAD_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -25674,6 +26584,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -25790,7 +26714,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "44c93a68c76fd3f51224a48563708f875ba154172eb922df071fd48501b3beb9",
+          "x-hpd-event-contract-digest": "7ce0a2c89ecc66b1e6db9f06107b733fbf4f40fe1beb6dfd1e3765fd8bcbae05",
           "x-hpd-event-discriminator": "HOSTED_FILE_UPLOADED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -25887,6 +26811,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -25994,7 +26932,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b0bf5ee5634a7bf3bba32942b2910116fff7e9bb1c05d5a2e1a174b73b4b690d",
+          "x-hpd-event-contract-digest": "9d094a5985c7ddda5e22790003e2226d81fa18e8d090f645ffaf6090342492b8",
           "x-hpd-event-discriminator": "MIDDLEWARE_ERROR",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -26164,6 +27102,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -26271,7 +27223,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b54edde651f2ddc66ed92718f901f1903cb0b2c465b773f01f078474198319e0",
+          "x-hpd-event-contract-digest": "8b2bcdb535c82dc0122823f8762b28522a7158f178f7d61abb0580dc655d616a",
           "x-hpd-event-discriminator": "MIDDLEWARE_STATE_CHANGED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -26441,6 +27393,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -26548,7 +27514,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c20cfd3714370948a9139b6b9e619df557d6d67d10a38e1d40bbfd57244e478c",
+          "x-hpd-event-contract-digest": "3dea9f749d325d80f122e2763f02c2fd14ac1ff243f72d00f93fddf8508519b1",
           "x-hpd-event-discriminator": "MIDDLEWARE_STATE_SNAPSHOT",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -26695,6 +27661,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -26793,7 +27773,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "51b0b3f852f1ad6c06307634778d73228d95fb83e24654a5caf59d8803a3c44d",
+          "x-hpd-event-contract-digest": "934d8f28845b3403a467827fd97baa87a5801cbb4b3baab37e6bc31e1074b084",
           "x-hpd-event-discriminator": "MODEL_CALL_RETRY",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -26906,6 +27886,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -27012,7 +28006,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b6f561b1d90079aec350f98bf4ddbf44b3a634c305c565af2903dd9319c81e63",
+          "x-hpd-event-contract-digest": "315463bef78964ce39c4d34599e2b092f70eb5296f0d24e6386ded3fd20e2424",
           "x-hpd-event-discriminator": "NESTED_AGENT_INVOKED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -27121,6 +28115,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -27226,7 +28234,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "ecaf19e95c5ceb595a62a1f5bcacd9e62deed77121db9a2a0ca7ae8df22738dc",
+          "x-hpd-event-contract-digest": "f38ddafeeeb4ec5976278534106c76c27ddda9d04155de738751b8eb01443d24",
           "x-hpd-event-discriminator": "OPERATION_EXECUTION_OWNER_CLEANUP_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -27336,6 +28344,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -27454,7 +28476,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a03d4ef485c13f6d20d2598444f25da2fb6228fd038f9ff820f5a53c089f8d23",
+          "x-hpd-event-contract-digest": "e6e71a289ea4962f736c35e59fdcd560ca04b57816574ecc3f60b703c52981dc",
           "x-hpd-event-discriminator": "PII_DETECTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -27564,6 +28586,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -27682,7 +28718,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5d9775a48cffc5adcf1c2cc53a2cc433d31f83ca08cbb09e01ea62af2c6bad4c",
+          "x-hpd-event-contract-digest": "80d9d4ad21112bbaa98a21855c62960c51fc6e8a168c09fedc4d0743d3a2d6a1",
           "x-hpd-event-discriminator": "PARENT_QUESTION_REQUEST",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -27836,6 +28872,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -27945,7 +28995,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "54fa14c75c8a660fae8abfc807a465d3d34a614cae545a01b0ac079964ffde0a",
+          "x-hpd-event-contract-digest": "f7b78e4c50742b70620a185eb0368089ca18e9eacfa6719735b1d18b234dbba3",
           "x-hpd-event-discriminator": "PERMISSION_EVALUATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -28193,6 +29243,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -28291,7 +29355,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4e0ef4cdd9c70e59fa068cbafa902774316373480dbe4e50f04885d46ac16cb9",
+          "x-hpd-event-contract-digest": "1b3bb974382fd811c40bacef56695470f00cbf6db3d67a12668c441c7e3da48e",
           "x-hpd-event-discriminator": "PERMISSION_REQUEST",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -28485,6 +29549,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -28593,7 +29671,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a7d645e41ad52d354bfca153a54a66ae648606359e8fb55527a5f41e5b76f920",
+          "x-hpd-event-contract-digest": "b2287bdb8d3709beed9ce5f2c989e6d87aa0c97a11e9e93fcac5543adc74c685",
           "x-hpd-event-discriminator": "PERMISSION_RESOLVED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -28738,6 +29816,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -28825,7 +29917,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e8add7b106af65464040fe84700bd4d11821446d352022047a7635f39d1b72d1",
+          "x-hpd-event-contract-digest": "80507b115b0a698ae35f9d6fd92312dd93348086c5d1f393af0365882b1a12bb",
           "x-hpd-event-discriminator": "PERMISSION_RESPONSE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -28962,6 +30054,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -29069,7 +30175,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7d28a87f6ec0a815cee4f679388309a4c9dfff3be2aa7b80936b812465754113",
+          "x-hpd-event-contract-digest": "e89f7c5db79872a3293281ef0a624e14f59fe30e4d73bd447e9f27eca782c4ed",
           "x-hpd-event-discriminator": "PLAN_UPDATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -29254,6 +30360,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -29362,7 +30482,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "1fbf57f9e0a7d570725bcc0e708c4195d2fde48af083a0559ba9a2573075f81d",
+          "x-hpd-event-contract-digest": "5a55f934c678d00d22fa166f7b793f0b897cb3c2aa858b1e0b2b96931128c7a1",
           "x-hpd-event-discriminator": "PROVIDER_OPERATION_USAGE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -29487,6 +30607,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -29592,7 +30726,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4d18896f2438509bdbc0ed77b30e366f0f8819a06d9c2d011600adb1277363da",
+          "x-hpd-event-contract-digest": "562bfbc29237f76f7412b672add9673b3acac56529a43a81d06a1c7889daf37a",
           "x-hpd-event-discriminator": "PROVIDER_VALUATION_OBSERVATION",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -29736,6 +30870,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -29824,7 +30972,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4a47e1030a4a6be36338e336c4f61e5f6b67dcc3b5b9b7fc802d060aa280990c",
+          "x-hpd-event-contract-digest": "99400d8ed5f228e3cd4c765ee9a6de0988c4e4afa58fb447f6eaaef5373adc1a",
           "x-hpd-event-discriminator": "QUESTION_RESPONSE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -29933,6 +31081,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -30037,7 +31199,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "53bef787d9b67b4288f870ef798c6f397290f2274988974d1319777fd7eb9aee",
+          "x-hpd-event-contract-digest": "b3d11ed4fd8475e27a01efc32b24e8c3a56b8cc619c57ef0675d91695e1f5465",
           "x-hpd-event-discriminator": "REASONING_DELTA",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -30125,6 +31287,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -30231,7 +31407,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5117548f9c52f6e97aa64412824e11ca37817da934dcbf42ffc2555c93cdb93a",
+          "x-hpd-event-contract-digest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
           "x-hpd-event-discriminator": "REASONING_MESSAGE_END",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -30328,6 +31504,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -30435,7 +31625,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "1451b6190cbba72760bcffa99e0f2eebfbb97c792fdfd63ca841bb870de1f680",
+          "x-hpd-event-contract-digest": "58184c408df08b799f2f8f18aae8463d19fb97718f189a2e1f6cbacf5229f0fc",
           "x-hpd-event-discriminator": "REASONING_MESSAGE_START",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -30541,6 +31731,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -30650,7 +31854,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a392215606bc5489583df1fa1975e56c398f244808e46bafce25b2d88c77b120",
+          "x-hpd-event-contract-digest": "7f20622f10bc1af6315acca6b821d9d6c6f022181dc8946a028afb479af1e16f",
           "x-hpd-event-discriminator": "REQUEST_EVENT_PROCESSED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -30789,6 +31993,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -30887,7 +32105,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "0daccbb9b31dbf2d4eb23f4ad50ecdad0af6086cc6c0d914c17e6002a5e9fc61",
+          "x-hpd-event-contract-digest": "8f1fcd823227c5273c5713e147d2a125ce3900244b57cf85ecb875b8cb42bf84",
           "x-hpd-event-discriminator": "RUNTIME_AGENT_DURABLE_EVENT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -31166,6 +32384,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -31264,7 +32496,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "0daccbb9b31dbf2d4eb23f4ad50ecdad0af6086cc6c0d914c17e6002a5e9fc61",
+          "x-hpd-event-contract-digest": "8f1fcd823227c5273c5713e147d2a125ce3900244b57cf85ecb875b8cb42bf84",
           "x-hpd-event-discriminator": "RUNTIME_AGENT_LIVE_EVENT",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -31374,6 +32606,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -31492,7 +32738,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "89e5a915f864c8ecb3ae7aca658aa600bdda3bad12eecfe7315f62da5a6d5f79",
+          "x-hpd-event-contract-digest": "89a633bee0124d75d4ef27cc7f6dcf0684cc3a49c382fa380e83c48b379a7a3e",
           "x-hpd-event-discriminator": "SKILL_ACTIVATED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -31589,6 +32835,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -31706,7 +32966,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "56de61749a8a326a22270c18eea1c49ca6c481af8393939f80a6171157a43b8d",
+          "x-hpd-event-contract-digest": "5bcf1f905e9248569c91c9e234c9e07efdff58faef5c3d841b5aed5f7e786653",
           "x-hpd-event-discriminator": "SKILL_ACTIVATION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -31794,6 +33054,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -31910,7 +33184,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7383aaf6fab8a576b26d8d1821136f09fb500497f6d1b2a06faae336f83a3cc8",
+          "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_ACTIVATION_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -31998,6 +33272,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -32114,7 +33402,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7383aaf6fab8a576b26d8d1821136f09fb500497f6d1b2a06faae336f83a3cc8",
+          "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_COMPLETED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -32211,6 +33499,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -32328,7 +33630,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "56de61749a8a326a22270c18eea1c49ca6c481af8393939f80a6171157a43b8d",
+          "x-hpd-event-contract-digest": "5bcf1f905e9248569c91c9e234c9e07efdff58faef5c3d841b5aed5f7e786653",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -32416,6 +33718,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -32532,7 +33848,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7383aaf6fab8a576b26d8d1821136f09fb500497f6d1b2a06faae336f83a3cc8",
+          "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -32620,6 +33936,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -32736,7 +34066,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7383aaf6fab8a576b26d8d1821136f09fb500497f6d1b2a06faae336f83a3cc8",
+          "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_COMPLETED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -32833,6 +34163,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -32950,7 +34294,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "2cba8eaf2f8a0c325fec5a984d8a3d19277c28f6fa98d41ebe15fd495e376c08",
+          "x-hpd-event-contract-digest": "c595f48a73373daaa41575d340bbc514eb45907bba8ca361b3974e244e4391f1",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -33047,6 +34391,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -33164,7 +34522,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "507b197784a774ab5cf4dd6ada359dd3f1d4ddf0604d601b9261f441a5788fff",
+          "x-hpd-event-contract-digest": "aedd291058a815c69d0be3e9cf9b0fa3b814930ebc3ad0f121c14519465fd9d5",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_STARTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -33252,6 +34610,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -33368,7 +34740,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7383aaf6fab8a576b26d8d1821136f09fb500497f6d1b2a06faae336f83a3cc8",
+          "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_TIMED_OUT",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -33529,6 +34901,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -33637,7 +35023,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "d42d626a084c71db4a3a67c440655868d543bdc37884b158f2ca13b9b8b71243",
+          "x-hpd-event-contract-digest": "67d7a7af8be6ec8d629272dee7b8b7be8e70358ee5b82d6f98fcbe1d29e51b4e",
           "x-hpd-event-discriminator": "STATE_SNAPSHOT",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -33775,6 +35161,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -33882,7 +35282,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "ff867fa375e9c9af12131ea175a75d353d37a356c3c06b7ad3dde4ed72db31ad",
+          "x-hpd-event-contract-digest": "7decb477c0a77b50287bc890c83d0105ac6ae685f3b46b0622d4004758078878",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_COMPLETE",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -33991,6 +35391,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -34096,7 +35510,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "528ebef7fcb1aff154ad92b56c5abfc04c0b08427c6aeeca1b17bb6b2c5b126e",
+          "x-hpd-event-contract-digest": "f82bfc61c7dbdc3ec6509a9bf057d5ee21f9cfbddcaf02392773fe5c3f5535b4",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_ERROR",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -34222,6 +35636,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -34328,7 +35756,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "8663ca2211bf8b45bc345bb633cda322fd7d89798710923fdaead1640d065b2f",
+          "x-hpd-event-contract-digest": "b7209db78d8fc3eb7ce37459d2aa753904fee57d2add97c1bd7826387ad240de",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_PARTIAL",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -34437,6 +35865,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -34542,7 +35984,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "dc499aca01da3760a1edef99f964a8d5fdb735ce979f9ebb617104cdf71af63c",
+          "x-hpd-event-contract-digest": "d1cc0f01f0647f2ffd53b5cfc07260ec8daee255cffce8ddeef4325df2c64259",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_START",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -34621,6 +36063,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -34736,7 +36192,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "7847501e87e0b31dd700c3388f1bd42114c86df72865eed0a959cb5fd27c04f6",
+          "x-hpd-event-contract-digest": "cf9317e1b86a2f01d027500595b4aa132cd4d133975f1d0d475c13426c1f76a9",
           "x-hpd-event-discriminator": "SUBAGENT_CHILD_REGISTERED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -34859,6 +36315,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -34974,7 +36444,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b737cedbaa474dd8688947b28ecf7bc5bf896b6fe72f11a0272162e94d48645e",
+          "x-hpd-event-contract-digest": "24069474ae79970fd64829dbc54b93c4198b63572e3b155899c5cd993a98da37",
           "x-hpd-event-discriminator": "SUBAGENT_CONTEXT_RECEIVED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -35053,6 +36523,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -35168,7 +36652,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "3069d6af5e92cb60f8adad8416b94dd7fa11a13b1665b901c4b372c67576ae85",
+          "x-hpd-event-contract-digest": "20b991e58a18d426119987da75a42674444601a3999e58ab46c2913fefca42f0",
           "x-hpd-event-discriminator": "SUBAGENT_CREATION_ADVANCED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -35247,6 +36731,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -35362,7 +36860,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "3069d6af5e92cb60f8adad8416b94dd7fa11a13b1665b901c4b372c67576ae85",
+          "x-hpd-event-contract-digest": "20b991e58a18d426119987da75a42674444601a3999e58ab46c2913fefca42f0",
           "x-hpd-event-discriminator": "SUBAGENT_CREATION_RESERVED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -35471,6 +36969,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -35565,7 +37077,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "08a84f69c0115fc16caf2c070fe0dc219863e052acbed21490d16a28aa11c706",
+          "x-hpd-event-contract-digest": "8690e02e5db6942adc2ddf8f66b7395b2b24d284ea306d8b7f8534be7c73b6d5",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_CANCELLED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -35674,6 +37186,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -35768,7 +37294,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "73871662bbbfa07a52782c1216c451ada65449c741d04a41a6f168cbdaf328fe",
+          "x-hpd-event-contract-digest": "5af4f9c764da71ccfa576db7bcde2e4cad863175a13bc5b50944c8de0f25a232",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_COMPLETED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -35886,6 +37412,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -35982,7 +37522,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "03291a01a6301a80c78dad16a7d07838015cf2b58076fbfd7a6f8448a0b96c29",
+          "x-hpd-event-contract-digest": "c19f7611028a21b4b7629e028de9b7f3c6d3fff85e0114c0ae234275f58aed7d",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_FAILED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -36148,6 +37688,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -36249,7 +37803,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "f08cd238cfe262a2dd2e66063f1b69e869f231dda463781b457883c27281d6e3",
+          "x-hpd-event-contract-digest": "afc490d5555db75a84ff4c3e765cfa843f5bf977d44c802f0e16dc0e4e4e3745",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -36337,6 +37891,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -36453,7 +38021,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c6f5efd7b69090e7add7ad125589e89360c61281688c61290c270f3746842714",
+          "x-hpd-event-contract-digest": "c24af9f9208224f84e03a36a8b258277b4dfdeaba59b3e1c6a3740a4154b2a8a",
           "x-hpd-event-discriminator": "SUBAGENT_PARENT_OPERATION",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -36563,6 +38131,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -36681,7 +38263,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "689750edf84584b33432936d25efe50e5f2890377851a2d6922c288bb2bbe3be",
+          "x-hpd-event-contract-digest": "a0b65f273e5f6020e1fd6252086d56e83a73da11862c275f94ad9da73492fde8",
           "x-hpd-event-discriminator": "SUBAGENT_QUESTION_RAISED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -36787,6 +38369,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -36905,7 +38501,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e9832d796f2f66558bc0066a942694b0907d636a6aa1bb4ec587803008d81755",
+          "x-hpd-event-contract-digest": "4cc1ce267708217fc2a97d92a3a7375412ffa6ff6db8a4886f58df7d07149d55",
           "x-hpd-event-discriminator": "SUBAGENT_RESULT_SUBMITTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -37002,6 +38598,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -37109,7 +38719,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "02a6207303471c1a91049f437ca0aabeb80b78cb647da3756a8ece3bb64877e6",
+          "x-hpd-event-contract-digest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
           "x-hpd-event-discriminator": "TEXT_DELTA",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -37197,6 +38807,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -37303,7 +38927,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "5117548f9c52f6e97aa64412824e11ca37817da934dcbf42ffc2555c93cdb93a",
+          "x-hpd-event-contract-digest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
           "x-hpd-event-discriminator": "TEXT_MESSAGE_END",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -37476,6 +39100,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -37580,7 +39218,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "be86da6c0da2bbd8d0e75272dfddb00b486cadf00bcaf30a3b15f88f69ffabe1",
+          "x-hpd-event-contract-digest": "b44bd3e7a3955d4a756e71be8fafed6b080d9d470899a31baccd263da08ef4d0",
           "x-hpd-event-discriminator": "TEXT_MESSAGE_START",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -37788,6 +39426,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -37900,7 +39552,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4c3d9269fce53e638176939ee4c0aedaf551f053a4281c16648c5a77f2e8c7c5",
+          "x-hpd-event-contract-digest": "03abb55f544cda4ebf2c988f645ee951a340465f4ea2db3f58273b15cc648614",
           "x-hpd-event-discriminator": "THREAD_CREATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -38032,6 +39684,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -38129,7 +39795,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "aa78ededf724f46a3771ef4f368416bfed179b426d5b0920327556fcc769c498",
+          "x-hpd-event-contract-digest": "0f9228f57119c92dddcb0816503db47357deba27f9e8c2b29f9efe0d3d86c69e",
           "x-hpd-event-discriminator": "THREAD_EXECUTION_FINISHED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -38239,6 +39905,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -38335,7 +40015,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "bf97493399a3c04784d7b00b2eecf8c7263b92f2365edc2cd65ee6942b629b9d",
+          "x-hpd-event-contract-digest": "3970eee675aa6d9c12ba4e5a1a371506b833b28738041485f021d82e32b194da",
           "x-hpd-event-discriminator": "THREAD_EXECUTION_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -38414,6 +40094,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -38529,7 +40223,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e97823f065aa25084352596dec2a5d8f69ea5a4af07d6c70fe68893d6fc7a514",
+          "x-hpd-event-contract-digest": "b1ad5fd393aa7f114a151fbc70f1e97e3684f55ad296bc4fd6685edde05232ca",
           "x-hpd-event-discriminator": "THREAD_FORK_OPERATION_CHANGED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -38722,6 +40416,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -38843,7 +40551,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "4582457e7c3652b4e7402d51356dd05e4e4848d3403da10b25df05bfe4ac129d",
+          "x-hpd-event-contract-digest": "0457b2e6169262df7728fce582c8dce7343c3f630d2434a88fb84809575cecae",
           "x-hpd-event-discriminator": "THREAD_HISTORY_COMPACTION_CHECKPOINT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -38940,6 +40648,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -39057,7 +40779,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "69a525521ef50586768450524e64ccd66591797b377492c48b06fe7aa437c10f",
+          "x-hpd-event-contract-digest": "2f8cf1622976c183f2f3dbdc80cc0e6aeb60d27a3a4717110c1edcc2d3c9cdc0",
           "x-hpd-event-discriminator": "THREAD_MESSAGE_REPLACED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -39141,6 +40863,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -39256,7 +40992,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "d9c9a018514187dffa0592d064e2fa94409e164970c9c7128f83d11b2a982524",
+          "x-hpd-event-contract-digest": "ee12011dec757166aecdbad7789f0ab2f2d19c6cf71842f8e0c3acd85df97f1a",
           "x-hpd-event-discriminator": "THREAD_MIDDLEWARE_STATE_COMMITTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -39445,6 +41181,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -39556,7 +41306,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "95fa255505f7de370d2bc17832e241078e7043e9b322bfabbf4c47a03fa3fcab",
+          "x-hpd-event-contract-digest": "cee545d43d011096010e49f46e455949342fa72b9d3c6af9c3577faee7c9c8ca",
           "x-hpd-event-discriminator": "THREAD_UPDATED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -39665,6 +41415,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -39770,7 +41534,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "ad94041c34e81c37825d1644235716b2dbdd2d6a2c41bfd1d40ee18782feb57c",
+          "x-hpd-event-contract-digest": "7ca0a341ba64a45ce22dc456994b7d9c940cf15fb3f0b5ede0cb417a76f9431d",
           "x-hpd-event-discriminator": "TOOL_BODY_OPERATION_COMMITTED_FAILURE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -39867,6 +41631,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -39974,7 +41752,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "604b2359145714b776f4450ece8190f23263aa637b2e08bbc2cf33c9d485749c",
+          "x-hpd-event-contract-digest": "b537c0f39d7980b3976985540390980c3f3ee49dfb9e2bcd8fc410fc8ab69977",
           "x-hpd-event-discriminator": "TOOL_CALL_ARGS",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -40092,6 +41870,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -40198,7 +41990,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "444f6f0c1e92d4b1d0c50afa2ffe6c5aadedc2ea498b644bd748a9257c631809",
+          "x-hpd-event-contract-digest": "54d1ea03421e48100fc8b6079a2beda96d03562f1f2fb54958b003f72fcffee8",
           "x-hpd-event-discriminator": "TOOL_CALL_END",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -40341,6 +42133,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -40445,7 +42251,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "0d898372d1f10584dd2d1cad17262b94be464183fa130bec6f978542d9b654f4",
+          "x-hpd-event-contract-digest": "b8939e3e772b448f2f919f423f6918caac65cdff77cbce7427ff67bf27a8e79c",
           "x-hpd-event-discriminator": "TOOL_CALL_RESULT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -40579,6 +42385,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -40684,7 +42504,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "a51a8f2d02a23ce9115d1881b5002715e6baeac637cd63644cfe1b2f821256e5",
+          "x-hpd-event-contract-digest": "ddd59091464e5394253e32062b4d49dd652544b3db0c410006accb52a62b7f7f",
           "x-hpd-event-discriminator": "TOOL_CALL_START",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -40828,6 +42648,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -40945,7 +42779,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "e24f5afc823a4b8e6702cd09861244f7ae0d63cd878d7f4f6ffdd7530e665316",
+          "x-hpd-event-contract-digest": "af64eeb0ed291e580c36429b7c60043ec346e7f522c51143555b01d5c3e5f495",
           "x-hpd-event-discriminator": "TOOL_OUTPUT_PROJECTED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -41063,6 +42897,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -41177,7 +43025,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "97fd59de29d732139aa2f334dca627f3e8e7547c67dfa417d40c8411d0788d38",
+          "x-hpd-event-contract-digest": "4d56d71b84aa2ab799b54e5d03b4d50472e75e293d8f237ed119eb03b65196eb",
           "x-hpd-event-discriminator": "TOOL_OUTPUT_PROJECTION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
@@ -41298,6 +43146,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -41413,7 +43275,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "58961a5888a929ef8ed739d93cb4ad5a39a52733bc9d5d4b5763c46c01ef143e",
+          "x-hpd-event-contract-digest": "8980bc530ac2c4aa2ec8d3ec3a6bd74fca54066e0567830e8f67069c7e8330ce",
           "x-hpd-event-discriminator": "TOTAL_ERROR_THRESHOLD_EXCEEDED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -41535,6 +43397,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -41639,7 +43515,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c9ad889cef7043849327aa2cd453b8c1ed61e31320203e953cea1f6c0cfadaeb",
+          "x-hpd-event-contract-digest": "ffbb59ee73470a93461af21e113e9e5e702d3f29a101fa998b744dc41cb7bb74",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_COMPLETED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -41761,6 +43637,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -41865,7 +43755,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c9ad889cef7043849327aa2cd453b8c1ed61e31320203e953cea1f6c0cfadaeb",
+          "x-hpd-event-contract-digest": "ffbb59ee73470a93461af21e113e9e5e702d3f29a101fa998b744dc41cb7bb74",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_DELTA",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -41996,6 +43886,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -42100,7 +44004,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "fb0bdc90b6eaf0e5c873b7bc6e9db87381780eb063aa30c373902041f9889fc7",
+          "x-hpd-event-contract-digest": "61834acef3d11712c51a95cc5d5ba51ed364d901f0c227ac60a23cfd3e299624",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_FAILED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -42197,6 +44101,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/AgentMetadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -42304,7 +44222,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "02a6207303471c1a91049f437ca0aabeb80b78cb647da3756a8ece3bb64877e6",
+          "x-hpd-event-contract-digest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
           "x-hpd-event-discriminator": "USER_MESSAGE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -42526,6 +44444,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -42622,7 +44554,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "9857dd88721fc0176cb41be935abcbd7ca2cb14a5c66d0243880cccf7a7143e9",
+          "x-hpd-event-contract-digest": "226249db09638d8cc1949e71c1b7a773ef0f21e52bed1d7c9f2d62d1e2838f93",
           "x-hpd-event-discriminator": "USER_QUESTION_REQUEST",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -177910,6 +179842,20 @@
             }
           },
           {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
+            }
+          },
+          {
             "name": "traceId",
             "required": false,
             "type": {
@@ -178238,6 +180184,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_finished_metadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {
@@ -178803,6 +180763,20 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_metadata"
+            }
+          },
+          {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              },
+              "objectModel": true
             }
           },
           {

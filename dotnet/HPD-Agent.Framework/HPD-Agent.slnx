@@ -145,6 +145,7 @@
     <Project Path="test/HPD-Agent.Harness.Inheritance.Tests/HPD-Agent.Harness.Inheritance.Tests.csproj" />
     <Project Path="test/HPD-Agent.Goals.Tests/HPD-Agent.Goals.Tests.csproj" />
     <Project Path="test/HPD-Agent.Planning.Tests/HPD-Agent.Planning.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Extensibility.Tests/HPD-Agent.Extensibility.Tests.csproj" />
     <Project Path="test/HPD-Agent.Tests/HPD-Agent.Tests.csproj" />
     <Project Path="test/HPD-Agent.DxAudit/HPD-Agent.DxAudit.csproj" />
     <Project Path="test/HPD-Agent.ToolHarness.Runtime.Tests/HPD-Agent.ToolHarness.Runtime.Tests.csproj" />

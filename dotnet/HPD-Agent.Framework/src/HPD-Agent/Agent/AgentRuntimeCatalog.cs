@@ -68,6 +68,53 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
         return false;
     }
 
+    internal async Task SetFeatureDefinitionAsync(
+        string agentId,
+        AgentConfig config,
+        string owner,
+        string? sourceDirectory,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        ArgumentNullException.ThrowIfNull(config);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ThrowIfOwnedByOther(agentId, owner);
+        AgentInstanceBuilder.ResolveMcpDeclarations(config, agentId, sourceDirectory);
+        Validation.AgentConfigValidator.ValidateAndThrow(config, ValidationLimits, Composition);
+        if (await _store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false) is not null)
+            throw new AgentDefinitionExistsException(agentId);
+
+        var definition = new CodeDefinition(config.Clone(), owner, sourceDirectory) { Hidden = true };
+        _code.AddOrUpdate(agentId, definition, (_, existing) =>
+        {
+            ThrowIfOwnedByOther(agentId, owner);
+            return definition;
+        });
+        Retire(agentId);
+    }
+
+    internal async ValueTask<bool> RemoveFeatureDefinitionAsync(string agentId, string owner)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        if (!_code.TryGetValue(agentId, out var definition) || !definition.Hidden || definition.Owner != owner ||
+            !_code.TryRemove(KeyValuePair.Create(agentId, definition)))
+            return false;
+        Retire(agentId);
+        // A transferred chat client that no agent installed has no other owner left to dispose it.
+        if (definition.Config.Clients.Chat?.Override is
+                Providers.ClientOverride<Microsoft.Extensions.AI.IChatClient>.Transferred transfer && transfer.TryConsume())
+            await transfer.Owner.DisposeAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    private void ThrowIfOwnedByOther(string agentId, string owner)
+    {
+        if (_code.TryGetValue(agentId, out var existing) && (!existing.Hidden || existing.Owner != owner))
+            throw new AgentDefinitionExistsException(agentId);
+    }
+
+    internal bool IsHidden(string agentId) => _code.TryGetValue(agentId, out var definition) && definition.Hidden;
+
     internal IReadOnlyList<(string Id, AgentConfig Config, string Owner)> CodeDefinitions =>
         _code.OrderBy(entry => entry.Key, StringComparer.Ordinal)
             .Select(entry => (entry.Key, entry.Value.Config, entry.Value.Owner))
@@ -180,7 +227,11 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
             throw new AggregateException("One or more agents failed to shut down.", failures);
     }
 
-    private sealed record CodeDefinition(AgentConfig Config, string Owner, string? SourceDirectory);
+    private sealed record CodeDefinition(AgentConfig Config, string Owner, string? SourceDirectory)
+    {
+        // A feature's own definition: it runs like any other but is not listed.
+        public bool Hidden { get; init; }
+    }
 
     internal sealed class CatalogResolver(AgentRuntimeCatalog catalog) : IAgentRuntimeResolver
     {

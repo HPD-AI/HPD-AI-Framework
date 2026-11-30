@@ -169,6 +169,12 @@ public abstract record AgentEvent : HPD.Events.Event
     public AgentMetadata? Metadata { get; init; }
 
     /// <summary>
+    /// Labels of the run that produced the event, from <see cref="AgentRunOptions.Labels"/>. Persisted with the
+    /// event.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Labels { get; init; }
+
+    /// <summary>
     /// OpenTelemetry-compatible trace ID (128-bit, 32 hex chars).
     /// Shared across all events in a single message turn execution.
     /// Set by the agent core at turn start and propagated to all subsequent events.
@@ -199,6 +205,7 @@ public abstract record AgentInputEvent
     internal bool WorkIdentityValidated { get; init; }
     internal AgentRunStartSignal? RunStart { get; init; }
     internal AgentBusyBehavior WhenBusy { get; init; }
+    internal AgentRunScope? Scope { get; init; }
     /// <summary>Client-owned correlation identifier for reconciling submitted input with admitted transcript messages.</summary>
     public string? ClientInputId { get; init; }
 
