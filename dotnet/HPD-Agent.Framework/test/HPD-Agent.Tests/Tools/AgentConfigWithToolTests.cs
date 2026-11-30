@@ -2,7 +2,7 @@ using HPD.Agent.Tests.Infrastructure;
 using HPD.Agent.Tests.TestToolHarnesses;
 using HPD.Agent.Middleware;
 using HPD.Agent.Providers;
-using HPD.MultiAgent;
+using HPD.Agent.Workflows;
 using Microsoft.Extensions.AI;
 using Xunit;
 using Microsoft.Extensions.DependencyInjection;

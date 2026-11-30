@@ -1,6 +1,6 @@
 using HPD.Agent;
-using HPD.MultiAgent;
-using HPD.MultiAgent.Config;
+using HPD.Agent.Workflows;
+using HPD.Agent.Workflows.Config;
 using HPD.RAG.Core.Pipeline;
 using HPD.RAG.Core.Serialization;
 using HPD.Graph.Abstractions.Config;
@@ -208,8 +208,8 @@ public sealed class RagGraphBuilderExtensionsTests
         },
         Edges =
         [
-            new HPD.MultiAgent.Config.EdgeConfig { From = "START", To = "classifier" },
-            new HPD.MultiAgent.Config.EdgeConfig { From = "classifier", To = "END" }
+            new HPD.Agent.Workflows.Config.EdgeConfig { From = "START", To = "classifier" },
+            new HPD.Agent.Workflows.Config.EdgeConfig { From = "classifier", To = "END" }
         ]
     };
 

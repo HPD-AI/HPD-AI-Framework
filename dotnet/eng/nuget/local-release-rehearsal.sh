@@ -112,7 +112,7 @@ HPD_AGENT_PROJECTS=(
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj"
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.Evaluations/HPD-Agent.Evaluations.csproj"
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj"
-  "$ROOT/HPD-Agent.Framework/src/HPD-Agent.MultiAgent/HPD-Agent.MultiAgent.csproj"
+  "$ROOT/HPD-Agent.Framework/src/HPD-Agent.Workflows/HPD-Agent.Workflows.csproj"
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.TUI/HPD-Agent.TUI.csproj"
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj"
   "$ROOT/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj"

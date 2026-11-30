@@ -17,7 +17,7 @@ namespace HPD.RAG.Pipeline.Internal;
 /// </para>
 ///
 /// <para>
-/// Pattern mirrors <c>AgentWorkflowInstance.WrapGraphEvent</c> in HPD.MultiAgent.
+/// Pattern mirrors <c>AgentWorkflowInstance.WrapGraphEvent</c> in HPD.Agent.Workflows.
 /// </para>
 /// </summary>
 internal static class MragEventMapper

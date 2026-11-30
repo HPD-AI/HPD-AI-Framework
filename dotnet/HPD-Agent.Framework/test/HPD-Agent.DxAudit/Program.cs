@@ -5,10 +5,10 @@ using System.Text;
 using System.Text.Json;
 using HPD.Agent;
 using HPD.Agent.AspNetCore.Evaluations;
-using HPD.Agent.MultiAgent.AspNetCore;
-using HPD.Agent.MultiAgent.HpdBase;
+using HPD.Agent.Workflows.AspNetCore;
+using HPD.Agent.Workflows.HpdBase;
 using HPD.Agent.DxAudit;
-using HPD.MultiAgent;
+using HPD.Agent.Workflows;
 
 var strict = args.Contains("--strict", StringComparer.OrdinalIgnoreCase);
 var strictMultiAgent = args.Contains("--strict-multiagent", StringComparer.OrdinalIgnoreCase);
@@ -25,7 +25,7 @@ var multiAgentSnapshotPath = ReadOption(args, "--multiagent-api-snapshot");
 var multiAgentBaselinePath = ReadOption(args, "--multiagent-api-baseline");
 var updateMultiAgentBaselinePath = ReadOption(args, "--update-multiagent-api-baseline");
 multiAgentBaselinePath ??= updateMultiAgentBaselinePath is null
-    ? FindDefaultApiBaseline("multiagent-api-surface.json")
+    ? FindDefaultApiBaseline("workflows-api-surface.json")
     : null;
 var evaluationSnapshotPath = ReadOption(args, "--evaluation-api-snapshot");
 var evaluationBaselinePath = ReadOption(args, "--evaluation-api-baseline");

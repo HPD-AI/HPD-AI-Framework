@@ -281,7 +281,7 @@ target `net10.0` and `net11.0`.
 The following HPD Base adapter packages target `net10.0` only because their
 upstream HPD Base packages currently target `net10.0`:
 
-- `HPD-Agent.MultiAgent.HpdBase`
+- `HPD-Agent.Workflows.HpdBase`
 - `HPD-Agent.Stores.HpdBase`
 - `HPD-Agent.Evaluations.HpdBase`
 
