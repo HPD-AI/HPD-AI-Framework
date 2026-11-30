@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <HpdAgentApplication>true</HpdAgentApplication>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>HPD.Agent.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -17,6 +19,12 @@
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/HPD-Agent/HPD-Agent.csproj" />
     <ProjectReference Include="../../src/HPD-Agent.FFI/HPD-Agent.FFI.csproj" />
+    <ProjectReference Include="../../src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/HPD-Agent.EventPrecompiler/HPD-Agent.EventPrecompiler.csproj"
+                      ReferenceOutputAssembly="false" />
     <Compile Include="../HPD-Agent.Tests/Agent/AgentEventSubscriptionTests.cs" Link="AgentEventSubscriptionTests.cs" />
+    <Compile Include="../HPD-Agent.Tests/EventApplicationAssembly.cs" Link="EventApplicationAssembly.cs" />
   </ItemGroup>
 </Project>
