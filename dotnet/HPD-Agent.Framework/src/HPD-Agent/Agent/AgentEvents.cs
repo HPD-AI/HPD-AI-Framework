@@ -1043,8 +1043,8 @@ public enum ToolCallType
     Skill,
     /// <summary>A [SubAgent] that delegates to another agent.</summary>
     SubAgent,
-    /// <summary>A [MultiAgent] workflow that orchestrates multiple agents.</summary>
-    MultiAgent,
+    /// <summary>A [Workflow] tool that runs a graph of agents and steps.</summary>
+    Workflow,
     /// <summary>A tool exposed by an [McpServer].</summary>
     McpServer,
     /// <summary>A function generated from an [OpenApi] spec.</summary>

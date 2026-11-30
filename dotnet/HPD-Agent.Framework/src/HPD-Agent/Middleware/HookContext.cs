@@ -312,7 +312,7 @@ public abstract class HookContext : IConfigContext
 
     /// <summary>
     /// Gets the event coordinator for hierarchical event bubbling in nested workflows.
-    /// Used by source-generated MultiAgent and SubAgent wrappers to propagate events to parent.
+    /// Used by source-generated Workflow and SubAgent wrappers to propagate events to parent.
     /// </summary>
     /// <remarks>
     /// <para><b>For source-generated code only.</b></para>
@@ -356,7 +356,7 @@ public abstract class HookContext : IConfigContext
 
     /// <summary>
     /// Gets the parent agent's metadata for hierarchical event attribution.
-    /// Used by source-generated SubAgent and MultiAgent wrappers.
+    /// Used by source-generated SubAgent and Workflow wrappers.
     /// </summary>
     /// <remarks>
     /// <para><b>For source-generated code only.</b></para>

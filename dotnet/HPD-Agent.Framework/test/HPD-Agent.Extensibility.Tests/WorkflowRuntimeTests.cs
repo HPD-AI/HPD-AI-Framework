@@ -287,7 +287,7 @@ public sealed class WorkflowRuntimeTests
         var sessionId = await runtime.CreateSessionAsync();
 
         using var cancel = new CancellationTokenSource();
-        var cancelled = runtime.RunWorkflowAsync("one", "go", sessionId, cancel.Token);
+        var cancelled = runtime.RunWorkflowAsync("one", "go", sessionId, cancellationToken: cancel.Token);
         while (waiting.Calls.Count < 1)
             await Task.Delay(10);
         cancel.Cancel();
@@ -497,7 +497,9 @@ public sealed class WorkflowRuntimeTests
             .AddWorkflow("report", Chain())
             .BuildAsync();
 
-        Assert.Throws<KeyNotFoundException>(() => { runtime.RunWorkflowAsync("nope", "go"); });
+        var unknown = runtime.RunWorkflowAsync("nope", "go");
+        await Assert.ThrowsAsync<WorkflowNotFoundException>(() => unknown.Completion.WaitAsync(Wait));
+        await Assert.ThrowsAsync<WorkflowNotFoundException>(() => unknown.Started.WaitAsync(Wait));
         var run = runtime.RunWorkflowAsync("report", "go", "missing");
         await Assert.ThrowsAsync<KeyNotFoundException>(() => run.Completion.WaitAsync(Wait));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => run.Started.WaitAsync(Wait));
@@ -506,7 +508,7 @@ public sealed class WorkflowRuntimeTests
     [Fact]
     public async Task ABrokenWorkflowStopsTheRuntimeFromBuilding()
     {
-        async Task<string> Error(GraphBuilder workflow) => (await Assert.ThrowsAsync<InvalidOperationException>(
+        async Task<string> Error(GraphBuilder workflow) => (await Assert.ThrowsAsync<WorkflowInvalidException>(
             () => Builder()
                 .AddAgent("writer", Agent("writer", Says("a")))
                 .AddWorkflow("w", workflow)

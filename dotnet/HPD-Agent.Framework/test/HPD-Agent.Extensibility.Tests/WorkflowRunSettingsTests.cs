@@ -1,0 +1,282 @@
+using System.Collections.Concurrent;
+using HPD.Agent;
+using HPD.Agent.Middleware;
+using HPD.Agent.Workflows;
+using HPD.Graph.Abstractions.Config;
+using HPD.Graph.Abstractions.Serialization;
+using HPD.Graph.Core.Builders;
+using HPD.Serialization;
+using Microsoft.Extensions.AI;
+
+namespace HPD.Agent.Extensibility.Tests;
+
+/// <summary>Records the settings a turn runs with.</summary>
+public sealed class SettingsProbe : IAgentMiddleware
+{
+    public ConcurrentQueue<(AgentRunConfig RunConfig, IReadOnlyList<SubAgentRunConfig>? SubAgents)> Seen { get; } = new();
+
+    public Task BeforeMessageTurnAsync(BeforeMessageTurnContext context, CancellationToken cancellationToken)
+    {
+        Seen.Enqueue((context.RunConfig, context.SubAgentRunConfigs));
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class WorkflowRunSettingsTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+
+    private static AgentRuntimeBuilder Builder(params (string Name, IChatClient Client)[] agents)
+    {
+        var builder = new AgentRuntimeBuilder()
+            .WithEventApplicationIdentity(typeof(WorkflowRunSettingsTests).Assembly.GetName().Name!);
+        foreach (var (name, client) in agents)
+        {
+            builder.AddAgent(
+                name,
+                new AgentConfig { Name = name, SystemInstructions = $"You are {name}." }.WithChatClient(client),
+                isDefault: name == agents[0].Name);
+        }
+
+        return builder;
+    }
+
+    private static GraphBuilder Chain(Action<AgentNodeSettings>? write = null) => AgentWorkflow.Create("report")
+        .AddAgent("research", "researcher")
+        .AddAgent("write", "writer", write)
+        .Start("research")
+        .From("research").To("write").Done();
+
+    [Fact]
+    public async Task SettingsStack_AndTheMostSpecificWins()
+    {
+        var researcher = ContentClient.Text("facts");
+        var writer = ContentClient.Text("report");
+        var workflow = Chain(node => node.WithRunSettings(new AgentRunSettings
+            {
+                Temperature = 0.2, Instructions = "Write plainly."
+            }))
+            .WithRunSettings(new AgentRunSettings { Temperature = 0.9, TopP = 0.5, Instructions = "Be brief." });
+        await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
+            .AddWorkflow("report", workflow)
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [
+                new WorkflowRunConfig { Clients = { Chat = new ChatClientConfig { MaxOutputTokens = 100, Seed = 1 } } },
+                new WorkflowRunConfig
+                {
+                    Target = WorkflowTarget.Node("write"),
+                    Clients = { Chat = new ChatClientConfig { Seed = 7 } },
+                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Today only." }
+                }
+            ]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var research = researcher.Calls.Single();
+        Assert.Equal(0.9f, research.Options!.Temperature);
+        Assert.Equal(0.5f, research.Options.TopP);
+        Assert.Equal(100, research.Options.MaxOutputTokens);
+        Assert.Equal(1, research.Options.Seed);
+        var write = writer.Calls.Single();
+        Assert.Equal(0.2f, write.Options!.Temperature);
+        Assert.Equal(0.5f, write.Options.TopP);
+        Assert.Equal(100, write.Options.MaxOutputTokens);
+        Assert.Equal(7, write.Options.Seed);
+        // The agent's own instructions come first, then each layer's.
+        var instructions = write.Instructions!;
+        var order = new[] { "You are writer.", "Be brief.", "Write plainly.", "Today only." }
+            .Select(text => instructions.IndexOf(text, StringComparison.Ordinal))
+            .ToList();
+        Assert.All(order, position => Assert.True(position >= 0, instructions));
+        Assert.Equal(order.Order(), order);
+        Assert.DoesNotContain("Today only.", research.Instructions);
+    }
+
+    [Fact]
+    public async Task SecurityComesFromCode_AndANodeCanRestoreTheDefault()
+    {
+        var probe = new SettingsProbe();
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [
+                new WorkflowRunConfig
+                {
+                    Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+                    AllowUserQuestions = false,
+                    RuntimeMiddleware = [probe]
+                },
+                new WorkflowRunConfig
+                {
+                    Target = WorkflowTarget.Node("write"),
+                    Security = new AgentSecurityRunConfig()
+                }
+            ]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var turns = probe.Seen.ToList();
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, turns[0].RunConfig.Security.Approval);
+        Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, turns[1].RunConfig.Security.Approval);
+        Assert.All(turns, turn => Assert.False(turn.RunConfig.AllowUserQuestions));
+    }
+
+    [Fact]
+    public async Task SubagentSettingsReachTheNodesAgents_AndANodesListReplacesTheSharedOne()
+    {
+        var probe = new SettingsProbe();
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("report", "go", runConfigs:
+            [
+                new WorkflowRunConfig
+                {
+                    RuntimeMiddleware = [probe],
+                    SubAgents = [new SubAgentRunConfig { AllowUserQuestions = true }]
+                },
+                new WorkflowRunConfig
+                {
+                    Target = WorkflowTarget.Node("write"),
+                    SubAgents = [new SubAgentRunConfig { AllowUserQuestions = false }]
+                }
+            ]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal([true, false], probe.Seen.Select(turn => turn.SubAgents!.Single().AllowUserQuestions == true));
+    }
+
+    [Fact]
+    public async Task CallerSettingsCannotTakeAwayAHandoffTool()
+    {
+        var triage = ContentClient.Calls_(("handoff_to_tech", "{}"));
+        await using var runtime = await Builder(("triage", triage), ("tech", ContentClient.Text("fixed")))
+            .AddWorkflow("desk", AgentWorkflow.Create("desk")
+                .AddAgent("triage", "triage", node => node.Handoff("tech", "Faults"))
+                .AddAgent("tech", "tech")
+                .Start("triage")
+                .Output("tech")
+                .From("triage").To("tech").WhenEquals("handoff_target", "tech").Done())
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("desk", "go", runConfigs:
+            [
+                new WorkflowRunConfig
+                {
+                    Tools = new AgentToolsRunConfig { Mode = ChatToolMode.None },
+                    SystemInstructions = new SystemInstructionsRunConfig { Append = "Be kind." }
+                }
+            ]).Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var call = triage.Calls.Single();
+        Assert.Contains("handoff_to_tech", call.Tools);
+        Assert.Equal(ChatToolMode.RequireAny, call.ToolMode);
+        Assert.Contains("Be kind.", call.Instructions);
+        Assert.Contains("Available Handoffs", call.Instructions);
+    }
+
+    private static GraphConfig File(string yaml) => GraphConfigSerializer.DeserializeConfig(
+        yaml, HpdConfigFormat.Yaml, new GraphDocumentOptions { NodeKinds = [new AgentNodeKind()] })!;
+
+    [Fact]
+    public async Task AFileSetsModelAndGeneration()
+    {
+        var writer = ContentClient.Text("report");
+        await using var runtime = await Builder(("writer", writer))
+            .AddWorkflow("one", File("""
+                graphId: one
+                name: one
+                start: [write]
+                config:
+                  run: { temperature: 0.4, maxOutputTokens: 50, stopSequences: [END] }
+                nodes:
+                  write:
+                    agentId: writer
+                    run: { model: bigger, instructions: Be formal. }
+                """))
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("one", "go").Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        var call = writer.Calls.Single();
+        Assert.Equal("bigger", call.Options!.ModelId);
+        Assert.Equal(0.4f, call.Options.Temperature);
+        Assert.Equal(50, call.Options.MaxOutputTokens);
+        Assert.Equal(["END"], call.Options.StopSequences);
+        Assert.Contains("Be formal.", call.Instructions);
+    }
+
+    [Theory]
+    [InlineData("security: { approval: AutoApprove }")]
+    [InlineData("endpoint: https://elsewhere.example")]
+    [InlineData("temperature: hot")]
+    public async Task AFileCannotSetAnythingElse(string setting)
+    {
+        var error = await Assert.ThrowsAsync<WorkflowInvalidException>(async () => await Builder(
+                ("writer", ContentClient.Text("x")))
+            .AddWorkflow("one", File($$"""
+                graphId: one
+                name: one
+                start: [write]
+                nodes:
+                  write:
+                    agentId: writer
+                    run: { {{setting}} }
+                """))
+            .BuildAsync());
+
+        Assert.Contains("cannot be set in a workflow's run settings", error.Message);
+    }
+
+    [Fact]
+    public async Task RunConfigsThatMatchNothing_AreRefused()
+    {
+        await using var runtime = await Builder(
+                ("researcher", ContentClient.Text("facts")), ("writer", ContentClient.Text("report")))
+            .AddWorkflow("report", Chain())
+            .BuildAsync();
+
+        var unknown = Assert.Throws<ArgumentException>(() =>
+        {
+            runtime.RunWorkflowAsync("report", "go",
+                runConfigs: [new WorkflowRunConfig { Target = WorkflowTarget.Node("ghost") }]);
+        });
+        Assert.Contains("ghost", unknown.Message);
+        Assert.Throws<ArgumentException>(() =>
+        {
+            runtime.RunWorkflowAsync("report", "go", runConfigs: [new WorkflowRunConfig(), new WorkflowRunConfig()]);
+        });
+    }
+
+    [Fact]
+    public void LayeringKeepsEverySettingALowerLayerMade()
+    {
+        var lower = new AgentRunConfig
+        {
+            AllowUserQuestions = true,
+            EnableParentCommunication = true,
+            Security = new AgentSecurityRunConfig { Approval = AgentApprovalPolicy.AutoApprove },
+            SystemInstructions = new SystemInstructionsRunConfig { Override = "base", Append = "one" },
+            Clients = { Chat = new ChatClientConfig { Temperature = 0.3 } }
+        };
+
+        var layered = AgentRunConfig.Layer(
+            lower, new AgentRunConfig { SystemInstructions = new SystemInstructionsRunConfig { Append = "two" } });
+
+        Assert.True(layered.AllowUserQuestions);
+        Assert.True(layered.EnableParentCommunication);
+        Assert.Equal(AgentApprovalPolicy.AutoApprove, layered.Security.Approval);
+        Assert.Equal("base", layered.SystemInstructions!.Override);
+        Assert.Equal("one\ntwo", layered.SystemInstructions.Append);
+        Assert.Equal(0.3, layered.Clients.Chat!.Temperature);
+        Assert.Equal("one", lower.SystemInstructions.Append);
+        Assert.NotSame(lower.Clients, layered.Clients);
+    }
+}

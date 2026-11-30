@@ -8,8 +8,8 @@ using HPD.Agent.SourceGenerator.Contracts;
 
 namespace HPD.Agent.SourceGenerator.Capabilities;
 
-// ========== MultiAgent Diagnostics ==========
-// These diagnostics are specific to [MultiAgent] capability analysis
+// ========== Workflow Diagnostics ==========
+// These diagnostics are specific to [Workflow] capability analysis
 
 /// <summary>
 /// Result of capability analysis containing the capability (if valid) and any diagnostics.
@@ -31,67 +31,33 @@ internal readonly struct CapabilityAnalysisResult
     public static CapabilityAnalysisResult WithDiagnostics(ICapability? capability, params Diagnostic[] diagnostics) => new(capability, diagnostics);
 }
 
-internal static class MultiAgentDiagnostics
+internal static class WorkflowDiagnostics
 {
-    /// <summary>
-    /// HPDAG0201: [MultiAgent] method has invalid return type.
-    /// Must return AgentWorkflowInstance or Task&lt;AgentWorkflowInstance&gt;.
-    /// </summary>
+    private const string Category = "HPDAgent.SourceGenerator";
+
     public static readonly DiagnosticDescriptor InvalidReturnType = new(
-        id: "HPDAG0201",
-        title: "Invalid MultiAgent return type",
-        messageFormat: "[MultiAgent] method '{0}' must return AgentWorkflowInstance or Task<AgentWorkflowInstance>, but returns '{1}'",
-        category: "HPDAgent.SourceGenerator",
-        defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "Methods marked with [MultiAgent] must return AgentWorkflowInstance (sync) or Task<AgentWorkflowInstance> (async). " +
-                    "The source generator needs this return type to generate the proper workflow execution wrapper.");
+        "HPDAG0201", "Invalid Workflow return type",
+        "[Workflow] method '{0}' must return GraphBuilder, GraphConfig, or WorkflowRef, or a Task of one, but returns '{1}'",
+        Category, DiagnosticSeverity.Error, true);
 
-    /// <summary>
-    /// HPDAG0202: [MultiAgent] method has conflicting capability attributes.
-    /// Cannot combine with [AIFunction], [Skill], or [SubAgent].
-    /// </summary>
     public static readonly DiagnosticDescriptor ConflictingAttributes = new(
-        id: "HPDAG0202",
-        title: "Conflicting capability attributes",
-        messageFormat: "[MultiAgent] method '{0}' cannot be combined with [{1}]. Use only one capability attribute per method.",
-        category: "HPDAgent.SourceGenerator",
-        defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "A method can only have one capability attribute. [MultiAgent] cannot be combined with [AIFunction], [Skill], or [SubAgent]. " +
-                    "Each capability type has different execution semantics and return type requirements.");
+        "HPDAG0202", "Conflicting capability attributes",
+        "[Workflow] method '{0}' cannot be combined with [{1}]. Use only one capability attribute per method.",
+        Category, DiagnosticSeverity.Error, true);
 
-    /// <summary>
-    /// HPDAG0203: [MultiAgent] method has no description.
-    /// A description helps the LLM understand when to use this workflow.
-    /// </summary>
     public static readonly DiagnosticDescriptor MissingDescription = new(
-        id: "HPDAG0203",
-        title: "Missing MultiAgent description",
-        messageFormat: "[MultiAgent] method '{0}' has no description. Consider adding one to help the LLM understand when to use this workflow.",
-        category: "HPDAgent.SourceGenerator",
-        defaultSeverity: DiagnosticSeverity.Warning,
-        isEnabledByDefault: true,
-        description: "While not required, providing a description for [MultiAgent] methods helps the LLM understand when to invoke the workflow. " +
-                    "Use [MultiAgent(\"description\")] or [AIDescription(\"description\")] to add one.");
+        "HPDAG0203", "Missing Workflow description",
+        "[Workflow] method '{0}' has no description. Consider adding one to help the model understand when to use this workflow.",
+        Category, DiagnosticSeverity.Warning, true);
 
-    /// <summary>
-    /// HPDAG0204: [MultiAgent] method has parameters.
-    /// The source generator always calls the method with no arguments — parameters are not supported.
-    /// </summary>
     public static readonly DiagnosticDescriptor HasParameters = new(
-        id: "HPDAG0204",
-        title: "MultiAgent method must not have parameters",
-        messageFormat: "[MultiAgent] method '{0}' has parameters, which are not supported. The source generator calls this method with no arguments. Remove all parameters — input is provided via the workflow's input string.",
-        category: "HPDAgent.SourceGenerator",
-        defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "The source generator wraps [MultiAgent] methods as AIFunctions and always invokes them with no arguments. " +
-                    "Input to the workflow is passed via the AgentWorkflowInstance.ExecuteStreamingAsync/RunAsync input parameter, not method parameters.");
+        "HPDAG0204", "Workflow method must not have parameters",
+        "[Workflow] method '{0}' has parameters, which are not supported. The workflow receives the tool call's input.",
+        Category, DiagnosticSeverity.Error, true);
 }
 
 /// <summary>
-/// Unified analyzer for all capability types (Functions, Skills, SubAgents, MultiAgents).
+/// Unified analyzer for all capability types (Functions, Skills, SubAgents, Workflows).
 /// Provides attribute-based dispatch to the appropriate capability analyzer.
 /// This replaces the fragmented analysis approach (inline functions, SkillAnalyzer, SubAgentAnalyzer).
 /// </summary>
@@ -99,7 +65,7 @@ internal static class CapabilityAnalyzer
 {
     /// <summary>
     /// Analyzes a method and returns the appropriate ICapability implementation
-    /// based on which attribute it has ([AIFunction], [Skill], [SubAgent], or [MultiAgent]).
+    /// based on which attribute it has ([AIFunction], [Skill], [SubAgent], or [Workflow]).
     ///
     /// This is the single entry point for all capability analysis, enabling polymorphic processing.
     /// </summary>
@@ -167,22 +133,22 @@ internal static class CapabilityAnalyzer
             return AnalyzeSubAgentCapability(method, attrs, semanticModel, context, className, namespaceName, diagnostics);
         }
 
-        // 3. Check for [MultiAgent] attribute
-        if (HasAttribute(attrs, "MultiAgent"))
+        // 3. Check for [Workflow] attribute
+        if (HasAttribute(attrs, "Workflow"))
         {
             // Check for conflicting attributes (HPDAG0202)
-            var conflictingAttr = GetConflictingCapabilityAttribute(attrs, "MultiAgent");
+            var conflictingAttr = GetConflictingCapabilityAttribute(attrs, "Workflow");
             if (conflictingAttr != null)
             {
                 diagnostics.Add(Diagnostic.Create(
-                    MultiAgentDiagnostics.ConflictingAttributes,
+                    WorkflowDiagnostics.ConflictingAttributes,
                     method.Identifier.GetLocation(),
                     method.Identifier.ValueText,
                     conflictingAttr));
                 return null;
             }
 
-            return AnalyzeMultiAgentCapability(method, attrs, semanticModel, className, namespaceName, diagnostics);
+            return AnalyzeWorkflowCapability(method, attrs, semanticModel, className, namespaceName, diagnostics);
         }
 
         // 4. Check for [McpServer] attribute
@@ -562,13 +528,13 @@ internal static class CapabilityAnalyzer
         return (name, description);
     }
 
-    // ========== MultiAgent Analysis ==========
+    // ========== Workflow Analysis ==========
 
     /// <summary>
-    /// Analyzes a method with [MultiAgent] attribute and creates a MultiAgentCapability.
+    /// Analyzes a method with [Workflow] attribute and creates a WorkflowCapability.
     /// The method must return AgentWorkflowInstance or Task&lt;AgentWorkflowInstance&gt;.
     /// </summary>
-    private static MultiAgentCapability? AnalyzeMultiAgentCapability(
+    private static WorkflowCapability? AnalyzeWorkflowCapability(
         MethodDeclarationSyntax method,
         List<AttributeSyntax> attrs,
         SemanticModel semanticModel,
@@ -586,28 +552,21 @@ internal static class CapabilityAnalyzer
 
         bool isAsync = false;
         string? workflowTypeName = null;
+        var declared = returnType;
+        if (returnType.Name == "Task" && returnType is INamedTypeSymbol wrapped && wrapped.TypeArguments.Length == 1)
+        {
+            isAsync = true;
+            declared = wrapped.TypeArguments[0];
+        }
 
-        // Check for AgentWorkflowInstance directly
-        if (returnType.Name == "AgentWorkflowInstance")
-        {
-            workflowTypeName = returnType.Name;
-        }
-        // Check for Task<AgentWorkflowInstance>
-        else if (returnType.Name == "Task" && returnType is INamedTypeSymbol namedType && namedType.TypeArguments.Length == 1)
-        {
-            var innerType = namedType.TypeArguments[0];
-            if (innerType.Name == "AgentWorkflowInstance")
-            {
-                isAsync = true;
-                workflowTypeName = innerType.Name;
-            }
-        }
+        if (IsWorkflowDefinition(declared.Name))
+            workflowTypeName = declared.Name;
 
         if (workflowTypeName == null)
         {
             // Report HPDAG0201: Invalid return type
             diagnostics.Add(Diagnostic.Create(
-                MultiAgentDiagnostics.InvalidReturnType,
+                WorkflowDiagnostics.InvalidReturnType,
                 method.ReturnType.GetLocation(),
                 method.Identifier.ValueText,
                 returnType.ToDisplayString()));
@@ -618,7 +577,7 @@ internal static class CapabilityAnalyzer
         if (method.ParameterList.Parameters.Count > 0)
         {
             diagnostics.Add(Diagnostic.Create(
-                MultiAgentDiagnostics.HasParameters,
+                WorkflowDiagnostics.HasParameters,
                 method.ParameterList.GetLocation(),
                 method.Identifier.ValueText));
             return null;
@@ -628,10 +587,9 @@ internal static class CapabilityAnalyzer
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
 
         // Extract attribute properties
-        var multiAgentAttr = attrs.FirstOrDefault(a => a.Name.ToString().Contains("MultiAgent"));
+        var multiAgentAttr = attrs.FirstOrDefault(a => a.Name.ToString().Contains("Workflow"));
         string? description = null;
         string? customName = null;
-        bool streamEvents = true;
         int timeoutSeconds = 300;
         string invocationModePolicy = "SynchronousOnly";
 
@@ -660,10 +618,6 @@ internal static class CapabilityAnalyzer
                         case "Name":
                             customName = ExtractStringLiteral(arg.Expression, semanticModel);
                             break;
-                        case "StreamEvents":
-                            if (arg.Expression is LiteralExpressionSyntax streamLit)
-                                streamEvents = streamLit.Token.ValueText == "true";
-                            break;
                         case "TimeoutSeconds":
                             if (arg.Expression is LiteralExpressionSyntax timeoutLit && int.TryParse(timeoutLit.Token.ValueText, out var timeout))
                                 timeoutSeconds = timeout;
@@ -676,7 +630,7 @@ internal static class CapabilityAnalyzer
             }
         }
 
-        // Fall back to [AIDescription] attribute if no description in [MultiAgent]
+        // Fall back to [AIDescription] attribute if no description in [Workflow]
         if (string.IsNullOrWhiteSpace(description))
         {
             description = GetDescription(attrs);
@@ -686,7 +640,7 @@ internal static class CapabilityAnalyzer
         if (string.IsNullOrWhiteSpace(description))
         {
             diagnostics.Add(Diagnostic.Create(
-                MultiAgentDiagnostics.MissingDescription,
+                WorkflowDiagnostics.MissingDescription,
                 method.Identifier.GetLocation(),
                 methodName));
         }
@@ -696,7 +650,7 @@ internal static class CapabilityAnalyzer
                 new DiagnosticDescriptor(
                     "HPDHIN008",
                     "Invalid workflow timeout",
-                    "Multi-agent workflow '{0}' must declare a positive timeout.",
+                    "Workflow '{0}' must declare a positive timeout.",
                     "HPD.Inheritance",
                     DiagnosticSeverity.Error,
                     isEnabledByDefault: true),
@@ -708,20 +662,19 @@ internal static class CapabilityAnalyzer
         // Extract conditional and context metadata (same as other capabilities)
         var conditionalExpression = GetConditionalExpression(attrs);
         var contextTypeName = GetMetadataTypeName(method, semanticModel);
-        var requiresPermission = true; // MultiAgents require permission by default
+        var requiresPermission = true; // Workflows require permission by default
 
-        System.Diagnostics.Debug.WriteLine($"[CapabilityAnalyzer] Analyzed MultiAgent: {methodName}, Description={description}, IsAsync={isAsync}");
+        System.Diagnostics.Debug.WriteLine($"[CapabilityAnalyzer] Analyzed Workflow: {methodName}, Description={description}, IsAsync={isAsync}");
 
-        return new MultiAgentCapability
+        return new WorkflowCapability
         {
             Name = customName ?? methodName,
             MethodName = methodName,
-            Description = description ?? $"Execute {methodName} multi-agent workflow",
+            Description = description ?? $"Execute {methodName} workflow",
             ParentToolHarnessName = className,
             ParentNamespace = namespaceName,
             IsStatic = isStatic,
             IsAsync = isAsync,
-            StreamEvents = streamEvents,
             TimeoutSeconds = timeoutSeconds,
             InvocationModePolicy = invocationModePolicy,
             RequiresPermission = requiresPermission,
@@ -1232,13 +1185,13 @@ internal static class CapabilityAnalyzer
 
         var location = method.Locations.FirstOrDefault() ?? Location.None;
 
-        if (kinds.Contains(CapabilityType.MultiAgent))
+        if (kinds.Contains(CapabilityType.Workflow))
         {
             return Diagnostic.Create(
-                MultiAgentDiagnostics.ConflictingAttributes,
+                WorkflowDiagnostics.ConflictingAttributes,
                 location,
                 method.Name,
-                CapabilityLabel(kinds.First(kind => kind != CapabilityType.MultiAgent)));
+                CapabilityLabel(kinds.First(kind => kind != CapabilityType.Workflow)));
         }
         if (kinds.Contains(CapabilityType.MCPServer))
         {
@@ -1268,7 +1221,7 @@ internal static class CapabilityAnalyzer
         CapabilityType.Function => "AIFunction",
         CapabilityType.Skill => "Skill",
         CapabilityType.SubAgent => "SubAgent",
-        CapabilityType.MultiAgent => "MultiAgent",
+        CapabilityType.Workflow => "Workflow",
         CapabilityType.MCPServer => "McpServer",
         CapabilityType.OpenApi => "OpenApi",
         _ => kind.ToString()
@@ -1325,16 +1278,18 @@ internal static class CapabilityAnalyzer
         {
             CapabilityType.Skill => "Skill",
             CapabilityType.SubAgent => "SubAgent",
-            CapabilityType.MultiAgent => "AgentWorkflowInstance",
             CapabilityType.MCPServer => "McpServerConfig",
             CapabilityType.OpenApi => "OpenApiConfig",
             _ => string.Empty
         };
-        if (actualReturn.Name != expected || (asyncWorkflow && kind != CapabilityType.MultiAgent))
+        var returnsExpected = kind == CapabilityType.Workflow
+            ? IsWorkflowDefinition(actualReturn.Name)
+            : actualReturn.Name == expected;
+        if (!returnsExpected || (asyncWorkflow && kind != CapabilityType.Workflow))
         {
             var descriptor = kind switch
             {
-                CapabilityType.MultiAgent => MultiAgentDiagnostics.InvalidReturnType,
+                CapabilityType.Workflow => WorkflowDiagnostics.InvalidReturnType,
                 CapabilityType.OpenApi => OpenApiDiagnostics.InvalidReturnType,
                 CapabilityType.MCPServer => MCPServerDiagnostics.InvalidReturnType,
                 _ => new DiagnosticDescriptor("HPDHIN007", "Invalid capability factory return",
@@ -1357,11 +1312,10 @@ internal static class CapabilityAnalyzer
                 Name = method.Name, MethodName = method.Name, SubAgentName = method.Name,
                 IsStatic = method.IsStatic, RequiresPermission = true
             },
-            CapabilityType.MultiAgent => new MultiAgentCapability
+            CapabilityType.Workflow => new WorkflowCapability
             {
                 Name = Setting("Name") as string ?? method.Name, MethodName = method.Name,
                 IsStatic = method.IsStatic, IsAsync = asyncWorkflow, RequiresPermission = true,
-                StreamEvents = Setting("StreamEvents") as bool? ?? true,
                 TimeoutSeconds = Setting("TimeoutSeconds") as int? ?? 300,
                 InvocationModePolicy = EnumSetting("InvocationModePolicy", "SynchronousOnly")
             },
@@ -1381,13 +1335,13 @@ internal static class CapabilityAnalyzer
             _ => null
         };
         if (capability is null) return null;
-        if (capability is MultiAgentCapability workflow && workflow.TimeoutSeconds <= 0)
+        if (capability is WorkflowCapability workflow && workflow.TimeoutSeconds <= 0)
         {
             diagnostics.Add(Diagnostic.Create(
                 new DiagnosticDescriptor(
                     "HPDHIN008",
                     "Invalid workflow timeout",
-                    "Multi-agent workflow '{0}' must declare a positive timeout.",
+                    "Workflow '{0}' must declare a positive timeout.",
                     "HPD.Inheritance",
                     DiagnosticSeverity.Error,
                     isEnabledByDefault: true),
@@ -1396,7 +1350,7 @@ internal static class CapabilityAnalyzer
             return null;
         }
         capability.Description = description ?? Setting("Description") as string ??
-            (kind == CapabilityType.MultiAgent ? declaration.ConstructorArguments.FirstOrDefault().Value as string : null) ?? string.Empty;
+            (kind == CapabilityType.Workflow ? declaration.ConstructorArguments.FirstOrDefault().Value as string : null) ?? string.Empty;
         capability.ParentNamespace = ownerNamespace;
         capability.ParentToolHarnessName = ownerName;
         capability.ContextTypeSymbol = HarnessSymbolDiscovery.GetMetadataType(method, compilation);
@@ -1626,6 +1580,9 @@ internal static class CapabilityAnalyzer
     /// <summary>
     /// Checks if any attribute in the list matches the given name.
     /// </summary>
+    private static bool IsWorkflowDefinition(string typeName) =>
+        typeName is "GraphBuilder" or "GraphConfig" or "WorkflowRef";
+
     private static bool HasAttribute(List<AttributeSyntax> attrs, string name)
     {
         return attrs.Any(attr =>
@@ -1740,11 +1697,11 @@ internal static class CapabilityAnalyzer
 
     /// <summary>
     /// Gets the name of a conflicting capability attribute, if any.
-    /// Used to detect when [MultiAgent] is combined with other capability attributes.
+    /// Used to detect when [Workflow] is combined with other capability attributes.
     /// </summary>
     private static string? GetConflictingCapabilityAttribute(List<AttributeSyntax> attrs, string currentAttr)
     {
-        var capabilityAttributes = new[] { "AIFunction", "Skill", "SubAgent", "MultiAgent", "McpServer", "OpenApi" };
+        var capabilityAttributes = new[] { "AIFunction", "Skill", "SubAgent", "Workflow", "McpServer", "OpenApi" };
 
         foreach (var attr in attrs)
         {

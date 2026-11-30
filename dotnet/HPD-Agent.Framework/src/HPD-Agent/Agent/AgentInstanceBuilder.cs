@@ -2348,8 +2348,8 @@ internal sealed partial class AgentInstanceBuilder
             return HPDCapabilityKind.ToolHarnessActivation;
         if (function.AdditionalProperties?.TryGetValue("IsSubAgent", out var subAgent) == true && subAgent is true)
             return HPDCapabilityKind.SubAgent;
-        if (function.AdditionalProperties?.TryGetValue("IsMultiAgent", out var multiAgent) == true && multiAgent is true)
-            return HPDCapabilityKind.MultiAgent;
+        if (function.AdditionalProperties?.TryGetValue("IsWorkflow", out var workflow) == true && workflow is true)
+            return HPDCapabilityKind.Workflow;
         if (function.AdditionalProperties?.TryGetValue("CapabilityType", out var type) == true && type?.ToString() == "OpenApi")
             return HPDCapabilityKind.OpenApi;
         if (function.AdditionalProperties?.ContainsKey("MCPServerName") == true)

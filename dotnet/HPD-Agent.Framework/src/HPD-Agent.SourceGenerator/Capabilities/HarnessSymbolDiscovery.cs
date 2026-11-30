@@ -16,8 +16,8 @@ internal static class HarnessSymbolDiscovery
         ("SkillAttribute`1", CapabilityType.Skill),
         ("SubAgentAttribute", CapabilityType.SubAgent),
         ("SubAgentAttribute`1", CapabilityType.SubAgent),
-        ("HPD.Agent.MultiAgentAttribute", CapabilityType.MultiAgent),
-        ("HPD.Agent.MultiAgentAttribute`1", CapabilityType.MultiAgent),
+        ("HPD.Agent.WorkflowAttribute", CapabilityType.Workflow),
+        ("HPD.Agent.WorkflowAttribute`1", CapabilityType.Workflow),
         ("HPD.Agent.McpServerAttribute", CapabilityType.MCPServer),
         ("HPD.Agent.McpServerAttribute`1", CapabilityType.MCPServer),
         ("HPD.Agent.OpenApiAttribute", CapabilityType.OpenApi)

@@ -33,20 +33,6 @@ public sealed class CurrentBehaviorTests(ITestOutputHelper output)
         Assert.Equal("the request", write.LastUserMessage);
     }
 
-    [Fact]
-    public async Task ToolCallReturnsEveryNodesTextConcatenated()
-    {
-        var result = await MultiAgentRuntime.InvokeAsync(new MultiAgentRuntime.MultiAgentInvocationRequest
-        {
-            Name = "report",
-            Input = "the request",
-            WorkflowFactory = async () => await Chain(AgentWorkflow.Create()).BuildAsync()
-        }, CancellationToken.None);
-
-        Assert.Contains("research answer", result.Text);
-        Assert.Contains("write answer", result.Text);
-    }
-
     // ── Graph shape ──────────────────────────────────────────────────────────
 
     [Theory]

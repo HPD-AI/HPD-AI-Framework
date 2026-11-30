@@ -34,7 +34,7 @@ internal static class ReflectionToolFactory
         var methods = GetCapabilityMethods(toolharnessType).ToArray();
         if (methods.Length == 0)
         {
-            error = $"ToolHarness '{toolharnessType.Name}' was not found in ToolHarnessRegistry.All, and no public methods with [AIFunction], [Skill], [SubAgent], or [MultiAgent] were found for reflection fallback.";
+            error = $"ToolHarness '{toolharnessType.Name}' was not found in ToolHarnessRegistry.All, and no public methods with [AIFunction], [Skill], [SubAgent], or [Workflow] were found for reflection fallback.";
             return false;
         }
 
@@ -195,9 +195,12 @@ internal static class ReflectionToolFactory
         IToolMetadata? context,
         JsonSerializerOptions serializerOptions)
     {
-        if (HasAttribute(method, "MultiAgentAttribute"))
+        if (HasAttribute(method, "WorkflowAttribute"))
         {
-            return CreateMultiAgent(method, instance, serializerOptions);
+            // Running a workflow needs the workflows package, which core cannot call by reflection.
+            throw new NotSupportedException(
+                $"'{method.DeclaringType?.Name}.{method.Name}' is a [Workflow] tool, which is generated at compile " +
+                "time. Reference the HPD-Agent source generator in the project that declares it.");
         }
 
         return CreateFunction(method, instance, context, serializerOptions);
@@ -281,78 +284,6 @@ internal static class ReflectionToolFactory
         object? instance,
         JsonSerializerOptions serializerOptions) =>
         CreateFunction(method, instance, context: null, serializerOptions);
-
-    private static AIFunction CreateMultiAgent(
-        MethodInfo method,
-        object? instance,
-        JsonSerializerOptions serializerOptions)
-    {
-        var attribute = GetAttribute(method, "MultiAgentAttribute");
-        var name = GetStringProperty(attribute, "Name") ?? method.Name;
-        var description = GetStringProperty(attribute, "Description")
-            ?? GetDescription((MemberInfo)method)
-            ?? $"Runs the {method.Name} workflow.";
-        var streamEvents = GetBooleanProperty(attribute, "StreamEvents") ?? true;
-        var timeoutSeconds = GetIntProperty(attribute, "TimeoutSeconds") ?? 300;
-        var invocationModePolicy = GetInvocationModePolicy(attribute);
-
-        return HPDAIFunctionFactory.Create(
-            async (arguments, functionContext, cancellationToken) =>
-            {
-                var jsonArgs = arguments.GetJson();
-                var input = jsonArgs.TryGetProperty("input", out var inputProperty)
-                    ? inputProperty.GetString() ?? string.Empty
-                    : string.Empty;
-                var requestedMode = functionContext.ResolvedInvocationMode;
-
-                var result = await MultiAgentRuntime.InvokeAsync(
-                    new MultiAgentRuntime.MultiAgentInvocationRequest
-                    {
-                        WorkflowFactory = async () =>
-                            (await InvokeCapabilityMethodAsync(method, instance).ConfigureAwait(false))
-                                as IMultiAgentWorkflow
-                            ?? throw new InvalidOperationException(
-                                "Multi-agent method must return an IMultiAgentWorkflow implementation."),
-                        Name = name,
-                        Input = input,
-                        ParentContext = functionContext,
-                        StreamEvents = streamEvents,
-                        Timeout = TimeSpan.FromSeconds(timeoutSeconds),
-                        InvocationModePolicy = invocationModePolicy,
-                        RequestedMode = requestedMode
-                    },
-                    cancellationToken).ConfigureAwait(false);
-
-                return result.ToToolResult();
-            },
-            new HPDAIFunctionFactoryOptions
-            {
-                Name = name,
-                Description = description,
-                FunctionPermission = new AIFunctionPermissionDeclaration
-                {
-                    RequiresPermission = true,
-                    Authority = $"function/{Uri.EscapeDataString(name)}",
-                    Source = PermissionDeclarationSource.FrameworkDefault
-                },
-                SerializerOptions = serializerOptions,
-                ResultType = typeof(object),
-                InvocationModePolicy = invocationModePolicy,
-                InvocationModeHandling = AgentInvocationModeHandling.ToolBody,
-                SchemaProvider = CreateInputSchema,
-                AdditionalProperties = new Dictionary<string, object?>
-                {
-                    ["CapabilityType"] = "MultiAgent",
-                    ["IsContainer"] = false,
-                    ["IsMultiAgent"] = true,
-                    ["ParentToolHarness"] = method.DeclaringType?.Name,
-                    ["StreamEvents"] = streamEvents,
-                    ["TimeoutSeconds"] = timeoutSeconds,
-                    ["InvocationModePolicy"] = invocationModePolicy.ToString(),
-                    ["RequiresPermission"] = true
-                }
-            });
-    }
 
     [RequiresUnreferencedCode("Reflection tool invocation requires parameter and return types to be preserved.")]
     [RequiresDynamicCode("Reflection tool invocation uses runtime JSON metadata.")]
@@ -759,9 +690,9 @@ internal static class ReflectionToolFactory
             return subAgent.Name;
         }
 
-        if (HasAttribute(method, "MultiAgentAttribute"))
+        if (HasAttribute(method, "WorkflowAttribute"))
         {
-            return GetStringProperty(GetAttribute(method, "MultiAgentAttribute"), "Name") ?? method.Name;
+            return GetStringProperty(GetAttribute(method, "WorkflowAttribute"), "Name") ?? method.Name;
         }
 
         return GetFunctionName(method);
@@ -1031,7 +962,7 @@ internal static class ReflectionToolFactory
             HasAIFunctionAttribute(method) ||
             HasAttribute(method, "SkillAttribute") ||
             HasAttribute(method, "SubAgentAttribute") ||
-            HasAttribute(method, "MultiAgentAttribute"));
+            HasAttribute(method, "WorkflowAttribute"));
     }
 
     private static Type? UnwrapReturnType(Type type)

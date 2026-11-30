@@ -42,6 +42,9 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
     /// <summary>The resolver published to function contexts so subagents acquire through this runtime.</summary>
     internal IAgentRuntimeResolver Resolver { get; }
 
+    /// <summary>The runtime that owns this catalog.</summary>
+    internal AgentRuntime? Runtime { get; set; }
+
     /// <summary>The code agent that runs inputs naming no agent, or null when the runtime has none.</summary>
     internal string? DefaultAgentId { get; set; }
 
@@ -121,6 +124,12 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
             .ToList();
 
     internal IAgentStore Store => _store;
+
+    /// <summary>An agent's definition as it is built, code and hidden ones included; null when unknown.</summary>
+    internal async ValueTask<AgentConfig?> FindConfigAsync(string agentId, CancellationToken cancellationToken) =>
+        _code.TryGetValue(agentId, out var code)
+            ? code.Config
+            : (await _store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false))?.Config;
 
     /// <summary>Every agent built so far, including retired ones still finishing work.</summary>
     internal IEnumerable<Agent> LiveAgents

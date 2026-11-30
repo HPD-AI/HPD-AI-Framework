@@ -23,7 +23,7 @@ internal static class OpenApiDiagnostics
 
     /// <summary>
     /// HPDAG0402: [OpenApi] method has conflicting capability attributes.
-    /// Cannot combine with [AIFunction], [Skill], [SubAgent], [MultiAgent], or [MCPServer].
+    /// Cannot combine with [AIFunction], [Skill], [SubAgent], [Workflow], or [MCPServer].
     /// </summary>
     public static readonly DiagnosticDescriptor ConflictingAttributes = new(
         id: "HPDAG0402",
@@ -32,7 +32,7 @@ internal static class OpenApiDiagnostics
         category: "HPDAgent.SourceGenerator",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A method can only have one capability attribute. [OpenApi] cannot be combined with [AIFunction], [Skill], [SubAgent], [MultiAgent], or [MCPServer]. " +
+        description: "A method can only have one capability attribute. [OpenApi] cannot be combined with [AIFunction], [Skill], [SubAgent], [Workflow], or [MCPServer]. " +
                     "Each capability type has different execution semantics and return type requirements.");
 
     /// <summary>

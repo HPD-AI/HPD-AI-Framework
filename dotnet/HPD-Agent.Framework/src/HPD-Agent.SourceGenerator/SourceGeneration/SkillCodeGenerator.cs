@@ -228,7 +228,7 @@ internal static class SkillCodeGenerator
 
         // Must have at least one capability of any type to collapse
         if (!ToolHarness.FunctionCapabilities.Any() && !ToolHarness.SkillCapabilities.Any()
-            && !ToolHarness.SubAgentCapabilities.Any() && !ToolHarness.MultiAgentCapabilities.Any()
+            && !ToolHarness.SubAgentCapabilities.Any() && !ToolHarness.WorkflowCapabilities.Any()
             && !ToolHarness.MCPServerCapabilities.Any() && !ToolHarness.OpenApiCapabilities.Any())
             return string.Empty;
 
@@ -238,7 +238,7 @@ internal static class SkillCodeGenerator
         var allCapabilities = ToolHarness.FunctionCapabilities.Select(f => f.FunctionName)
             .Concat(ToolHarness.SkillCapabilities.Select(s => s.Name))
             .Concat(ToolHarness.SubAgentCapabilities.Select(s => s.Name))
-            .Concat(ToolHarness.MultiAgentCapabilities.Select(m => m.Name))
+            .Concat(ToolHarness.WorkflowCapabilities.Select(m => m.Name))
             .Concat(ToolHarness.MCPServerCapabilities.Select(m => m.Name))
             .Concat(ToolHarness.OpenApiCapabilities.Select(o => o.Prefix ?? o.Name))
             .ToList();
@@ -317,7 +317,7 @@ internal static class SkillCodeGenerator
                 $"global::HPD.Agent.SubAgentDeclarationIdentity.CreateCapabilityId(" +
                 $"@\"{ownerIdentity.Replace("\"", "\"\"")}\", " +
                 $"@\"{agent.MethodName.Replace("\"", "\"\"")}\")"))
-            .Concat(ToolHarness.MultiAgentCapabilities
+            .Concat(ToolHarness.WorkflowCapabilities
                 .Select(agent => $"CapabilityId.Create(@\"generated:{ToolHarness.ClassName}.{agent.Name}\")"))
             .ToArray();
         sb.AppendLine("                        [HPDCapabilityMetadata.AdditionalPropertiesKey] = new HPDCapabilityMetadata");
@@ -437,7 +437,7 @@ internal static class SkillCodeGenerator
         var allFunctionNames = ToolHarness.FunctionCapabilities.Select(f => f.FunctionName)
             .Concat(ToolHarness.SkillCapabilities.Select(s => s.Name))
             .Concat(ToolHarness.SubAgentCapabilities.Select(s => s.Name))
-            .Concat(ToolHarness.MultiAgentCapabilities.Select(m => m.Name))
+            .Concat(ToolHarness.WorkflowCapabilities.Select(m => m.Name))
             .Concat(ToolHarness.MCPServerCapabilities.Select(m => m.Name))
             .Concat(ToolHarness.OpenApiCapabilities.Select(o => o.Prefix ?? o.Name))
             .ToList();

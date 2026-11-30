@@ -88,7 +88,7 @@ public enum CapabilityFunctionKind
     /// <summary>Delegates to a subagent.</summary>
     SubAgent,
     /// <summary>Runs a multi-agent workflow.</summary>
-    MultiAgent,
+    Workflow,
     /// <summary>Calls an MCP tool.</summary>
     Mcp,
     /// <summary>Calls an OpenAPI operation.</summary>

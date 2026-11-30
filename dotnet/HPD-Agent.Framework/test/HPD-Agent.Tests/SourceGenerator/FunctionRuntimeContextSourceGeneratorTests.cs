@@ -330,11 +330,11 @@ public partial class ReviewHarness
     }
 
     [Fact]
-    public void MultiAgentWrapperGenerator_UsesExplicitFunctionExecutionContext()
+    public void WorkflowWrapperGenerator_UsesExplicitFunctionExecutionContext()
     {
         var source = System.IO.File.ReadAllText(System.IO.Path.Combine(
             FindRepoRoot(),
-            "dotnet/HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/Capabilities/MultiAgentCapability.cs"));
+            "dotnet/HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/Capabilities/WorkflowCapability.cs"));
 
         Assert.Contains("async (arguments, functionContext, cancellationToken)", source);
         Assert.DoesNotContain("CurrentFunctionContext", source);

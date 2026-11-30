@@ -26,6 +26,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.BackgroundResponses),
         nameof(AgentRunConfig.Streaming),
         nameof(AgentRunConfig.RuntimeMiddleware),
+        nameof(AgentRunConfig.FeatureRunConfigs),
         nameof(AgentRunConfig.UploadStrategy),
         nameof(AgentRunConfig.Audio),
         nameof(AgentRunConfig.Compaction),
@@ -90,6 +91,7 @@ internal static class AgentRunConfigSnapshot
             HarnessOverrideLayers = CloneHarnessOverrideLayers(core.HarnessOverrideLayers),
             HarnessOverridePath = core.HarnessOverridePath,
             Security = core.Security,
+            SecurityAssigned = core.SecurityAssigned,
             Clients = core.Clients,
             SystemInstructions = core.SystemInstructions,
             Tools = core.Tools,
@@ -97,6 +99,7 @@ internal static class AgentRunConfigSnapshot
             BackgroundResponses = core.BackgroundResponses,
             Streaming = core.Streaming,
             RuntimeMiddleware = core.RuntimeMiddleware,
+            FeatureRunConfigs = core.FeatureRunConfigs,
             UploadStrategy = core.UploadStrategy,
             Audio = core.Audio,
             Compaction = core.Compaction,
@@ -130,6 +133,7 @@ internal static class AgentRunConfigSnapshot
                 Capabilities = Security.AgentSandboxAuthorization.Snapshot(source.Security.Sandbox.Capabilities)
             }
         },
+        SecurityAssigned = source.SecurityAssigned,
         SystemInstructions = source.SystemInstructions is null ? null : new SystemInstructionsRunConfig
         {
             Override = source.SystemInstructions.Override,
@@ -156,6 +160,7 @@ internal static class AgentRunConfigSnapshot
             CoalesceDeltas = source.Streaming.CoalesceDeltas,
             Callback = source.Streaming.Callback
         },
+        FeatureRunConfigs = source.FeatureRunConfigs?.ToArray(),
         RuntimeMiddleware = source.RuntimeMiddleware?.ToArray(),
         UploadStrategy = source.UploadStrategy,
         Audio = CloneAudio(source.Audio),

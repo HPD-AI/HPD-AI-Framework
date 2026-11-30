@@ -441,14 +441,14 @@ public class AgentConfigWithToolTests
     }
 
     [Fact]
-    public void GeneratedFactory_CreatesMultiAgentCapability()
+    public void GeneratedFactory_CreatesWorkflowCapability()
     {
         var factory = GetAdvancedFactory();
         var functions = factory.CreateFunctions(new ReflectionAdvancedToolHarness(), null, null);
         var workflow = Assert.Single(functions, f => f.Name == "support_workflow");
 
         Assert.Equal("Runs a support workflow.", workflow.Description);
-        Assert.True((bool)workflow.AdditionalProperties!["IsMultiAgent"]!);
+        Assert.True((bool)workflow.AdditionalProperties!["IsWorkflow"]!);
         Assert.False((bool)workflow.AdditionalProperties!["IsContainer"]!);
     }
 
@@ -485,7 +485,7 @@ public class AgentConfigWithToolTests
 
         Assert.Contains(HPDCapabilityKind.Function, kinds);
         Assert.Contains(HPDCapabilityKind.SkillActivation, kinds);
-        Assert.Contains(HPDCapabilityKind.MultiAgent, kinds);
+        Assert.Contains(HPDCapabilityKind.Workflow, kinds);
     }
 
     [Fact]
@@ -612,9 +612,7 @@ public class ReflectionAdvancedToolHarness
         },
         SubAgentContextPolicy.Fresh);
 
-    [MultiAgent("Runs a support workflow.", Name = "support_workflow", StreamEvents = false)]
-    public static AgentWorkflowInstance SupportWorkflow()
-    {
-        throw new NotSupportedException("The reflection test only validates function creation.");
-    }
+    [Workflow("Runs a support workflow.", Name = "support_workflow")]
+    public static HPD.Agent.Workflows.WorkflowRef SupportWorkflow() =>
+        HPD.Agent.Workflows.WorkflowRef.FromId("support");
 }

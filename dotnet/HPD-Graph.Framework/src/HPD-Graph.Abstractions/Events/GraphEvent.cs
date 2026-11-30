@@ -26,6 +26,9 @@ public sealed record GraphExecutionContext
     /// </summary>
     public required string GraphId { get; init; }
 
+    /// <summary>The execution the event came from. An inner graph's names the node that ran it, and a map item's index.</summary>
+    public string? ExecutionId { get; init; }
+
     /// <summary>
     /// Total number of nodes in the graph.
     /// </summary>

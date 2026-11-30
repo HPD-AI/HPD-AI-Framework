@@ -66,6 +66,7 @@ public static class GraphContextDiagnosticExtensions
             GraphContext = new GraphExecutionContext
             {
                 GraphId = context.ExecutionId,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count,
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = context.CurrentLayerIndex

@@ -14,10 +14,9 @@ public enum AgentOperationSourceKind
     SubAgent,
     /// <summary>A workflow execution.</summary>
     Workflow,
-    /// <summary>A multi-agent execution.</summary>
-    MultiAgent,
     /// <summary>An operation owned by another provider.</summary>
-    ProviderOperation
+    // Saved as a number: 4 belonged to a removed kind and is not reused.
+    ProviderOperation = 5
 }
 
 /// <summary>Describes provider-owned progress independently from local observation.</summary>

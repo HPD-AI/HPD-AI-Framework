@@ -56,6 +56,7 @@ public sealed class GraphConfigExporter
             RetryPolicy = ExportRetryPolicy(node.RetryPolicy),
             ErrorPolicy = ExportErrorPolicy(node.ErrorPolicy),
             SuspensionOptions = ExportSuspensionOptions(node.SuspensionOptions),
+            InputTemplate = node.InputTemplate,
             Approval = node.Approval is { } approval
                 ? new NodeApprovalConfig
                 {
@@ -76,6 +77,7 @@ public sealed class GraphConfigExporter
             MapProcessorGraphRef = node.MapProcessorGraphRef,
             MaxParallelMapTasks = node.MaxParallelMapTasks,
             MapInputChannel = node.MapInputChannel,
+            MapOver = node.MapOver,
             MapOutputChannel = node.MapOutputChannel,
             MapErrorMode = ExportMapErrorMode(node.MapErrorMode),
             MapItemType = node.MapItemType,

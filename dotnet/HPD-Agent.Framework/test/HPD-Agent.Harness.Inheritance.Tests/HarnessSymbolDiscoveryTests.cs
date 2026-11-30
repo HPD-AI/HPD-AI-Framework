@@ -17,8 +17,8 @@ public class HarnessSymbolDiscoveryTests
         public class SubAgentAttribute<T> : Attribute { }
         namespace HPD.Agent
         {
-            public class MultiAgentAttribute : Attribute { }
-            public class MultiAgentAttribute<T> : Attribute { }
+            public class WorkflowAttribute : Attribute { }
+            public class WorkflowAttribute<T> : Attribute { }
             public class McpServerAttribute : Attribute { }
             public class McpServerAttribute<T> : Attribute { }
             public class OpenApiAttribute : Attribute { }
@@ -49,8 +49,8 @@ public class HarnessSymbolDiscoveryTests
     [InlineData("Skill<string>", CapabilityType.Skill)]
     [InlineData("SubAgent", CapabilityType.SubAgent)]
     [InlineData("SubAgent<string>", CapabilityType.SubAgent)]
-    [InlineData("HPD.Agent.MultiAgent", CapabilityType.MultiAgent)]
-    [InlineData("HPD.Agent.MultiAgent<string>", CapabilityType.MultiAgent)]
+    [InlineData("HPD.Agent.Workflow", CapabilityType.Workflow)]
+    [InlineData("HPD.Agent.Workflow<string>", CapabilityType.Workflow)]
     [InlineData("HPD.Agent.McpServer", CapabilityType.MCPServer)]
     [InlineData("HPD.Agent.McpServer<string>", CapabilityType.MCPServer)]
     [InlineData("HPD.Agent.OpenApi", CapabilityType.OpenApi)]
@@ -134,9 +134,9 @@ public class HarnessSymbolDiscoveryTests
     public void AliasedAttributeAndPartialTypeAreResolvedBySymbol()
     {
         var compilation = Compile("Aliased", """
-            using Workflow = HPD.Agent.MultiAgentAttribute<string>;
+            using Flow = HPD.Agent.WorkflowAttribute<string>;
             """ + Attributes + """
-            public partial class Harness { [Workflow] public void Run() { } }
+            public partial class Harness { [Flow] public void Run() { } }
             public partial class Harness { }
             """);
         _ = Emit(compilation);

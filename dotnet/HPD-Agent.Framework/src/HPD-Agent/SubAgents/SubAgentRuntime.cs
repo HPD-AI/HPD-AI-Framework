@@ -1729,7 +1729,7 @@ internal static class SubAgentRuntime
         return resolver.ToAuthoringConfig(effective);
     }
 
-    private static ClientFamilyInheritanceMode InheritanceFor(
+    internal static ClientFamilyInheritanceMode InheritanceFor(
         ProviderClientFamily family,
         AgentClientInheritance? inheritance)
     {

@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:b81321a3a5d76901fa801ba82636ae2f4173eb57c854d0469bab1ea5ecc74aa1",
-  "eventDigest": "905cde98fe8f67a74e4adb1d4f0ce6a2dbd7652dfa6a6ec97eeb41dd903ef78e",
+  "sourceOpenApiSha256": "sha256:f32e3bc4adbedb8efd1a38fa3ebf790ee1c23e1d4c671231ed01d3a02308c7b0",
+  "eventDigest": "45038aca8113a3fc55c44792ad52d286b2a0208b23c6745dd3843fe2e5f07b28",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -5133,7 +5133,7 @@
           "Container",
           "Skill",
           "SubAgent",
-          "MultiAgent",
+          "Workflow",
           "Mcp",
           "OpenApi"
         ]
@@ -42041,7 +42041,7 @@
                 "Function",
                 "Skill",
                 "SubAgent",
-                "MultiAgent",
+                "Workflow",
                 "McpServer",
                 "OpenApi"
               ]
@@ -42251,7 +42251,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "b8939e3e772b448f2f919f423f6918caac65cdff77cbce7427ff67bf27a8e79c",
+          "x-hpd-event-contract-digest": "2fde3f1e4cb9cfb8d5c7576aae29ff09110a74a6ae079ab1cda018ab3a1afbc4",
           "x-hpd-event-discriminator": "TOOL_CALL_RESULT",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -42311,7 +42311,7 @@
                 "Function",
                 "Skill",
                 "SubAgent",
-                "MultiAgent",
+                "Workflow",
                 "McpServer",
                 "OpenApi"
               ]
@@ -42504,7 +42504,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "ddd59091464e5394253e32062b4d49dd652544b3db0c410006accb52a62b7f7f",
+          "x-hpd-event-contract-digest": "8a72702e7a96274015266dd528ddcd0021157a1e140804a465125335df72baa3",
           "x-hpd-event-discriminator": "TOOL_CALL_START",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-module": "hpd.agent.core",
@@ -181012,7 +181012,7 @@
                 "Function",
                 "Skill",
                 "SubAgent",
-                "MultiAgent",
+                "Workflow",
                 "McpServer",
                 "OpenApi"
               ]

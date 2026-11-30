@@ -37,6 +37,7 @@ public static class GraphValidator
         ValidateEdgeRouting(graph, errors);
         ValidateNamedNodes(graph, errors);
         ValidateApprovals(graph, errors);
+        ValidateTemplates(graph, errors);
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
@@ -279,6 +280,21 @@ public static class GraphValidator
             }
         }
 
+        foreach (var node in graph.Nodes.Where(node => node.MapOver?.StartsWith("$nodes.", StringComparison.Ordinal) == true))
+        {
+            var parts = node.MapOver!.Split('.');
+            if (parts.Length < 3 || !ids.Contains(parts[1]))
+            {
+                errors.Add(new GraphValidationError
+                {
+                    Code = "MAP_UNKNOWN_NODE",
+                    Message = $"Map node '{node.Id}': '{node.MapOver}' names no node's field." +
+                        (parts.Length > 1 ? Suggest(parts[1], ids) : ""),
+                    NodeId = node.Id
+                });
+            }
+        }
+
         foreach (var edge in graph.Edges)
         {
             var pending = new Stack<EdgeCondition>();
@@ -305,6 +321,43 @@ public static class GraphValidator
                 Code = code,
                 Message = $"Edge '{edge.From}' -> '{edge.To}': {message}",
                 NodeId = edge.From
+            });
+        }
+    }
+
+    // A template reads nodes that can have run before it.
+    private static void ValidateTemplates(GraphDefinition graph, List<GraphValidationError> errors)
+    {
+        var ids = graph.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var node in graph.Nodes.Where(node => node.InputTemplate is not null))
+        {
+            if (node.Type is not (NodeType.Handler or NodeType.Router))
+                Report("TEMPLATE_NODE_TYPE", "only a handler node takes an input template.");
+
+            var before = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>([node.Id]);
+            while (pending.TryPop(out var current))
+            {
+                foreach (var edge in graph.Edges.Where(edge => edge.To == current))
+                {
+                    if (before.Add(edge.From))
+                        pending.Push(edge.From);
+                }
+            }
+
+            foreach (var name in Orchestration.NodeTemplate.NodesRead(node.InputTemplate!))
+            {
+                if (!ids.Contains(name))
+                    Report("TEMPLATE_UNKNOWN_NODE", $"the template reads '{name}', which is not a node.{Suggest(name, ids)}");
+                else if (!before.Contains(name))
+                    Report("TEMPLATE_NODE_NOT_BEFORE", $"the template reads '{name}', which does not run before it.");
+            }
+
+            void Report(string code, string message) => errors.Add(new GraphValidationError
+            {
+                Code = code,
+                Message = $"Node '{node.Id}': {message}",
+                NodeId = node.Id
             });
         }
     }

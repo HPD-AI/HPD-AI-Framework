@@ -74,7 +74,7 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         var namespaceName = owner.ContainingNamespace.IsGlobalNamespace
             ? string.Empty : owner.ContainingNamespace.ToDisplayString();
 
-        // PHASE 5: Unified analysis for ALL capability types (Functions, Skills, SubAgents, MultiAgents)
+        // PHASE 5: Unified analysis for ALL capability types (Functions, Skills, SubAgents, Workflows)
         // Use CapabilityAnalyzer to discover all capabilities
 
         var capabilityDiagnostics = new List<Microsoft.CodeAnalysis.Diagnostic>();
@@ -913,10 +913,10 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 if (openApiSourceNames.Length > 0)
                     sb.AppendLine($"                ,OpenApiSourceNames: new string[] {{ {string.Join(", ", openApiSourceNames.Select(name => "\"" + name + "\""))} }}");
             }
-            if (ToolHarness.MultiAgentCapabilities.Any())
+            if (ToolHarness.WorkflowCapabilities.Any())
             {
                 sb.AppendLine(",");
-                sb.AppendLine($"                MultiAgentDeclarationNames: new string[] {{ {string.Join(", ", ToolHarness.MultiAgentCapabilities.Select(workflow => "\"" + workflow.MethodName + "\""))} }}");
+                sb.AppendLine($"                WorkflowDeclarationNames: new string[] {{ {string.Join(", ", ToolHarness.WorkflowCapabilities.Select(workflow => "\"" + workflow.MethodName + "\""))} }}");
             }
 
             if (requiredEventProviders.Count > 0)
@@ -1691,29 +1691,29 @@ $@"    /// <summary>
 ");
         }
 
-        // Generate MultiAgentInputArgs if there are multi-agents (Collapsed per ToolHarness to avoid conflicts)
-        if (ToolHarness.MultiAgentCapabilities.Any())
+        // Generate WorkflowInputArgs if there are workflows (Collapsed per ToolHarness to avoid conflicts)
+        if (ToolHarness.WorkflowCapabilities.Any())
         {
             sb.AppendLine(
 $@"    /// <summary>
-    /// Represents the arguments for multi-agent workflow invocations, generated at compile-time.
+    /// Represents the arguments for workflow invocations, generated at compile-time.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCodeAttribute(""HPDToolSourceGenerator"", ""1.0.0.0"")]
-    public class {ToolHarness.ClassName}MultiAgentInputArgs
+    public class {ToolHarness.ClassName}WorkflowInputArgs
     {{
         [System.Text.Json.Serialization.JsonPropertyName(""input"")]
-        [System.ComponentModel.Description(""The user's question or task to process through the multi-agent workflow. Pass the full user message here."")]
+        [System.ComponentModel.Description(""The user's question or task to process through the workflow. Pass the full user message here."")]
         public string Input {{ get; set; }} = string.Empty;
     }}
 
     /// <summary>
-    /// Represents the arguments for model-choice multi-agent workflow invocations, generated at compile-time.
+    /// Represents the arguments for model-choice workflow invocations, generated at compile-time.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCodeAttribute(""HPDToolSourceGenerator"", ""1.0.0.0"")]
-    public class {ToolHarness.ClassName}MultiAgentInputWithModeArgs
+    public class {ToolHarness.ClassName}WorkflowInputWithModeArgs
     {{
         [System.Text.Json.Serialization.JsonPropertyName(""input"")]
-        [System.ComponentModel.Description(""The user's question or task to process through the multi-agent workflow. Pass the full user message here."")]
+        [System.ComponentModel.Description(""The user's question or task to process through the workflow. Pass the full user message here."")]
         public string Input {{ get; set; }} = string.Empty;
 
         [System.Text.Json.Serialization.JsonPropertyName(""invocationMode"")]

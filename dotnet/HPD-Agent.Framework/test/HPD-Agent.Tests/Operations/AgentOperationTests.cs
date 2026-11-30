@@ -948,7 +948,6 @@ public sealed class AgentOperationTests
     [InlineData(AgentOperationSourceKind.ProviderOperation)]
     [InlineData(AgentOperationSourceKind.SubAgent)]
     [InlineData(AgentOperationSourceKind.Workflow)]
-    [InlineData(AgentOperationSourceKind.MultiAgent)]
     public async Task UnrelatedAndHydratableOperations_RegisterAndShutdownWithoutExecutionLease(
         AgentOperationSourceKind sourceKind)
     {

@@ -204,7 +204,7 @@ public record ToolHarnessFactory(
     IReadOnlyList<string>? OpenApiSourceNames = null,
 
     /// <summary>Native multi-agent workflow declaration member names.</summary>
-    IReadOnlyList<string>? MultiAgentDeclarationNames = null,
+    IReadOnlyList<string>? WorkflowDeclarationNames = null,
 
     /// <summary>Generated function declarations available before owner materialization.</summary>
     IReadOnlyList<ToolHarnessFunctionDeclarationDescriptor>? FunctionDeclarations = null

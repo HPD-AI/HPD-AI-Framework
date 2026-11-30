@@ -24,10 +24,10 @@ internal enum CapabilityType
     SubAgent,
 
     /// <summary>
-    /// A multi-agent workflow capability that orchestrates multiple agents.
-    /// Decorated with [MultiAgent] attribute. MultiAgents are containers that execute graph workflows.
+    /// A workflow capability that orchestrates multiple agents.
+    /// Decorated with [Workflow] attribute. Workflows are containers that execute graph workflows.
     /// </summary>
-    MultiAgent,
+    Workflow,
 
     /// <summary>
     /// An MCP server capability that provides external tool connections.

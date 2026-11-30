@@ -59,6 +59,35 @@ public sealed class WorkflowRun
     /// </summary>
     public Task<WorkflowRunResult> Completion { get; }
 
+    /// <summary>A run whose body says when it has started.</summary>
+    internal static WorkflowRun Deferred(
+        Func<TaskCompletionSource<WorkflowRunStart>, Task<WorkflowRunResult>> body)
+    {
+        var started = new TaskCompletionSource<WorkflowRunStart>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = Task.Run(() => body(started), CancellationToken.None);
+        _ = completion.ContinueWith(
+            task =>
+            {
+                // A run that failed before it started reports the same failure on both tasks.
+                if (task.IsCanceled)
+                    started.TrySetCanceled();
+                else if (task.Exception is { } error)
+                    started.TrySetException(error.InnerExceptions);
+                _ = started.Task.Exception;
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return new WorkflowRun(started.Task, completion);
+    }
+
+    /// <summary>Reports this run's start as another's, and returns its result.</summary>
+    internal async Task<WorkflowRunResult> ForwardAsync(TaskCompletionSource<WorkflowRunStart> started)
+    {
+        started.TrySetResult(await Started.ConfigureAwait(false));
+        return await Completion.ConfigureAwait(false);
+    }
+
     public TaskAwaiter<WorkflowRunResult> GetAwaiter() => Completion.GetAwaiter();
 
     public ConfiguredTaskAwaitable<WorkflowRunResult> ConfigureAwait(bool continueOnCapturedContext) =>

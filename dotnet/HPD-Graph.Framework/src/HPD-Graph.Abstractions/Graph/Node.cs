@@ -198,6 +198,12 @@ public sealed record Node
     public int? MaxParallelMapTasks { get; init; }
 
     /// <summary>
+    /// The list a map node runs over: a field of the node before it, <c>$nodes.id.field</c>, or <c>$input.field</c>.
+    /// Without it, the map reads the previous node's <c>output</c> value, or its only value.
+    /// </summary>
+    public string? MapOver { get; init; }
+
+    /// <summary>
     /// Channel name to read input items from (for Map nodes).
     /// If not specified, reads from "node_output:{previousNodeId}:port:0".
     /// Input must be IEnumerable&lt;T&gt;.
@@ -320,6 +326,12 @@ public sealed record Node
 
     /// <summary>An approval the node's outputs need before the graph uses them.</summary>
     public NodeApproval? Approval { get; init; }
+
+    /// <summary>
+    /// What the node receives, written from other nodes' outputs: <c>"Review {{research}}"</c>. The graph fills it in
+    /// as <see cref="HPD.Graph.Abstractions.Handlers.HandlerInputs.RenderedTemplate"/>.
+    /// </summary>
+    public string? InputTemplate { get; init; }
 
     // ===== PHASE 5: HIERARCHICAL NAMESPACES =====
 

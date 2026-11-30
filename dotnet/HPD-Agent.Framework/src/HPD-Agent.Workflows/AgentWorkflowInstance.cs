@@ -130,7 +130,7 @@ internal sealed class InlineAgentFactory : AgentFactory
 /// <summary>
 /// A built multi-agent workflow ready for execution.
 /// </summary>
-public sealed class AgentWorkflowInstance : IMultiAgentWorkflow, IAsyncDisposable
+public sealed class AgentWorkflowInstance : IAsyncDisposable
 {
     private readonly WorkflowHostBinding? _host;
     private readonly GraphDefinition _graph;
@@ -436,38 +436,6 @@ public sealed class AgentWorkflowInstance : IMultiAgentWorkflow, IAsyncDisposabl
         {
             yield return evt;
         }
-    }
-
-    async IAsyncEnumerable<AgentEvent> IMultiAgentWorkflow.ExecuteStreamingAsync(
-        string input,
-        HPD.Agent.Middleware.FunctionExecutionContext? parentContext,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        await foreach (var evt in ExecuteStreamingCoreAsync(
-            input,
-            parentContext?.GetParentEventCoordinator(),
-            parentContext?.GetParentAgentMetadata(),
-            parentContext,
-            cancellationToken).ConfigureAwait(false))
-        {
-            yield return evt;
-        }
-    }
-
-    async Task<string> IMultiAgentWorkflow.RunAsync(
-        string input,
-        HPD.Agent.Middleware.FunctionExecutionContext? parentContext,
-        CancellationToken cancellationToken)
-    {
-        var text = new System.Text.StringBuilder();
-        await foreach (var evt in ((IMultiAgentWorkflow)this)
-            .ExecuteStreamingAsync(input, parentContext, cancellationToken)
-            .ConfigureAwait(false))
-        {
-            if (evt is TextDeltaEvent delta)
-                text.Append(delta.Text);
-        }
-        return text.ToString();
     }
 
     /// <summary>

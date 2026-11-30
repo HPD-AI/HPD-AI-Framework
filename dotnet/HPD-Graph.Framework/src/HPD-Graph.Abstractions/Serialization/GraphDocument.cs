@@ -139,6 +139,8 @@ internal static class GraphDocument
             throw new JsonException($"Node '{id}' declares another id, '{written}'.");
         node["id"] = id;
         node["name"] ??= id;
+        if (node.ContainsKey("map"))
+            ExpandMap(id, node);
 
         var kinds = options.NodeKinds.Where(kind => kind.Keys.Any(node.ContainsKey)).ToList();
         if (kinds.Count > 1)
@@ -190,6 +192,48 @@ internal static class GraphDocument
             throw new JsonException($"Node '{id}' does not say what it runs.");
         Fill(node, NodeDefaults(id));
         return node;
+    }
+
+    // map: { over, each, maxParallel, onError } is a map node over a list, running `each` for every item. `each` is one
+    // node, or a whole graph.
+    private static void ExpandMap(string id, JsonObject node)
+    {
+        if (Take1(node, "map") is not JsonObject map)
+            throw new JsonException($"Node '{id}': 'map' says what it runs over and what it runs.");
+        if (new[] { "handler", "handlerName", "with", "config", "graph", "type" }.Any(node.ContainsKey))
+            throw new JsonException($"Node '{id}' is a map; what it runs goes under 'each'.");
+        foreach (var (key, _) in map)
+        {
+            if (key is not ("over" or "each" or "maxParallel" or "onError"))
+                throw new JsonException($"Node '{id}': '{key}' is not a setting of a map.");
+        }
+
+        if (map["each"] is not JsonObject each)
+            throw new JsonException($"Node '{id}': 'map' needs 'each', the node or graph run for every item.");
+        var processor = each.ContainsKey("nodes")
+            ? (JsonObject)each.DeepClone()
+            : new JsonObject
+            {
+                ["start"] = "item",
+                ["nodes"] = new JsonObject { ["item"] = each.DeepClone() }
+            };
+        processor["graphId"] ??= id;
+        processor["name"] ??= id;
+        node["type"] = "Map";
+        node["mapProcessorGraph"] = processor;
+        if (map["over"] is { } over)
+            node["mapOver"] = over.DeepClone();
+        if (map["maxParallel"] is { } maximum)
+            node["maxParallelMapTasks"] = maximum.DeepClone();
+        if (map["onError"] is { } onError)
+            node["mapErrorMode"] = onError.DeepClone();
+    }
+
+    private static JsonNode? Take1(JsonObject node, string key)
+    {
+        var value = node[key];
+        node.Remove(key);
+        return value;
     }
 
     private static JsonObject NodeDefaults(string id)

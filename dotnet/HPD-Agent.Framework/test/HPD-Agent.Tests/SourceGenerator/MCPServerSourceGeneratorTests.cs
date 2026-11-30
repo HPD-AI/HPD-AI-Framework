@@ -348,10 +348,10 @@ namespace TestToolHarnesses
     }
 
     [Fact]
-    public void AnalyzeMCPServer_CombinedWithMultiAgent_ProducesConflictError()
+    public void AnalyzeMCPServer_CombinedWithWorkflow_ProducesConflictError()
     {
-        // [MultiAgent] is checked before [McpServer] in dispatch priority.
-        // MultiAgent explicitly checks for conflicting attributes and emits HPDAG0202.
+        // [Workflow] is checked before [McpServer] in dispatch priority.
+        // Workflow explicitly checks for conflicting attributes and emits HPDAG0202.
         var source = @"
 using HPD.Agent;
 using HPD.Agent.MCP;
@@ -361,7 +361,7 @@ namespace TestToolHarnesses
     public partial class TestToolHarness
     {
         [McpServer]
-        [MultiAgent]
+        [Workflow]
         public McpServerConfig ConflictingServer() => new McpServerConfig
         {
             Name = ""test"",
@@ -375,7 +375,7 @@ namespace TestToolHarnesses
 
         var (generatedCode, diagnostics) = RunGenerator(source);
 
-        // MultiAgent conflict checker emits HPDAG0202
+        // Workflow conflict checker emits HPDAG0202
         var errors = GetGeneratorErrors(diagnostics).ToList();
         Assert.Contains(errors, d => d.Id == "HPDAG0202");
     }

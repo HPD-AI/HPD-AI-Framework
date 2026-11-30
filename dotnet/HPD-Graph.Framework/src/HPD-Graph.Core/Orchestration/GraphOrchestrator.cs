@@ -1319,6 +1319,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         return new GraphExecutionContext
         {
             GraphId = context.Graph.Id,
+            ExecutionId = context.ExecutionId,
             TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
             CompletedNodes = context.CompletedNodes.Count,
             CurrentLayer = context.CurrentLayerIndex
@@ -1572,6 +1573,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphContext = new Abstractions.Events.GraphExecutionContext
             {
                 GraphId = context.Graph.Id,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = layer.Level
@@ -1601,6 +1603,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphContext = new Abstractions.Events.GraphExecutionContext
             {
                 GraphId = context.Graph.Id,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = layer.Level
@@ -1753,6 +1756,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphContext = new Abstractions.Events.GraphExecutionContext
             {
                 GraphId = context.Graph.Id,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = context.CurrentLayerIndex
@@ -1774,6 +1778,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             if (node.Type == NodeType.Map)
             {
                 await ExecuteMapAsync(context, node, cancellationToken);
+                EmitInnerGraphNodeCompleted(context, node);
                 return;
             }
 
@@ -1781,6 +1786,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             if (node.Type == NodeType.SubGraph)
             {
                 await ExecuteSubGraphAsync(context, node, cancellationToken);
+                EmitInnerGraphNodeCompleted(context, node);
                 return;
             }
 
@@ -2319,6 +2325,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
         }
 
+        if (node.InputTemplate is { } template)
+            inputs.RenderedTemplate = NodeTemplate.Render(context, template);
+
         // Validate inputs against schemas if configured
         if (node.InputSchemas != null)
         {
@@ -2612,6 +2621,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphContext = new Abstractions.Events.GraphExecutionContext
             {
                 GraphId = context.Graph.Id,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = context.CurrentLayerIndex
@@ -2738,6 +2748,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphContext = new Abstractions.Events.GraphExecutionContext
             {
                 GraphId = context.Graph.Id,
+                ExecutionId = context.ExecutionId,
                 TotalNodes = context.Graph.Nodes.Count(n => !n.RecoveryOnly),
                 CompletedNodes = context.CompletedNodes.Count,
                 CurrentLayer = context.CurrentLayerIndex
@@ -3706,13 +3717,18 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         {
             // Create a new GraphContext-based instance with the sub-graph
             // If TContext is a derived type, this will preserve the derived type through CreateIsolatedCopy
+            // The inner graph has channels of its own: a node in it may share its id with one outside.
             var subGraphContextWithGraph = new Context.GraphContext(
                 executionId: context.ExecutionId + $":{node.Id}",
                 graph: node.SubGraph,
                 services: context.Services,
-                channels: baseContext.Channels,
                 managed: baseContext.Managed
-            );
+            )
+            {
+                EventCoordinator = context.EventCoordinator
+            };
+
+            CopyGraphInputs(context, subGraphContextWithGraph);
 
             // Pass inputs to sub-graph via channels
             foreach (var input in inputs.GetAll())
@@ -3751,6 +3767,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     }
                 }
             }
+
+            if (outputs.Count == 0)
+                outputs = ResultOf(node.SubGraph, subGraphContextWithGraph);
 
             // Store sub-graph outputs in parent context
             var outputChannelName = NodeOutputChannelName(node.Id);
@@ -3935,6 +3954,92 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// <summary>
     /// Execute a map node by iterating over input collection and running processor graph for each item.
     /// </summary>
+    public const string MapResultsKey = "results";
+
+    // A node that runs a graph of its own reports its end like any node that started.
+    private static void EmitInnerGraphNodeCompleted(TContext context, Node node)
+    {
+        var channel = $"node_result:{node.Id}";
+        var result = context.Channels.Contains(channel) && context.Channels[channel].Get<NodeExecutionResult>() is { } stored
+            ? stored
+            : NodeExecutionResult.Success.Single(new Dictionary<string, object>(), TimeSpan.Zero, new NodeExecutionMetadata());
+        context.EventCoordinator?.Emit(new Abstractions.Events.NodeExecutionCompletedEvent
+        {
+            NodeId = node.Id,
+            HandlerName = node.Type.ToString(),
+            LayerIndex = context.CurrentLayerIndex,
+            Progress = (float)context.CompletedNodes.Count / context.Graph.Nodes.Count(n => !n.RecoveryOnly),
+            Duration = (result as NodeExecutionResult.Success)?.Duration ?? TimeSpan.Zero,
+            Result = result,
+            GraphContext = CreateGraphExecutionContext(context)
+        });
+    }
+
+    // An inner graph runs on behalf of the outer one, so the run's inputs are its inputs too.
+    private static void CopyGraphInputs(TContext from, Context.GraphContext to)
+    {
+        foreach (var name in from.Channels.ChannelNames.Where(name => name.StartsWith("input:", StringComparison.Ordinal)).ToList())
+        {
+            if (from.Channels[name].Get<object>() is { } value)
+                to.Channels[name].Set(value);
+        }
+    }
+
+    // A map's results are its outputs like any node's, so edges and the nodes after it can read them. A map that names
+    // its own output channel writes the plain list there.
+    private static void StoreMapResults(TContext context, Node node, List<object?> results)
+    {
+        if (node.MapOutputChannel is { } channel)
+        {
+            context.Channels[channel].Set(results);
+        }
+        else
+        {
+            var outputs = new Dictionary<string, object> { [MapResultsKey] = results };
+            context.Channels[NodeOutputChannelName(node.Id)].Set(outputs);
+            context.Channels[$"node_result:{node.Id}"].Set(NodeExecutionResult.Success.Single(
+                outputs, TimeSpan.Zero, new NodeExecutionMetadata()));
+        }
+
+        context.MarkNodeComplete(node.Id);
+    }
+
+    // What an inner graph produced: the outputs of its output node, or, when it has several, each one's under its id.
+    // Without named output nodes, the nodes that lead to the end are the output.
+    private static Dictionary<string, object> ResultOf(Abstractions.Graph.Graph graph, Context.GraphContext context)
+    {
+        var ids = graph.OutputNodes is { Count: > 0 } named
+            ? named
+            : graph.Edges.Where(edge => edge.To == graph.ExitNodeId).Select(edge => edge.From).Distinct().ToList();
+        var produced = new List<(string Id, Dictionary<string, object> Values)>();
+        foreach (var id in ids)
+        {
+            var channel = $"node_result:{id}";
+            if (context.Channels.Contains(channel) &&
+                context.Channels[channel].Get<NodeExecutionResult>() is NodeExecutionResult.Success success &&
+                success.PortOutputs.TryGetValue(0, out var values))
+            {
+                produced.Add((id, values));
+            }
+        }
+
+        return produced.Count switch
+        {
+            0 => new Dictionary<string, object>(),
+            1 => new Dictionary<string, object>(produced[0].Values),
+            _ => produced.ToDictionary(item => item.Id, item => (object)item.Values)
+        };
+    }
+
+    private static object PlainItem(System.Text.Json.JsonElement item) => item.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.String => item.GetString()!,
+        System.Text.Json.JsonValueKind.True => true,
+        System.Text.Json.JsonValueKind.False => false,
+        System.Text.Json.JsonValueKind.Number => item.TryGetInt64(out var whole) ? whole : item.GetDouble(),
+        _ => item.Clone()
+    };
+
     private async Task ExecuteMapAsync(TContext context, Node node, CancellationToken cancellationToken)
     {
         // VALIDATION
@@ -3942,9 +4047,20 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         context.Log("Orchestrator", $"Entering map: {node.Name}", LogLevel.Information, nodeId: node.Id);
 
-        // Determine input channel
         var inputChannelName = node.MapInputChannel;
-        if (string.IsNullOrEmpty(inputChannelName))
+        object? over = null;
+        if (!string.IsNullOrWhiteSpace(node.MapOver))
+        {
+            var before = context.Graph.GetIncomingEdges(node.Id)
+                .Select(e => NodeOutputChannelName(e.From, e.FromPort ?? 0))
+                .Where(context.Channels.Contains)
+                .Select(name => context.Channels[name].Get<Dictionary<string, object>>())
+                .FirstOrDefault(values => values is not null);
+            if (!ConditionValues.TryRead(node.MapOver, before, context, out over) || over is null)
+                throw new InvalidOperationException($"Map node '{node.Id}' found nothing at '{node.MapOver}'.");
+            inputChannelName = node.MapOver;
+        }
+        else if (string.IsNullOrEmpty(inputChannelName))
         {
             // Default: read from previous node's output
             var incomingEdges = context.Graph.Edges.Where(e => e.To == node.Id).ToList();
@@ -3959,7 +4075,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Read input items
-        var inputData = context.Channels[inputChannelName].Get<object>();
+        var inputData = over ?? context.Channels[inputChannelName!].Get<object>();
         if (inputData == null)
         {
             throw new InvalidOperationException($"Map node '{node.Id}' input channel '{inputChannelName}' is null");
@@ -3967,7 +4083,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         // If the input is a Dictionary (handler output format), extract the "output" key
         object? actualInputData = inputData;
-        if (inputData is Dictionary<string, object> handlerOutput)
+        if (over is null && inputData is Dictionary<string, object> handlerOutput)
         {
             if (handlerOutput.TryGetValue("output", out var outputValue))
             {
@@ -3984,20 +4100,22 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
         }
 
-        if (actualInputData is not System.Collections.IEnumerable inputItems)
+        if (actualInputData is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Array } array)
+            actualInputData = array.EnumerateArray().Select(PlainItem).ToList();
+
+        // A string is a sequence of characters, which is never what a map was meant to run over.
+        if (actualInputData is string or not System.Collections.IEnumerable)
         {
             throw new InvalidOperationException($"Map node '{node.Id}' input channel '{inputChannelName}' must be IEnumerable, got {actualInputData?.GetType().FullName ?? "null"}");
         }
 
-        var itemList = inputItems.Cast<object>().ToList();
+        var itemList = ((System.Collections.IEnumerable)actualInputData!).Cast<object>().ToList();
 
         // Handle empty input
         if (itemList.Count == 0)
         {
             context.Log("Orchestrator", $"Map node '{node.Id}' has empty input, returning empty results", LogLevel.Information, nodeId: node.Id);
-            var emptyOutputChannelName = node.MapOutputChannel ?? NodeOutputChannelName(node.Id);
-            context.Channels[emptyOutputChannelName].Set(new List<object>());
-            context.MarkNodeComplete(node.Id);
+            StoreMapResults(context, node, []);
             return;
         }
 
@@ -4005,12 +4123,8 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // Type.GetType() requires runtime reflection which is not AOT-compatible
         // Type safety is enforced at handler level instead
 
-        // Determine concurrency
-        var maxConcurrency = node.MaxParallelMapTasks ?? 0;
-        if (maxConcurrency == 0)
-        {
-            maxConcurrency = Environment.ProcessorCount;
-        }
+        // Without a limit every item runs at once: map items mostly wait on something else.
+        var maxConcurrency = node.MaxParallelMapTasks is { } limit && limit > 0 ? limit : itemList.Count;
 
         context.Log("Orchestrator",
             $"Map node '{node.Id}' processing {itemList.Count} items with concurrency={maxConcurrency}",
@@ -4094,9 +4208,13 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                     executionId: context.ExecutionId + $":{node.Id}[{index}]",
                                     graph: processorGraph,
                                     services: context.Services,
-                                    channels: baseContext.Channels,
                                     managed: baseContext.Managed
-                                );
+                                )
+                                {
+                                    EventCoordinator = context.EventCoordinator
+                                };
+
+                                CopyGraphInputs(context, mapContextWithGraph);
 
                                 // Write item to input channel. Partition map items carry runtime-only
                                 // context; expose an AOT-safe value for hashing and handler inputs.
@@ -4197,37 +4315,15 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                     // Priority: 1) output: channels (explicit output), 2) node_output: from last handler
                                     object? result = null;
 
-                                    // First, try to find explicit output: channels
+                                    // An explicit output channel first, then what the graph's output nodes produced.
                                     if (mapContextWithGraph.Channels.ChannelNames.Any(c => c.StartsWith("output:")))
                                     {
                                         var outputChannel = mapContextWithGraph.Channels.ChannelNames.First(c => c.StartsWith("output:"));
                                         result = mapContextWithGraph.Channels[outputChannel].Get<object>();
                                     }
-                                    else
+                                    else if (ResultOf(processorGraph, mapContextWithGraph) is { Count: > 0 } produced)
                                     {
-                                        // No explicit output channel - try to read from handler nodes
-                                        // Find the last handler node in execution order
-                                        var handlerNodes = processorGraph.Nodes
-                                            .Where(n => n.Type == Abstractions.Graph.NodeType.Handler)
-                                            .ToList();
-
-                                        if (handlerNodes.Count > 0)
-                                        {
-                                            // For simple linear graphs, use the only/last handler
-                                            var lastHandler = handlerNodes.Last();
-                                            var outputChannelName = NodeOutputChannelName(lastHandler.Id);
-
-                                            if (mapContextWithGraph.Channels.Contains(outputChannelName))
-                                            {
-                                                var handlerOutput = mapContextWithGraph.Channels[outputChannelName].Get<Dictionary<string, object>>();
-                                                // Handler outputs are stored as Dictionary<string, object>
-                                                // Extract the actual result value
-                                                if (handlerOutput != null)
-                                                {
-                                                    result = handlerOutput;
-                                                }
-                                            }
-                                        }
+                                        result = produced;
                                     }
 
                                     // Store result as Success
@@ -4350,12 +4446,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
         }
 
-        // Write results to output channel
-        var outputChannelName = node.MapOutputChannel ?? NodeOutputChannelName(node.Id);
-        context.Channels[outputChannelName].Set(finalResults);
-
-        // Mark node as complete
-        context.MarkNodeComplete(node.Id);
+        StoreMapResults(context, node, finalResults);
 
         // Log statistics
         context.Log("Orchestrator",

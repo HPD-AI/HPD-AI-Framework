@@ -85,7 +85,7 @@ public sealed class FunctionExecutionPermission
 /// Function bodies may use runtime services, but live state mutation belongs to
 /// scheduler-owned middleware phases.
 /// </remarks>
-public sealed class FunctionExecutionContext : IConfigContext
+public sealed partial class FunctionExecutionContext : IConfigContext
 {
     public ConfigBinding? ComponentConfig { get; private init; }
 
@@ -336,7 +336,8 @@ public sealed class FunctionExecutionContext : IConfigContext
         AgentOperationNotificationPolicy notification,
         Func<string, CancellationToken, ValueTask<AgentOperationCompletion>> work,
         CancellationToken cancellationToken = default,
-        string? operationId = null)
+        string? operationId = null,
+        AgentOperationSourceKind sourceKind = AgentOperationSourceKind.LocalTool)
     {
         var registry = OperationRegistry ?? throw new InvalidOperationException(
             "Function execution does not have an active operation registry.");
@@ -349,7 +350,7 @@ public sealed class FunctionExecutionContext : IConfigContext
             {
                 return await AgentLocalOperationScheduler.StartAsync(
                     registry,
-                    AgentOperationSourceKind.LocalTool,
+                    sourceKind,
                     name,
                     new AgentExecutionAddress(AgentName, SessionId, ThreadId),
                     ThreadExecutionId,
@@ -544,6 +545,13 @@ public sealed class FunctionExecutionContext : IConfigContext
             },
             CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The runtime running this invocation's agent, or null when the agent runs outside one. Packages that provide
+    /// tools use it to reach their runtime feature.
+    /// </summary>
+    public AgentRuntime? GetAgentRuntime() =>
+        (Services?.GetService(typeof(IAgentRuntimeResolver)) as AgentRuntimeCatalog.CatalogResolver)?.Catalog.Runtime;
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public IEventCoordinator? GetParentEventCoordinator()

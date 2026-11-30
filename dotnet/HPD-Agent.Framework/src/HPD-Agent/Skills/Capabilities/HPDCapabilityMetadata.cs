@@ -24,7 +24,7 @@ public enum HPDCapabilityKind
     /// <summary>A subagent capability.</summary>
     SubAgent,
     /// <summary>A multi-agent capability.</summary>
-    MultiAgent,
+    Workflow,
     /// <summary>An MCP capability.</summary>
     Mcp,
     /// <summary>An OpenAPI capability.</summary>

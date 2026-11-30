@@ -174,6 +174,7 @@ internal static class SubAgentRunConfigurations
             ? exact.UploadStrategy
             : merged.UploadStrategy;
         merged.Audio = exact.Audio ?? merged.Audio;
+        merged.FeatureRunConfigs = exact.FeatureRunConfigs ?? merged.FeatureRunConfigs;
         merged.Compaction = exact.Compaction ?? merged.Compaction;
         merged.Goals = exact.Goals ?? merged.Goals;
         merged.Collapsing = exact.Collapsing ?? merged.Collapsing;

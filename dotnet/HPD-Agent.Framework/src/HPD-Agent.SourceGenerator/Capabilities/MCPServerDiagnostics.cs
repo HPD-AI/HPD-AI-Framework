@@ -23,7 +23,7 @@ internal static class MCPServerDiagnostics
 
     /// <summary>
     /// HPDAG0302: [McpServer] method has conflicting capability attributes.
-    /// Cannot combine with [AIFunction], [Skill], [SubAgent], or [MultiAgent].
+    /// Cannot combine with [AIFunction], [Skill], [SubAgent], or [Workflow].
     /// </summary>
     public static readonly DiagnosticDescriptor ConflictingAttributes = new(
         id: "HPDAG0302",
@@ -32,7 +32,7 @@ internal static class MCPServerDiagnostics
         category: "HPDAgent.SourceGenerator",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A method can only have one capability attribute. [McpServer] cannot be combined with [AIFunction], [Skill], [SubAgent], or [MultiAgent]. " +
+        description: "A method can only have one capability attribute. [McpServer] cannot be combined with [AIFunction], [Skill], [SubAgent], or [Workflow]. " +
                     "Each capability type has different execution semantics and return type requirements.");
 
     /// <summary>

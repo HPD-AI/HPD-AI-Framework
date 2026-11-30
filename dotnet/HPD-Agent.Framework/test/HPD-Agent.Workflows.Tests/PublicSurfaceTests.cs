@@ -36,21 +36,6 @@ public sealed class PublicSurfaceTests
             "contracts must use AgentEvent and multi-agent-owned event types");
     }
 
-    [Fact]
-    public void MultiAgentWorkflowContractStreamsAgentEvents()
-    {
-        var execute = typeof(HPD.Agent.IMultiAgentWorkflow)
-            .GetMethod(nameof(HPD.Agent.IMultiAgentWorkflow.ExecuteStreamingAsync));
-
-        execute.Should().NotBeNull();
-        var streamType = execute!.ReturnType;
-
-        streamType.IsGenericType.Should().BeTrue();
-        streamType.GetGenericTypeDefinition().Should().Be(typeof(IAsyncEnumerable<>));
-        streamType.GetGenericArguments().Should().ContainSingle()
-            .Which.Should().Be(typeof(AgentEvent));
-    }
-
     private static IEnumerable<MemberInfo> PublicMembers(Type type) =>
         type.GetMembers(
             BindingFlags.Public |

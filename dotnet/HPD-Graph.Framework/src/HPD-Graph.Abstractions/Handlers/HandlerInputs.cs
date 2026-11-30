@@ -10,6 +10,9 @@ namespace HPD.Graph.Abstractions.Handlers;
 /// </summary>
 public sealed class HandlerInputs
 {
+    /// <summary>The node's input template, filled in; null when the node has none.</summary>
+    public string? RenderedTemplate { get; set; }
+
     private readonly Dictionary<string, HPD.Graph.Abstractions.Execution.NodeExecutionResult> _sourceResults = new();
     /// <summary>Upstream outcomes, including isolated failures, separate from application output keys.</summary>
     public IReadOnlyDictionary<string, HPD.Graph.Abstractions.Execution.NodeExecutionResult> SourceResults => _sourceResults;

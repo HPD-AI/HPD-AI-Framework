@@ -137,7 +137,7 @@ internal static class AgentCompositionChecks
     private static IEnumerable<string> MemberNames(ToolHarnessFactory factory) =>
         (factory.SkillDeclarationNames ?? [])
             .Concat(factory.SubAgentDeclarationNames ?? [])
-            .Concat(factory.MultiAgentDeclarationNames ?? []);
+            .Concat(factory.WorkflowDeclarationNames ?? []);
 
     private static IEnumerable<string> SourceNames(ToolHarnessFactory factory) =>
         (factory.SourceNames ?? [])

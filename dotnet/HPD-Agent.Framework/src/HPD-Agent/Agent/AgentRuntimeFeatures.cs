@@ -53,6 +53,34 @@ public sealed class AgentRuntimeFeatureContext
         _runtime.Catalog.SetFeatureDefinitionAsync(agentId, config, _owner, sourceDirectory, cancellationToken);
 
     /// <summary>
+    /// Delivers the events of <paramref name="child"/> to observers of <paramref name="parent"/> too, as a subagent's
+    /// thread is beneath its caller's. A thread has one parent for the life of the runtime.
+    /// </summary>
+    public void LinkThread(ThreadKey child, ThreadKey parent) => _runtime.LinkThread(child, parent);
+
+    /// <summary>
+    /// Reads an agent definition written as JSON, binding its provider settings as the runtime's own files are.
+    /// </summary>
+    public AgentConfig ParseAgentConfig(string json)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        var config = _runtime.ProviderComposition is { } providers
+            ? Serialization.HpdAgentConfigSerializer.Deserialize(json, providers)
+            : Serialization.HpdAgentConfigSerializer.Deserialize(json);
+        return config ?? throw new System.Text.Json.JsonException("An agent definition cannot be null.");
+    }
+
+    /// <summary>Reads an agent definition file, with the directory its relative paths start from.</summary>
+    public Serialization.LoadedAgentConfig ReadAgentFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var loaded = _runtime.ProviderComposition is { } providers
+            ? Serialization.HpdAgentConfigSerializer.ReadFileWithSource(path, providers)
+            : Serialization.HpdAgentConfigSerializer.ReadFileWithSource(path);
+        return loaded ?? throw new System.Text.Json.JsonException("An agent definition cannot be null.");
+    }
+
+    /// <summary>
     /// Removes a definition this feature added. Runs already using the agent finish with it. Returns false when the
     /// feature has no definition with that id.
     /// </summary>

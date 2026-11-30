@@ -120,7 +120,7 @@ internal static class SubAgentClientSelections
         };
 }
 
-/// <summary>Controls client inheritance for HPD MultiAgent nodes and specialized roles.</summary>
+/// <summary>Controls client inheritance for workflow nodes and specialized roles.</summary>
 public sealed record AgentClientInheritance
 {
     public ClientFamilyInheritanceMode Chat { get; init; } = ClientFamilyInheritanceMode.FallbackToParent;

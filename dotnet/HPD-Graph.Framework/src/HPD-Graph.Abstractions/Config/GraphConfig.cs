@@ -46,6 +46,7 @@ public sealed record NodeConfig
     public ErrorPropagationPolicyConfig? ErrorPolicy { get; init; }
     public SuspensionOptionsConfig? SuspensionOptions { get; init; }
     public NodeApprovalConfig? Approval { get; init; }
+    public string? InputTemplate { get; init; }
     public bool EnableCheckpointing { get; init; } = true;
     public int? MaxExecutions { get; init; }
     public int? MaxParallelExecutions { get; init; }
@@ -56,6 +57,7 @@ public sealed record NodeConfig
     public string? MapProcessorGraphRef { get; init; }
     public int? MaxParallelMapTasks { get; init; }
     public string? MapInputChannel { get; init; }
+    public string? MapOver { get; init; }
     public string? MapOutputChannel { get; init; }
     public MapErrorModeConfig? MapErrorMode { get; init; }
     public string? MapItemType { get; init; }

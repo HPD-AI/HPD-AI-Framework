@@ -45,7 +45,11 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     private readonly TaskCompletionSource _disposeCompletion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private readonly IReadOnlyList<IAgentRuntimeFeature> _features;
+    // Features added by the builder come first; those added while running follow, under _featureGate.
+    private IReadOnlyList<IAgentRuntimeFeature> _features;
+    private readonly object _featureGate = new();
+    private readonly Dictionary<Type, Task<IAgentRuntimeFeature>> _addedFeatures = new();
+    private bool _featuresStopping;
 
     /// <summary>The feature of this type that the builder added.</summary>
     /// <exception cref="InvalidOperationException">The runtime was built without it.</exception>
@@ -53,6 +57,68 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         _features.OfType<TFeature>().FirstOrDefault()
         ?? throw new InvalidOperationException(
             $"This runtime was built without the '{typeof(TFeature).Name}' feature.");
+
+    /// <summary>
+    /// Returns the runtime's feature of this type, adding and building one the first time. For a package whose
+    /// feature a runtime only needs once something uses it, such as a tool; others add theirs on the builder.
+    /// </summary>
+    public async Task<TFeature> GetOrAddFeatureAsync<TFeature>(
+        Func<TFeature> create,
+        CancellationToken cancellationToken = default)
+        where TFeature : class, IAgentRuntimeFeature
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        TaskCompletionSource<IAgentRuntimeFeature>? adding = null;
+        Task<IAgentRuntimeFeature>? pending;
+        lock (_featureGate)
+        {
+            if (_features.OfType<TFeature>().FirstOrDefault() is { } existing)
+                return existing;
+            ObjectDisposedException.ThrowIf(_featuresStopping, this);
+            if (!_addedFeatures.TryGetValue(typeof(TFeature), out pending))
+            {
+                adding = new TaskCompletionSource<IAgentRuntimeFeature>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _addedFeatures[typeof(TFeature)] = pending = adding.Task;
+            }
+        }
+
+        if (adding is not null)
+        {
+            try
+            {
+                var feature = create() ?? throw new InvalidOperationException("The feature factory returned null.");
+                await feature.OnBuildingAsync(new AgentRuntimeFeatureContext(this, feature), CancellationToken.None)
+                    .ConfigureAwait(false);
+                bool stopping;
+                lock (_featureGate)
+                {
+                    stopping = _featuresStopping;
+                    if (!stopping)
+                        _features = [.. _features, feature];
+                }
+
+                if (stopping)
+                {
+                    await feature.DisposeAsync().ConfigureAwait(false);
+                    throw new ObjectDisposedException(nameof(AgentRuntime));
+                }
+
+                adding.SetResult(feature);
+            }
+            catch (Exception exception)
+            {
+                lock (_featureGate)
+                    _addedFeatures.Remove(typeof(TFeature));
+                adding.SetException(exception);
+            }
+        }
+
+        return (TFeature)await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Delivers events of <paramref name="child"/> beneath <paramref name="parent"/> as well.</summary>
+    internal void LinkThread(ThreadKey child, ThreadKey parent) =>
+        AgentEventRoutes.RegisterChild(_eventCoordinator, child, parent);
 
     internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
     {
@@ -79,7 +145,10 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         SensitiveLogging = composition.SensitiveLogging;
         _logger = LoggerFactory?.CreateLogger<AgentRuntime>();
 
-        Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits, Composition);
+        Catalog = new AgentRuntimeCatalog(composition.AgentStore, BuildAgentAsync, ValidationLimits, Composition)
+        {
+            Runtime = this
+        };
         foreach (var registration in composition.Agents)
             Catalog.RegisterCode(registration.Id, registration.Config, AgentRuntimeCatalog.RuntimeOwner, registration.SourceDirectory);
         Catalog.DefaultAgentId = composition.DefaultAgentId;
@@ -538,7 +607,14 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
         // Features stop first, while their agents still exist, and their pending requests are withdrawn.
         _requestCancellation.Cancel();
-        foreach (var feature in _features.Reverse())
+        IReadOnlyList<IAgentRuntimeFeature> stopping;
+        lock (_featureGate)
+        {
+            _featuresStopping = true;
+            stopping = _features;
+        }
+
+        foreach (var feature in stopping.Reverse())
             await AttemptAsync(feature.DisposeAsync).ConfigureAwait(false);
         Volatile.Write(ref _featuresStopped, true);
 

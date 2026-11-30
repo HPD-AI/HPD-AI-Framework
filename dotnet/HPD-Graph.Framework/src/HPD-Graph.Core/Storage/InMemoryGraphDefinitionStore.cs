@@ -36,6 +36,34 @@ public sealed class InMemoryGraphDefinitionStore : IGraphDefinitionStore
         return Task.CompletedTask;
     }
 
+    public Task<bool> CreateAsync(StoredGraph graph, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graph.GraphId);
+        ct.ThrowIfCancellationRequested();
+
+        lock (_lock)
+        {
+            return Task.FromResult(_graphs.TryAdd(graph.GraphId, graph));
+        }
+    }
+
+    public Task<bool> SaveIfUnchangedAsync(StoredGraph graph, string expectedVersion, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graph.GraphId);
+        ArgumentNullException.ThrowIfNull(expectedVersion);
+        ct.ThrowIfCancellationRequested();
+
+        lock (_lock)
+        {
+            if (!_graphs.TryGetValue(graph.GraphId, out var current) || current.GraphVersion != expectedVersion)
+                return Task.FromResult(false);
+            _graphs[graph.GraphId] = graph;
+            return Task.FromResult(true);
+        }
+    }
+
     public Task DeleteAsync(string graphId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(graphId);

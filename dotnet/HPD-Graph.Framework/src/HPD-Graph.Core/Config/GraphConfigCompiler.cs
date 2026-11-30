@@ -123,6 +123,7 @@ public sealed class GraphConfigCompiler
             RetryPolicy = CompileRetryPolicy(config.RetryPolicy),
             ErrorPolicy = CompileErrorPolicy(config.ErrorPolicy),
             SuspensionOptions = CompileSuspensionOptions(config.SuspensionOptions),
+            InputTemplate = config.InputTemplate,
             Approval = config.Approval is { } approval
                 ? new NodeApproval
                 {
@@ -143,6 +144,7 @@ public sealed class GraphConfigCompiler
             MapProcessorGraphRef = config.MapProcessorGraphRef,
             MaxParallelMapTasks = config.MaxParallelMapTasks,
             MapInputChannel = config.MapInputChannel,
+            MapOver = config.MapOver,
             MapOutputChannel = config.MapOutputChannel,
             MapErrorMode = CompileMapErrorMode(config.MapErrorMode),
             MapItemType = config.MapItemType,

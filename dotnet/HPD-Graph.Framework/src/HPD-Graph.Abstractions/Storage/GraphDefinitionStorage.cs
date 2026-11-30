@@ -4,10 +4,35 @@ namespace HPD.Graph.Abstractions.Storage;
 
 public interface IGraphDefinitionStore
 {
+    /// <summary>Gets whether stored graphs survive a process restart.</summary>
+    GraphStorePersistenceCapability PersistenceCapability => GraphStorePersistenceCapability.Ephemeral;
+
     Task<StoredGraph?> LoadAsync(string graphId, CancellationToken ct = default);
     Task SaveAsync(StoredGraph graph, CancellationToken ct = default);
+
+    /// <summary>Atomically saves <paramref name="graph"/> only when the store has no graph with its id.</summary>
+    /// <returns>True when created; false when the id is taken.</returns>
+    Task<bool> CreateAsync(StoredGraph graph, CancellationToken ct = default);
+
+    /// <summary>
+    /// Atomically saves <paramref name="graph"/> only when the stored graph still has
+    /// <paramref name="expectedVersion"/> as its <see cref="StoredGraph.GraphVersion"/>.
+    /// </summary>
+    /// <returns>True when saved; false on a stale version or a missing graph.</returns>
+    Task<bool> SaveIfUnchangedAsync(StoredGraph graph, string expectedVersion, CancellationToken ct = default);
+
     Task DeleteAsync(string graphId, CancellationToken ct = default);
     Task<IReadOnlyList<StoredGraphSummary>> ListAsync(CancellationToken ct = default);
+}
+
+/// <summary>Whether a store's data outlives the process.</summary>
+public enum GraphStorePersistenceCapability
+{
+    /// <summary>Data is valid only for the current store lifetime.</summary>
+    Ephemeral,
+
+    /// <summary>Data can be read again after a process restart.</summary>
+    RestartDurable
 }
 
 public sealed record StoredGraph

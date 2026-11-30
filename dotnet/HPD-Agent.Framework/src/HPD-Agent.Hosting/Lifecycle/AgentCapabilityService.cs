@@ -111,7 +111,7 @@ public sealed class AgentCapabilityService : IAgentCapabilityService
                     HPDCapabilityKind.SkillResource or
                     HPDCapabilityKind.SkillScript => CapabilityFunctionKind.Skill,
                 HPDCapabilityKind.SubAgent => CapabilityFunctionKind.SubAgent,
-                HPDCapabilityKind.MultiAgent => CapabilityFunctionKind.MultiAgent,
+                HPDCapabilityKind.Workflow => CapabilityFunctionKind.Workflow,
                 HPDCapabilityKind.Mcp => CapabilityFunctionKind.Mcp,
                 HPDCapabilityKind.OpenApi => CapabilityFunctionKind.OpenApi,
                 _ => CapabilityFunctionKind.Function

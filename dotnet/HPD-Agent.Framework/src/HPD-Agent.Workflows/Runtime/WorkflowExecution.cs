@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using HPD.Agent.Middleware;
+using HPD.Graph.Abstractions.Events;
 using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
@@ -13,15 +15,30 @@ using GraphDefinition = HPD.Graph.Abstractions.Graph.Graph;
 
 namespace HPD.Agent.Workflows;
 
+/// <summary>A node as it runs: its path in the workflow, and the map items it is running for.</summary>
+internal sealed record NodeScope(string Path, string Items)
+{
+    public string Instance => Items.Length == 0 ? Path : $"{Path}#{Items}";
+}
+
 /// <summary>One run of a workflow. Nothing in it is shared with another run.</summary>
 internal sealed class WorkflowExecution(
     WorkflowFeature feature,
     AgentRuntimeFeatureContext context,
-    WorkflowDefinition workflow,
+    CompiledWorkflow workflow,
+    WorkflowRunSettings runSettings,
     IReadOnlyList<IGraphNodeHandler<GraphContext>> handlers,
     IReadOnlyList<IGraphCondition> conditions)
 {
     private const string Answer = "answer";
+
+    /// <summary>The thread of the tool call that runs this workflow, when one does.</summary>
+    public ThreadKey? Parent { get; init; }
+
+    /// <summary>The tool call that runs this workflow, whose agent the nodes can borrow clients from.</summary>
+    public FunctionExecutionContext? Caller { get; init; }
+
+    public int Depth { get; init; }
 
     private readonly string _runId = Guid.NewGuid().ToString("N");
     private readonly ConcurrentDictionary<string, string> _threads = new(StringComparer.Ordinal);
@@ -42,6 +59,17 @@ internal sealed class WorkflowExecution(
     {
         var stopwatch = Stopwatch.StartNew();
         _request = input;
+        // An agent a node names can have been deleted since the workflow was checked.
+        var missing = new List<string>();
+        foreach (var (nodeId, agentId) in workflow.Referenced)
+        {
+            if (await context.Runtime.Agents.GetAsync(agentId, cancellationToken).ConfigureAwait(false) is null)
+                missing.Add($"Node '{nodeId}': there is no agent '{agentId}'.");
+        }
+
+        if (missing.Count > 0)
+            throw new WorkflowInvalidException(workflow.Id, missing);
+
         if (sessionId is null)
         {
             sessionId = await context.Runtime.CreateSessionAsync(cancellationToken: cancellationToken)
@@ -56,6 +84,8 @@ internal sealed class WorkflowExecution(
                 sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         _root = new ThreadKey(sessionId, rootId);
+        if (Parent is { } parent)
+            context.LinkThread(_root, parent);
         started.TrySetResult(new WorkflowRunStart(_runId, sessionId, rootId));
 
         var outcome = WorkflowOutcome.Failed;
@@ -75,11 +105,21 @@ internal sealed class WorkflowExecution(
             var services = new RunServices(
                 [new AgentNodeHandlerOfRun(this), .. handlers], [.. conditions], new ApproverOfRun(this),
                 context.Services);
-            graphContext = new GraphContext(_runId, workflow.Graph, services);
-            graphContext.Channels["input:request"].Set(input);
-            await new GraphOrchestrator<GraphContext>(services)
-                .ExecuteAsync(graphContext, cancellationToken)
-                .ConfigureAwait(false);
+            // Every event the engine emitted is published before the run reports its ending.
+            await using (var progress = new GraphProgress(PublishProgressAsync))
+            {
+                graphContext = new GraphContext(_runId, workflow.Graph, services)
+                {
+                    EventCoordinator = progress.Coordinator
+                };
+                graphContext.Channels["input:request"].Set(input);
+                await new GraphOrchestrator<GraphContext>(
+                        services,
+                        // A code step that suspends cannot be answered until runs can be resumed, so it stops at once.
+                        defaultSuspensionOptions: SuspensionOptions.ImmediateSuspend)
+                    .ExecuteAsync(graphContext, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             cancellationToken.ThrowIfCancellationRequested();
 
             outputs = ReadOutputs(graphContext);
@@ -143,15 +183,21 @@ internal sealed class WorkflowExecution(
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        var plan = workflow.Agents[graph.CurrentNodeId!];
-        var attempt = _attempts.AddOrUpdate(plan.NodeId, 1, (_, count) => count + 1);
-        var labels = Labels(plan.NodeId, attempt);
+        var scope = ScopeOf(graph, graph.CurrentNodeId!);
+        var plan = workflow.Agents[scope.Path];
+        var attempt = _attempts.AddOrUpdate(scope.Instance, 1, (_, count) => count + 1);
+        var labels = Labels(scope, attempt);
         var success = false;
         string? errorMessage = null;
         try
         {
-            var message = Message(graph.Graph, plan.NodeId, inputs, attempt);
-            var threadId = await ThreadAsync(plan, cancellationToken).ConfigureAwait(false);
+            // A template says what the node receives, every time; otherwise it is put together here.
+            var message = plan.Input is { } template
+                ? NodeTemplate.Render(graph, template, Text)
+                : Message(graph.Graph, graph.CurrentNodeId!, plan, scope, inputs, attempt);
+            if (message.Length == 0)
+                message = "Continue.";
+            var threadId = await ThreadAsync(plan, scope, cancellationToken).ConfigureAwait(false);
             await PublishAsync(
                 new WorkflowAgentStartedEvent
                 {
@@ -164,6 +210,7 @@ internal sealed class WorkflowExecution(
 
             var turn = feature.ThreadTurns.GetOrAdd(new ThreadKey(_root.SessionId, threadId), _ => new SemaphoreSlim(1, 1));
             await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+            feature.Enter(new ThreadKey(_root.SessionId, threadId), Depth, _root);
             var shape = AnswerShape.For(plan.Output);
             AgentInputResult result;
             try
@@ -175,13 +222,15 @@ internal sealed class WorkflowExecution(
                         ThreadId = threadId,
                         AgentId = plan.AgentId,
                         Messages = [new ChatMessage(ChatRole.User, message)],
-                        RunConfig = shape.RunConfig()
+                        RunConfig = await RunConfigAsync(plan, shape, cancellationToken).ConfigureAwait(false),
+                        SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents
                     },
                     new AgentRunOptions { EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
                     cancellationToken).ConfigureAwait(false);
             }
             finally
             {
+                feature.Leave(new ThreadKey(_root.SessionId, threadId));
                 turn.Release();
             }
 
@@ -191,7 +240,7 @@ internal sealed class WorkflowExecution(
                     $"The thread of node '{plan.NodeId}' was busy, so the node did not get a turn of its own.");
             }
 
-            var outputs = shape.Read(plan.NodeId, completed.TurnResult);
+            var outputs = shape.Read(scope.Path, completed.TurnResult);
             success = true;
             return NodeExecutionResult.Success.Single(
                 outputs,
@@ -225,14 +274,39 @@ internal sealed class WorkflowExecution(
         }
     }
 
+    // The settings of one node run, from the least specific to the most. What the node's answer needs comes last, so
+    // that nothing can take its output tools away.
+    private async Task<AgentRunConfig> RunConfigAsync(
+        WorkflowNodePlan plan,
+        AnswerShape shape,
+        CancellationToken cancellationToken)
+    {
+        var settings = runSettings.Nodes[plan.NodeId];
+        var config = AgentRunConfig.Layer(
+            workflow.Run?.ToRunConfig(),
+            plan.Run?.ToRunConfig(),
+            settings.Config,
+            new AgentRunConfig { FeatureRunConfigs = runSettings.Inherited },
+            shape.RunConfig());
+        if (Caller is not null)
+        {
+            config.Clients = await Caller
+                .ResolveChildClientsAsync(plan.AgentId, config.Clients, settings.ClientInheritance, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return config;
+    }
+
     // An approval is a request of the runtime on the run's root thread, answered like any other.
     private async Task<NodeApprovalDecision> ApproveAsync(
         NodeApprovalRequest request,
         CancellationToken cancellationToken)
     {
-        var node = request.Node.Id;
+        var scope = ScopeOf(request.Graph, request.Node.Id);
+        var node = scope.Path;
         var source = $"workflow:{workflow.Id}";
-        var labels = Labels(node, _attempts.GetValueOrDefault(node, 1));
+        var labels = Labels(scope, _attempts.GetValueOrDefault(scope.Instance, 1));
         try
         {
             var response = await context.RequestAsync<WorkflowApprovalRequestedEvent, WorkflowApprovalResponseEvent>(
@@ -282,21 +356,77 @@ internal sealed class WorkflowExecution(
         }
     }
 
-    private Dictionary<string, string> Labels(string nodeId, int attempt) => new()
+    private Dictionary<string, string> Labels(NodeScope scope, int attempt)
     {
-        ["workflow.id"] = workflow.Id,
-        ["workflow.run"] = _runId,
-        ["workflow.node"] = nodeId,
-        ["workflow.attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)
-    };
+        var labels = new Dictionary<string, string>
+        {
+            ["workflow.id"] = workflow.Id,
+            ["workflow.run"] = _runId,
+            ["workflow.node"] = scope.Path,
+            ["workflow.attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        if (scope.Items.Length > 0)
+            labels["workflow.item"] = scope.Items;
+        return labels;
+    }
+
+    // Which node of the workflow is running. The engine names the context of an inner graph after the node that runs
+    // it, with the item's index for a map: "{run}:review[2]".
+    private static NodeScope ScopeOf(HPD.Graph.Abstractions.Context.IGraphContext graph, string nodeId) =>
+        ScopeOf(graph.ExecutionId, nodeId);
+
+    private static NodeScope ScopeOf(string executionId, string nodeId)
+    {
+        var path = new StringBuilder();
+        var items = new List<string>();
+        foreach (var segment in executionId.Split(':').Skip(1))
+        {
+            var index = segment.IndexOf('[');
+            path.Append(index < 0 ? segment : segment[..index]).Append('/');
+            if (index >= 0)
+                items.Add(segment[(index + 1)..^1]);
+        }
+
+        return new NodeScope(path.Append(nodeId).ToString(), string.Join('.', items));
+    }
 
     // The first turn gets the request and the answers just before the node. Later turns of a loop get only what is
     // new, because the thread already holds the rest.
-    private string Message(GraphDefinition graph, string nodeId, HandlerInputs inputs, int attempt)
+    private string Message(
+        GraphDefinition graph,
+        string nodeId,
+        WorkflowNodePlan plan,
+        NodeScope scope,
+        HandlerInputs inputs,
+        int attempt)
     {
         var text = new StringBuilder();
-        if (attempt == 1)
+        if (attempt == 1 && plan.IncludeRequest)
             text.Append(_request);
+
+        // The first nodes of an inner graph receive what was passed into it: a map's item, or the outputs that led to
+        // a sub-graph.
+        if (attempt == 1 && scope.Path.Contains('/') &&
+            graph.GetIncomingEdges(nodeId).Any(edge => edge.From == graph.EntryNodeId))
+        {
+            var passed = inputs.GetAll();
+            if (passed.TryGetValue("item", out var item))
+            {
+                Append(text, "item", item is string said ? said : Json(item));
+            }
+            else
+            {
+                foreach (var source in passed.Keys
+                             .Where(key => key.Contains('.') && !key.StartsWith("shared.", StringComparison.Ordinal))
+                             .Select(key => key[..key.IndexOf('.')])
+                             .Distinct(StringComparer.Ordinal))
+                {
+                    var values = inputs.GetNamespace<object>(source);
+                    if (Text(values) is { Length: > 0 } content)
+                        Append(text, source, content);
+                }
+            }
+        }
         foreach (var source in graph.GetIncomingEdges(nodeId).Select(edge => edge.From).Distinct(StringComparer.Ordinal))
         {
             var values = inputs.GetNamespace<object>(source);
@@ -304,23 +434,33 @@ internal sealed class WorkflowExecution(
                 continue;
             if (inputs.SourceResults.TryGetValue(source, out var result))
             {
-                if (_delivered.TryGetValue((nodeId, source), out var seen) && ReferenceEquals(seen, result))
+                if (_delivered.TryGetValue((scope.Instance, source), out var seen) && ReferenceEquals(seen, result))
                     continue;
-                _delivered[(nodeId, source)] = result;
+                _delivered[(scope.Instance, source)] = result;
             }
 
-            if (text.Length > 0)
-                text.Append("\n\n");
-            text.Append('[').Append(source).Append("]\n").Append(Text(values));
+            Append(text, source, Text(values));
         }
 
         return text.Length > 0 ? text.ToString() : "Continue.";
     }
 
-    private async Task<string> ThreadAsync(WorkflowNodePlan plan, CancellationToken cancellationToken)
+    private static void Append(StringBuilder text, string source, string content)
+    {
+        if (text.Length > 0)
+            text.Append("\n\n");
+        text.Append('[').Append(source).Append("]\n").Append(content);
+    }
+
+    private async Task<string> ThreadAsync(
+        WorkflowNodePlan plan,
+        NodeScope scope,
+        CancellationToken cancellationToken)
     {
         // Nodes running at the same time may share a thread, so it is created once.
-        var threadId = await _creating.GetOrAdd(plan.ThreadName, name => new Lazy<Task<string>>(async () =>
+        // Each item of a map has threads of its own.
+        var threadName = scope.Items.Length == 0 ? plan.ThreadName : $"{plan.ThreadName}.{scope.Items}";
+        var threadId = await _creating.GetOrAdd(threadName, name => new Lazy<Task<string>>(async () =>
         {
             var id = plan.Retention == ThreadRetention.Reuse
                 ? $"wf.{workflow.Id}.{name}"
@@ -348,7 +488,7 @@ internal sealed class WorkflowExecution(
             return id;
         })).Value.ConfigureAwait(false);
 
-        _used[plan.NodeId] = new WorkflowNodeThread(plan.NodeId, plan.AgentId, threadId, plan.Retention);
+        _used[scope.Instance] = new WorkflowNodeThread(plan.NodeId, plan.AgentId, threadId, plan.Retention);
         return threadId;
     }
 
@@ -358,7 +498,8 @@ internal sealed class WorkflowExecution(
         {
             feature.ThreadTurns.TryRemove(new ThreadKey(_root.SessionId, threadId), out _);
             if (!workflow.Agents.Values.Any(plan =>
-                    plan.ThreadName == name && plan.Retention == ThreadRetention.DeleteAfterRun))
+                    plan.Retention == ThreadRetention.DeleteAfterRun &&
+                    (plan.ThreadName == name || name.StartsWith(plan.ThreadName + ".", StringComparison.Ordinal))))
                 continue;
             try
             {
@@ -375,6 +516,105 @@ internal sealed class WorkflowExecution(
                     (_, e) => $"Could not delete thread '{threadId}' after a workflow run: {e?.Message}");
             }
         }
+    }
+
+    // What the engine reports, as workflow events. Agent nodes report their own start and end, and approvals are
+    // requests of the runtime.
+    private async ValueTask PublishProgressAsync(GraphEvent evt)
+    {
+        var executionId = evt.GraphContext?.ExecutionId ?? _runId;
+        var inner = executionId != _runId;
+        NodeScope Of(string nodeId) => ScopeOf(executionId, nodeId);
+        bool IsAgent(string nodeId) => workflow.Agents.ContainsKey(Of(nodeId).Path);
+        bool IsEndpoint(string nodeId) => nodeId == workflow.Graph.EntryNodeId || nodeId == workflow.Graph.ExitNodeId;
+        Dictionary<string, string> LabelsOf(string nodeId) => Labels(Of(nodeId), 1);
+
+        AgentEvent? progress = evt switch
+        {
+            NodeExecutionStartedEvent started when !IsEndpoint(started.NodeId) && !IsAgent(started.NodeId) =>
+                new WorkflowAgentStartedEvent
+                {
+                    WorkflowName = workflow.Id,
+                    AgentId = Of(started.NodeId).Path,
+                    LayerIndex = started.LayerIndex,
+                    Labels = LabelsOf(started.NodeId)
+                },
+            NodeExecutionCompletedEvent { Result: NodeExecutionResult.Skipped skipped } ended
+                when !IsEndpoint(ended.NodeId) => new WorkflowAgentSkippedEvent
+            {
+                WorkflowName = workflow.Id,
+                AgentId = Of(ended.NodeId).Path,
+                Reason = skipped.Message ?? skipped.Reason.ToString(),
+                Labels = LabelsOf(ended.NodeId)
+            },
+            NodeExecutionCompletedEvent ended when !IsEndpoint(ended.NodeId) && !IsAgent(ended.NodeId) =>
+                new WorkflowAgentCompletedEvent
+                {
+                    WorkflowName = workflow.Id,
+                    AgentId = Of(ended.NodeId).Path,
+                    Success = ended.Result is NodeExecutionResult.Success,
+                    ErrorMessage = (ended.Result as NodeExecutionResult.Failure)?.Exception.Message,
+                    Duration = ended.Duration,
+                    Labels = LabelsOf(ended.NodeId)
+                },
+            EdgeTraversedEvent edge when !IsEndpoint(edge.FromNodeId) && !IsEndpoint(edge.ToNodeId) =>
+                new WorkflowEdgeTraversedEvent
+                {
+                    WorkflowName = workflow.Id,
+                    FromNodeId = Of(edge.FromNodeId).Path,
+                    ToNodeId = Of(edge.ToNodeId).Path,
+                    HasCondition = edge.HasCondition,
+                    ConditionDescription = edge.ConditionDescription,
+                    Labels = LabelsOf(edge.ToNodeId)
+                },
+            LayerExecutionStartedEvent layer when !inner => new WorkflowLayerStartedEvent
+            {
+                WorkflowName = workflow.Id,
+                LayerIndex = layer.LayerIndex,
+                NodeCount = layer.NodeCount
+            },
+            LayerExecutionCompletedEvent layer when !inner => new WorkflowLayerCompletedEvent
+            {
+                WorkflowName = workflow.Id,
+                LayerIndex = layer.LayerIndex,
+                Duration = layer.Duration,
+                SuccessfulNodes = layer.SuccessfulNodes
+            },
+            // The engine's own tracing stays in its logs.
+            GraphDiagnosticEvent diagnostic when (int)diagnostic.Level >= (int)LogLevel.Warning =>
+                new WorkflowDiagnosticEvent
+                {
+                    WorkflowName = workflow.Id,
+                    Level = (LogLevel)(int)diagnostic.Level,
+                    Source = diagnostic.Source,
+                    Message = diagnostic.Message,
+                    NodeId = diagnostic.NodeId
+                },
+            NodeRecoveryEvent recovery => new WorkflowRecoveryEvent
+            {
+                WorkflowName = workflow.Id,
+                ExecutionId = recovery.ExecutionId,
+                PrimaryAgentId = Of(recovery.PrimaryNodeId).Path,
+                RecoveryAgentId = Of(recovery.RecoveryNodeId).Path,
+                State = recovery.State,
+                Attempt = recovery.Attempt
+            },
+            NodeAttemptCompletedEvent attempt when !IsEndpoint(attempt.NodeId) => new WorkflowAttemptCompletedEvent
+            {
+                WorkflowName = workflow.Id,
+                ExecutionId = attempt.ExecutionId,
+                LogicalAgentId = Of(attempt.LogicalNodeId).Path,
+                AgentId = Of(attempt.NodeId).Path,
+                Attempt = attempt.Attempt,
+                IsRecovery = attempt.IsRecovery,
+                Outcome = attempt.Outcome,
+                IsTransient = attempt.IsTransient
+            },
+            _ => null
+        };
+
+        if (progress is not null)
+            await PublishAsync(progress, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async ValueTask PublishAsync(AgentEvent evt, CancellationToken cancellationToken) =>
@@ -411,33 +651,78 @@ internal sealed class WorkflowExecution(
     private static string Describe(GraphContext graph) =>
         string.Join("; ", graph.InternalFailedNodes.Select(pair => $"{pair.Key}: {pair.Value.Message}"));
 
-    // A plain answer is its text. A handoff passes on only what the agent said, not its choice. Anything else, such as
-    // a structured answer or a code step's values, is shown as JSON.
+    // A plain answer is its text. A handoff passes on only what the agent said, not its choice. A map's results are
+    // listed one by one. Anything else, such as a structured answer or a code step's values, is shown as JSON.
     private static string Text(IReadOnlyDictionary<string, object> values)
     {
         if (values.ContainsKey(AnswerShape.HandoffTarget))
             return values.GetValueOrDefault(Answer) as string ?? string.Empty;
         if (values.Count == 1 && values.TryGetValue(Answer, out var answer) && answer is string text)
             return text;
-        var json = new StringBuilder("{");
-        foreach (var (key, value) in values)
+        if (values.Count == 1 && values.TryGetValue("results", out var results) &&
+            results is System.Collections.IEnumerable items and not string)
         {
-            if (json.Length > 1)
-                json.Append(',');
-            json.Append('"').Append(JsonEncodedText.Encode(key)).Append("\":");
-            json.Append(value switch
-            {
-                null => "null",
-                JsonElement element => element.GetRawText(),
-                bool flag => flag ? "true" : "false",
-                string s => $"\"{JsonEncodedText.Encode(s)}\"",
-                IFormattable number when value.GetType().IsPrimitive || value is decimal =>
-                    number.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
-                _ => $"\"{JsonEncodedText.Encode(value.ToString() ?? string.Empty)}\""
-            });
+            return string.Join("\n\n", items.Cast<object?>().Select((item, index) =>
+                $"{index + 1}. " + (item is IReadOnlyDictionary<string, object> inner ? Text(inner) : Json(item))));
         }
 
-        return json.Append('}').ToString();
+        return Json(values);
+    }
+
+    private static string Json(object? value)
+    {
+        var json = new StringBuilder();
+        Write(json, value);
+        return json.ToString();
+
+        static void Write(StringBuilder json, object? value)
+        {
+            switch (value)
+            {
+                case null:
+                    json.Append("null");
+                    break;
+                case JsonElement element:
+                    json.Append(element.GetRawText());
+                    break;
+                case bool flag:
+                    json.Append(flag ? "true" : "false");
+                    break;
+                case string text:
+                    json.Append('"').Append(JsonEncodedText.Encode(text)).Append('"');
+                    break;
+                case IReadOnlyDictionary<string, object> map:
+                    json.Append('{');
+                    foreach (var (key, item) in map)
+                    {
+                        if (json[^1] != '{')
+                            json.Append(',');
+                        Write(json, key);
+                        json.Append(':');
+                        Write(json, item);
+                    }
+
+                    json.Append('}');
+                    break;
+                case System.Collections.IEnumerable list:
+                    json.Append('[');
+                    foreach (var item in list)
+                    {
+                        if (json[^1] != '[')
+                            json.Append(',');
+                        Write(json, item);
+                    }
+
+                    json.Append(']');
+                    break;
+                case IFormattable number when value.GetType().IsPrimitive || value is decimal:
+                    json.Append(number.ToString(null, System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    Write(json, value.ToString() ?? string.Empty);
+                    break;
+            }
+        }
     }
 
     private sealed class AgentNodeHandlerOfRun(WorkflowExecution run) : IGraphNodeHandler<GraphContext>

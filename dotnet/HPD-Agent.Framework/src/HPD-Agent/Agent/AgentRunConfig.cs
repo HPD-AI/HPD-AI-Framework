@@ -140,7 +140,7 @@ public sealed record AgentSandboxRunConfig
 /// - ContextInstances > Builder-time contexts > Default context
 /// </para>
 /// </remarks>
-public class AgentRunConfig
+public partial class AgentRunConfig
 {
     /// <summary>Portable overrides for already registered harnesses.</summary>
     public List<HarnessRunOverride> Harnesses { get; set; } = [];
@@ -179,7 +179,20 @@ public class AgentRunConfig
     /// <summary>
     /// Security controls for this run.
     /// </summary>
-    public AgentSecurityRunConfig Security { get; set; } = new();
+    public AgentSecurityRunConfig Security
+    {
+        get => _security;
+        set
+        {
+            _security = value;
+            SecurityAssigned = true;
+        }
+    }
+
+    private AgentSecurityRunConfig _security = new();
+
+    // Tells Layer whether security was chosen or is only the default.
+    internal bool SecurityAssigned;
 
     /// <summary>
     /// Provider-created client-family overrides for this run.
@@ -206,6 +219,13 @@ public class AgentRunConfig
 
     /// <summary>Gets or sets per-run streaming behavior.</summary>
     public StreamingRunConfig? Streaming { get; set; }
+
+    /// <summary>
+    /// Settings for packages whose tools run during this run. They stay in this process: a serialized run config does
+    /// not carry them.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<IAgentFeatureRunConfig>? FeatureRunConfigs { get; set; }
 
     /// <summary>
     /// Runtime middleware to inject only for this run.

@@ -513,36 +513,25 @@ public sealed class CompiledHarnessInheritanceTests
     }
 
     [Fact]
-    public void MultiAgentFactory_TransportsDeadlineAndConstructionDelegate()
+    public void WorkflowFactory_TransportsDeadlineAndDefinitionDelegate()
     {
         var generated = Generate(Compilation("WorkflowInheritance", """
             using HPD.Agent;
-            using HPD.Agent.Middleware;
             namespace WorkflowPackage;
-            public sealed class AgentWorkflowInstance : IMultiAgentWorkflow
-            {
-                public async System.Collections.Generic.IAsyncEnumerable<AgentEvent> ExecuteStreamingAsync(
-                    string input, FunctionExecutionContext? parent, System.Threading.CancellationToken ct = default)
-                {
-                    await System.Threading.Tasks.Task.CompletedTask;
-                    yield break;
-                }
-                public System.Threading.Tasks.Task<string> RunAsync(
-                    string input, FunctionExecutionContext? parent, System.Threading.CancellationToken ct = default)
-                    => System.Threading.Tasks.Task.FromResult(input);
-            }
+            public sealed class GraphBuilder { }
             public class BaseHarness
             {
-                [MultiAgent("Executes a workflow.", TimeoutSeconds = 12)]
-                public AgentWorkflowInstance Workflow() => new();
+                [Workflow("Executes a workflow.", TimeoutSeconds = 12)]
+                public GraphBuilder Report() => new();
             }
             """), out var diagnostics);
         Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         var text = string.Join(System.Environment.NewLine,
             generated.SyntaxTrees.Select(tree => tree.GetText().ToString()));
-        Assert.Contains("WorkflowFactory = () =>", text);
-        Assert.Contains("Timeout = global::System.TimeSpan.FromSeconds(12)", text);
-        Assert.DoesNotContain("var workflow = instance.Workflow()", text);
+        Assert.Contains("WorkflowTools.InvokeAsync", text);
+        Assert.Contains("global::System.TimeSpan.FromSeconds(12)", text);
+        // The definition is built only when the tool is first called.
+        Assert.DoesNotContain("var workflow = instance.Report()", text);
     }
 
     [Fact]

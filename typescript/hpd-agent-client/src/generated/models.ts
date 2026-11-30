@@ -12,7 +12,7 @@ export const CapabilityFunctionKind = {
   Container: "Container",
   Skill: "Skill",
   SubAgent: "SubAgent",
-  MultiAgent: "MultiAgent",
+  Workflow: "Workflow",
   Mcp: "Mcp",
   OpenApi: "OpenApi",
 } as const;
@@ -4495,7 +4495,7 @@ export interface HPDAgentToolCallResultEvent {
   callId: string;
   result: InlineHPDAgentToolCallResultEventResult;
   toolHarnessName?: string | null;
-  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
+  callType?: "Function" | "Skill" | "SubAgent" | "Workflow" | "McpServer" | "OpenApi" | null;
   name?: string | null;
   kind?: number | null;
   messageId?: string | null;
@@ -4523,7 +4523,7 @@ export interface HPDAgentToolCallStartEvent {
   name: string;
   messageId: string;
   toolHarnessName?: string | null;
-  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
+  callType?: "Function" | "Skill" | "SubAgent" | "Workflow" | "McpServer" | "OpenApi" | null;
   kind?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -21275,7 +21275,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   result?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult | null;
   text?: string | null;
   toolHarnessName?: string | null;
-  callType?: "Function" | "Skill" | "SubAgent" | "MultiAgent" | "McpServer" | "OpenApi" | null;
+  callType?: "Function" | "Skill" | "SubAgent" | "Workflow" | "McpServer" | "OpenApi" | null;
 }
 
 export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultToolCallsItemResult {

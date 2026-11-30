@@ -205,7 +205,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             {
                 HPDCapabilityKind.SkillActivation => ToolCallType.Skill,
                 HPDCapabilityKind.SubAgent => ToolCallType.SubAgent,
-                HPDCapabilityKind.MultiAgent => ToolCallType.MultiAgent,
+                HPDCapabilityKind.Workflow => ToolCallType.Workflow,
                 HPDCapabilityKind.Mcp => ToolCallType.McpServer,
                 HPDCapabilityKind.OpenApi => ToolCallType.OpenApi,
                 HPDCapabilityKind.Function or
@@ -226,7 +226,7 @@ internal sealed class FunctionExecutionCore : IFunctionExecutionCore
             "Function"   => ToolCallType.Function,
             "Skill"      => ToolCallType.Skill,
             "SubAgent"   => ToolCallType.SubAgent,
-            "MultiAgent" => ToolCallType.MultiAgent,
+            "Workflow" => ToolCallType.Workflow,
             "MCPServer"  => ToolCallType.McpServer,
             "OpenApi"    => ToolCallType.OpenApi,
             _            => null,

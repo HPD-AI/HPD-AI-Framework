@@ -82,7 +82,7 @@ public sealed class AgentContext
     internal AgentChatClientResolver? ChatClientResolver => _chatClientResolver;
 
     /// <summary>
-    /// Parent agent's metadata (for SubAgent and MultiAgent event attribution).
+    /// Parent agent's metadata (for SubAgent and Workflow event attribution).
     /// </summary>
     internal AgentMetadata? ParentAgentMetadata => _parentAgentMetadata;
 

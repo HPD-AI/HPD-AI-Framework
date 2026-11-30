@@ -228,6 +228,24 @@ public class GraphBuilder
     }
 
     /// <summary>
+    /// Adds a node that runs <paramref name="each"/> once for every item of a list. Its output is <c>results</c>, one
+    /// entry per item.
+    /// </summary>
+    public GraphBuilder AddMapNode(
+        string id,
+        Abstractions.Graph.Graph each,
+        string? over = null,
+        int? maxParallel = null,
+        Action<NodeBuilder>? configure = null)
+    {
+        var builder = new NodeBuilder(id, id, NodeType.Map, null);
+        builder.WithMap(each, over, maxParallel);
+        configure?.Invoke(builder);
+        _nodes.Add(builder.Build());
+        return this;
+    }
+
+    /// <summary>
     /// Adds a subgraph node to the graph.
     /// </summary>
     public GraphBuilder AddSubGraphNode(
@@ -748,10 +766,15 @@ public class NodeBuilder
     private int? _maxExecutions;
     private Abstractions.Graph.Graph? _subGraph;
     private string? _subGraphRef;
+    private Abstractions.Graph.Graph? _mapProcessor;
+    private string? _mapOver;
+    private int? _maxParallelMapTasks;
+    private Abstractions.Graph.MapErrorMode? _mapErrorMode;
     private int? _maxInputBufferSize;
     private ErrorPropagationPolicy? _errorPolicy;
     private SuspensionOpts? _suspensionOptions;
     private Abstractions.Execution.NodeApproval? _approval;
+    private string? _inputTemplate;
     private int _outputPortCount = 1;
     private Dictionary<string, Abstractions.Validation.InputSchema>? _inputSchemas;
     private Abstractions.Caching.CacheOptions? _cache;
@@ -840,6 +863,38 @@ public class NodeBuilder
     public NodeBuilder WithSubGraph(Abstractions.Graph.Graph subGraph)
     {
         _subGraph = subGraph;
+        return this;
+    }
+
+    /// <summary>
+    /// Writes what the node receives from other nodes' outputs: <c>"Review {{research}}"</c>. See
+    /// <see cref="Orchestration.NodeTemplate"/>.
+    /// </summary>
+    public NodeBuilder WithInputTemplate(string template)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(template);
+        _inputTemplate = template;
+        return this;
+    }
+
+    /// <summary>
+    /// Makes this a map: <paramref name="each"/> runs once for every item of a list.
+    /// </summary>
+    /// <param name="over">
+    /// The list: a field of the node before, <c>$nodes.id.field</c>, or <c>$input.field</c>.
+    /// </param>
+    /// <param name="maxParallel">How many items run at once; all of them when not set.</param>
+    public NodeBuilder WithMap(
+        Abstractions.Graph.Graph each,
+        string? over = null,
+        int? maxParallel = null,
+        Abstractions.Graph.MapErrorMode? onError = null)
+    {
+        ArgumentNullException.ThrowIfNull(each);
+        _mapProcessor = each;
+        _mapOver = over;
+        _maxParallelMapTasks = maxParallel;
+        _mapErrorMode = onError;
         return this;
     }
 
@@ -1027,10 +1082,15 @@ public class NodeBuilder
             MaxExecutions = _maxExecutions,
             SubGraph = _subGraph,
             SubGraphRef = _subGraphRef,
+            MapProcessorGraph = _mapProcessor,
+            MapOver = _mapOver,
+            MaxParallelMapTasks = _maxParallelMapTasks,
+            MapErrorMode = _mapErrorMode,
             MaxParallelExecutions = _maxInputBufferSize,
             ErrorPolicy = _errorPolicy,
             SuspensionOptions = _suspensionOptions,
             Approval = _approval,
+            InputTemplate = _inputTemplate,
             OutputPortCount = _outputPortCount,
             InputSchemas = _inputSchemas,
             Cache = _cache,

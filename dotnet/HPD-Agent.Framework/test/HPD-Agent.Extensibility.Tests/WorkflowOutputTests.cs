@@ -17,7 +17,10 @@ public sealed record ModelCall(
     IReadOnlyList<string> Tools,
     ChatToolMode? ToolMode,
     ChatResponseFormat? Format,
-    string? Instructions);
+    string? Instructions)
+{
+    public ChatOptions? Options { get; init; }
+}
 
 /// <summary>Answers each call with the contents its script gives.</summary>
 public sealed class ContentClient(Func<int, AIContent[]> script) : IChatClient
@@ -53,7 +56,8 @@ public sealed class ContentClient(Func<int, AIContent[]> script) : IChatClient
             options?.Tools?.Select(tool => tool.Name).ToList() ?? [],
             options?.ToolMode,
             options?.ResponseFormat,
-            options?.Instructions));
+            options?.Instructions)
+        { Options = options?.Clone() });
         // A model that is called again and again has not had its turn ended.
         if (call > 6)
             throw new InvalidOperationException("The turn did not end.");
@@ -309,7 +313,7 @@ public sealed class WorkflowOutputTests
     [Fact]
     public async Task BrokenOutputSettingsStopTheRuntimeFromBuilding()
     {
-        async Task<string> Error(GraphBuilder workflow) => (await Assert.ThrowsAsync<InvalidOperationException>(
+        async Task<string> Error(GraphBuilder workflow) => (await Assert.ThrowsAsync<WorkflowInvalidException>(
             () => Runtime("w", workflow, ("a", ContentClient.Text("x"))))).Message;
 
         Assert.Contains("no edge leads there", await Error(AgentWorkflow.Create("w")

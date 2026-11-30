@@ -34,6 +34,39 @@ public sealed class AgentNodeSettings
 
     internal JsonObject Output { get; } = new();
 
+    internal AgentRunSettings? Run { get; private set; }
+
+    internal string? Input { get; private set; }
+
+    internal bool WithoutRequestInput { get; private set; }
+
+    /// <summary>
+    /// Writes what the agent receives, instead of the request and the answers just before it:
+    /// <c>"Review {{write}} against {{research}}"</c>. <c>{{$input.request}}</c> is the request. The same as HPD-Graph's
+    /// <see cref="NodeBuilder.WithInputTemplate"/>.
+    /// </summary>
+    public AgentNodeSettings WithInput(string template)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(template);
+        Input = template;
+        return this;
+    }
+
+    /// <summary>Leaves the original request out of what the agent receives.</summary>
+    public AgentNodeSettings WithoutRequest()
+    {
+        WithoutRequestInput = true;
+        return this;
+    }
+
+    /// <summary>Settings for this node's runs, which are saved with the workflow.</summary>
+    public AgentNodeSettings WithRunSettings(AgentRunSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Run = settings;
+        return this;
+    }
+
     /// <summary>Runs the node on a thread declared with <c>AddThread</c>, which other nodes may share.</summary>
     public AgentNodeSettings UseThread(string name)
     {
@@ -199,6 +232,18 @@ public static class AgentGraphBuilderExtensions
         return builder.WithSettings(AgentNodes.ToElement(settings));
     }
 
+    /// <summary>Settings for the runs of every agent node, which a node's own settings override.</summary>
+    public static GraphBuilder WithRunSettings(this GraphBuilder builder, AgentRunSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(settings);
+        var current = builder.Settings is { } existing
+            ? JsonNode.Parse(existing.GetRawText())!.AsObject()
+            : new JsonObject();
+        current["run"] = settings.ToJson();
+        return builder.WithSettings(AgentNodes.ToElement(current));
+    }
+
     private static GraphBuilder Add(
         GraphBuilder builder,
         string nodeId,
@@ -214,6 +259,10 @@ public static class AgentGraphBuilderExtensions
             config["thread"] = settings.Thread;
         if (settings.Retention is { } retention)
             config["retention"] = retention.ToString();
+        if (settings.Run is { } run)
+            config["run"] = run.ToJson();
+        if (settings.WithoutRequestInput)
+            config["includeRequest"] = false;
         foreach (var (key, value) in settings.Output)
             config[key] = value?.DeepClone();
         var element = AgentNodes.ToElement(config);
@@ -223,6 +272,8 @@ public static class AgentGraphBuilderExtensions
             built.WithConfig(element);
             if (settings.Approval is { } approval)
                 built.RequiresApproval(approval);
+            if (settings.Input is { } input)
+                built.WithInputTemplate(input);
         });
     }
 }
@@ -233,7 +284,10 @@ public sealed class AgentNodeKind : IGraphNodeKind
     public string HandlerName => AgentNodes.HandlerName;
 
     public IReadOnlyList<string> Keys { get; } =
-        ["agentId", "thread", "retention", "output", "outputMode", "union", "handoff"];
+    [
+        "agentId", "agent", "agentFile", "thread", "retention", "run", "includeRequest", "output", "outputMode",
+        "union", "handoff"
+    ];
 
     public IEnumerable<string> Validate(string nodeId, JsonElement config)
     {
@@ -258,6 +312,16 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
 {
     public AgentNodeOutput? Output { get; init; }
 
+    public AgentRunSettings? Run { get; init; }
+
+    /// <summary>An agent written in the graph's document.</summary>
+    public JsonElement? Definition { get; init; }
+
+    /// <summary>A file holding the agent, relative to the workflow file.</summary>
+    public string? File { get; init; }
+
+    public bool IncludeRequest { get; init; } = true;
+
     public static bool TryRead(JsonElement? element, out AgentNodeSpec config, out string error)
     {
         config = new AgentNodeSpec(null, false, null, null);
@@ -268,6 +332,10 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             return false;
         }
 
+        var includeRequest = true;
+        JsonElement? definition = null;
+        string? file = null;
+        AgentRunSettings? run = null;
         JsonElement? schema = null;
         StructuredOutputMode? mode = null;
         Dictionary<string, JsonElement>? union = null;
@@ -276,6 +344,21 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
         {
             switch (property.Name)
             {
+                case "agent" when property.Value.ValueKind == JsonValueKind.Object:
+                    definition = property.Value.Clone();
+                    break;
+                case "agentFile" when property.Value.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(property.Value.GetString()):
+                    file = property.Value.GetString();
+                    break;
+                case "includeRequest" when property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                    includeRequest = property.Value.GetBoolean();
+                    break;
+                case "run":
+                    if (!AgentRunSettings.TryRead(property.Value, out var settings, out error))
+                        return false;
+                    run = settings;
+                    break;
                 case "output" when AgentNodes.IsObjectSchema(property.Value):
                     schema = property.Value.Clone();
                     break;
@@ -316,6 +399,7 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             }
         }
 
+        config = config with { Run = run, IncludeRequest = includeRequest, Definition = definition, File = file };
         var kinds = (schema is null ? 0 : 1) + (union is null ? 0 : 1) + (handoff is null ? 0 : 1);
         if (kinds == 1)
         {
@@ -335,7 +419,8 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             error = "a node has one kind of output: 'output', 'union', or 'handoff'.";
         else if (mode is not null && schema is null)
             error = "'outputMode' applies to 'output' only.";
-        else if (config.Inline == !string.IsNullOrWhiteSpace(config.AgentId))
+        else if (new[] { config.Inline, !string.IsNullOrWhiteSpace(config.AgentId), definition is not null, file is not null }
+                     .Count(named => named) != 1)
             error = "name exactly one agent.";
         else if (config.Thread is not null && config.Retention is not null)
             error = "a shared thread sets its own retention; set it on the thread.";
@@ -353,6 +438,12 @@ internal static partial class AgentNodes
     // Workflow ids, node ids, and thread names become parts of thread ids, agent ids, and URLs.
     [GeneratedRegex("^[A-Za-z0-9_-]+$")]
     private static partial Regex Name();
+
+    /// <summary>The agents a builder defined in code, which its graph cannot hold.</summary>
+    public static Dictionary<string, AgentConfig> InlineAgents(GraphBuilder builder) =>
+        Inline.TryGetValue(builder, out var definitions)
+            ? new Dictionary<string, AgentConfig>(definitions, StringComparer.Ordinal)
+            : [];
 
     public static bool IsName(string? value) => value is not null && Name().IsMatch(value);
 

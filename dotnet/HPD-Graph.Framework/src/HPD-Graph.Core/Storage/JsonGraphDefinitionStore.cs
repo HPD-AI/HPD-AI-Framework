@@ -19,6 +19,8 @@ public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
         _storageFormat = storageFormat;
     }
 
+    public GraphStorePersistenceCapability PersistenceCapability => GraphStorePersistenceCapability.RestartDurable;
+
     public async Task<StoredGraph?> LoadAsync(string graphId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(graphId);
@@ -54,16 +56,48 @@ public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
         ArgumentException.ThrowIfNullOrWhiteSpace(graph.GraphId);
         ct.ThrowIfCancellationRequested();
 
-        Directory.CreateDirectory(_definitionsDirectory);
-        var path = GetGraphPath(graph.GraphId, _storageFormat);
-        await WriteConfigAsync(path, graph, ct);
+        using var writing = await LockAsync(graph.GraphId, ct);
+        await WriteAsync(graph, ct);
     }
 
-    public Task DeleteAsync(string graphId, CancellationToken ct = default)
+    public async Task<bool> CreateAsync(StoredGraph graph, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graph.GraphId);
+        ct.ThrowIfCancellationRequested();
+
+        using var writing = await LockAsync(graph.GraphId, ct);
+        if (GetGraphPaths(graph.GraphId).Any(File.Exists))
+            return false;
+        await WriteAsync(graph, ct);
+        return true;
+    }
+
+    public async Task<bool> SaveIfUnchangedAsync(
+        StoredGraph graph,
+        string expectedVersion,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graph.GraphId);
+        ArgumentNullException.ThrowIfNull(expectedVersion);
+        ct.ThrowIfCancellationRequested();
+
+        using var writing = await LockAsync(graph.GraphId, ct);
+        if (await LoadAsync(graph.GraphId, ct) is not { } current || current.GraphVersion != expectedVersion)
+            return false;
+        await WriteAsync(graph, ct);
+        return true;
+    }
+
+    public async Task DeleteAsync(string graphId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(graphId);
         ct.ThrowIfCancellationRequested();
 
+        if (!Directory.Exists(_definitionsDirectory))
+            return;
+        using var writing = await LockAsync(graphId, ct);
         foreach (var path in GetGraphPaths(graphId))
         {
             if (File.Exists(path))
@@ -71,8 +105,6 @@ public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
                 File.Delete(path);
             }
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task<IReadOnlyList<StoredGraphSummary>> ListAsync(CancellationToken ct = default)
@@ -98,6 +130,34 @@ public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
         }
 
         return summaries;
+    }
+
+    // Writers of one graph take turns, across processes sharing the directory, by holding its lock file open.
+    private async Task<IDisposable> LockAsync(string graphId, CancellationToken ct)
+    {
+        Directory.CreateDirectory(_definitionsDirectory);
+        var path = Path.Combine(_definitionsDirectory, $"{EncodeFileName(graphId)}.lock");
+        var waiting = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (waiting.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                await Task.Delay(20, ct);
+            }
+        }
+    }
+
+    // A graph that was written in another format is replaced, so that only one file defines it.
+    private async Task WriteAsync(StoredGraph graph, CancellationToken ct)
+    {
+        var path = GetGraphPath(graph.GraphId, _storageFormat);
+        await WriteConfigAsync(path, graph, ct);
+        foreach (var other in GetGraphPaths(graph.GraphId).Where(other => other != path && File.Exists(other)))
+            File.Delete(other);
     }
 
     private string GetGraphPath(string graphId, HpdConfigFormat format) =>

@@ -8,7 +8,7 @@ namespace HPD.Agent.Tests.SubAgents;
 public sealed class GeneratedAgentCapabilityInvocationTests
 {
     [Fact]
-    public async Task ParentModelTurn_InvokesGeneratedShapeSubAgentAndMultiAgentTools()
+    public async Task ParentModelTurn_InvokesGeneratedShapeSubAgentAndWorkflowTools()
     {
         var parentClient = new FakeChatClient();
         parentClient.EnqueueToolCall(
@@ -22,12 +22,12 @@ public sealed class GeneratedAgentCapabilityInvocationTests
         parentClient.EnqueueTextResponse("generated capabilities completed");
 
         var subAgentFunction = CreateGeneratedShapeSubAgentFunction();
-        var multiAgentFunction = CreateGeneratedShapeMultiAgentFunction();
+        var workflowFunction = CreateGeneratedShapeWorkflowFunction();
         var config = DefaultConfig();
         config.Clients.Chat!.Override = ClientOverride<IChatClient>.Borrow(parentClient, "test", "local", "test.chat");
         var builder = config;
         var builderRuntime = new AgentRuntimeBuilder().WithProviderRegistry(new TestProviderRegistry(parentClient));
-        builder.Functions = [(AIFunction)subAgentFunction, (AIFunction)multiAgentFunction];
+        builder.Functions = [(AIFunction)subAgentFunction, (AIFunction)workflowFunction];
         await using var agent = await builderRuntime.WithHostAutoApproval().AddAgent(builder.Name, builder).BuildAsync(CancellationToken.None);
         var events = new System.Collections.Concurrent.ConcurrentQueue<AgentEvent>();
 
@@ -82,7 +82,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
                 },
             });
 
-    private static AIFunction CreateGeneratedShapeMultiAgentFunction() =>
+    private static AIFunction CreateGeneratedShapeWorkflowFunction() =>
         HPDAIFunctionFactory.Create(
             static async (arguments, functionContext, cancellationToken) =>
             {
@@ -109,10 +109,7 @@ public sealed class GeneratedAgentCapabilityInvocationTests
                     .BuildAsync();
 
                 var text = new System.Text.StringBuilder();
-                await foreach (var evt in ((IMultiAgentWorkflow)workflow).ExecuteStreamingAsync(
-                                   input,
-                                   functionContext,
-                                   cancellationToken))
+                await foreach (var evt in workflow.ExecuteStreamingAsync(input, cancellationToken))
                 {
                     if (evt is TextDeltaEvent delta)
                         text.Append(delta.Text);
@@ -123,12 +120,12 @@ public sealed class GeneratedAgentCapabilityInvocationTests
             new HPDAIFunctionFactoryOptions
             {
                 Name = "GeneratedWorkflow",
-                Description = "Generated-shape multi-agent workflow wrapper",
+                Description = "Generated-shape workflow wrapper",
                 FunctionPermission = AIFunctionPermissionDeclaration.Required("GeneratedWorkflow"),
                 AdditionalProperties = new Dictionary<string, object>
                 {
-                    ["CapabilityType"] = "MultiAgent",
-                    ["IsMultiAgent"] = true,
+                    ["CapabilityType"] = "Workflow",
+                    ["IsWorkflow"] = true,
                     ["IsContainer"] = false,
                     ["ParentToolHarness"] = "GeneratedAgentHarness",
                     ["StreamEvents"] = true,

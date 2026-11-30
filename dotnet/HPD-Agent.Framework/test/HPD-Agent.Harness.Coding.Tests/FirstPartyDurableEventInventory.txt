@@ -119,6 +119,13 @@ HPD.Agent.UserAudioTranscriptDeltaEvent
 HPD.Agent.UserAudioTranscriptFailedEvent
 HPD.Agent.UserMessageEvent
 HPD.Agent.UserQuestionRequestEvent
+HPD.Agent.Workflows.WorkflowAgentCompletedEvent
+HPD.Agent.Workflows.WorkflowAgentStartedEvent
+HPD.Agent.Workflows.WorkflowApprovalRequestedEvent
+HPD.Agent.Workflows.WorkflowApprovalResponseEvent
+HPD.Agent.Workflows.WorkflowApprovalTimedOutEvent
+HPD.Agent.Workflows.WorkflowCompletedEvent
+HPD.Agent.Workflows.WorkflowStartedEvent
 HPDOS.ToolHarnesses.Middleware.DebugBreakpointChangedEvent
 HPDOS.ToolHarnesses.Middleware.DebugBreakpointSelectionAppliedEvent
 HPDOS.ToolHarnesses.Middleware.DebugCapabilitiesChangedEvent

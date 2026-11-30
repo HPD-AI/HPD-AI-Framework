@@ -65,10 +65,10 @@ internal class ToolHarnessInfo
         Capabilities.OfType<SubAgentCapability>();
 
     /// <summary>
-    /// Gets all multi-agent capabilities from the unified Capabilities list.
+    /// Gets all workflow capabilities from the unified Capabilities list.
     /// </summary>
-    public IEnumerable<MultiAgentCapability> MultiAgentCapabilities =>
-        Capabilities.OfType<MultiAgentCapability>();
+    public IEnumerable<WorkflowCapability> WorkflowCapabilities =>
+        Capabilities.OfType<WorkflowCapability>();
 
     /// <summary>
     /// Gets all MCP server capabilities from the unified Capabilities list.
