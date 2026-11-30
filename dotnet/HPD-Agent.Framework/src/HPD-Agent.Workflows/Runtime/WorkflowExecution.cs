@@ -164,6 +164,7 @@ internal sealed class WorkflowExecution(
 
             var turn = feature.ThreadTurns.GetOrAdd(new ThreadKey(_root.SessionId, threadId), _ => new SemaphoreSlim(1, 1));
             await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var shape = AnswerShape.For(plan.Output);
             AgentInputResult result;
             try
             {
@@ -173,9 +174,10 @@ internal sealed class WorkflowExecution(
                         SessionId = _root.SessionId,
                         ThreadId = threadId,
                         AgentId = plan.AgentId,
-                        Messages = [new ChatMessage(ChatRole.User, message)]
+                        Messages = [new ChatMessage(ChatRole.User, message)],
+                        RunConfig = shape.RunConfig()
                     },
-                    new AgentRunOptions { EventRoot = _root, Labels = labels },
+                    new AgentRunOptions { EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
                     cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -189,9 +191,10 @@ internal sealed class WorkflowExecution(
                     $"The thread of node '{plan.NodeId}' was busy, so the node did not get a turn of its own.");
             }
 
+            var outputs = shape.Read(plan.NodeId, completed.TurnResult);
             success = true;
             return NodeExecutionResult.Success.Single(
-                new Dictionary<string, object> { [Answer] = completed.TurnResult.Text },
+                outputs,
                 stopwatch.Elapsed,
                 new NodeExecutionMetadata());
         }
@@ -297,7 +300,7 @@ internal sealed class WorkflowExecution(
         foreach (var source in graph.GetIncomingEdges(nodeId).Select(edge => edge.From).Distinct(StringComparer.Ordinal))
         {
             var values = inputs.GetNamespace<object>(source);
-            if (values.Count == 0)
+            if (values.Count == 0 || Text(values).Length == 0)
                 continue;
             if (inputs.SourceResults.TryGetValue(source, out var result))
             {
@@ -408,13 +411,14 @@ internal sealed class WorkflowExecution(
     private static string Describe(GraphContext graph) =>
         string.Join("; ", graph.InternalFailedNodes.Select(pair => $"{pair.Key}: {pair.Value.Message}"));
 
-    // An agent's output is its answer. A code step's output is shown as it is, or as JSON when it has several values.
+    // A plain answer is its text. A handoff passes on only what the agent said, not its choice. Anything else, such as
+    // a structured answer or a code step's values, is shown as JSON.
     private static string Text(IReadOnlyDictionary<string, object> values)
     {
-        if (values.TryGetValue(Answer, out var answer) && answer is string text)
+        if (values.ContainsKey(AnswerShape.HandoffTarget))
+            return values.GetValueOrDefault(Answer) as string ?? string.Empty;
+        if (values.Count == 1 && values.TryGetValue(Answer, out var answer) && answer is string text)
             return text;
-        if (values.Count == 1 && values.Values.First() is string only)
-            return only;
         var json = new StringBuilder("{");
         foreach (var (key, value) in values)
         {

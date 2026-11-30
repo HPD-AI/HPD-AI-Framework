@@ -26,6 +26,12 @@ public sealed record AgentRunOptions
 
     /// <summary>Labels stamped on this run's events as <see cref="AgentEvent.Labels"/>. Child agents inherit them.</summary>
     public IReadOnlyDictionary<string, string>? Labels { get; init; }
+
+    /// <summary>
+    /// The form the model's answers must take, such as <c>ChatResponseFormat.ForJsonSchema(schema)</c>. It applies to
+    /// this run only; child agents do not inherit it. The turn's text is then in that form.
+    /// </summary>
+    public Microsoft.Extensions.AI.ChatResponseFormat? ResponseFormat { get; init; }
 }
 
 /// <summary>How a run started.</summary>

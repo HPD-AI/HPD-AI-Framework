@@ -206,6 +206,7 @@ public abstract record AgentInputEvent
     internal AgentRunStartSignal? RunStart { get; init; }
     internal AgentBusyBehavior WhenBusy { get; init; }
     internal AgentRunScope? Scope { get; init; }
+    internal ChatResponseFormat? ResponseFormat { get; init; }
     /// <summary>Client-owned correlation identifier for reconciling submitted input with admitted transcript messages.</summary>
     public string? ClientInputId { get; init; }
 

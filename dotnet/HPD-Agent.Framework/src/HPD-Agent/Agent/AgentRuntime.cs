@@ -223,7 +223,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             {
                 RunStart = signal,
                 WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
-                Scope = AgentRunScope.From(options) ?? input.Scope
+                Scope = AgentRunScope.From(options) ?? input.Scope,
+                ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
         _ = completion.ContinueWith(

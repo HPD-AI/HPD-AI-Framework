@@ -2484,7 +2484,12 @@ internal sealed partial class Agent : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(input);
         var signal = new AgentRunStartSignal();
         var completion = RunCoreAsync(
-            input with { RunStart = signal, WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait },
+            input with
+            {
+                RunStart = signal,
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
+            },
             cancellationToken);
         _ = completion.ContinueWith(
             static (task, state) => ((AgentRunStartSignal)state!).Settle(task),
@@ -3047,6 +3052,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 $"Input '{input.GetType().Name}' cannot invoke model tools and does not accept subagent run configuration.");
         }
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        if (input.ResponseFormat is { } responseFormat)
+        {
+            runConfig.Clients.Chat ??= new ChatClientConfig();
+            runConfig.Clients.Chat.RuntimeResponseFormat = responseFormat;
+        }
+
         ValidateCommunicationRunConfig(runConfig);
         ApplyCommunicationDefaults(runConfig);
         runConfig.HarnessConfiguration = _harnessConfigurations.Capture(

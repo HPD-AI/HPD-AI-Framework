@@ -6,6 +6,7 @@ using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Core.Builders;
+using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Workflows;
 
@@ -31,6 +32,8 @@ public sealed class AgentNodeSettings
 
     internal NodeApproval? Approval { get; private set; }
 
+    internal JsonObject Output { get; } = new();
+
     /// <summary>Runs the node on a thread declared with <c>AddThread</c>, which other nodes may share.</summary>
     public AgentNodeSettings UseThread(string name)
     {
@@ -44,6 +47,81 @@ public sealed class AgentNodeSettings
     {
         Retention = retention;
         return this;
+    }
+
+    /// <summary>
+    /// Makes the agent answer with the properties of <typeparamref name="T"/>, which become the node's outputs. The
+    /// type is turned into a JSON schema here, so the workflow can still be saved.
+    /// </summary>
+    /// <param name="serializerOptions">Supplies the type's JSON contract, which trimmed applications need.</param>
+    public AgentNodeSettings StructuredOutput<T>(
+        StructuredOutputMode mode = StructuredOutputMode.Native,
+        JsonSerializerOptions? serializerOptions = null) =>
+        StructuredOutput(AgentNodes.Schema(typeof(T), serializerOptions), mode);
+
+    /// <summary>Makes the agent answer with an object matching a JSON schema.</summary>
+    public AgentNodeSettings StructuredOutput(JsonElement schema, StructuredOutputMode mode = StructuredOutputMode.Native)
+    {
+        SetOutput("output", JsonNode.Parse(schema.GetRawText())!);
+        Output["outputMode"] = mode.ToString();
+        return this;
+    }
+
+    /// <summary>
+    /// Makes the agent answer with one of several named shapes. The chosen name is the <c>matched_type</c> output.
+    /// </summary>
+    public AgentNodeSettings UnionOutput(IReadOnlyDictionary<string, JsonElement> variants)
+    {
+        ArgumentNullException.ThrowIfNull(variants);
+        var union = new JsonObject();
+        foreach (var (name, schema) in variants)
+        {
+            AgentNodes.RequireName(name, "Union variant");
+            union[name] = JsonNode.Parse(schema.GetRawText());
+        }
+
+        SetOutput("union", union);
+        return this;
+    }
+
+    /// <summary>Makes the agent answer with one of these types, named by type name.</summary>
+    public AgentNodeSettings UnionOutput<T1, T2>(JsonSerializerOptions? serializerOptions = null) =>
+        Union(serializerOptions, typeof(T1), typeof(T2));
+
+    /// <inheritdoc cref="UnionOutput{T1, T2}"/>
+    public AgentNodeSettings UnionOutput<T1, T2, T3>(JsonSerializerOptions? serializerOptions = null) =>
+        Union(serializerOptions, typeof(T1), typeof(T2), typeof(T3));
+
+    /// <inheritdoc cref="UnionOutput{T1, T2}"/>
+    public AgentNodeSettings UnionOutput<T1, T2, T3, T4>(JsonSerializerOptions? serializerOptions = null) =>
+        Union(serializerOptions, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
+
+    /// <inheritdoc cref="UnionOutput{T1, T2}"/>
+    public AgentNodeSettings UnionOutput<T1, T2, T3, T4, T5>(JsonSerializerOptions? serializerOptions = null) =>
+        Union(serializerOptions, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
+
+    /// <summary>
+    /// Lets the agent hand off to another node. It must choose one of its targets; the choice is the
+    /// <c>handoff_target</c> output, which the edge to each target tests.
+    /// </summary>
+    public AgentNodeSettings Handoff(string targetNodeId, string description)
+    {
+        AgentNodes.RequireName(targetNodeId, "Handoff target");
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        if (Output["handoff"] is not JsonObject targets)
+            SetOutput("handoff", targets = new JsonObject());
+        targets[targetNodeId] = description;
+        return this;
+    }
+
+    private AgentNodeSettings Union(JsonSerializerOptions? serializerOptions, params Type[] types) =>
+        UnionOutput(types.ToDictionary(type => type.Name, type => AgentNodes.Schema(type, serializerOptions)));
+
+    private void SetOutput(string key, JsonNode value)
+    {
+        if (Output.Count > 0)
+            throw new InvalidOperationException("A node has one kind of output: structured, union, or handoff.");
+        Output[key] = value;
     }
 
     /// <summary>
@@ -136,6 +214,8 @@ public static class AgentGraphBuilderExtensions
             config["thread"] = settings.Thread;
         if (settings.Retention is { } retention)
             config["retention"] = retention.ToString();
+        foreach (var (key, value) in settings.Output)
+            config[key] = value?.DeepClone();
         var element = AgentNodes.ToElement(config);
         return builder.AddHandlerNode(nodeId, nodeId, AgentNodes.HandlerName, built =>
         {
@@ -152,7 +232,8 @@ public sealed class AgentNodeKind : IGraphNodeKind
 {
     public string HandlerName => AgentNodes.HandlerName;
 
-    public IReadOnlyList<string> Keys { get; } = ["agentId", "thread", "retention"];
+    public IReadOnlyList<string> Keys { get; } =
+        ["agentId", "thread", "retention", "output", "outputMode", "union", "handoff"];
 
     public IEnumerable<string> Validate(string nodeId, JsonElement config)
     {
@@ -161,8 +242,22 @@ public sealed class AgentNodeKind : IGraphNodeKind
     }
 }
 
+/// <summary>The shape a node's answer must take. Plain text when a node has none.</summary>
+internal sealed record AgentNodeOutput
+{
+    public JsonElement? Schema { get; init; }
+
+    public StructuredOutputMode Mode { get; init; }
+
+    public IReadOnlyDictionary<string, JsonElement>? Union { get; init; }
+
+    public IReadOnlyDictionary<string, string>? Handoff { get; init; }
+}
+
 internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Thread, ThreadRetention? Retention)
 {
+    public AgentNodeOutput? Output { get; init; }
+
     public static bool TryRead(JsonElement? element, out AgentNodeSpec config, out string error)
     {
         config = new AgentNodeSpec(null, false, null, null);
@@ -173,10 +268,36 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             return false;
         }
 
+        JsonElement? schema = null;
+        StructuredOutputMode? mode = null;
+        Dictionary<string, JsonElement>? union = null;
+        Dictionary<string, string>? handoff = null;
         foreach (var property in value.EnumerateObject())
         {
             switch (property.Name)
             {
+                case "output" when AgentNodes.IsObjectSchema(property.Value):
+                    schema = property.Value.Clone();
+                    break;
+                case "outputMode" when property.Value.ValueKind == JsonValueKind.String &&
+                    Enum.TryParse<StructuredOutputMode>(property.Value.GetString(), out var parsed) &&
+                    Enum.IsDefined(parsed):
+                    mode = parsed;
+                    break;
+                case "union" when property.Value.ValueKind == JsonValueKind.Object &&
+                    property.Value.EnumerateObject().Count() > 1 &&
+                    property.Value.EnumerateObject().All(variant =>
+                        AgentNodes.IsName(variant.Name) && AgentNodes.IsObjectSchema(variant.Value)):
+                    union = property.Value.EnumerateObject()
+                        .ToDictionary(variant => variant.Name, variant => variant.Value.Clone(), StringComparer.Ordinal);
+                    break;
+                case "handoff" when property.Value.ValueKind == JsonValueKind.Object &&
+                    property.Value.EnumerateObject().Any() &&
+                    property.Value.EnumerateObject().All(target =>
+                        AgentNodes.IsName(target.Name) && target.Value.ValueKind == JsonValueKind.String):
+                    handoff = property.Value.EnumerateObject()
+                        .ToDictionary(target => target.Name, target => target.Value.GetString()!, StringComparer.Ordinal);
+                    break;
                 case "agentId" when property.Value.ValueKind == JsonValueKind.String:
                     config = config with { AgentId = property.Value.GetString() };
                     break;
@@ -195,7 +316,26 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             }
         }
 
-        if (config.Inline == !string.IsNullOrWhiteSpace(config.AgentId))
+        var kinds = (schema is null ? 0 : 1) + (union is null ? 0 : 1) + (handoff is null ? 0 : 1);
+        if (kinds == 1)
+        {
+            config = config with
+            {
+                Output = new AgentNodeOutput
+                {
+                    Schema = schema,
+                    Mode = mode ?? StructuredOutputMode.Native,
+                    Union = union,
+                    Handoff = handoff
+                }
+            };
+        }
+
+        if (kinds > 1)
+            error = "a node has one kind of output: 'output', 'union', or 'handoff'.";
+        else if (mode is not null && schema is null)
+            error = "'outputMode' applies to 'output' only.";
+        else if (config.Inline == !string.IsNullOrWhiteSpace(config.AgentId))
             error = "name exactly one agent.";
         else if (config.Thread is not null && config.Retention is not null)
             error = "a shared thread sets its own retention; set it on the thread.";
@@ -215,6 +355,22 @@ internal static partial class AgentNodes
     private static partial Regex Name();
 
     public static bool IsName(string? value) => value is not null && Name().IsMatch(value);
+
+    // An answer's properties become the node's outputs, so its schema describes an object.
+    public static bool IsObjectSchema(JsonElement schema) =>
+        schema.ValueKind == JsonValueKind.Object &&
+        schema.TryGetProperty("type", out var type) &&
+        type.ValueKind == JsonValueKind.String &&
+        type.GetString() == "object";
+
+    public static JsonElement Schema(Type type, JsonSerializerOptions? serializerOptions)
+    {
+        var schema = AIJsonUtilities.CreateJsonSchema(
+            type, serializerOptions: serializerOptions ?? AIJsonUtilities.DefaultOptions);
+        return IsObjectSchema(schema)
+            ? schema
+            : throw new ArgumentException($"'{type.Name}' is not an object type, so it cannot be a node's output.");
+    }
 
     public static void RequireName(string value, string what)
     {

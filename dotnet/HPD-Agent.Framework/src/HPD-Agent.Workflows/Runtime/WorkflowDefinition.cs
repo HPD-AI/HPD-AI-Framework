@@ -13,7 +13,10 @@ internal sealed record WorkflowDefinition(
     IReadOnlyList<string> OutputNodes);
 
 /// <summary>Where one agent node runs.</summary>
-internal sealed record WorkflowNodePlan(string NodeId, string AgentId, string ThreadName, ThreadRetention Retention);
+internal sealed record WorkflowNodePlan(string NodeId, string AgentId, string ThreadName, ThreadRetention Retention)
+{
+    public AgentNodeOutput? Output { get; init; }
+}
 
 internal static class WorkflowDefinitions
 {
@@ -81,7 +84,10 @@ internal static class WorkflowDefinitions
                     continue;
                 }
 
-                var plan = new WorkflowNodePlan(node.Id, $"wf.{id}.{node.Id}", threadName, retention);
+                var plan = new WorkflowNodePlan(node.Id, $"wf.{id}.{node.Id}", threadName, retention)
+                {
+                    Output = config.Output
+                };
                 if (await context.Runtime.Agents.GetAsync(plan.AgentId, cancellationToken).ConfigureAwait(false) is not null)
                     errors.Add($"Node '{node.Id}': an agent with the id '{plan.AgentId}' already exists.");
                 agents[node.Id] = plan;
@@ -91,8 +97,13 @@ internal static class WorkflowDefinitions
             {
                 if (await context.Runtime.Agents.GetAsync(config.AgentId!, cancellationToken).ConfigureAwait(false) is null)
                     errors.Add($"Node '{node.Id}': there is no agent '{config.AgentId}'.");
-                agents[node.Id] = new WorkflowNodePlan(node.Id, config.AgentId!, threadName, retention);
+                agents[node.Id] = new WorkflowNodePlan(node.Id, config.AgentId!, threadName, retention)
+                {
+                    Output = config.Output
+                };
             }
+
+            CheckHandoff(graph, node, config.Output, errors);
         }
 
         var outputs = CheckShape(graph, errors);
@@ -109,6 +120,20 @@ internal static class WorkflowDefinitions
         }
 
         return new WorkflowDefinition(id, graph, agents, outputs);
+    }
+
+    // A target without an edge would never run, and an edge without a condition would run its target whatever the
+    // agent chose.
+    private static void CheckHandoff(GraphDefinition graph, Node node, AgentNodeOutput? output, List<string> errors)
+    {
+        foreach (var target in output?.Handoff?.Keys ?? Enumerable.Empty<string>())
+        {
+            var edges = graph.Edges.Where(edge => edge.From == node.Id && edge.To == target).ToList();
+            if (edges.Count == 0)
+                errors.Add($"Node '{node.Id}': it can hand off to '{target}', but no edge leads there.");
+            else if (edges.Any(edge => edge.Condition is null or { Type: ConditionType.Always }))
+                errors.Add($"Node '{node.Id}': the edge to '{target}' needs a condition, such as handoff_target equals '{target}'.");
+        }
     }
 
     // The rules a workflow adds to any graph: a stated start, no unreachable node, and an unambiguous output.
