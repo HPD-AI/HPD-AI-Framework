@@ -148,11 +148,12 @@ internal sealed class EventChannelRouter : IDisposable
 
         var subscriber = CreateSubscriber<TEvent>(isInbox: false, options);
         var cts = new CancellationTokenSource();
+        var scope = new HandlerScope();
         var task = Task.Run(
-            () => RunHandlerPumpAsync(subscriber, handler, cts.Token),
+            () => RunHandlerPumpAsync(subscriber, handler, scope, cts.Token),
             CancellationToken.None);
 
-        return new HandlerSubscription<TEvent>(this, subscriber, cts, task);
+        return new HandlerSubscription<TEvent>(this, subscriber, scope, cts, task);
     }
 
     public IDisposable SubscribeAny(
@@ -1070,15 +1071,20 @@ internal sealed class EventChannelRouter : IDisposable
     private async Task RunHandlerPumpAsync<TEvent>(
         EventSubscriber<TEvent> subscriber,
         Func<TEvent, ValueTask> handler,
+        HandlerScope scope,
         CancellationToken ct)
         where TEvent : Event
     {
+        scope.FlowToHandler();
         try
         {
             await foreach (var evt in subscriber.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 subscriber.DecrementDepth();
-                await handler(evt).ConfigureAwait(false);
+                // The handler unsubscribed itself, so events already waiting are not for it.
+                if (scope.Stopped)
+                    break;
+                await scope.Invoke(handler, evt).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1559,11 +1565,47 @@ internal sealed class EventChannelRouter : IDisposable
         }
     }
 
+    // Knows whether code is running because of one subscription's handler. Unsubscribing there must not wait for the
+    // handler to finish: the handler is what is waiting.
+    private sealed class HandlerScope
+    {
+        [ThreadStatic] private static HandlerScope? t_calling;
+
+        // Follows the handler across its awaits and into work it starts.
+        private readonly AsyncLocal<bool> _flowed = new();
+        private volatile bool _stopped;
+
+        public bool Stopped => _stopped;
+
+        // Code that continues on the handler's own call, such as what awaits a task the handler completes, does not
+        // carry the flowed value, so the thread is marked too.
+        public bool IsCurrent => _flowed.Value || ReferenceEquals(t_calling, this);
+
+        public void FlowToHandler() => _flowed.Value = true;
+
+        public void Stop() => _stopped = true;
+
+        public ValueTask Invoke<TEvent>(Func<TEvent, ValueTask> handler, TEvent evt)
+        {
+            var previous = t_calling;
+            t_calling = this;
+            try
+            {
+                return handler(evt);
+            }
+            finally
+            {
+                t_calling = previous;
+            }
+        }
+    }
+
     private sealed class HandlerSubscription<TEvent> : IDisposable
         where TEvent : Event
     {
         private readonly EventChannelRouter _router;
         private readonly EventSubscriber<TEvent> _subscriber;
+        private readonly HandlerScope _scope;
         private readonly CancellationTokenSource _cts;
         private readonly Task _task;
         private int _disposed;
@@ -1571,11 +1613,13 @@ internal sealed class EventChannelRouter : IDisposable
         public HandlerSubscription(
             EventChannelRouter router,
             EventSubscriber<TEvent> subscriber,
+            HandlerScope scope,
             CancellationTokenSource cts,
             Task task)
         {
             _router = router;
             _subscriber = subscriber;
+            _scope = scope;
             _cts = cts;
             _task = task;
         }
@@ -1586,6 +1630,21 @@ internal sealed class EventChannelRouter : IDisposable
                 return;
 
             _router.RemoveSubscriber(_subscriber.Id);
+            if (_scope.IsCurrent)
+            {
+                // From the handler's side there is nothing to wait for: it is not called again, and the delivery loop
+                // ends when the current call returns.
+                _scope.Stop();
+                _cts.Cancel();
+                _ = _task.ContinueWith(
+                    static (_, state) => ((CancellationTokenSource)state!).Dispose(),
+                    _cts,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                return;
+            }
+
             _cts.Cancel();
             try
             {
