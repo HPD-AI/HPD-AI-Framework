@@ -27,6 +27,8 @@ public sealed class GraphConfigExporter
             Name = graph.Name,
             EntryNodeId = graph.EntryNodeId,
             ExitNodeId = graph.ExitNodeId,
+            OutputNodes = graph.OutputNodes,
+            Config = graph.Config,
             MaxIterations = graph.MaxIterations,
             ExecutionTimeout = graph.ExecutionTimeout,
             CloningPolicy = ExportCloningPolicy(graph.CloningPolicy),
@@ -100,6 +102,8 @@ public sealed class GraphConfigExporter
             FromPort = edge.FromPort,
             ToPort = edge.ToPort,
             Priority = edge.Priority,
+            CaseGroup = edge.CaseGroup,
+            MaxTraversals = edge.MaxTraversals,
             Condition = ExportCondition(edge.Condition),
             Delay = edge.Delay,
             RetryPolicy = ExportEdgeRetryPolicy(edge.RetryPolicy),
@@ -390,17 +394,20 @@ public sealed class GraphConfigExporter
             ConditionType.FieldContains => FieldCondition(ConditionKindConfig.FieldContains, condition),
             ConditionType.FieldContainsAny => FieldCondition(ConditionKindConfig.FieldContainsAny, condition),
             ConditionType.FieldContainsAll => FieldCondition(ConditionKindConfig.FieldContainsAll, condition),
-            ConditionType.FieldStartsWith => FieldCondition(ConditionKindConfig.FieldStartsWith, condition) with
+            ConditionType.FieldStartsWith => FieldCondition(ConditionKindConfig.FieldStartsWith, condition),
+            ConditionType.FieldEndsWith => FieldCondition(ConditionKindConfig.FieldEndsWith, condition),
+            ConditionType.FieldMatchesRegex => FieldCondition(ConditionKindConfig.FieldMatchesRegex, condition),
+            ConditionType.In => FieldCondition(ConditionKindConfig.In, condition),
+            ConditionType.NotIn => FieldCondition(ConditionKindConfig.NotIn, condition),
+            ConditionType.IsTrue => FieldCondition(ConditionKindConfig.IsTrue, condition),
+            ConditionType.IsFalse => FieldCondition(ConditionKindConfig.IsFalse, condition),
+            ConditionType.Custom => new ConditionConfig
             {
-                IgnoreCase = string.Equals(condition.RegexOptions, "IgnoreCase", StringComparison.OrdinalIgnoreCase)
-            },
-            ConditionType.FieldEndsWith => FieldCondition(ConditionKindConfig.FieldEndsWith, condition) with
-            {
-                IgnoreCase = string.Equals(condition.RegexOptions, "IgnoreCase", StringComparison.OrdinalIgnoreCase)
-            },
-            ConditionType.FieldMatchesRegex => FieldCondition(ConditionKindConfig.FieldMatchesRegex, condition) with
-            {
-                IgnoreCase = string.Equals(condition.RegexOptions, "IgnoreCase", StringComparison.OrdinalIgnoreCase)
+                Type = ConditionKindConfig.Custom,
+                Name = condition.Name,
+                Args = condition.Args is null
+                    ? null
+                    : GraphJsonValue.ToJsonElement(condition.Args, $"arguments of condition '{condition.Name}'")
             },
             ConditionType.FieldExists => FieldCondition(ConditionKindConfig.FieldExists, condition),
             ConditionType.FieldNotExists => FieldCondition(ConditionKindConfig.FieldNotExists, condition),
@@ -430,8 +437,17 @@ public sealed class GraphConfigExporter
 
     private static ConditionConfig FieldCondition(ConditionKindConfig type, EdgeCondition condition)
     {
+        // "IgnoreCase" may arrive as a regular expression option; it is written as the condition's own flag.
+        var options = (condition.RegexOptions ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        var ignoreCase = condition.IgnoreCase |
+            options.RemoveAll(option => string.Equals(option, "IgnoreCase", StringComparison.OrdinalIgnoreCase)) > 0;
         return new ConditionConfig
         {
+            ValuePath = condition.ValuePath,
+            IgnoreCase = ignoreCase,
+            RegexOptions = options.Count == 0 ? null : string.Join(",", options),
             Type = type,
             Field = condition.Field,
             Value = condition.Value is null

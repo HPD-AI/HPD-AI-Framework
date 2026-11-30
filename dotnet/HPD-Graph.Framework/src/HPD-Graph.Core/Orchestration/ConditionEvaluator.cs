@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using HPD.Graph.Abstractions.Context;
 using HPD.Graph.Abstractions.Execution;
@@ -30,13 +29,10 @@ public static class ConditionEvaluator
     }
 
     /// <summary>
-    /// Evaluate a condition against node outputs and/or upstream states.
+    /// Whether a condition holds. A path that names nothing makes every comparison false, including the negative
+    /// ones; only <see cref="ConditionType.FieldNotExists"/> holds for it. <see cref="ConditionType.Not"/> negates
+    /// whatever it wraps.
     /// </summary>
-    /// <param name="condition">Condition to evaluate (null = always traverse)</param>
-    /// <param name="nodeOutputs">Outputs from source node (for field-based conditions)</param>
-    /// <param name="context">Graph context (required for upstream conditions)</param>
-    /// <param name="edge">Edge being evaluated (required for upstream conditions)</param>
-    /// <returns>True if condition is met, false otherwise</returns>
     public static bool Evaluate(
         EdgeCondition? condition,
         Dictionary<string, object>? nodeOutputs,
@@ -48,42 +44,22 @@ public static class ConditionEvaluator
 
         return condition.Type switch
         {
-            // Field-based conditions (use existing logic)
             ConditionType.Always => true,
-            ConditionType.FieldEquals => EvaluateFieldEquals(condition, nodeOutputs),
-            ConditionType.FieldNotEquals => !EvaluateFieldEquals(condition, nodeOutputs),
-            ConditionType.FieldGreaterThan => EvaluateFieldGreaterThan(condition, nodeOutputs),
-            ConditionType.FieldGreaterThanOrEqual => EvaluateFieldGreaterThanOrEqual(condition, nodeOutputs),
-            ConditionType.FieldLessThan => EvaluateFieldLessThan(condition, nodeOutputs),
-            ConditionType.FieldLessThanOrEqual => EvaluateFieldLessThanOrEqual(condition, nodeOutputs),
-            ConditionType.FieldExists => EvaluateFieldExists(condition, nodeOutputs),
-            ConditionType.FieldNotExists => !EvaluateFieldExists(condition, nodeOutputs),
-            ConditionType.FieldContains => EvaluateFieldContains(condition, nodeOutputs),
-            ConditionType.Default => true, // Default edges handled separately
+            ConditionType.Default => true, // Which default edge applies is decided by EdgeRouting.
             ConditionType.And => EvaluateAnd(condition, nodeOutputs, context, edge),
             ConditionType.Or => EvaluateOr(condition, nodeOutputs, context, edge),
             ConditionType.Not => EvaluateNot(condition, nodeOutputs, context, edge),
-            ConditionType.FieldStartsWith => EvaluateFieldStartsWith(condition, nodeOutputs),
-            ConditionType.FieldEndsWith => EvaluateFieldEndsWith(condition, nodeOutputs),
-            ConditionType.FieldMatchesRegex => EvaluateFieldMatchesRegex(condition, nodeOutputs),
-            ConditionType.FieldIsEmpty => EvaluateFieldIsEmpty(condition, nodeOutputs),
-            ConditionType.FieldIsNotEmpty => !EvaluateFieldIsEmpty(condition, nodeOutputs),
-            ConditionType.FieldContainsAny => EvaluateFieldContainsAny(condition, nodeOutputs),
-            ConditionType.FieldContainsAll => EvaluateFieldContainsAll(condition, nodeOutputs),
+            ConditionType.Custom => EvaluateCustom(condition, nodeOutputs, context, edge),
 
             // Upstream state conditions
             ConditionType.UpstreamOneSuccess => EvaluateUpstreamOneSuccess(context, edge),
             ConditionType.UpstreamAllDone => EvaluateUpstreamAllDone(context, edge),
             ConditionType.UpstreamAllDoneOneSuccess => EvaluateUpstreamAllDoneOneSuccess(context, edge),
 
-            _ => throw new InvalidOperationException($"Unknown condition type: {condition.Type}")
+            _ => EvaluateField(condition, nodeOutputs, context)
         };
     }
 
-    /// <summary>
-    /// Evaluate a full edge against source outputs, including the declarative condition
-    /// and optional runtime-only predicate.
-    /// </summary>
     public static bool Evaluate(
         Edge edge,
         Dictionary<string, object>? nodeOutputs,
@@ -135,165 +111,106 @@ public static class ConditionEvaluator
         return !Evaluate(inner, nodeOutputs, context, edge);
     }
 
-    // ========================================
-    // Field Equality / Comparison
-    // ========================================
-
-    private static bool EvaluateFieldEquals(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
+    private static bool EvaluateCustom(
+        EdgeCondition condition, Dictionary<string, object>? nodeOutputs, IGraphContext? context, Edge? edge)
     {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return false;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return false;
-
-        // Unwrap JsonElement for the field value
-        var unwrapped = UnwrapScalar(fieldValue);
-
-        // Handle null comparisons
-        if (unwrapped == null && condition.Value == null)
-            return true;
-
-        if (unwrapped == null || condition.Value == null)
-            return false;
-
-        // Try direct equality
-        if (unwrapped.Equals(condition.Value))
-            return true;
-
-        // Try string comparison
-        if (unwrapped.ToString() == condition.Value.ToString())
-            return true;
-
-        return false;
-    }
-
-    private static bool EvaluateFieldGreaterThan(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        var comparison = CompareField(condition, nodeOutputs);
-        return comparison.HasValue && comparison.Value > 0;
-    }
-
-    private static bool EvaluateFieldGreaterThanOrEqual(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        var comparison = CompareField(condition, nodeOutputs);
-        return comparison.HasValue && comparison.Value >= 0;
-    }
-
-    private static bool EvaluateFieldLessThan(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        var comparison = CompareField(condition, nodeOutputs);
-        return comparison.HasValue && comparison.Value < 0;
-    }
-
-    private static bool EvaluateFieldLessThanOrEqual(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        var comparison = CompareField(condition, nodeOutputs);
-        return comparison.HasValue && comparison.Value <= 0;
-    }
-
-    private static int? CompareField(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return null;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return null;
-
-        if (fieldValue == null || condition.Value == null)
-            return null;
-
-        var unwrapped = UnwrapScalar(fieldValue);
-
-        // Try numeric comparison
-        if (TryGetNumericValue(unwrapped, out var fieldNum) &&
-            TryGetNumericValue(condition.Value, out var conditionNum))
-        {
-            return fieldNum.CompareTo(conditionNum);
-        }
-
-        // Try string comparison
-        var fieldStr = unwrapped?.ToString();
-        var conditionStr = condition.Value?.ToString();
-        if (fieldStr != null && conditionStr != null)
-        {
-            return string.Compare(fieldStr, conditionStr, StringComparison.Ordinal);
-        }
-
-        return null;
-    }
-
-    private static bool EvaluateFieldExists(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return false;
-
-        return nodeOutputs.ContainsKey(condition.Field) && nodeOutputs[condition.Field] != null;
-    }
-
-    private static bool EvaluateFieldContains(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return false;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return false;
-
-        if (fieldValue == null || condition.Value == null)
-            return false;
-
-        var unwrapped = UnwrapScalar(fieldValue);
-
-        // String contains
-        if (unwrapped is string fieldStr && condition.Value is string conditionStr)
-        {
-            return fieldStr.Contains(conditionStr, StringComparison.OrdinalIgnoreCase);
-        }
-
-        // Collection contains
-        if (unwrapped is System.Collections.IEnumerable enumerable)
-        {
-            foreach (var item in enumerable)
-            {
-                if (item != null && item.Equals(condition.Value))
-                    return true;
-            }
-        }
-
-        return false;
+        if (context is null || edge is null)
+            throw new InvalidOperationException("Named conditions require graph context and the edge being evaluated.");
+        var registered = context.Services.GetService(typeof(IEnumerable<IGraphCondition>)) as IEnumerable<IGraphCondition>;
+        var named = registered?.FirstOrDefault(candidate => string.Equals(candidate.Name, condition.Name, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"No condition named '{condition.Name}' is registered in the graph's services.");
+        return named.Evaluate(new GraphConditionContext(context, edge, nodeOutputs, condition.Args));
     }
 
     // ========================================
-    // Advanced String Conditions
+    // Field Conditions
     // ========================================
 
-    private static bool EvaluateFieldStartsWith(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
+    private static bool EvaluateField(
+        EdgeCondition condition, Dictionary<string, object>? nodeOutputs, IGraphContext? context)
     {
-        var fieldStr = GetFieldString(condition, nodeOutputs);
-        if (fieldStr == null || condition.Value == null) return false;
-        return fieldStr.StartsWith(condition.Value.ToString()!, StringComparison.Ordinal);
+        var found = ConditionValues.TryRead(condition.Field, nodeOutputs, context, out var field);
+        switch (condition.Type)
+        {
+            case ConditionType.FieldExists:
+                return found && ConditionValues.KindOf(field) != ConditionValues.Kind.Null;
+            case ConditionType.FieldNotExists:
+                return !found || ConditionValues.KindOf(field) == ConditionValues.Kind.Null;
+        }
+
+        if (!found)
+            return false;
+
+        switch (condition.Type)
+        {
+            case ConditionType.FieldIsEmpty:
+                return ConditionValues.IsEmpty(field);
+            case ConditionType.FieldIsNotEmpty:
+                return !ConditionValues.IsEmpty(field);
+            case ConditionType.IsTrue:
+                return ConditionValues.AreEqual(field, true, ignoreCase: false);
+            case ConditionType.IsFalse:
+                return ConditionValues.AreEqual(field, false, ignoreCase: false);
+        }
+
+        var value = condition.Value;
+        if (condition.ValuePath is not null &&
+            !ConditionValues.TryRead(condition.ValuePath, nodeOutputs, context, out value))
+        {
+            return false;
+        }
+
+        var ignoreCase = condition.IgnoreCase ||
+            ParseRegexOptions(condition.RegexOptions).HasFlag(RegexOptions.IgnoreCase);
+        var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var fieldKind = ConditionValues.KindOf(field);
+        var valueKind = ConditionValues.KindOf(value);
+        var texts = fieldKind == ConditionValues.Kind.Text && valueKind == ConditionValues.Kind.Text;
+        bool FieldHolds(object? item) =>
+            ConditionValues.Items(field).Any(candidate => ConditionValues.AreEqual(candidate, item, ignoreCase));
+        bool ValueHolds() =>
+            ConditionValues.Items(value).Any(item => ConditionValues.AreEqual(field, item, ignoreCase));
+
+        return condition.Type switch
+        {
+            ConditionType.FieldEquals => ConditionValues.AreEqual(field, value, ignoreCase),
+            // A different kind is not comparable, so it is neither equal nor unequal. Null is comparable with anything.
+            ConditionType.FieldNotEquals =>
+                (fieldKind == valueKind || fieldKind == ConditionValues.Kind.Null || valueKind == ConditionValues.Kind.Null) &&
+                !ConditionValues.AreEqual(field, value, ignoreCase),
+            ConditionType.FieldGreaterThan => ConditionValues.Compare(field, value, ignoreCase) > 0,
+            ConditionType.FieldGreaterThanOrEqual => ConditionValues.Compare(field, value, ignoreCase) >= 0,
+            ConditionType.FieldLessThan => ConditionValues.Compare(field, value, ignoreCase) < 0,
+            ConditionType.FieldLessThanOrEqual => ConditionValues.Compare(field, value, ignoreCase) <= 0,
+            ConditionType.FieldContains => texts
+                ? ConditionValues.Text(field)!.Contains(ConditionValues.Text(value)!, comparison)
+                : fieldKind == ConditionValues.Kind.List && FieldHolds(value),
+            ConditionType.FieldStartsWith =>
+                texts && ConditionValues.Text(field)!.StartsWith(ConditionValues.Text(value)!, comparison),
+            ConditionType.FieldEndsWith =>
+                texts && ConditionValues.Text(field)!.EndsWith(ConditionValues.Text(value)!, comparison),
+            ConditionType.FieldMatchesRegex => texts && Matches(
+                ConditionValues.Text(field)!,
+                ConditionValues.Text(value)!,
+                ParseRegexOptions(condition.RegexOptions) | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None)),
+            ConditionType.FieldContainsAny => ConditionValues.Items(value).Any(item =>
+                fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
+            ConditionType.FieldContainsAll => ConditionValues.Items(value).All(item =>
+                fieldKind == ConditionValues.Kind.List ? FieldHolds(item) : ConditionValues.AreEqual(field, item, ignoreCase)),
+            ConditionType.In => ValueHolds(),
+            ConditionType.NotIn => valueKind == ConditionValues.Kind.List && !ValueHolds(),
+            _ => throw new InvalidOperationException($"Unknown condition type: {condition.Type}")
+        };
     }
 
-    private static bool EvaluateFieldEndsWith(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
+    private static bool Matches(string text, string pattern, RegexOptions options)
     {
-        var fieldStr = GetFieldString(condition, nodeOutputs);
-        if (fieldStr == null || condition.Value == null) return false;
-        return fieldStr.EndsWith(condition.Value.ToString()!, StringComparison.Ordinal);
-    }
-
-    private static bool EvaluateFieldMatchesRegex(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        var fieldStr = GetFieldString(condition, nodeOutputs);
-        if (fieldStr == null || condition.Value == null) return false;
-
-        var pattern = condition.Value.ToString()!;
-        var options = ParseRegexOptions(condition.RegexOptions);
         var regex = _regexCache.GetOrAdd((pattern, options), key =>
             new Regex(key.Pattern, key.Options, _regexMatchTimeout));
-
         try
         {
-            return regex.IsMatch(fieldStr);
+            return regex.IsMatch(text);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -302,59 +219,6 @@ public static class ConditionEvaluator
         }
     }
 
-    private static bool EvaluateFieldIsEmpty(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return true; // field absent → empty
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return true;
-
-        var unwrapped = UnwrapScalar(fieldValue);
-        if (unwrapped == null) return true;
-        return string.IsNullOrWhiteSpace(unwrapped.ToString());
-    }
-
-    // ========================================
-    // Collection Conditions
-    // ========================================
-
-    private static bool EvaluateFieldContainsAny(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return false;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return false;
-
-        var fieldItems = UnwrapCollection(fieldValue).ToList();
-        var conditionItems = UnwrapCollection(condition.Value).ToList();
-
-        if (conditionItems.Count == 0) return false;
-
-        return conditionItems.Any(cv =>
-            fieldItems.Any(fv => StringEquals(fv, cv)));
-    }
-
-    private static bool EvaluateFieldContainsAll(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return false;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return false;
-
-        var fieldItems = UnwrapCollection(fieldValue).ToList();
-        var conditionItems = UnwrapCollection(condition.Value).ToList();
-
-        if (conditionItems.Count == 0) return true; // vacuously true
-
-        return conditionItems.All(cv =>
-            fieldItems.Any(fv => StringEquals(fv, cv)));
-    }
-
-    // ========================================
-    // Upstream State Condition Evaluation
     // ========================================
 
     /// <summary>
@@ -445,108 +309,6 @@ public static class ConditionEvaluator
 
     // ========================================
     // Helper Methods
-    // ========================================
-
-    private static bool TryGetNumericValue(object? value, out double result)
-    {
-        result = 0;
-
-        if (value == null)
-            return false;
-
-        switch (value)
-        {
-            case double d: result = d; return true;
-            case float f: result = f; return true;
-            case int i: result = i; return true;
-            case long l: result = l; return true;
-            case decimal dec: result = (double)dec; return true;
-            case short s: result = s; return true;
-            case byte b: result = b; return true;
-            case JsonElement je:
-                if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd))
-                {
-                    result = jd;
-                    return true;
-                }
-                return false;
-            case string str:
-                return double.TryParse(str, System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture, out result);
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Unwrap a JsonElement scalar to its underlying CLR type, or return the value as-is.
-    /// </summary>
-    private static object? UnwrapScalar(object? value)
-    {
-        if (value is JsonElement je)
-        {
-            return je.ValueKind switch
-            {
-                JsonValueKind.String => je.GetString(),
-                JsonValueKind.Number => je.TryGetInt64(out var l) ? (object)l : je.GetDouble(),
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.Null => null,
-                _ => je.GetRawText()
-            };
-        }
-        return value;
-    }
-
-    /// <summary>
-    /// Unwrap a value to an enumerable of string-comparable items.
-    /// Handles JsonElement arrays, IEnumerable&lt;object&gt;, and scalar values.
-    /// </summary>
-    private static IEnumerable<object?> UnwrapCollection(object? value)
-    {
-        if (value is JsonElement je && je.ValueKind == JsonValueKind.Array)
-        {
-            return je.EnumerateArray().Select(e => (object?)UnwrapScalar(e));
-        }
-
-        if (value is System.Collections.IEnumerable enumerable and not string)
-        {
-            return enumerable.Cast<object?>();
-        }
-
-        return value != null ? new[] { value } : [];
-    }
-
-    /// <summary>
-    /// Get the string value of a field, unwrapping JsonElement if needed.
-    /// Returns null if field is absent or not a string.
-    /// </summary>
-    private static string? GetFieldString(EdgeCondition condition, Dictionary<string, object>? nodeOutputs)
-    {
-        if (string.IsNullOrWhiteSpace(condition.Field) || nodeOutputs == null)
-            return null;
-
-        if (!nodeOutputs.TryGetValue(condition.Field, out var fieldValue))
-            return null;
-
-        return UnwrapScalar(fieldValue)?.ToString();
-    }
-
-    /// <summary>
-    /// Compare two values for equality using string representation for cross-type comparison.
-    /// </summary>
-    private static bool StringEquals(object? a, object? b)
-    {
-        if (a == null && b == null) return true;
-        if (a == null || b == null) return false;
-        if (a.Equals(b)) return true;
-        return a.ToString() == b?.ToString();
-    }
-
-    /// <summary>
-    /// Parse a comma-separated RegexOptions string (e.g. "IgnoreCase,Multiline") into flags.
-    /// Returns RegexOptions.None for null or empty input.
-    /// </summary>
     private static RegexOptions ParseRegexOptions(string? regexOptionsStr)
     {
         if (string.IsNullOrWhiteSpace(regexOptionsStr))

@@ -46,6 +46,8 @@ public sealed class GraphConfigCompiler
             Edges = config.Edges.Select(CompileEdge).ToList(),
             EntryNodeId = config.EntryNodeId,
             ExitNodeId = config.ExitNodeId,
+            OutputNodes = config.OutputNodes,
+            Config = config.Config,
             Metadata = config.Metadata,
             MaxIterations = config.MaxIterations,
             ExecutionTimeout = config.ExecutionTimeout,
@@ -175,6 +177,8 @@ public sealed class GraphConfigCompiler
             FromPort = config.FromPort,
             ToPort = config.ToPort,
             Priority = config.Priority,
+            CaseGroup = config.CaseGroup,
+            MaxTraversals = config.MaxTraversals,
             Condition = CompileCondition(config.Condition),
             Delay = config.Delay,
             RetryPolicy = CompileEdgeRetryPolicy(config.RetryPolicy),
@@ -304,17 +308,18 @@ public sealed class GraphConfigCompiler
             ConditionKindConfig.FieldContains => FieldCondition(ConditionType.FieldContains, config),
             ConditionKindConfig.FieldContainsAny => FieldCondition(ConditionType.FieldContainsAny, config),
             ConditionKindConfig.FieldContainsAll => FieldCondition(ConditionType.FieldContainsAll, config),
-            ConditionKindConfig.FieldStartsWith => FieldCondition(ConditionType.FieldStartsWith, config) with
+            ConditionKindConfig.FieldStartsWith => TextCondition(ConditionType.FieldStartsWith, config),
+            ConditionKindConfig.FieldEndsWith => TextCondition(ConditionType.FieldEndsWith, config),
+            ConditionKindConfig.FieldMatchesRegex => TextCondition(ConditionType.FieldMatchesRegex, config),
+            ConditionKindConfig.In => FieldCondition(ConditionType.In, config),
+            ConditionKindConfig.NotIn => FieldCondition(ConditionType.NotIn, config),
+            ConditionKindConfig.IsTrue => FieldCondition(ConditionType.IsTrue, config),
+            ConditionKindConfig.IsFalse => FieldCondition(ConditionType.IsFalse, config),
+            ConditionKindConfig.Custom => new EdgeCondition
             {
-                RegexOptions = config.IgnoreCase ? "IgnoreCase" : null
-            },
-            ConditionKindConfig.FieldEndsWith => FieldCondition(ConditionType.FieldEndsWith, config) with
-            {
-                RegexOptions = config.IgnoreCase ? "IgnoreCase" : null
-            },
-            ConditionKindConfig.FieldMatchesRegex => FieldCondition(ConditionType.FieldMatchesRegex, config) with
-            {
-                RegexOptions = config.IgnoreCase ? "IgnoreCase" : null
+                Type = ConditionType.Custom,
+                Name = config.Name,
+                Args = config.Args
             },
             ConditionKindConfig.FieldExists => FieldCondition(ConditionType.FieldExists, config),
             ConditionKindConfig.FieldNotExists => FieldCondition(ConditionType.FieldNotExists, config),
@@ -710,13 +715,25 @@ public sealed class GraphConfigCompiler
             : typeName[..commaIndex].Trim();
     }
 
+    // Text matches also say "IgnoreCase" among their regular expression options.
+    private static EdgeCondition TextCondition(ConditionType type, ConditionConfig config) =>
+        FieldCondition(type, config) with
+        {
+            RegexOptions = config.IgnoreCase
+                ? config.RegexOptions is null ? "IgnoreCase" : "IgnoreCase," + config.RegexOptions
+                : config.RegexOptions
+        };
+
     private static EdgeCondition FieldCondition(ConditionType type, ConditionConfig config)
     {
         return new EdgeCondition
         {
             Type = type,
             Field = config.Field,
-            Value = GetConditionValue(config)
+            Value = GetConditionValue(config),
+            ValuePath = config.ValuePath,
+            IgnoreCase = config.IgnoreCase,
+            RegexOptions = config.RegexOptions
         };
     }
 

@@ -13,7 +13,9 @@ namespace HPD.Graph.Abstractions.Serialization;
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-    UseStringEnumConverter = true)]
+    UseStringEnumConverter = true,
+    // A graph is written the same way everywhere: files, stores, and whatever embeds one.
+    Converters = [typeof(GraphConfigJsonConverter)])]
 [JsonSerializable(typeof(GraphConfig))]
 [JsonSerializable(typeof(NodeConfig))]
 [JsonSerializable(typeof(EdgeConfig))]

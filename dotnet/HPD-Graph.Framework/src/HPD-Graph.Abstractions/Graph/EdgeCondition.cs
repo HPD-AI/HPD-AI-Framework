@@ -153,6 +153,25 @@ public enum ConditionType
     /// Value must be an array/collection.
     /// </summary>
     FieldContainsAll,
+
+    // ========================================
+    // Membership, Boolean, and Named Conditions
+    // ========================================
+
+    /// <summary>The field equals one of the listed values.</summary>
+    In,
+
+    /// <summary>The field is present and equals none of the listed values.</summary>
+    NotIn,
+
+    /// <summary>The field is the boolean true.</summary>
+    IsTrue,
+
+    /// <summary>The field is the boolean false.</summary>
+    IsFalse,
+
+    /// <summary>A named <see cref="IGraphCondition"/>.</summary>
+    Custom
 }
 
 /// <summary>
@@ -179,6 +198,18 @@ public sealed record EdgeCondition
     /// this must be an array or collection of values.
     /// </summary>
     public object? Value { get; init; }
+
+    /// <summary>A path whose value is compared with, instead of <see cref="Value"/>.</summary>
+    public string? ValuePath { get; init; }
+
+    /// <summary>String comparisons ignore case. They are case-sensitive otherwise.</summary>
+    public bool IgnoreCase { get; init; }
+
+    /// <summary>The name of the <see cref="IGraphCondition"/> of a <see cref="ConditionType.Custom"/> condition.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Arguments handed to a named condition.</summary>
+    public object? Args { get; init; }
 
     /// <summary>
     /// Sub-conditions for compound types (<see cref="ConditionType.And"/>, <see cref="ConditionType.Or"/>,
@@ -224,6 +255,11 @@ public sealed record EdgeCondition
             ConditionType.FieldIsNotEmpty => $"{Field} is not empty",
             ConditionType.FieldContainsAny => $"{Field} contains any of [{Value}]",
             ConditionType.FieldContainsAll => $"{Field} contains all of [{Value}]",
+            ConditionType.In => $"{Field} in [{Value}]",
+            ConditionType.NotIn => $"{Field} not in [{Value}]",
+            ConditionType.IsTrue => $"{Field} is true",
+            ConditionType.IsFalse => $"{Field} is false",
+            ConditionType.Custom => $"{Name}()",
             _ => Type.ToString()
         };
     }

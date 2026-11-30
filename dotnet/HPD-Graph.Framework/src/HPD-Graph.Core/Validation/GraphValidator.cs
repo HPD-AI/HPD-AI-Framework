@@ -34,6 +34,8 @@ public static class GraphValidator
 
         // Check default edges
         ValidateDefaultEdges(graph, errors);
+        ValidateEdgeRouting(graph, errors);
+        ValidateNamedNodes(graph, errors);
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
@@ -258,12 +260,123 @@ public static class GraphValidator
         }
     }
 
+    // Outputs and $nodes paths name nodes by id, so a mistyped one would otherwise read as nothing.
+    private static void ValidateNamedNodes(GraphDefinition graph, List<GraphValidationError> errors)
+    {
+        var ids = graph.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var output in graph.OutputNodes ?? [])
+        {
+            if (!ids.Contains(output))
+            {
+                errors.Add(new GraphValidationError
+                {
+                    Code = "UNKNOWN_OUTPUT_NODE",
+                    Message = $"The output names no node '{output}'.{Suggest(output, ids)}",
+                    NodeId = output
+                });
+            }
+        }
+
+        foreach (var edge in graph.Edges)
+        {
+            var pending = new Stack<EdgeCondition>();
+            if (edge.Condition is not null)
+                pending.Push(edge.Condition);
+            while (pending.TryPop(out var condition))
+            {
+                foreach (var inner in condition.Conditions ?? [])
+                    pending.Push(inner);
+                foreach (var path in new[] { condition.Field, condition.ValuePath })
+                {
+                    if (path?.StartsWith("$nodes.", StringComparison.Ordinal) != true)
+                        continue;
+                    var parts = path.Split('.');
+                    if (parts.Length < 3)
+                        Report("CONDITION_BAD_PATH", $"'{path}' is not $nodes.{{node}}.{{field}}.");
+                    else if (!ids.Contains(parts[1]))
+                        Report("CONDITION_UNKNOWN_NODE", $"there is no node '{parts[1]}'.{Suggest(parts[1], ids)}");
+                }
+            }
+
+            void Report(string code, string message) => errors.Add(new GraphValidationError
+            {
+                Code = code,
+                Message = $"Edge '{edge.From}' -> '{edge.To}': {message}",
+                NodeId = edge.From
+            });
+        }
+    }
+
+    private static string Suggest(string name, IEnumerable<string> known)
+    {
+        var best = known
+            .Select(candidate => (candidate, distance: Distance(name, candidate)))
+            .OrderBy(pair => pair.distance)
+            .FirstOrDefault();
+        return best.candidate is not null && best.distance <= Math.Max(2, name.Length / 3)
+            ? $" Did you mean '{best.candidate}'?"
+            : "";
+    }
+
+    private static int Distance(string left, string right)
+    {
+        var row = Enumerable.Range(0, right.Length + 1).ToArray();
+        for (var i = 1; i <= left.Length; i++)
+        {
+            var diagonal = row[0];
+            row[0] = i;
+            for (var j = 1; j <= right.Length; j++)
+            {
+                var above = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1),
+                    diagonal + (char.ToLowerInvariant(left[i - 1]) == char.ToLowerInvariant(right[j - 1]) ? 0 : 1));
+                diagonal = above;
+            }
+        }
+        return row[right.Length];
+    }
+
+    private static void ValidateEdgeRouting(GraphDefinition graph, List<GraphValidationError> errors)
+    {
+        foreach (var edge in graph.Edges)
+        {
+            void Error(string code, string message) => errors.Add(new GraphValidationError
+            {
+                Code = code,
+                Message = $"Edge '{edge.From}' -> '{edge.To}': {message}",
+                NodeId = edge.From
+            });
+
+            if (edge.MaxTraversals is <= 0)
+                Error("EDGE_MAX_TRAVERSALS", "the traversal limit must be positive.");
+
+            var pending = new Stack<EdgeCondition>();
+            if (edge.Condition is not null)
+                pending.Push(edge.Condition);
+            while (pending.TryPop(out var condition))
+            {
+                foreach (var inner in condition.Conditions ?? [])
+                    pending.Push(inner);
+                if (condition.Type == ConditionType.Custom && string.IsNullOrWhiteSpace(condition.Name))
+                    Error("CONDITION_NAME_REQUIRED", "a named condition needs its name.");
+                if (condition.Type is ConditionType.In or ConditionType.NotIn &&
+                    condition.ValuePath is null &&
+                    condition.Value is not (System.Collections.IEnumerable and not string) &&
+                    condition.Value is not System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Array })
+                    Error("CONDITION_LIST_REQUIRED", $"{condition.Type} needs a list of values.");
+                if (condition.Value is not null && condition.ValuePath is not null)
+                    Error("CONDITION_TWO_VALUES", "give a value or a value path, not both.");
+            }
+        }
+    }
+
     private static void ValidateDefaultEdges(GraphDefinition graph, List<GraphValidationError> errors)
     {
-        // Ensure only one default edge per source node
+        // Ensure only one default edge per source port and case group
         var defaultEdgesBySource = graph.Edges
             .Where(e => e.Condition?.Type == ConditionType.Default)
-            .GroupBy(e => e.From);
+            .GroupBy(e => (e.From, Port: e.FromPort ?? 0, e.CaseGroup));
 
         foreach (var group in defaultEdgesBySource)
         {
@@ -272,8 +385,8 @@ public static class GraphValidator
                 errors.Add(new GraphValidationError
                 {
                     Code = "MULTIPLE_DEFAULT_EDGES",
-                    Message = $"Node '{group.Key}' has {group.Count()} default edges. Only one default edge per source node is allowed.",
-                    NodeId = group.Key
+                    Message = $"Node '{group.Key.From}' has {group.Count()} default edges. Only one default edge per source node is allowed for each output port and case group.",
+                    NodeId = group.Key.From
                 });
             }
         }

@@ -45,6 +45,18 @@ public sealed record Edge
     public EdgeCondition? Condition { get; init; }
 
     /// <summary>
+    /// Edges from one node port that name the same group are alternatives: ordered by <see cref="Priority"/> and then
+    /// declaration, only the first whose condition holds is followed, and the group's default edge only when none does.
+    /// </summary>
+    public string? CaseGroup { get; init; }
+
+    /// <summary>
+    /// How many times one execution may follow this edge, typically one that closes a loop. After that its condition
+    /// no longer holds. Null does not limit it.
+    /// </summary>
+    public int? MaxTraversals { get; init; }
+
+    /// <summary>
     /// Runtime-only predicate for traversing this edge.
     /// Not serialized to JSON/config. Use declarative <see cref="Condition"/> for persisted graphs.
     /// When both <see cref="Condition"/> and <see cref="Predicate"/> are set, both must pass.

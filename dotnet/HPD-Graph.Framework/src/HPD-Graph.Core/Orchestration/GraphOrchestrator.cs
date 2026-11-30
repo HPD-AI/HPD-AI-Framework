@@ -62,7 +62,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     private readonly int _maxLayerConcurrency;
 
     private static string NodeOutputChannelName(string nodeId, int port = 0) =>
-        $"{NodeOutputPrefix}{nodeId}{PortSeparator}{port}";
+        GraphOutputChannels.Name(nodeId, port);
 
     private static bool TryGetNodeIdFromOutputChannel(string channelName, out string nodeId)
     {
@@ -694,7 +694,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
 
             // Evaluate condition (null condition = unconditional back-edge)
-            var conditionMet = ConditionEvaluator.Evaluate(backEdge.Edge, outputs, context);
+            var conditionMet = EdgeRouting.IsFollowed(context, backEdge.Edge, outputs);
 
             if (conditionMet)
             {
@@ -2177,15 +2177,10 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     var rawOutputs = context.Channels[channelName].Get<Dictionary<string, object>>();
                     if (rawOutputs != null)
                     {
-                        // Two-pass evaluation for default edges (within this port group)
-                        var regularEdges = portGroup.Where(e => e.Condition?.Type != ConditionType.Default).ToList();
-                        var defaultEdge = portGroup.FirstOrDefault(e => e.Condition?.Type == ConditionType.Default);
-                        bool anyRegularEdgeMatched = false;
-
-                        // Pass 1: Evaluate regular conditions
-                        foreach (var edge in regularEdges)
+                        // Conditional edges first, so a default edge supplies the outputs only when no other does.
+                        foreach (var edge in portGroup.OrderBy(e => e.Condition?.Type == ConditionType.Default))
                         {
-                            if (ConditionEvaluator.Evaluate(edge, rawOutputs, context))
+                            if (EdgeRouting.IsFollowed(context, edge, rawOutputs))
                             {
                                 // Apply cloning policy for this edge
                                 var outputs = ApplyCloningPolicy(context, rawOutputs, sourceNodeId, fromPort, edge);
@@ -2194,7 +2189,6 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                 // Namespace format: {sourceNodeId}.{key} or {sourceNodeId}:port{N}.{key} for non-zero ports
                                 var portSuffix = fromPort == 0 ? "" : $":port{fromPort}";
                                 AddOutputsWithNamespace(inputs, sourceNodeId + portSuffix, outputs);
-                                anyRegularEdgeMatched = true;
                                 break; // Only use outputs from first matching edge per port
                             }
                             else
@@ -2204,23 +2198,6 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                     $"Edge condition not met: {edge.From}:port{fromPort} -> {edge.To} ({edge.Condition?.GetDescription() ?? "N/A"})",
                                     LogLevel.Debug, nodeId: node.Id);
                             }
-                        }
-
-                        // Pass 2: If no regular edges matched, try default edge
-                        if (!anyRegularEdgeMatched &&
-                            defaultEdge != null &&
-                            ConditionEvaluator.Evaluate(defaultEdge, rawOutputs, context))
-                        {
-                            context.Log("Orchestrator",
-                                $"Using default edge: {defaultEdge.From}:port{fromPort} -> {defaultEdge.To}",
-                                LogLevel.Debug, nodeId: node.Id);
-
-                            // Apply cloning policy for this edge
-                            var outputs = ApplyCloningPolicy(context, rawOutputs, sourceNodeId, fromPort, defaultEdge);
-
-                            // Include outputs from default edge with namespace
-                            var portSuffix = fromPort == 0 ? "" : $":port{fromPort}";
-                            AddOutputsWithNamespace(inputs, sourceNodeId + portSuffix, outputs);
                         }
                     }
                 }
@@ -3475,13 +3452,13 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 $"Edge {edge.From}→{edge.To}: outputs={outputs?.Count ?? -1} keys=[{(outputs != null ? string.Join(",", outputs.Keys) : "null")}]",
                 nodeId: node.Id);
 
-            // Unconditional edge (no condition) = active path exists
+            // Unconditional edge (no condition) = active path exists, unless it is a case or its limit is used up
             if (edge.Condition == null)
             {
-                var predicateMet = ConditionEvaluator.Evaluate(edge, outputs, context);
+                var predicateMet = EdgeRouting.IsFollowed(context, edge, outputs);
                 if (!predicateMet)
                 {
-                    evaluatedEdges.Add($"{edge.From}→{edge.To}: runtime predicate (not met)");
+                    evaluatedEdges.Add($"{edge.From}→{edge.To}: not followed");
                     failedEdgeSources.Add(edge.From);
                     continue;
                 }
@@ -3500,13 +3477,13 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 return (false, string.Join("; ", evaluatedEdges));
             }
 
-            // Default edge = active (fallback path)
+            // Default edge = followed only when no other edge of its group is
             if (edge.Condition.Type == ConditionType.Default)
             {
-                var predicateMet = ConditionEvaluator.Evaluate(edge, outputs, context);
-                if (!predicateMet)
+                var followed = EdgeRouting.IsFollowed(context, edge, outputs);
+                if (!followed)
                 {
-                    evaluatedEdges.Add($"{edge.From}→{edge.To}: default edge runtime predicate (not met)");
+                    evaluatedEdges.Add($"{edge.From}→{edge.To}: default edge (not followed)");
                     failedEdgeSources.Add(edge.From);
                     continue;
                 }
@@ -3527,7 +3504,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
 
             // Evaluate the condition (use new overload that supports upstream conditions)
-            var conditionMet = ConditionEvaluator.Evaluate(edge, outputs, context);
+            var conditionMet = EdgeRouting.IsFollowed(context, edge, outputs);
             var conditionDesc = edge.Condition.GetDescription() ?? edge.Condition.Type.ToString();
 
             // Emit condition evaluation diagnostic

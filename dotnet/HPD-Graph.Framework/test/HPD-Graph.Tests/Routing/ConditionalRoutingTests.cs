@@ -376,7 +376,7 @@ public class ConditionalRoutingTests
     #region Contains Tests
 
     [Fact]
-    public void Evaluate_FieldContains_String_CaseInsensitive_ReturnsTrue()
+    public void Evaluate_FieldContains_String_IsCaseSensitiveUnlessAskedToIgnoreCase()
     {
         // Arrange
         var condition = new EdgeCondition
@@ -391,7 +391,8 @@ public class ConditionalRoutingTests
         var result = ConditionEvaluator.Evaluate(condition, outputs, null, null);
 
         // Assert - Case insensitive
-        result.Should().BeTrue();
+        result.Should().BeFalse();
+        ConditionEvaluator.Evaluate(condition with { IgnoreCase = true }, outputs, null, null).Should().BeTrue();
     }
 
     [Fact]

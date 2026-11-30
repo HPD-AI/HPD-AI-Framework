@@ -16,6 +16,14 @@ public sealed record GraphConfig
     public string EntryNodeId { get; init; } = "START";
     public string ExitNodeId { get; init; } = "END";
     public int MaxIterations { get; init; } = 10;
+
+    /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
+    public IReadOnlyList<string>? OutputNodes { get; init; }
+
+    /// <summary>
+    /// Settings that belong to whatever runs the graph. HPD-Graph keeps them as written and gives them no meaning.
+    /// </summary>
+    public JsonElement? Config { get; init; }
     public TimeSpan? ExecutionTimeout { get; init; }
     public IterationOptionsConfig? IterationOptions { get; init; }
     public CloningPolicyConfig? CloningPolicy { get; init; }
@@ -77,6 +85,13 @@ public sealed record EdgeConfig
     public int? FromPort { get; init; }
     public int? ToPort { get; init; }
     public int? Priority { get; init; }
+
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Edge.CaseGroup"/>.</summary>
+    public string? CaseGroup { get; init; }
+
+    /// <summary>See <see cref="HPD.Graph.Abstractions.Graph.Edge.MaxTraversals"/>.</summary>
+    public int? MaxTraversals { get; init; }
+
     public ConditionConfig? Condition { get; init; }
     public TimeSpan? Delay { get; init; }
     public EdgeRetryPolicyConfig? RetryPolicy { get; init; }
@@ -92,6 +107,18 @@ public sealed record ConditionConfig
     public IReadOnlyList<JsonElement>? Values { get; init; }
     public string? Pattern { get; init; }
     public bool IgnoreCase { get; init; }
+
+    /// <summary>Regular expression options, comma separated, besides <see cref="IgnoreCase"/>.</summary>
+    public string? RegexOptions { get; init; }
+
+    /// <summary>A path whose value is compared with, instead of <see cref="Value"/>.</summary>
+    public string? ValuePath { get; init; }
+
+    /// <summary>The named condition of a <see cref="ConditionKindConfig.Custom"/> condition.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Arguments handed to a named condition.</summary>
+    public JsonElement? Args { get; init; }
     public IReadOnlyList<ConditionConfig>? All { get; init; }
     public IReadOnlyList<ConditionConfig>? Any { get; init; }
     public ConditionConfig? Not { get; init; }
@@ -132,5 +159,10 @@ public enum ConditionKindConfig
     UpstreamAllDoneOneSuccess,
     All,
     Any,
-    Not
+    Not,
+    In,
+    NotIn,
+    IsTrue,
+    IsFalse,
+    Custom
 }

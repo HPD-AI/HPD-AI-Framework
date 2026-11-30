@@ -7,35 +7,42 @@ namespace HPD.Graph.Abstractions.Serialization;
 /// <summary>AOT-safe JSON/YAML serialization helpers for graph configuration documents.</summary>
 public static class GraphConfigSerializer
 {
-    public static GraphConfig? ReadConfigFile(string path)
-        => HpdConfigSerializer.ReadFile(path, GraphConfigJsonSerializerContext.Default.GraphConfig);
+    // A graph is read and written in its document form. Options add the node kinds a package registers.
 
-    public static ValueTask<GraphConfig?> ReadConfigFileAsync(
+    public static GraphConfig? ReadConfigFile(string path, GraphDocumentOptions? options = null)
+        => GraphDocument.Parse(File.ReadAllText(path), GraphDocument.FormatOf(path), options ?? new());
+
+    public static async ValueTask<GraphConfig?> ReadConfigFileAsync(
         string path,
-        CancellationToken cancellationToken = default)
-        => HpdConfigSerializer.ReadFileAsync(
-            path,
-            GraphConfigJsonSerializerContext.Default.GraphConfig,
-            cancellationToken);
+        CancellationToken cancellationToken = default,
+        GraphDocumentOptions? options = null)
+        => GraphDocument.Parse(
+            await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false),
+            GraphDocument.FormatOf(path),
+            options ?? new());
 
-    public static void WriteConfigFile(string path, GraphConfig config)
-        => HpdConfigSerializer.WriteFile(path, config, GraphConfigJsonSerializerContext.Default.GraphConfig);
+    public static void WriteConfigFile(string path, GraphConfig config, GraphDocumentOptions? options = null)
+        => File.WriteAllText(path, SerializeConfig(config, GraphDocument.FormatOf(path), options));
 
     public static ValueTask WriteConfigFileAsync(
         string path,
         GraphConfig config,
-        CancellationToken cancellationToken = default)
-        => HpdConfigSerializer.WriteFileAsync(
-            path,
-            config,
-            GraphConfigJsonSerializerContext.Default.GraphConfig,
-            cancellationToken);
+        CancellationToken cancellationToken = default,
+        GraphDocumentOptions? options = null)
+        => new(File.WriteAllTextAsync(
+            path, SerializeConfig(config, GraphDocument.FormatOf(path), options), cancellationToken));
 
-    public static string SerializeConfig(GraphConfig config, HpdConfigFormat format = HpdConfigFormat.Json)
-        => HpdConfigSerializer.Serialize(config, GraphConfigJsonSerializerContext.Default.GraphConfig, format);
+    public static string SerializeConfig(
+        GraphConfig config,
+        HpdConfigFormat format = HpdConfigFormat.Json,
+        GraphDocumentOptions? options = null)
+        => GraphDocument.Print(config, format, options ?? new());
 
-    public static GraphConfig? DeserializeConfig(string text, HpdConfigFormat format = HpdConfigFormat.Json)
-        => HpdConfigSerializer.Deserialize(text, GraphConfigJsonSerializerContext.Default.GraphConfig, format);
+    public static GraphConfig? DeserializeConfig(
+        string text,
+        HpdConfigFormat format = HpdConfigFormat.Json,
+        GraphDocumentOptions? options = null)
+        => GraphDocument.Parse(text, format, options ?? new());
 
     public static StoredGraph? ReadStoredGraphFile(string path)
         => HpdConfigSerializer.ReadFile(path, GraphConfigJsonSerializerContext.Default.StoredGraph);

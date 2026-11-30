@@ -54,6 +54,14 @@ public sealed record Graph
     /// </summary>
     public int MaxIterations { get; init; } = 10;
 
+    /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
+    public IReadOnlyList<string>? OutputNodes { get; init; }
+
+    /// <summary>
+    /// Settings that belong to whatever runs the graph. HPD-Graph keeps them as written and gives them no meaning.
+    /// </summary>
+    public System.Text.Json.JsonElement? Config { get; init; }
+
     /// <summary>
     /// Advanced iteration options for change-aware execution.
     /// When null, uses default iteration behavior.

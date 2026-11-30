@@ -32,6 +32,9 @@ public class GraphBuilder
     private Abstractions.Execution.CloningPolicy _cloningPolicy = Abstractions.Execution.CloningPolicy.LazyClone;
     private IterationOptions? _iterationOptions;
     private bool _autoSequentialEdges = true;
+    private string[]? _startNodeIds;
+    private string[]? _outputNodeIds;
+    private JsonElement? _settings;
     private bool _autoSequentialEdgesExplicitlyConfigured;
 
     /// <summary>
@@ -255,6 +258,71 @@ public class GraphBuilder
     }
 
     /// <summary>
+    /// Names the nodes a run begins with, instead of drawing edges from the entry node. A node that then has no edge
+    /// of its own leads to the exit.
+    /// </summary>
+    public GraphBuilder Start(params string[] nodeIds)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        if (nodeIds.Length == 0 || nodeIds.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Name at least one node to start with.", nameof(nodeIds));
+        _startNodeIds = [.. nodeIds];
+        return this;
+    }
+
+    /// <summary>Names the nodes whose outputs are the graph's result.</summary>
+    public GraphBuilder Output(params string[] nodeIds)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        if (nodeIds.Length == 0 || nodeIds.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Name at least one output node.", nameof(nodeIds));
+        _outputNodeIds = [.. nodeIds];
+        return this;
+    }
+
+    /// <summary>Sets the settings that belong to whatever runs the graph.</summary>
+    public GraphBuilder WithSettings(JsonElement settings)
+    {
+        _settings = settings.Clone();
+        return this;
+    }
+
+    /// <summary>
+    /// Routes from a node to the first case whose condition holds, in the order given, or to the default when none
+    /// does.
+    /// </summary>
+    /// <param name="maxTraversals">How many times each of these edges may be followed; null does not limit them.</param>
+    public GraphBuilder AddSwitch(
+        string from,
+        IReadOnlyList<(EdgeCondition When, string To)> cases,
+        string? defaultTo = null,
+        int? maxTraversals = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        ArgumentNullException.ThrowIfNull(cases);
+        if (cases.Count == 0)
+            throw new ArgumentException("A switch needs at least one case.", nameof(cases));
+        // One node may have several switches; each is its own group.
+        var group = $"switch{_edges.Count(edge => edge.From == from && edge.CaseGroup is not null)}";
+        var all = cases.Select(item => (item.When, item.To))
+            .Concat(defaultTo is null
+                ? []
+                : [(When: new EdgeCondition { Type = ConditionType.Default }, To: defaultTo)])
+            .ToList();
+        for (var index = 0; index < all.Count; index++)
+        {
+            var (when, to) = all[index];
+            AddEdge(from, to, edge =>
+            {
+                edge.WithCondition(when).InCaseGroup(group).WithPriority(index);
+                if (maxTraversals is { } limit)
+                    edge.WithMaxTraversals(limit);
+            });
+        }
+        return this;
+    }
+
+    /// <summary>
     /// Starts fluent edge chaining from a source node.
     /// </summary>
     public NodeChainBuilder From(string sourceNodeId)
@@ -437,6 +505,31 @@ public class GraphBuilder
     public GraphConfig ToConfig()
         => new GraphConfigExporter().Export(BuildRuntimeGraph());
 
+    // Draws the edges that Start leaves implied. Building again adds nothing.
+    private void AddEndpointEdges()
+    {
+        bool Linked(string from, string to) => _edges.Any(edge => edge.From == from && edge.To == to);
+
+        foreach (var start in _startNodeIds!)
+        {
+            if (!Linked(_entryNodeId, start))
+                AddEdge(_entryNodeId, start);
+        }
+
+        var finishers = _nodes
+            .Select(node => node.Id)
+            .Where(id => id != _entryNodeId && id != _exitNodeId)
+            .Where(id => !_edges.Any(edge => edge.From == id))
+            .Concat(_outputNodeIds ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        foreach (var id in finishers)
+        {
+            if (!Linked(id, _exitNodeId))
+                AddEdge(id, _exitNodeId);
+        }
+    }
+
     private Abstractions.Graph.Graph BuildRuntimeGraph()
     {
         if (string.IsNullOrWhiteSpace(_name))
@@ -453,9 +546,14 @@ public class GraphBuilder
             AddEndNode(_exitNodeId);
         }
 
-        if (_autoSequentialEdges && _edges.Count == 0)
+        if (_autoSequentialEdges && _edges.Count == 0 && _startNodeIds is null)
         {
             AddAutoSequentialEdges();
+        }
+
+        if (_startNodeIds is not null)
+        {
+            AddEndpointEdges();
         }
 
         return new Abstractions.Graph.Graph
@@ -463,6 +561,8 @@ public class GraphBuilder
             Id = _id!,
             Name = _name,
             Version = _version,
+            OutputNodes = _outputNodeIds,
+            Config = _settings,
             Nodes = _nodes,
             Edges = _edges,
             EntryNodeId = _entryNodeId,
@@ -954,6 +1054,8 @@ public class EdgeBuilder
     private EdgeCondition? _condition;
     private Func<EdgePredicateContext, bool>? _predicate;
     private readonly Dictionary<string, string> _metadata = new();
+    private string? _caseGroup;
+    private int? _maxTraversals;
     private int? _fromPort;
     private int? _toPort;
     private int? _priority;
@@ -1100,6 +1202,22 @@ public class EdgeBuilder
         return this;
     }
 
+    /// <summary>Makes this edge one of the ordered alternatives named by <paramref name="group"/>.</summary>
+    public EdgeBuilder InCaseGroup(string group)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(group);
+        _caseGroup = group;
+        return this;
+    }
+
+    /// <summary>Lets one execution follow this edge at most <paramref name="count"/> times.</summary>
+    public EdgeBuilder WithMaxTraversals(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        _maxTraversals = count;
+        return this;
+    }
+
     internal Edge Build()
     {
         return new Edge
@@ -1109,6 +1227,8 @@ public class EdgeBuilder
             FromPort = _fromPort,
             ToPort = _toPort,
             Priority = _priority,
+            CaseGroup = _caseGroup,
+            MaxTraversals = _maxTraversals,
             Condition = _condition,
             Predicate = _predicate,
             CloningPolicy = _cloningPolicy,
@@ -1364,6 +1484,33 @@ public sealed class EdgeTargetBuilder
         Commit();
         return _chainBuilder;
     }
+
+    /// <summary>Finishes these edges and starts others from <paramref name="sourceNodeIds"/>.</summary>
+    public NodeChainBuilder From(params string[] sourceNodeIds)
+    {
+        Commit();
+        return _graphBuilder.From(sourceNodeIds);
+    }
+
+    public EdgeTargetBuilder WhenIn(string field, params object[] values) =>
+        WithFieldCondition(ConditionType.In, field, values);
+
+    public EdgeTargetBuilder WhenNotIn(string field, params object[] values) =>
+        WithFieldCondition(ConditionType.NotIn, field, values);
+
+    public EdgeTargetBuilder WhenTrue(string field) => WithFieldCondition(ConditionType.IsTrue, field, null);
+
+    public EdgeTargetBuilder WhenFalse(string field) => WithFieldCondition(ConditionType.IsFalse, field, null);
+
+    /// <summary>Follows these edges when the named <see cref="IGraphCondition"/> holds.</summary>
+    public EdgeTargetBuilder WhenCustom(string name, object? args = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return WithCondition(new EdgeCondition { Type = ConditionType.Custom, Name = name, Args = args });
+    }
+
+    /// <summary>Follows these edges when no other conditional edge from the node is followed.</summary>
+    public EdgeTargetBuilder Otherwise() => WithCondition(new EdgeCondition { Type = ConditionType.Default });
 
     public EdgeTargetBuilder To(string nextTargetNodeId)
     {
