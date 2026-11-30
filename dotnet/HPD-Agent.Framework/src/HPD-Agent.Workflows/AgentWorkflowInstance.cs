@@ -711,6 +711,7 @@ public sealed class AgentWorkflowInstance : IMultiAgentWorkflow, IAsyncDisposabl
                 SuccessfulNodes = g.SuccessfulNodes,
                 FailedNodes = g.FailedNodes,
                 SkippedNodes = g.SkippedNodes,
+                Outcome = g.FailedNodes > 0 ? WorkflowOutcome.Failed : WorkflowOutcome.Succeeded,
                 Metadata = workflowContext
             },
 

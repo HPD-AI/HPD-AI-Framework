@@ -280,6 +280,11 @@ public class GraphBuilder
         return this;
     }
 
+    /// <summary>
+    /// The settings box of the graph so far, so that a package can add to it.
+    /// </summary>
+    public JsonElement? Settings => _settings;
+
     /// <summary>Sets the settings that belong to whatever runs the graph.</summary>
     public GraphBuilder WithSettings(JsonElement settings)
     {

@@ -23,7 +23,7 @@ public sealed partial class AgentRuntime
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(evt);
-        ThrowIfDisposed();
+        ThrowIfClosed();
         var scoped = ThreadEventValidation.PrepareForAppend(thread.SessionId, thread.ThreadId, evt);
         return await CreateRuntimePublisher().PublishAsync(thread, scoped, cancellationToken).ConfigureAwait(false);
     }

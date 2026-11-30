@@ -539,6 +539,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         _requestCancellation.Cancel();
         foreach (var feature in _features.Reverse())
             await AttemptAsync(feature.DisposeAsync).ConfigureAwait(false);
+        Volatile.Write(ref _featuresStopped, true);
 
         // Agents stop after the work that used them; then the shared middleware stops, once, and is disposed.
         await AttemptAsync(() => Catalog.DisposeAsync()).ConfigureAwait(false);
@@ -584,6 +585,12 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         else
             (owned as IDisposable)?.Dispose();
     }
+
+    // Features stop while the runtime is already refusing new work. What they need to finish their own work (publishing
+    // an ending, deleting a temporary thread) stays available until they have stopped.
+    private bool _featuresStopped;
+
+    private void ThrowIfClosed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _featuresStopped), this);
 
     private void ThrowIfDisposed() =>
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeState) != 0, this);

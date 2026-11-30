@@ -8,6 +8,7 @@ namespace HPD.Agent.Workflows;
 /// Event emitted when a multi-agent workflow starts execution.
 /// Wraps the internal graph execution start event in agent-idiomatic form.
 /// </summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_STARTED")]
 public sealed record WorkflowStartedEvent : AgentEvent
 {
@@ -35,6 +36,7 @@ public sealed record WorkflowStartedEvent : AgentEvent
 /// <summary>
 /// Event emitted when a multi-agent workflow completes execution.
 /// </summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_COMPLETED")]
 public sealed record WorkflowCompletedEvent : AgentEvent
 {
@@ -63,10 +65,17 @@ public sealed record WorkflowCompletedEvent : AgentEvent
     /// </summary>
     public int SkippedNodes { get; init; }
 
-    /// <summary>
-    /// Whether the workflow completed successfully (no failed nodes).
-    /// </summary>
-    public bool Success => FailedNodes == 0;
+    /// <summary>How the run ended.</summary>
+    public WorkflowOutcome Outcome { get; init; }
+
+    /// <summary>The workflow's result, when it succeeded.</summary>
+    public string? Output { get; init; }
+
+    /// <summary>Why the run did not succeed.</summary>
+    public string? ErrorMessage { get; init; }
+
+    /// <summary>Whether the workflow succeeded.</summary>
+    public bool Success => Outcome == WorkflowOutcome.Succeeded && FailedNodes == 0;
 
     /// <summary>
     /// Override Kind to Lifecycle.
@@ -77,6 +86,7 @@ public sealed record WorkflowCompletedEvent : AgentEvent
 /// <summary>
 /// Event emitted when an agent in a workflow starts execution.
 /// </summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_AGENT_STARTED")]
 public sealed record WorkflowAgentStartedEvent : AgentEvent
 {
@@ -109,6 +119,7 @@ public sealed record WorkflowAgentStartedEvent : AgentEvent
 /// <summary>
 /// Event emitted when an agent in a workflow completes execution.
 /// </summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_AGENT_COMPLETED")]
 public sealed record WorkflowAgentCompletedEvent : AgentEvent
 {

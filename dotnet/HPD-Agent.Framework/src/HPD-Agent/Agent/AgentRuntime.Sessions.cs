@@ -239,7 +239,7 @@ public sealed partial class AgentRuntime
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(threadId);
-        ThrowIfDisposed();
+        ThrowIfClosed();
         var store = SessionStore;
         return SessionStoreQueryExtensions.WithSessionLockAsync(store, sessionId, async () =>
         {

@@ -582,6 +582,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         // Pass pre-iteration hashes for change detection
         var (triggeredNodes, triggeredBackEdges) =
             EvaluateBackEdges(context, backEdges, iteration, preIterationHashes);
+        CarryLoopInputs(context, backEdges, triggeredBackEdges);
 
         // Compute next dirty set
         HashSet<string> nextDirtyNodes;
@@ -864,6 +865,23 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// Clears output channels for dirty nodes before re-execution.
     /// Ensures downstream nodes receive fresh outputs.
     /// </summary>
+    private const string LoopInputPrefix = "loop_input:";
+
+    private static string LoopInputChannel(string target, string source) => $"{LoopInputPrefix}{target}\n{source}";
+
+    // The next pass clears the outputs of the nodes it runs again, the source of a loop edge among them. What made the
+    // loop go round is kept for the node it goes back to, so that node can see why it runs again.
+    private static void CarryLoopInputs(TContext context, IReadOnlyList<BackEdge> backEdges, List<BackEdge> triggered)
+    {
+        foreach (var edge in backEdges)
+            context.Channels.Remove(LoopInputChannel(edge.TargetNodeId, edge.SourceNodeId));
+        foreach (var edge in triggered)
+        {
+            if (context.Channels[NodeOutputChannelName(edge.SourceNodeId)].Get<Dictionary<string, object>>() is { } outputs)
+                context.Channels[LoopInputChannel(edge.TargetNodeId, edge.SourceNodeId)].Set(outputs);
+        }
+    }
+
     private static void InvalidateOutputChannels(TContext context, HashSet<string> dirtyNodes)
     {
         foreach (var nodeId in dirtyNodes)
@@ -2201,6 +2219,13 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                         }
                     }
                 }
+            }
+            else if (context.Channels.Contains(LoopInputChannel(node.Id, sourceNodeId)) &&
+                     context.Channels[LoopInputChannel(node.Id, sourceNodeId)].Get<Dictionary<string, object>>() is { } carried)
+            {
+                if (context.Channels.Contains($"node_result:{sourceNodeId}") && context.Channels[$"node_result:{sourceNodeId}"].Get<NodeExecutionResult>() is { } loopResult)
+                    inputs.SetSourceResult(sourceNodeId, loopResult);
+                AddOutputsWithNamespace(inputs, sourceNodeId, new Dictionary<string, object>(carried));
             }
         }
 

@@ -591,6 +591,16 @@ public static class AgentWorkflow
     public static MultiAgent Create() => new();
 
     /// <summary>
+    /// Starts a workflow as an HPD-Graph builder. Add agents with <c>AddAgent</c>, say where it starts, and register
+    /// it with <c>AddWorkflow</c>.
+    /// </summary>
+    public static GraphBuilder Create(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new GraphBuilder().WithId(name).WithName(name).WithAutoSequentialEdges(false);
+    }
+
+    /// <summary>
     /// Create a workflow builder from a JSON or YAML workflow configuration file.
     /// </summary>
     public static MultiAgent FromFile(string path) => MultiAgent.FromFile(path);

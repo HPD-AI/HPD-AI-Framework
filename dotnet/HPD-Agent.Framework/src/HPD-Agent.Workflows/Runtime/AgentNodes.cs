@@ -1,0 +1,210 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using HPD.Graph.Abstractions.Serialization;
+using HPD.Graph.Core.Builders;
+
+namespace HPD.Agent.Workflows;
+
+/// <summary>What happens to a node's thread between workflow runs in one session.</summary>
+public enum ThreadRetention
+{
+    /// <summary>Each run gets a new thread, which is kept.</summary>
+    NewEachRun,
+
+    /// <summary>Runs use the same thread, so the agent remembers earlier runs.</summary>
+    Reuse,
+
+    /// <summary>Each run gets a new thread, which is deleted when the run ends.</summary>
+    DeleteAfterRun
+}
+
+/// <summary>Settings of one agent node.</summary>
+public sealed class AgentNodeSettings
+{
+    internal string? Thread { get; private set; }
+
+    internal ThreadRetention? Retention { get; private set; }
+
+    /// <summary>Runs the node on a thread declared with <c>AddThread</c>, which other nodes may share.</summary>
+    public AgentNodeSettings UseThread(string name)
+    {
+        AgentNodes.RequireName(name, "Thread name");
+        Thread = name;
+        return this;
+    }
+
+    /// <summary>Chooses what happens to the node's own thread between runs.</summary>
+    public AgentNodeSettings UseOwnThread(ThreadRetention retention)
+    {
+        Retention = retention;
+        return this;
+    }
+}
+
+/// <summary>Agent nodes and shared threads on an HPD-Graph builder.</summary>
+public static class AgentGraphBuilderExtensions
+{
+    /// <summary>Adds a node that runs an agent registered with the runtime.</summary>
+    public static GraphBuilder AddAgent(
+        this GraphBuilder builder,
+        string nodeId,
+        string agentId,
+        Action<AgentNodeSettings>? configure = null,
+        Action<NodeBuilder>? node = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(agentId);
+        return Add(builder, nodeId, new JsonObject { ["agentId"] = agentId }, configure, node);
+    }
+
+    /// <summary>
+    /// Adds a node that runs an agent defined here. The definition exists only in code: the graph can run but cannot
+    /// be saved with it.
+    /// </summary>
+    public static GraphBuilder AddAgent(
+        this GraphBuilder builder,
+        string nodeId,
+        AgentConfig agent,
+        Action<AgentNodeSettings>? configure = null,
+        Action<NodeBuilder>? node = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(agent);
+        Add(builder, nodeId, new JsonObject { ["inline"] = true }, configure, node);
+        AgentNodes.Inline.GetOrCreateValue(builder)[nodeId] = agent;
+        return builder;
+    }
+
+    /// <summary>Declares a thread that several agent nodes can share.</summary>
+    public static GraphBuilder AddThread(
+        this GraphBuilder builder,
+        string name,
+        ThreadRetention retention = ThreadRetention.NewEachRun)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        AgentNodes.RequireName(name, "Thread name");
+        var settings = builder.Settings is { } current
+            ? JsonNode.Parse(current.GetRawText())!.AsObject()
+            : new JsonObject();
+        if (settings["threads"] is not JsonObject threads)
+            settings["threads"] = threads = new JsonObject();
+        if (threads.ContainsKey(name))
+            throw new InvalidOperationException($"Thread '{name}' is already declared.");
+        threads[name] = new JsonObject { ["retention"] = retention.ToString() };
+        return builder.WithSettings(AgentNodes.ToElement(settings));
+    }
+
+    private static GraphBuilder Add(
+        GraphBuilder builder,
+        string nodeId,
+        JsonObject config,
+        Action<AgentNodeSettings>? configure,
+        Action<NodeBuilder>? node)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        AgentNodes.RequireName(nodeId, "Node id");
+        var settings = new AgentNodeSettings();
+        configure?.Invoke(settings);
+        if (settings.Thread is not null)
+            config["thread"] = settings.Thread;
+        if (settings.Retention is { } retention)
+            config["retention"] = retention.ToString();
+        var element = AgentNodes.ToElement(config);
+        return builder.AddHandlerNode(nodeId, nodeId, AgentNodes.HandlerName, built =>
+        {
+            node?.Invoke(built);
+            built.WithConfig(element);
+        });
+    }
+}
+
+/// <summary>The agent node of a graph document: <c>{ agentId: writer }</c>.</summary>
+public sealed class AgentNodeKind : IGraphNodeKind
+{
+    public string HandlerName => AgentNodes.HandlerName;
+
+    public IReadOnlyList<string> Keys { get; } = ["agentId", "thread", "retention"];
+
+    public IEnumerable<string> Validate(string nodeId, JsonElement config)
+    {
+        if (!AgentNodeSpec.TryRead(config, out _, out var error))
+            yield return $"Node '{nodeId}': {error}";
+    }
+}
+
+internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Thread, ThreadRetention? Retention)
+{
+    public static bool TryRead(JsonElement? element, out AgentNodeSpec config, out string error)
+    {
+        config = new AgentNodeSpec(null, false, null, null);
+        error = string.Empty;
+        if (element is not { ValueKind: JsonValueKind.Object } value)
+        {
+            error = "an agent node needs settings naming its agent.";
+            return false;
+        }
+
+        foreach (var property in value.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "agentId" when property.Value.ValueKind == JsonValueKind.String:
+                    config = config with { AgentId = property.Value.GetString() };
+                    break;
+                case "inline" when property.Value.ValueKind is JsonValueKind.True:
+                    config = config with { Inline = true };
+                    break;
+                case "thread" when property.Value.ValueKind == JsonValueKind.String:
+                    config = config with { Thread = property.Value.GetString() };
+                    break;
+                case "retention" when AgentNodes.TryReadRetention(property.Value, out var retention):
+                    config = config with { Retention = retention };
+                    break;
+                default:
+                    error = $"'{property.Name}' is not a setting of an agent node, or has the wrong kind of value.";
+                    return false;
+            }
+        }
+
+        if (config.Inline == !string.IsNullOrWhiteSpace(config.AgentId))
+            error = "name exactly one agent.";
+        else if (config.Thread is not null && config.Retention is not null)
+            error = "a shared thread sets its own retention; set it on the thread.";
+        return error.Length == 0;
+    }
+}
+
+internal static partial class AgentNodes
+{
+    public const string HandlerName = "agent";
+
+    // Inline definitions hold live objects, so they stay beside the builder rather than in the graph.
+    public static readonly ConditionalWeakTable<GraphBuilder, Dictionary<string, AgentConfig>> Inline = new();
+
+    // Workflow ids, node ids, and thread names become parts of thread ids, agent ids, and URLs.
+    [GeneratedRegex("^[A-Za-z0-9_-]+$")]
+    private static partial Regex Name();
+
+    public static bool IsName(string? value) => value is not null && Name().IsMatch(value);
+
+    public static void RequireName(string value, string what)
+    {
+        if (!IsName(value))
+            throw new ArgumentException($"{what} '{value}' may use only letters, digits, '-', and '_'.");
+    }
+
+    public static bool TryReadRetention(JsonElement value, out ThreadRetention retention)
+    {
+        retention = default;
+        return value.ValueKind == JsonValueKind.String &&
+            Enum.TryParse(value.GetString(), ignoreCase: false, out retention) &&
+            Enum.IsDefined(retention);
+    }
+
+    public static JsonElement ToElement(JsonObject value)
+    {
+        using var document = JsonDocument.Parse(value.ToJsonString());
+        return document.RootElement.Clone();
+    }
+}

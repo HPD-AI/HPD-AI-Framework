@@ -8,31 +8,6 @@ namespace HPD.Agent.Workflows.Tests;
 public sealed class PublicSurfaceTests
 {
     [Fact]
-    public void PublicApiDoesNotExposeHpdGraphTypes()
-    {
-        var leaks = typeof(MultiAgent).Assembly
-            .GetExportedTypes()
-            .SelectMany(type => PublicMembers(type)
-                .SelectMany(ReferencedTypes)
-                .Append(type)
-                .Append(type.BaseType)
-                .Concat(type.GetInterfaces()))
-            .Where(static type => type is not null)
-            .Select(static type => Normalize(type!))
-            .Where(static type =>
-                type.Namespace?.StartsWith(
-                    "HPD.Graph",
-                    StringComparison.Ordinal) == true)
-            .Distinct()
-            .OrderBy(static type => type.FullName, StringComparer.Ordinal)
-            .ToArray();
-
-        leaks.Should().BeEmpty(
-            "HPD.Graph is an internal execution dependency; public " +
-            "HPD.Agent.Workflows contracts must use multi-agent-owned types");
-    }
-
-    [Fact]
     public void PublicApiDoesNotExposeHpdEventsImplementationTypes()
     {
         string[] implementationTypes =
@@ -126,9 +101,4 @@ public sealed class PublicSurfaceTests
             }
         }
     }
-
-    private static Type Normalize(Type type) =>
-        type is { IsGenericParameter: true, BaseType: { } baseType }
-            ? baseType
-            : type;
 }
