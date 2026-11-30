@@ -1,0 +1,11 @@
+{
+  "type": "livekit.DeleteRoomResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "empty",
+      "hex": "",
+      "json": {}
+    }
+  ]
+}

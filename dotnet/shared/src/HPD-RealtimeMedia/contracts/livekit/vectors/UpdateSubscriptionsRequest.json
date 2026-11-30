@@ -1,0 +1,26 @@
+{
+  "type": "livekit.UpdateSubscriptionsRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "subscribe",
+      "hex": "0a0c737570706f72742d726f6f6d120e6167656e742d33663961316332621a0a54525f7369703030303120012a180a0a50415f73697030303031120a54525f73697030303031",
+      "json": {
+        "room": "support-room",
+        "identity": "agent-3f9a1c2b",
+        "trackSids": [
+          "TR_sip0001"
+        ],
+        "subscribe": true,
+        "participantTracks": [
+          {
+            "participantSid": "PA_sip0001",
+            "trackSids": [
+              "TR_sip0001"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

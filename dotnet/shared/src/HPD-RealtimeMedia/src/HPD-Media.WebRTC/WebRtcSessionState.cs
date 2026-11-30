@@ -150,6 +150,12 @@ public sealed class WebRtcMediaGeneration
     /// <summary>Gets the remote ICE credentials in force for this generation.</summary>
     public IceCredentials RemoteIceCredentials { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the remote agent is ICE-lite (<c>a=ice-lite</c> in the remote description); pass it
+    /// to <see cref="IIceDatagramPathFactory.SetRemoteIceLiteAsync"/> with the credentials.
+    /// </summary>
+    public bool RemoteIceLite => RemoteDescription.IceLite;
+
     /// <summary>Gets the remote ICE generation. It increases by one each time the remote ICE credentials change.</summary>
     public ulong IceGeneration { get; }
 

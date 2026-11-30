@@ -1,0 +1,46 @@
+{
+  "type": "livekit.ReconnectResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "resume",
+      "hex": "0a1d0a1b7374756e3a7374756e2e6578616d706c652e746573743a333437380a82010a297475726e3a7475726e2e6578616d706c652e746573743a333437383f7472616e73706f72743d7564700a297475726e733a7475726e2e6578616d706c652e746573743a3434333f7472616e73706f72743d7463701210313736343532313630303a6167656e741a186332566a636d56304c575a76636931305a584e3063773d3d12131802220d0a0b0a09766964656f2f61763128011a1c1207312e31332e3131181022056c6f63616c2a064e445f6465763801202a",
+      "json": {
+        "iceServers": [
+          {
+            "urls": [
+              "stun:stun.example.test:3478"
+            ]
+          },
+          {
+            "urls": [
+              "turn:turn.example.test:3478?transport=udp",
+              "turns:turn.example.test:443?transport=tcp"
+            ],
+            "username": "1764521600:agent",
+            "credential": "c2VjcmV0LWZvci10ZXN0cw=="
+          }
+        ],
+        "clientConfiguration": {
+          "resumeConnection": "ENABLED",
+          "disabledCodecs": {
+            "codecs": [
+              {
+                "mime": "video/av1"
+              }
+            ]
+          },
+          "forceRelay": "DISABLED"
+        },
+        "serverInfo": {
+          "version": "1.13.11",
+          "protocol": 16,
+          "region": "local",
+          "nodeId": "ND_dev",
+          "agentProtocol": 1
+        },
+        "lastMessageSeq": 42
+      }
+    }
+  ]
+}

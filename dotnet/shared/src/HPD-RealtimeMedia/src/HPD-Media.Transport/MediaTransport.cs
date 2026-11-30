@@ -924,6 +924,13 @@ public sealed class SecureHandshakeOptions
 
     /// <summary>Gets the acceptable SRTP protection profiles.</summary>
     public ReadOnlyMemory<SrtpProtectionProfile> SrtpProfiles { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the association stays open after the handshake to carry application data, such as
+    /// SCTP for WebRTC data channels (RFC 8261); the result then carries <see cref="SecureHandshakeResult.ApplicationData"/>.
+    /// False by default: the handshake only exports keys.
+    /// </summary>
+    public bool ApplicationData { get; init; }
 }
 
 /// <summary>
@@ -999,6 +1006,12 @@ public readonly struct SecureHandshakeResult
 
     /// <summary>Gets the handshake key exporter.</summary>
     public required IKeyExporter KeyExporter { get; init; }
+
+    /// <summary>
+    /// Gets the application data transport of the open association when the handshake ran with
+    /// <see cref="SecureHandshakeOptions.ApplicationData"/>, or null; its owner disposes it.
+    /// </summary>
+    public ISecureApplicationDataTransport? ApplicationData { get; init; }
 }
 
 /// <summary>

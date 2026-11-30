@@ -420,8 +420,10 @@ public sealed class RtpJitterBufferTests
             Assert.Equal(RtpJitterBufferInsertResult.Buffered, buffer.Insert(Header((ushort)i, (uint)(i * FrameUnits)), payload, Ms(i * FrameMs)));
         }
 
-        Assert.Equal(RtpJitterBufferInsertResult.Restarted, buffer.Insert(Header(5000, 5000 * FrameUnits), payload, Ms(80)));
+        // Within MAX_DROPOUT (3000) a jump is a gap, not a restarted space: beyond the slots it restarts at once.
+        Assert.Equal(RtpJitterBufferInsertResult.Restarted, buffer.Insert(Header(1000, 4 * FrameUnits), payload, Ms(80)));
         Assert.Equal(1, buffer.Statistics.Restarts);
+        Assert.Equal(0, buffer.Statistics.Resyncs);
         Assert.Equal(1, buffer.Statistics.BufferedPackets);
     }
 

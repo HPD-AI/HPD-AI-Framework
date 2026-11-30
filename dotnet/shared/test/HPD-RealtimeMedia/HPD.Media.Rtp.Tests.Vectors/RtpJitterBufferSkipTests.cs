@@ -281,7 +281,7 @@ public sealed class RtpJitterBufferSkipTests
             Assert.False(buffer.TryDequeue(now, out _));
         }
 
-        Assert.Equal(new RtpJitterBufferStatistics(TimeSpan.FromMilliseconds(60), TimeSpan.Zero, 0, 0, 0, 0, 0, 0, 0, 0, 0), buffer.Statistics);
+        Assert.Equal(new RtpJitterBufferStatistics(TimeSpan.FromMilliseconds(60), TimeSpan.Zero, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), buffer.Statistics);
 
         // Audio continues the same sequence space (65000 + 1000 wraps to 464).
         byte[] payload = [9, 9];
@@ -400,7 +400,7 @@ public sealed class RtpJitterBufferSkipTests
         Assert.Equal(RtpPlayoutKind.Packet, first.Kind);
         Assert.True(first.IsDiscontinuity);
 
-        Assert.Equal(RtpJitterBufferInsertResult.Restarted, buffer.MarkSkipped(Header(9000, 0, EventPt, ssrc: 0xCAFE_F00D), Ms(170)));
+        Assert.Equal(RtpJitterBufferInsertResult.Restarted, buffer.MarkSkipped(Header(1000, 0, EventPt, ssrc: 0xCAFE_F00D), Ms(170)));
         Assert.Equal(2, buffer.Statistics.Restarts);
         Assert.False(buffer.TryDequeue(Ms(300), out _));
     }

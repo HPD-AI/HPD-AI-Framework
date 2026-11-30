@@ -1,0 +1,122 @@
+using System.Runtime.CompilerServices;
+using HPD.Media.LiveKit;
+using HPD.Media.WebRTC;
+
+namespace HPD.Audio.LiveKit;
+
+/// <summary>
+/// One room membership as a room needs it: the room client's state, events and requests. <see cref="LiveKitRoomConnection"/>
+/// provides it in production; tests decorate it to inject the recovery states of the membership.
+/// </summary>
+internal interface ILiveKitMembership : IAsyncDisposable
+{
+    LiveKitRoomInfo Room { get; }
+
+    LiveKitParticipantInfo LocalParticipant { get; }
+
+    IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks { get; }
+
+    IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks { get; }
+
+    LiveKitRoomDisconnect? Disconnect { get; }
+
+    Task<LiveKitRoomDisconnect> Completion { get; }
+
+    IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync(CancellationToken cancellationToken);
+
+    Task WaitForMediaConnectedAsync(CancellationToken cancellationToken);
+
+    Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken);
+
+    Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken);
+
+    Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken);
+
+    Task RefreshSubscriptionsAsync(CancellationToken cancellationToken);
+
+    Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
+
+    Task LeaveAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Connects a membership; the production factory is <see cref="LiveKitConnectionMembership.ConnectAsync"/>.</summary>
+internal delegate Task<ILiveKitMembership> LiveKitMembershipFactory(LiveKitRoomOptions options, CancellationToken cancellationToken);
+
+/// <summary>A membership over <see cref="LiveKitRoomConnection"/>.</summary>
+internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connection) : ILiveKitMembership
+{
+    public static async Task<ILiveKitMembership> ConnectAsync(LiveKitRoomOptions options, CancellationToken cancellationToken) =>
+        new LiveKitConnectionMembership(await LiveKitRoomConnection.ConnectAsync(options, cancellationToken).ConfigureAwait(false));
+
+    public LiveKitRoomConnection Connection => connection;
+
+    public LiveKitRoomInfo Room => connection.Room;
+
+    public LiveKitParticipantInfo LocalParticipant => connection.LocalParticipant;
+
+    public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => connection.RemoteAudioTracks;
+
+    public IReadOnlyList<LiveKitLocalAudioTrack> PublishedTracks => connection.PublishedTracks;
+
+    public LiveKitRoomDisconnect? Disconnect => connection.Disconnect;
+
+    public Task<LiveKitRoomDisconnect> Completion => connection.Completion;
+
+    /// <summary>
+    /// Reads the connection's events, with the recovery states of the membership after its state changes: a
+    /// <see cref="LiveKitMembershipRecoveringEvent"/> when the connection starts reconnecting, a
+    /// <see cref="LiveKitMembershipRecoveredEvent"/> when it is connected again.
+    /// </summary>
+    public async IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        bool recovering = false;
+        await foreach (LiveKitRoomEvent next in connection.ReadEventsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            yield return next;
+            if (next is not LiveKitConnectionStateChangedEvent changed)
+            {
+                continue;
+            }
+
+            if (changed.State == LiveKitRoomConnectionState.Reconnecting && !recovering)
+            {
+                recovering = true;
+                yield return new LiveKitMembershipRecoveringEvent();
+            }
+            else if (changed.State == LiveKitRoomConnectionState.Connected && recovering)
+            {
+                recovering = false;
+                yield return new LiveKitMembershipRecoveredEvent();
+            }
+        }
+    }
+
+    public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => connection.WaitForMediaConnectedAsync(cancellationToken);
+
+    public Task<LiveKitLocalAudioTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
+        connection.PublishAudioTrackAsync(options, cancellationToken);
+
+    public Task UnpublishTrackAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
+
+    public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) =>
+        connection.SetSubscriptionPermissionsAsync(permissions, cancellationToken);
+
+    public Task RefreshSubscriptionsAsync(CancellationToken cancellationToken) => connection.RefreshSubscriptionsAsync(cancellationToken);
+
+    public Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken) =>
+        connection.UpdateLocalParticipantAsync(attributes, cancellationToken: cancellationToken);
+
+    public Task LeaveAsync(CancellationToken cancellationToken) => connection.LeaveAsync(cancellationToken);
+
+    public ValueTask DisposeAsync() => connection.DisposeAsync();
+}
+
+/// <summary>
+/// The membership lost its session and is recovering it (a resume or a full rejoin): every call of the room is
+/// <see cref="HPD.Audio.Calls.AudioCallState.Disconnected"/> until <see cref="LiveKitMembershipRecoveredEvent"/>.
+/// </summary>
+/// <remarks><see cref="LiveKitConnectionMembership"/> raises it when the connection starts reconnecting.</remarks>
+internal sealed record LiveKitMembershipRecoveringEvent : LiveKitRoomEvent;
+
+/// <summary>The membership recovered its session: the room is joined again and its calls connected.</summary>
+internal sealed record LiveKitMembershipRecoveredEvent : LiveKitRoomEvent;

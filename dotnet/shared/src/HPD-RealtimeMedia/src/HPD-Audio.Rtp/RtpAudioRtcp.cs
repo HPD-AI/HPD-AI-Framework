@@ -74,15 +74,15 @@ internal sealed class RtpAudioRtcp
     private long authenticatedPackets;
     private long rejectedPackets;
 
-    public RtpAudioRtcp(IPacketProtectorFactory protectors, uint localSsrc, TimeProvider timeProvider)
+    public RtpAudioRtcp(IPacketProtectorFactory protectors, uint localSsrc, string? canonicalName, TimeProvider timeProvider)
     {
         this.protectors = protectors;
         this.timeProvider = timeProvider;
         LocalSsrc = localSsrc;
         outboundProtector = protectors.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Outbound, localSsrc);
 
-        // RFC 7022: a random, per-session CNAME that reveals nothing about the host.
-        byte[] cname = Encoding.ASCII.GetBytes(Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)));
+        // The CNAME signaling named, or (RFC 7022) a random, per-session one that reveals nothing about the host.
+        byte[] cname = Encoding.UTF8.GetBytes(canonicalName ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)));
         sourceDescription = new RtcpSourceDescription
         {
             Chunks = new[]

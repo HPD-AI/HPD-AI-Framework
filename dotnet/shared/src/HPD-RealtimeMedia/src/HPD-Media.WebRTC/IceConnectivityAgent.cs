@@ -197,33 +197,53 @@ internal sealed class IceConnectivityAgentOptions
     /// its remote endpoint that are not this agent's checks are handed to it as they arrive, so media
     /// and the old path's consent keep flowing on the previous pair until the new one is selected.
     /// </summary>
-    public IceSocketPath? Previous { get; init; }
+    public IceSelectedPairPath? Previous { get; init; }
 
-    /// <summary>Gets the TURN allocation on the agent's socket, when relay candidates are in use.</summary>
-    public IceRelayTransport? Relay { get; init; }
-}
+    /// <summary>
+    /// Gets the TURN relays in use: UDP relays on the agent's own socket, whose server traffic the agent reads from the
+    /// socket, and TCP or TLS relays, each read from its own connection. Relay pairs reach each remote candidate through
+    /// a ChannelData channel bound on the relay.
+    /// </summary>
+    public IReadOnlyList<TurnRelayAllocation> Relays { get; init; } = [];
 
-/// <summary>
-/// A TURN allocation on the agent's own socket. Relay pairs reach each remote candidate through a
-/// ChannelData channel bound on it; with <see cref="RelayOnly"/> nothing direct is checked, answered,
-/// or learned, so peers only ever see the relayed address.
-/// </summary>
-internal sealed class IceRelayTransport
-{
-    public required UdpTurnRelayAllocation Allocation { get; init; }
+    /// <summary>
+    /// Gets a value indicating whether only relay pairs are formed: nothing direct is checked, answered, or learned, so
+    /// peers only ever see relayed addresses. With no relay there is then no pair at all.
+    /// </summary>
+    public bool RelayOnly { get; init; }
 
-    public required bool RelayOnly { get; init; }
+    /// <summary>
+    /// Gets a value indicating whether local gathering has completed. While it has not, relays still arrive through
+    /// <see cref="IceConnectivityAgent.AddRelay"/>, so the run does not fail just because every pair so far has failed
+    /// (RFC 8838 section 8).
+    /// </summary>
+    public bool LocalCandidatesComplete { get; init; } = true;
+
+    /// <summary>
+    /// Gets the handler of datagrams from the shared socket that come from no relay of this agent: STUN and TURN server
+    /// responses to gathering that still runs, and the control traffic of relays allocated meanwhile.
+    /// </summary>
+    public ServerDatagramHandler? ServerDatagram { get; init; }
+
+    /// <summary>
+    /// Gets what ICE-TCP connections share (RFC 6544, active side), or null when ICE-TCP is off: remote <c>tcp passive</c>
+    /// candidates are then paired, and a check on such a pair opens its TCP connection.
+    /// </summary>
+    public IceTcpContext? Tcp { get; init; }
 }
 
 internal sealed class IceAgentResult
 {
     public required IceCandidate Selected { get; init; }
 
-    /// <summary>Gets a value indicating whether the selected pair goes through the TURN relay.</summary>
-    public bool Relayed { get; init; }
+    /// <summary>Gets the relay of the selected pair, or null for a direct pair.</summary>
+    public TurnRelayAllocation? Relay { get; init; }
 
     /// <summary>Gets the ChannelData channel of a relayed selection.</summary>
     public ushort Channel { get; init; }
+
+    /// <summary>Gets the TCP connection of a selected ICE-TCP pair, now owned by the caller; null for UDP and relayed pairs.</summary>
+    public IceTcpConnection? TcpConnection { get; init; }
 
     /// <summary>Gets DTLS or SRTP datagrams that arrived from the selected endpoint before selection.</summary>
     public required IReadOnlyList<byte[]> EarlyDatagrams { get; init; }
@@ -232,10 +252,14 @@ internal sealed class IceAgentResult
 /// <summary>
 /// Runs ICE for one local socket until a pair is selected: answers authenticated checks, sends
 /// paced checks with retransmission, learns peer-reflexive candidates, resolves role conflicts, and
-/// nominates (controlling) or waits for nomination (controlled). With a TURN allocation on the same
-/// socket it also checks relay pairs: each remote candidate gets a ChannelData channel (binding it
+/// nominates (controlling) or waits for nomination (controlled). With TURN relays it also checks relay
+/// pairs, one per remote candidate and relay: each gets a ChannelData channel on its relay (binding it
 /// installs the permission), checks and responses travel as ChannelData, and TURN control responses
-/// read from the socket are handed to the allocation.
+/// are handed to their allocation. UDP relays share the agent's socket; TCP and TLS relays are read
+/// from their own connections, and a relay whose connection is lost fails its pairs. With ICE-TCP (RFC 6544, active side)
+/// each remote <c>tcp passive</c> candidate is a pair whose check opens a TCP connection (within the pair timeout), sends
+/// one STUN request over it with RFC 4571 framing (no retransmission on a reliable transport, section 7.1), and keeps
+/// reading it; a connection that closes fails its pair. Pairs rank direct UDP before ICE-TCP before relayed.
 /// </summary>
 internal sealed class IceConnectivityAgent
 {
@@ -245,6 +269,14 @@ internal sealed class IceConnectivityAgent
     private static readonly TimeSpan InitialRetransmissionTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaxRetransmissionTimeout = TimeSpan.FromMilliseconds(1600);
 
+    /// <summary>
+    /// How long a controlling agent holds a succeeded pair's nomination while a more preferred pair (direct before relayed,
+    /// a UDP relay before TCP before TLS) is still being checked.
+    /// </summary>
+    private static readonly TimeSpan NominationGrace = TimeSpan.FromMilliseconds(500);
+    private readonly Stopwatch runClock = new();
+    private TimeSpan? firstSuccessAt;
+
     private readonly Socket socket;
     private readonly IceAgentState state;
     private readonly IceConnectivityAgentOptions options;
@@ -252,16 +284,21 @@ internal sealed class IceConnectivityAgent
     private readonly Action<IceCandidate> onPeerReflexiveCandidate;
     private readonly object gate = new();
     private readonly Dictionary<PairKey, CandidatePair> pairs = new();
-    private readonly Dictionary<ushort, CandidatePair> channelPairs = new();
+    private readonly Dictionary<(TurnRelayAllocation Relay, ushort Channel), CandidatePair> channelPairs = new();
     private readonly Queue<CandidatePair> triggered = new();
     private readonly Dictionary<StunTransactionId, PendingCheck> pending = new();
     private readonly List<(PairKey Source, byte[] Datagram)> earlyDatagrams = [];
     private readonly List<Task> checks = [];
     private readonly SemaphoreSlim wake = new(0);
+    private readonly List<TurnRelayAllocation> relays;
+    private readonly List<IceCandidate> remoteCandidates = [];
+    private readonly List<(CandidatePair Pair, IceTcpConnection Connection)> tcpConnections = [];
+    private TurnRelayAllocation[] socketRelays;
     private int peerReflexiveCount;
     private CancellationToken bindCancellation;
     private bool running;
     private volatile bool remoteCandidatesEnded;
+    private volatile bool localCandidatesComplete;
 
     public IceConnectivityAgent(
         Socket socket,
@@ -276,6 +313,9 @@ internal sealed class IceConnectivityAgent
         this.options = options;
         this.onPathEvent = onPathEvent;
         this.onPeerReflexiveCandidate = onPeerReflexiveCandidate;
+        relays = [.. options.Relays];
+        socketRelays = [.. relays.Where(static relay => !relay.Connection.IsReliable)];
+        localCandidatesComplete = options.LocalCandidatesComplete;
         foreach (IceCandidate candidate in remoteCandidates)
         {
             AddRemoteCandidate(candidate);
@@ -306,32 +346,99 @@ internal sealed class IceConnectivityAgent
             return;
         }
 
-        IceRelayTransport? relay = options.Relay;
-        lock (gate)
+        if (candidate.IsTcp)
         {
-            if (relay is not { RelayOnly: true })
+            // RFC 6544 section 6.2: our active candidate pairs with a remote passive one only; relays carry UDP only.
+            if (options.Tcp is null || options.RelayOnly || candidate.TcpType != IceTcpType.Passive)
             {
-                var direct = new PairKey(candidate.EndPoint, Relayed: false);
-                pairs.TryAdd(direct, new CandidatePair(candidate, relayed: false));
+                return;
             }
 
-            if (relay is not null)
+            lock (gate)
             {
-                var relayed = new PairKey(candidate.EndPoint, Relayed: true);
-                if (!pairs.TryGetValue(relayed, out CandidatePair? pair))
-                {
-                    pair = new CandidatePair(candidate, relayed: true);
-                    pairs[relayed] = pair;
-                }
+                var key = new PairKey(candidate.EndPoint, Relay: null, Tcp: true);
+                pairs.TryAdd(key, new CandidatePair(candidate, relay: null, tcp: true));
+            }
 
-                if (running)
-                {
-                    StartBindLocked(pair);
-                }
+            _ = wake.Release();
+            return;
+        }
+
+        lock (gate)
+        {
+            remoteCandidates.Add(candidate);
+            if (!options.RelayOnly)
+            {
+                var direct = new PairKey(candidate.EndPoint, Relay: null);
+                pairs.TryAdd(direct, new CandidatePair(candidate, relay: null));
+            }
+
+            foreach (TurnRelayAllocation relay in relays)
+            {
+                AddRelayPairLocked(candidate, relay);
             }
         }
 
         _ = wake.Release();
+    }
+
+    /// <summary>
+    /// Adds a relay allocated while the agent runs (trickle ICE: gathering goes on during checks): it is paired with every
+    /// remote candidate, its channels are bound, and a TCP or TLS relay's connection is read from now on. Safe while
+    /// <see cref="RunAsync"/> runs; a relay added after the run is used by the next one.
+    /// </summary>
+    public void AddRelay(TurnRelayAllocation relay)
+    {
+        lock (gate)
+        {
+            if (relays.Contains(relay))
+            {
+                return;
+            }
+
+            relays.Add(relay);
+            if (!relay.Connection.IsReliable)
+            {
+                Volatile.Write(ref socketRelays, [.. socketRelays, relay]);
+            }
+            else if (running)
+            {
+                checks.Add(ReceiveRelayStreamAsync(relay, bindCancellation));
+            }
+
+            foreach (IceCandidate candidate in remoteCandidates)
+            {
+                AddRelayPairLocked(candidate, relay);
+            }
+        }
+
+        _ = wake.Release();
+    }
+
+    /// <summary>Records whether local gathering has completed; see <see cref="IceConnectivityAgentOptions.LocalCandidatesComplete"/>.</summary>
+    public void SetLocalCandidatesComplete(bool complete)
+    {
+        localCandidatesComplete = complete;
+        _ = wake.Release();
+    }
+
+    private void AddRelayPairLocked(IceCandidate candidate, TurnRelayAllocation relay)
+    {
+        var relayed = new PairKey(candidate.EndPoint!, relay);
+        if (!pairs.TryGetValue(relayed, out CandidatePair? pair))
+        {
+            pair = new CandidatePair(candidate, relay);
+            pairs[relayed] = pair;
+            if (relay.IsExpired)
+            {
+                pair.State = PairState.Failed;
+            }
+        }
+
+        if (running)
+        {
+            StartBindLocked(pair);
+        }
     }
 
     /// <summary>Gets a value indicating whether the last run ended because every pair failed after end-of-candidates.</summary>
@@ -355,15 +462,32 @@ internal sealed class IceConnectivityAgent
     {
         using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var clock = Stopwatch.StartNew();
+        runClock.Restart();
         Task receive = ReceiveLoopAsync(run.Token);
+        var streamReceives = new List<Task>();
+        if (options.Previous is { TcpConnection: { } previousTcp } previousPath)
+        {
+            // The selected pair is ICE-TCP: its connection is read here and handed to the path still in use.
+            streamReceives.Add(ReceivePreviousTcpAsync(previousPath, previousTcp, run.Token));
+        }
+
+        CandidatePair? chosen = null;
         lock (gate)
         {
-            // Channel binds need the receive loop: their responses arrive on this socket.
+            foreach (TurnRelayAllocation relay in relays)
+            {
+                if (relay.Connection.IsReliable)
+                {
+                    streamReceives.Add(ReceiveRelayStreamAsync(relay, run.Token));
+                }
+            }
+
+            // Channel binds need the receive loops: their responses arrive on the socket or the relay's connection.
             bindCancellation = run.Token;
             running = true;
             foreach (CandidatePair pair in pairs.Values)
             {
-                if (pair.Relayed)
+                if (pair.Relay is not null)
                 {
                     StartBindLocked(pair);
                 }
@@ -377,11 +501,13 @@ internal sealed class IceConnectivityAgent
                 cancellationToken.ThrowIfCancellationRequested();
                 if (TrySelect(out CandidatePair? selected))
                 {
+                    chosen = selected;
                     return new IceAgentResult
                     {
                         Selected = selected!.Remote,
-                        Relayed = selected.Relayed,
+                        Relay = selected.Relay,
                         Channel = selected.Channel,
+                        TcpConnection = selected.Tcp ? selected.Connection : null,
                         EarlyDatagrams = TakeEarlyDatagrams(selected.Key)
                     };
                 }
@@ -391,7 +517,7 @@ internal sealed class IceConnectivityAgent
                     return null;
                 }
 
-                if (remoteCandidatesEnded && AllPairsFailed())
+                if (remoteCandidatesEnded && localCandidatesComplete && AllPairsFailed())
                 {
                     FailedAfterEndOfCandidates = true;
                     return null;
@@ -412,7 +538,8 @@ internal sealed class IceConnectivityAgent
             Task[] outstanding;
             lock (gate)
             {
-                outstanding = [.. checks, receive];
+                running = false;
+                outstanding = [.. checks, receive, .. streamReceives];
             }
 
             try
@@ -422,7 +549,57 @@ internal sealed class IceConnectivityAgent
             catch (OperationCanceledException)
             {
             }
+
+            await CloseTcpConnectionsAsync(chosen).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// RFC 6544 section 8: once ICE ends, every TCP connection it opened closes except the selected pair's, whose outcome
+    /// is counted as selected; the others count as unused unless they already failed.
+    /// </summary>
+    private async Task CloseTcpConnectionsAsync(CandidatePair? selected)
+    {
+        (CandidatePair Pair, IceTcpConnection Connection)[] opened;
+        lock (gate)
+        {
+            opened = [.. tcpConnections];
+            tcpConnections.Clear();
+        }
+
+        IceTcpConnection? kept = selected is { Tcp: true } ? selected.Connection : null;
+        foreach ((CandidatePair pair, IceTcpConnection connection) in opened)
+        {
+            if (ReferenceEquals(connection, kept))
+            {
+                continue;
+            }
+
+            CountTcpOutcome(pair, IceTcpPairOutcome.Unused);
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (kept is not null && options.Tcp is { } tcp)
+        {
+            CountTcpOutcome(selected!, IceTcpPairOutcome.Selected);
+            IceTcpLog.PairSelected(tcp.Logger, kept.LocalEndPoint, kept.RemoteEndPoint);
+        }
+    }
+
+    /// <summary>Counts a TCP pair's outcome once on <c>hpd.webrtc.ice_tcp.pairs</c>; later outcomes of the same check round are not counted.</summary>
+    private void CountTcpOutcome(CandidatePair pair, string outcome)
+    {
+        lock (gate)
+        {
+            if (pair.OutcomeCounted)
+            {
+                return;
+            }
+
+            pair.OutcomeCounted = true;
+        }
+
+        options.Tcp?.Count(outcome);
     }
 
     /// <summary>
@@ -516,6 +693,24 @@ internal sealed class IceConnectivityAgent
                 return;
             }
 
+            // Regular nomination picks the best valid pair (RFC 8445 section 8.1.1): while a more preferred pair is still
+            // in its checks, wait for it, for at most the grace after the first success.
+            TimeSpan now = runClock.Elapsed;
+            firstSuccessAt ??= now;
+            if (now - firstSuccessAt.Value < NominationGrace)
+            {
+                foreach (CandidatePair pair in pairs.Values)
+                {
+                    if (pair.State is PairState.Waiting or PairState.InProgress &&
+                        (pair.CanSend || (pair.Relay is not null && !pair.ChannelReady)) &&
+                        Preferred(pair, best) &&
+                        PreferenceDiffers(pair, best))
+                    {
+                        return;
+                    }
+                }
+            }
+
             best.Nominating = true;
             checks.Add(CheckPairAsync(best, nominate: true, cancellationToken));
         }
@@ -529,9 +724,9 @@ internal sealed class IceConnectivityAgent
             bool controlled = state.Role == IceRole.Controlled;
             foreach (CandidatePair pair in pairs.Values)
             {
-                bool eligible = controlled
+                bool eligible = (controlled
                     ? pair.NominatedByRemote && (pair.State == PairState.Succeeded || !options.SendChecks)
-                    : pair.NominationSucceeded;
+                    : pair.NominationSucceeded) && !(pair.Tcp && pair.Connection is not { IsLost: false });
                 if (eligible && Preferred(pair, selected))
                 {
                     selected = pair;
@@ -587,6 +782,12 @@ internal sealed class IceConnectivityAgent
             }
         }
 
+        if (outcome is CheckOutcome.Failed or CheckOutcome.TimedOut && pair.Tcp && pair.Connection is { IsLost: false })
+        {
+            // Connected, but the check went unanswered or was refused.
+            CountTcpOutcome(pair, IceTcpPairOutcome.CheckFailed);
+        }
+
         if (succeeded)
         {
             onPathEvent(IcePathEventKind.CandidatePairSucceeded, "ICE candidate pair check succeeded.", pair.Remote.EndPoint);
@@ -601,6 +802,23 @@ internal sealed class IceConnectivityAgent
         CancellationToken cancellationToken)
     {
         IceRole role = state.Role;
+        var clock = Stopwatch.StartNew();
+        if (pair.Tcp)
+        {
+            // RFC 6544 section 7.1: the check opens the pair's connection, within the pair's time.
+            try
+            {
+                if (await EnsureTcpConnectionAsync(pair, cancellationToken).ConfigureAwait(false) is null)
+                {
+                    return (CheckOutcome.Failed, role);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return (CheckOutcome.TimedOut, role);
+            }
+        }
+
         StunTransactionId transactionId = StunTransactionId.CreateRandom();
         byte[] request = new byte[IceStunMessage.MaxMessageLength];
         if (!IceStunMessage.TryWriteBindingRequest(
@@ -609,7 +827,7 @@ internal sealed class IceConnectivityAgent
                 new IceBindingRequest
                 {
                     Username = state.OutboundUsername,
-                    Priority = PeerReflexivePriority,
+                    Priority = pair.Tcp ? IceTcpPriority.ActivePeerReflexive : PeerReflexivePriority,
                     Role = role,
                     TieBreaker = state.TieBreaker,
                     UseCandidate = nominate && role == IceRole.Controlling
@@ -628,8 +846,8 @@ internal sealed class IceConnectivityAgent
 
         try
         {
-            var clock = Stopwatch.StartNew();
-            TimeSpan retransmission = InitialRetransmissionTimeout;
+            // Over TCP the request is sent once: the transport is reliable (RFC 6544 section 7.1).
+            TimeSpan retransmission = pair.Tcp ? options.PairTimeout : InitialRetransmissionTimeout;
             while (clock.Elapsed < options.PairTimeout)
             {
                 await SendToPairAsync(pair, request.AsMemory(0, requestLength), cancellationToken).ConfigureAwait(false);
@@ -650,7 +868,7 @@ internal sealed class IceConnectivityAgent
         {
             return (CheckOutcome.TimedOut, role);
         }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException)
         {
             return (CheckOutcome.Failed, role);
         }
@@ -691,99 +909,356 @@ internal sealed class IceConnectivityAgent
                 continue;
             }
 
-            if (result.RemoteEndPoint is not IPEndPoint source)
+            if (result.RemoteEndPoint is not IPEndPoint source || result.ReceivedBytes == 0)
             {
                 continue;
             }
 
-            ReadOnlyMemory<byte> raw = buffer.AsMemory(0, result.ReceivedBytes);
-            ReadOnlyMemory<byte> datagram = raw;
-            IPEndPoint peer = source;
-            bool relayed = false;
-            IceSocketPath? previous = options.Previous;
-            bool fromPrevious = previous is not null && previous.RemoteEndPoint.Equals(source);
-            IceRelayTransport? relay = options.Relay;
-            if (relay is not null && relay.Allocation.ServerEndPoint.Equals(source))
+            TurnRelayAllocation? relay = FindSocketRelay(source);
+            if (relay is null && options.ServerDatagram is { } server && server(source, buffer.AsSpan(0, result.ReceivedBytes)))
             {
-                // RFC 7983 and RFC 8656 section 12: from the server, 0b01 in the top bits is ChannelData
-                // from a peer; anything else is the server's own answer to a TURN request.
-                if ((raw.Span[0] & 0xC0) != 0x40)
-                {
-                    relay.Allocation.DeliverControl(raw.Span);
-                    continue;
-                }
-
-                CandidatePair? channelPair = null;
-                if (TurnChannelDataMessage.TryParse(raw.Span, out TurnChannelDataView view) == TurnChannelDataStatus.Success)
-                {
-                    lock (gate)
-                    {
-                        _ = channelPairs.TryGetValue(view.ChannelNumber, out channelPair);
-                    }
-                }
-
-                if (channelPair is null)
-                {
-                    if (fromPrevious)
-                    {
-                        previous!.Feed(raw.ToArray());
-                    }
-
-                    continue;
-                }
-
-                // ChannelData carries a 4-byte header (channel number, length) before the payload.
-                datagram = raw.Slice(4, view.Payload.Length);
-                peer = channelPair.Remote.EndPoint!;
-                relayed = true;
+                // A STUN or TURN server's answer to gathering that still runs, or a relay this run does not use yet.
+                continue;
             }
-            else if (relay is { RelayOnly: true })
+
+            IceSelectedPairPath? previous = options.Previous;
+            bool fromPrevious = previous is { ReadsSocket: true } && previous.RemoteEndPoint.Equals(source);
+            await ProcessAsync(buffer.AsMemory(0, result.ReceivedBytes), source, relay, viaTcp: null, fromPrevious, response, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Reads a TCP or TLS relay's connection while the agent runs: its server's control responses and ChannelData. When
+    /// the connection is lost every pair through the relay fails.
+    /// </summary>
+    private async Task ReceiveRelayStreamAsync(TurnRelayAllocation relay, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[4096];
+        byte[] response = new byte[IceStunMessage.MaxMessageLength];
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            int received;
+            try
             {
-                // Relay-only: nothing that arrives directly is answered or learned from.
+                received = await relay.Connection.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (received <= 0)
+            {
+                FailRelayPairs(relay);
+                return;
+            }
+
+            IceSelectedPairPath? previous = options.Previous;
+            bool fromPrevious = previous is not null && ReferenceEquals(previous.Stream, relay.Connection);
+            await ProcessAsync(buffer.AsMemory(0, received), relay.ServerEndPoint, relay, viaTcp: null, fromPrevious, response, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Opens a TCP pair's connection once (a check that finds one open uses it; a lost one is replaced), within the pair
+    /// timeout, and starts reading it. Returns null when it cannot be opened, which fails the check.
+    /// </summary>
+    private Task<IceTcpConnection?> EnsureTcpConnectionAsync(CandidatePair pair, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (pair.Connection is { IsLost: false } open)
+            {
+                return Task.FromResult<IceTcpConnection?>(open);
+            }
+
+            if (pair.Connecting is { IsCompleted: false } connecting)
+            {
+                return connecting;
+            }
+
+            Task<IceTcpConnection?> started = ConnectTcpAsync(pair, cancellationToken);
+            pair.Connecting = started;
+            return started;
+        }
+    }
+
+    private async Task<IceTcpConnection?> ConnectTcpAsync(CandidatePair pair, CancellationToken cancellationToken)
+    {
+        IceTcpContext tcp = options.Tcp!;
+        IPEndPoint remote = pair.Remote.EndPoint!;
+        IceTcpConnection connection;
+        using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            connecting.CancelAfter(options.PairTimeout);
+            try
+            {
+                connection = await IceTcpConnection.ConnectAsync(remote, tcp, connecting.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                TcpConnectFailed(pair, "no answer within " + options.PairTimeout.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture) + " s");
+                return null;
+            }
+            catch (SocketException exception)
+            {
+                TcpConnectFailed(pair, exception.SocketErrorCode.ToString());
+                return null;
+            }
+        }
+
+        bool kept;
+        lock (gate)
+        {
+            kept = running && !cancellationToken.IsCancellationRequested;
+            if (kept)
+            {
+                pair.Connection = connection;
+                tcpConnections.Add((pair, connection));
+                checks.Add(ReceiveTcpAsync(pair, connection, bindCancellation));
+            }
+        }
+
+        if (!kept)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            return null;
+        }
+
+        IceTcpLog.Connected(tcp.Logger, connection.LocalEndPoint, remote);
+        return connection;
+    }
+
+    private void TcpConnectFailed(CandidatePair pair, string reason)
+    {
+        IceTcpLog.ConnectFailed(options.Tcp!.Logger, pair.Remote.EndPoint!, reason);
+        CountTcpOutcome(pair, IceTcpPairOutcome.ConnectFailed);
+    }
+
+    /// <summary>Reads a TCP pair's connection while the agent runs; when it closes, the pair fails (RFC 6544 section 7.1).</summary>
+    private async Task ReceiveTcpAsync(CandidatePair pair, IceTcpConnection connection, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        byte[] buffer = new byte[2048];
+        byte[] response = new byte[IceStunMessage.MaxMessageLength];
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            int received;
+            try
+            {
+                received = await connection.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (received <= 0)
+            {
+                FailTcpPair(pair, connection);
+                return;
+            }
+
+            await ProcessAsync(buffer.AsMemory(0, received), connection.RemoteEndPoint, viaRelay: null, viaTcp: pair, fromPrevious: false, response, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A TCP pair's connection closed: the pair fails, as does a check waiting on it.</summary>
+    private void FailTcpPair(CandidatePair pair, IceTcpConnection connection)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(pair.Connection, connection) || !running)
+            {
+                return;
+            }
+
+            pair.State = PairState.Failed;
+            pair.Nominating = false;
+            foreach (PendingCheck check in pending.Values)
+            {
+                if (check.Pair.Equals(pair.Key))
+                {
+                    check.Completion.TrySetResult(CheckOutcome.Failed);
+                }
+            }
+        }
+
+        if (!connection.ClosedLocally)
+        {
+            IceTcpLog.ClosedWhileChecking(options.Tcp!.Logger, connection.RemoteEndPoint, connection.LossReason ?? "closed");
+            CountTcpOutcome(pair, IceTcpPairOutcome.Closed);
+        }
+
+        _ = wake.Release();
+    }
+
+    /// <summary>
+    /// Reads the TCP connection of the path still in use (a restart while an ICE-TCP pair is selected) and hands it all:
+    /// the new generation's checks run on new connections, and the old one carries the old pair's media and consent.
+    /// </summary>
+    private static async Task ReceivePreviousTcpAsync(IceSelectedPairPath previous, IceTcpConnection connection, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        byte[] buffer = new byte[2048];
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            int received;
+            try
+            {
+                received = await connection.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (received <= 0)
+            {
+                return;
+            }
+
+            previous.Feed(buffer.AsSpan(0, received).ToArray());
+        }
+    }
+
+    /// <summary>Finds the UDP relay whose server sent a datagram to the agent's socket.</summary>
+    private TurnRelayAllocation? FindSocketRelay(IPEndPoint source)
+    {
+        foreach (TurnRelayAllocation relay in Volatile.Read(ref socketRelays))
+        {
+            if (relay.ServerEndPoint.Equals(source))
+            {
+                return relay;
+            }
+        }
+
+        return null;
+    }
+
+    private void FailRelayPairs(TurnRelayAllocation relay)
+    {
+        lock (gate)
+        {
+            foreach (CandidatePair pair in pairs.Values)
+            {
+                if (ReferenceEquals(pair.Relay, relay))
+                {
+                    pair.State = PairState.Failed;
+                    pair.Nominating = false;
+                }
+            }
+        }
+
+        _ = wake.Release();
+    }
+
+    /// <summary>
+    /// Handles one message: from a relay's server (<paramref name="viaRelay"/>) it is a TURN control response or ChannelData
+    /// from a peer; otherwise it is a datagram from a peer to the socket. Checks and responses are handled; DTLS and SRTP
+    /// that arrive before selection are kept; anything else for the path still in use is handed to it.
+    /// </summary>
+    private async ValueTask ProcessAsync(
+        ReadOnlyMemory<byte> raw,
+        IPEndPoint source,
+        TurnRelayAllocation? viaRelay,
+        CandidatePair? viaTcp,
+        bool fromPrevious,
+        byte[] response,
+        CancellationToken cancellationToken)
+    {
+        ReadOnlyMemory<byte> datagram = raw;
+        IPEndPoint peer = source;
+        TurnRelayAllocation? relayed = null;
+        IceSelectedPairPath? previous = options.Previous;
+        bool tcp = viaTcp is not null;
+        if (tcp)
+        {
+            // A frame on one of this run's TCP connections: the connection is the pair.
+        }
+        else if (viaRelay is not null)
+        {
+            // RFC 7983 and RFC 8656 section 12: from the server, 0b01 in the top bits is ChannelData
+            // from a peer; anything else is the server's own answer to a TURN request.
+            if ((raw.Span[0] & 0xC0) != 0x40)
+            {
+                viaRelay.DeliverControl(raw.Span);
+                return;
+            }
+
+            CandidatePair? channelPair = null;
+            if (TurnChannelDataMessage.TryParse(raw.Span, out TurnChannelDataView view) == TurnChannelDataStatus.Success)
+            {
+                lock (gate)
+                {
+                    _ = channelPairs.TryGetValue((viaRelay, view.ChannelNumber), out channelPair);
+                }
+            }
+
+            if (channelPair is null)
+            {
                 if (fromPrevious)
                 {
                     previous!.Feed(raw.ToArray());
                 }
 
-                continue;
+                return;
             }
 
-            if (IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message))
-            {
-                bool handled = message.Class switch
-                {
-                    StunMessageClass.Request =>
-                        await HandleRequestAsync(datagram, message, peer, relayed, response, cancellationToken).ConfigureAwait(false),
-                    StunMessageClass.SuccessResponse or StunMessageClass.ErrorResponse =>
-                        HandleResponse(datagram.Span, message, peer, relayed),
-                    _ => false
-                };
-
-                // Checks and responses under the previous credentials belong to the path still in use.
-                if (!handled && fromPrevious)
-                {
-                    previous!.Feed(raw.ToArray());
-                }
-
-                continue;
-            }
-
+            // ChannelData carries a 4-byte header (channel number, length) before the payload.
+            datagram = raw.Slice(4, view.Payload.Length);
+            peer = channelPair.Remote.EndPoint!;
+            relayed = viaRelay;
+        }
+        else if (options.RelayOnly)
+        {
+            // Relay-only: nothing that arrives directly is answered or learned from.
             if (fromPrevious)
             {
                 previous!.Feed(raw.ToArray());
-                continue;
             }
 
-            DatagramProtocolHint hint = DatagramProtocolClassifier.Classify(datagram.Span);
-            if (hint is DatagramProtocolHint.Dtls or DatagramProtocolHint.SrtpOrSrtcp)
+            return;
+        }
+
+        if (IceStunMessage.TryParse(datagram.Span, out IceStunMessageView message))
+        {
+            bool handled = message.Class switch
             {
-                var key = new PairKey(peer, relayed);
-                lock (gate)
+                StunMessageClass.Request =>
+                    await HandleRequestAsync(datagram, message, peer, relayed, viaTcp, response, cancellationToken).ConfigureAwait(false),
+                StunMessageClass.SuccessResponse or StunMessageClass.ErrorResponse =>
+                    HandleResponse(datagram.Span, message, peer, relayed, tcp),
+                _ => false
+            };
+
+            // Checks and responses under the previous credentials belong to the path still in use.
+            if (!handled && fromPrevious)
+            {
+                previous!.Feed(raw.ToArray());
+            }
+
+            return;
+        }
+
+        if (fromPrevious)
+        {
+            previous!.Feed(raw.ToArray());
+            return;
+        }
+
+        DatagramProtocolHint hint = DatagramProtocolClassifier.Classify(datagram.Span);
+        if (hint is DatagramProtocolHint.Dtls or DatagramProtocolHint.SrtpOrSrtcp)
+        {
+            var key = new PairKey(peer, relayed, tcp);
+            lock (gate)
+            {
+                if (pairs.ContainsKey(key) && earlyDatagrams.Count < MaxEarlyDatagrams)
                 {
-                    if (pairs.ContainsKey(key) && earlyDatagrams.Count < MaxEarlyDatagrams)
-                    {
-                        earlyDatagrams.Add((key, datagram.ToArray()));
-                    }
+                    earlyDatagrams.Add((key, datagram.ToArray()));
                 }
             }
         }
@@ -794,7 +1269,8 @@ internal sealed class IceConnectivityAgent
         ReadOnlyMemory<byte> datagram,
         IceStunMessageView message,
         IPEndPoint source,
-        bool relayed,
+        TurnRelayAllocation? relayed,
+        CandidatePair? viaTcp,
         byte[] response,
         CancellationToken cancellationToken)
     {
@@ -804,13 +1280,13 @@ internal sealed class IceConnectivityAgent
             return false;
         }
 
-        CandidatePair? pair;
+        CandidatePair? pair = viaTcp;
         IceCandidate? learned = null;
         lock (gate)
         {
-            if (!pairs.TryGetValue(new PairKey(source, relayed), out pair))
+            if (pair is null && !pairs.TryGetValue(new PairKey(source, relayed), out pair))
             {
-                if (relayed)
+                if (relayed is not null)
                 {
                     // A bound channel always has its pair; nothing to learn through the relay.
                     return true;
@@ -827,7 +1303,7 @@ internal sealed class IceConnectivityAgent
                     EndPoint = source,
                     CandidateType = IceCandidateType.PeerReflexive
                 };
-                pair = new CandidatePair(candidate, relayed: false);
+                pair = new CandidatePair(candidate, relay: null);
                 pairs[pair.Key] = pair;
                 learned = candidate;
             }
@@ -837,7 +1313,7 @@ internal sealed class IceConnectivityAgent
         {
             await SendToPairAsync(pair, response.AsMemory(0, responseLength), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException or IOException)
         {
             return true;
         }
@@ -870,7 +1346,7 @@ internal sealed class IceConnectivityAgent
     }
 
     /// <returns>True when the response answers one of this agent's checks.</returns>
-    private bool HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source, bool relayed)
+    private bool HandleResponse(ReadOnlySpan<byte> datagram, in IceStunMessageView message, IPEndPoint source, TurnRelayAllocation? relayed, bool tcp)
     {
         PendingCheck check;
         lock (gate)
@@ -887,7 +1363,7 @@ internal sealed class IceConnectivityAgent
             return true;
         }
 
-        if (!check.Pair.Equals(new PairKey(source, relayed)))
+        if (!check.Pair.Equals(new PairKey(source, relayed, tcp)))
         {
             // RFC 8445 section 7.2.5.2.1: a response from another address fails the check.
             check.Completion.TrySetResult(CheckOutcome.Failed);
@@ -903,18 +1379,29 @@ internal sealed class IceConnectivityAgent
         return true;
     }
 
-    private ValueTask<int> SendToPairAsync(CandidatePair pair, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
+    private async ValueTask SendToPairAsync(CandidatePair pair, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
-        if (!pair.Relayed)
+        if (pair.Tcp)
         {
-            return socket.SendToAsync(payload, SocketFlags.None, pair.Remote.EndPoint!, cancellationToken);
+            if (pair.Connection is not { } connection || !connection.TrySend(payload.Span))
+            {
+                throw new IOException("The ICE-TCP connection of the pair is lost.");
+            }
+
+            return;
+        }
+
+        if (pair.Relay is not { } relay)
+        {
+            _ = await socket.SendToAsync(payload, SocketFlags.None, pair.Remote.EndPoint!, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         byte[] framed = new byte[TurnChannelDataMessage.GetEncodedLength(payload.Length)];
-        TurnChannelDataStatus status = TurnChannelDataMessage.TryWrite(pair.Channel, payload.Span, framed, out int framedLength);
-        return status == TurnChannelDataStatus.Success
-            ? socket.SendToAsync(framed.AsMemory(0, framedLength), SocketFlags.None, options.Relay!.Allocation.ServerEndPoint, cancellationToken)
-            : ValueTask.FromResult(0);
+        if (TurnChannelDataMessage.TryWrite(pair.Channel, payload.Span, framed, out int framedLength) == TurnChannelDataStatus.Success)
+        {
+            await relay.Connection.SendAsync(framed.AsMemory(0, framedLength), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Binds a channel to a relay pair's remote candidate; checks on the pair wait for it.</summary>
@@ -931,7 +1418,7 @@ internal sealed class IceConnectivityAgent
 
     private async Task BindAsync(CandidatePair pair, CancellationToken cancellationToken)
     {
-        UdpTurnRelayAllocation allocation = options.Relay!.Allocation;
+        TurnRelayAllocation allocation = pair.Relay!;
         IPEndPoint remote = pair.Remote.EndPoint!;
         bool bound;
         ushort channel = 0;
@@ -952,7 +1439,7 @@ internal sealed class IceConnectivityAgent
             {
                 pair.Channel = channel;
                 pair.ChannelReady = true;
-                channelPairs[channel] = pair;
+                channelPairs[(allocation, channel)] = pair;
             }
             else
             {
@@ -963,7 +1450,10 @@ internal sealed class IceConnectivityAgent
         _ = wake.Release();
     }
 
-    /// <summary>Direct pairs before relayed ones, then higher remote priority (RFC 8445 section 5.1.2).</summary>
+    /// <summary>
+    /// Direct UDP pairs before ICE-TCP pairs, and those before relayed ones; among relayed ones the relay with the higher
+    /// priority, so UDP relays before TCP and TCP before TLS; then higher remote priority (RFC 8445 section 5.1.2).
+    /// </summary>
     private static bool Preferred(CandidatePair candidate, CandidatePair? current)
     {
         if (current is null)
@@ -971,13 +1461,25 @@ internal sealed class IceConnectivityAgent
             return true;
         }
 
-        if (candidate.Relayed != current.Relayed)
+        if (candidate.Rank != current.Rank)
         {
-            return !candidate.Relayed;
+            return candidate.Rank < current.Rank;
+        }
+
+        if (candidate.Relay is not null &&
+            current.Relay is not null &&
+            candidate.Relay.Candidate.Priority != current.Relay.Candidate.Priority)
+        {
+            return candidate.Relay.Candidate.Priority > current.Relay.Candidate.Priority;
         }
 
         return candidate.Remote.Priority > current.Remote.Priority;
     }
+
+    /// <summary>Gets a value indicating whether two pairs differ in local preference: direct UDP, ICE-TCP or relayed, or the relay.</summary>
+    private static bool PreferenceDiffers(CandidatePair left, CandidatePair right) =>
+        left.Rank != right.Rank ||
+        (left.Relay is not null && right.Relay is not null && left.Relay.Candidate.Priority != right.Relay.Candidate.Priority);
 
     private List<byte[]> TakeEarlyDatagrams(PairKey selected)
     {
@@ -1004,16 +1506,32 @@ internal sealed class IceConnectivityAgent
 
     private readonly record struct PendingCheck(PairKey Pair, TaskCompletionSource<CheckOutcome> Completion);
 
-    /// <summary>A pair is its remote candidate and whether it goes through the relay.</summary>
-    private readonly record struct PairKey(IPEndPoint Remote, bool Relayed);
+    /// <summary>A pair is its remote candidate, the relay it goes through (null for direct), and whether it is ICE-TCP.</summary>
+    private readonly record struct PairKey(IPEndPoint Remote, TurnRelayAllocation? Relay, bool Tcp = false);
 
-    private sealed class CandidatePair(IceCandidate remote, bool relayed)
+    private sealed class CandidatePair(IceCandidate remote, TurnRelayAllocation? relay, bool tcp = false)
     {
         public IceCandidate Remote { get; } = remote;
 
-        public bool Relayed { get; } = relayed;
+        /// <summary>Gets the relay the pair goes through, or null for a direct pair.</summary>
+        public TurnRelayAllocation? Relay { get; } = relay;
 
-        public PairKey Key => new(Remote.EndPoint!, Relayed);
+        /// <summary>Gets a value indicating whether the pair is ICE-TCP: our active candidate and a remote passive one.</summary>
+        public bool Tcp { get; } = tcp;
+
+        /// <summary>Gets the local preference class: 0 direct UDP, 1 ICE-TCP, 2 relayed.</summary>
+        public int Rank => Relay is not null ? 2 : Tcp ? 1 : 0;
+
+        public PairKey Key => new(Remote.EndPoint!, Relay, Tcp);
+
+        /// <summary>Gets or sets the TCP connection of an ICE-TCP pair, once a check opened it.</summary>
+        public IceTcpConnection? Connection { get; set; }
+
+        /// <summary>Gets or sets the connect in progress of an ICE-TCP pair.</summary>
+        public Task<IceTcpConnection?>? Connecting { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the ICE-TCP outcome of this pair was counted.</summary>
+        public bool OutcomeCounted { get; set; }
 
         /// <summary>Gets or sets the bound ChannelData channel of a relay pair.</summary>
         public ushort Channel { get; set; }
@@ -1023,7 +1541,7 @@ internal sealed class IceConnectivityAgent
         public bool BindStarted { get; set; }
 
         /// <summary>Gets a value indicating whether checks can be sent: direct pairs always, relay pairs once bound.</summary>
-        public bool CanSend => !Relayed || ChannelReady;
+        public bool CanSend => Relay is null || ChannelReady;
 
         public PairState State { get; set; }
 
@@ -1097,7 +1615,8 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         IceAgentState state,
         IReadOnlyList<byte[]> earlyDatagrams,
         IceConsentOptions consent,
-        Action<PathState, string>? onStateChanged = null)
+        Action<PathState, string>? onStateChanged = null,
+        Task? transportLost = null)
     {
         this.inner = inner;
         this.state = state;
@@ -1110,6 +1629,35 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         pathState = PathState.Ready;
         stateChanges.Enqueue(new PathStateChange { State = PathState.Ready, At = DateTimeOffset.UtcNow, Reason = "ICE path selected." });
         consentLoop = RunConsentAsync(disposal.Token);
+        if (transportLost is not null)
+        {
+            _ = WatchTransportAsync(transportLost);
+        }
+    }
+
+    /// <summary>
+    /// The pair's own connection (ICE-TCP) closed: nothing can reach the peer on this pair any more, so consent is lost at
+    /// once, as if it had expired (RFC 6544 section 7.1 fails the pair; RFC 7675 section 5.1 stops sending).
+    /// </summary>
+    private async Task WatchTransportAsync(Task transportLost)
+    {
+        await transportLost.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+        }
+
+        Transition(PathState.Failed, "The connection of the selected ICE-TCP pair is lost.");
+        try
+        {
+            await consentLost.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
@@ -1409,27 +1957,57 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
 }
 
 /// <summary>
-/// The socket-level path for one selected pair on the shared ICE socket. Normally it reads the
-/// socket; while a later ICE connect runs on the same socket (a restart), that connect's agent
-/// owns the socket and hands this path the datagrams from its remote endpoint, so the path's
-/// consumer keeps receiving media without pausing. Datagrams handed over but not yet read when
-/// the new pair is selected are delivered by the new path before anything from the socket.
+/// The raw path of one selected pair: to the peer on the shared ICE socket or on the pair's ICE-TCP connection, or to the
+/// TURN server of the pair's relay (on the shared socket for UDP, on the relay's own connection for TCP and TLS). Normally it reads its source; while a
+/// later ICE connect runs (a restart), that connect's agent reads the source and hands this path what belongs to it,
+/// so the path's consumer keeps receiving media without pausing. Datagrams handed over but not yet read when the new
+/// pair is selected are delivered by the new path before anything from the source.
 /// </summary>
-internal sealed class IceSocketPath : IDatagramPath
+internal sealed class IceSelectedPairPath : IDatagramPath
 {
-    private readonly UdpDatagramPath inner;
+    private readonly IDatagramPath inner;
     private readonly LinkedCancellationCache linkedCancellation = new();
     private readonly object gate = new();
-    private IceSocketPath? previous;
+    private readonly ServerDatagramHandler? serverDatagram;
+    private IceSelectedPairPath? previous;
     private Channel<byte[]>? handedOver;
     private CancellationTokenSource modeChanged = new();
     private bool fed;
 
-    public IceSocketPath(Socket socket, IPEndPoint remoteEndPoint, IceSocketPath? previous)
+    /// <summary>Creates the path over <paramref name="inner"/>, which reads the source and is disposed with the path.</summary>
+    /// <param name="inner">
+    /// The raw path: a UDP path on the shared socket (accepting any source when <paramref name="serverDatagram"/> is set),
+    /// or a path to a relay's server.
+    /// </param>
+    /// <param name="stream">The TCP or TLS relay connection <paramref name="inner"/> reads, or null when it reads the shared socket or an ICE-TCP connection.</param>
+    /// <param name="tcpConnection">The ICE-TCP connection <paramref name="inner"/> reads (and owns), or null.</param>
+    /// <param name="previous">The path this one replaces, whose handed-over datagrams come first.</param>
+    /// <param name="serverDatagram">
+    /// Takes datagrams from sources other than the remote endpoint (STUN and TURN servers answering gathering, other UDP
+    /// relays' control traffic); whatever it does not take is dropped. Null when <paramref name="inner"/> drops them itself.
+    /// </param>
+    public IceSelectedPairPath(
+        IDatagramPath inner,
+        TurnServerTransport? stream,
+        IceTcpConnection? tcpConnection,
+        IceSelectedPairPath? previous,
+        ServerDatagramHandler? serverDatagram)
     {
-        inner = new UdpDatagramPath(socket, remoteEndPoint, new UdpDatagramPathOptions(), ownsSocket: false);
+        this.inner = inner;
+        Stream = stream;
+        TcpConnection = tcpConnection;
         this.previous = previous;
+        this.serverDatagram = serverDatagram;
     }
+
+    /// <summary>Gets the TCP or TLS relay connection this path reads, or null.</summary>
+    public TurnServerTransport? Stream { get; }
+
+    /// <summary>Gets the ICE-TCP connection of the selected pair this path reads, or null.</summary>
+    public IceTcpConnection? TcpConnection { get; }
+
+    /// <summary>Gets a value indicating whether this path reads the shared ICE socket (a direct UDP pair or a UDP relay).</summary>
+    public bool ReadsSocket => Stream is null && TcpConnection is null;
 
     public IPEndPoint LocalEndPoint => inner.LocalEndPoint;
 
@@ -1442,7 +2020,7 @@ internal sealed class IceSocketPath : IDatagramPath
         return inner.ReadStateChangeAsync(cancellationToken);
     }
 
-    /// <summary>Stops reading the socket; an ICE agent now owns it and calls <see cref="Feed"/>.</summary>
+    /// <summary>Stops reading the source; an ICE agent now reads it and calls <see cref="Feed"/>.</summary>
     public void BeginHandOver()
     {
         CancellationTokenSource changed;
@@ -1454,7 +2032,7 @@ internal sealed class IceSocketPath : IDatagramPath
             modeChanged = new CancellationTokenSource();
         }
 
-        // Ends a socket read in progress so the agent is the only socket reader.
+        // Ends a read in progress so the agent is the only reader of the source.
         changed.Cancel();
         changed.Dispose();
     }
@@ -1465,7 +2043,7 @@ internal sealed class IceSocketPath : IDatagramPath
         _ = handedOver!.Writer.TryWrite(datagram);
     }
 
-    /// <summary>The agent stopped without selecting a pair: read the socket again after the queue.</summary>
+    /// <summary>The agent stopped without selecting a pair: read the source again after the queue.</summary>
     public void ResumeSocket()
     {
         CancellationTokenSource changed;
@@ -1480,7 +2058,7 @@ internal sealed class IceSocketPath : IDatagramPath
         changed.Dispose();
     }
 
-    /// <summary>A new pair was selected: this path never reads the socket again.</summary>
+    /// <summary>A new pair was selected: this path never reads its source again.</summary>
     public void Retire()
     {
         _ = handedOver!.Writer.TryComplete();
@@ -1541,7 +2119,15 @@ internal sealed class IceSocketPath : IDatagramPath
                     continue;
                 }
 
-                return await inner.ReceiveAsync(destination, linkedToken).ConfigureAwait(false);
+                DatagramReceiveResult received = await inner.ReceiveAsync(destination, linkedToken).ConfigureAwait(false);
+                if (serverDatagram is null || !received.HasDatagram || IsFromRemote(received.RemoteEndPoint))
+                {
+                    return received;
+                }
+
+                // From another source: a server's answer to gathering or relay control, or nothing this path carries.
+                _ = serverDatagram(received.RemoteEndPoint!, destination.Span[..received.BytesWritten]);
+                continue;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -1562,6 +2148,13 @@ internal sealed class IceSocketPath : IDatagramPath
     }
 
     private bool IsDrained => Volatile.Read(ref handedOver) is not { } queue || queue.Reader.Completion.IsCompleted;
+
+    private bool IsFromRemote(IPEndPoint? source)
+    {
+        // The UDP path reports the remote endpoint instance itself for datagrams from it, so this is a reference check.
+        IPEndPoint remote = inner.RemoteEndPoint;
+        return source is null || ReferenceEquals(source, remote) || source.Equals(remote);
+    }
 
     private bool TryTakeHandedOver(Memory<byte> destination, out DatagramReceiveResult result)
     {

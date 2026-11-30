@@ -81,11 +81,11 @@ public sealed class AudioCallsIntegrationTests
 
         // The browser.
         await using WebRtcAudioCall browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
-        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new { sdp = browser.LocalDescription, type = "offer" }) };
+        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
         offer.Headers.Add("X-User", "alice");
         using HttpResponseMessage answered = await client.SendAsync(offer);
         Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
-        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync<JsonObject>())!["sdp"]!);
+        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]!);
         await browser.WaitForConnectedAsync().WaitAsync(Timeout);
 
         // The phone, through Twilio.
@@ -155,17 +155,17 @@ public sealed class AudioCallsIntegrationTests
         HttpClient client = app.GetTestClient();
 
         // Browser routes need a user.
-        using HttpResponseMessage anonymousOffer = await client.PostAsJsonAsync("/offer", new { sdp = "v=0", type = "offer" });
+        using HttpResponseMessage anonymousOffer = await client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = "v=0", ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousOffer.StatusCode);
-        using var anonymousHangUp = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = "pc_x" }) };
+        using var anonymousHangUp = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new JsonObject { ["pc_id"] = "pc_x" }, HttpTestJsonContext.Default.JsonObject) };
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(anonymousHangUp)).StatusCode);
 
         await using WebRtcAudioCall browser = await WebRtcAudioCall.OfferAsync(BrowserOptions);
-        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new { sdp = browser.LocalDescription, type = "offer" }) };
+        using var offer = new HttpRequestMessage(HttpMethod.Post, "/offer") { Content = JsonContent.Create(new JsonObject { ["sdp"] = browser.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject) };
         offer.Headers.Add("Authorization", TestAuthentication.SchemeName + " alice");
         using HttpResponseMessage answered = await client.SendAsync(offer);
         Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
-        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync<JsonObject>())!["sdp"]!);
+        await browser.AcceptAnswerAsync((string)(await answered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!["sdp"]!);
         await browser.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal("alice", (await handled.Task.WaitAsync(Timeout)).From!.UserId);
 
@@ -383,8 +383,43 @@ public sealed class AudioCallsIntegrationTests
         Assert.NotNull(options.Calls.Dtls);
 
         var bad = new WebRtcSettings { IceServers = [new IceServerSettings { Url = "http://not-ice" }] };
-        Assert.StartsWith("WebRtc:IceServers:0:Url: 'http://not-ice' is not", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(bad, "WebRtc")).Message, StringComparison.Ordinal);
+        Assert.StartsWith("WebRtc:IceServers:0:Url: 'http://not-ice' must start with stun:, stuns:, turn:, or turns:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(bad, "WebRtc")).Message, StringComparison.Ordinal);
         Assert.StartsWith("WebRtc:Pattern:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(new WebRtcSettings { Pattern = "offer" }, "WebRtc")).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WebRtcFromConfiguration_TakesEveryIceServerUrlForm_AndRejectsInvalidOnesWithTheReason()
+    {
+        string[] urls =
+        [
+            "stun:stun.example.com",
+            "turn:203.0.113.5:3478?transport=udp",
+            "turn:turn.example.com:3478?transport=tcp",
+            "turns:turn.example.com:443?transport=tcp",
+            "turns:[2001:db8::1]"
+        ];
+        var settings = new WebRtcSettings
+        {
+            IcePolicy = "RelayOnly",
+            IceServers = [.. urls.Select(url => new IceServerSettings { Url = url, UserName = "user", Credential = "pass" })]
+        };
+
+        WebRtcRouteOptions options = WebRtcSettingsMapper.Map(settings, "WebRtc");
+
+        Assert.Equal(urls, options.Calls.IceServers.ToArray().Select(server => server.Uri.OriginalString));
+        Assert.Equal(HPD.Media.WebRTC.IceGatheringPolicy.RelayOnly, options.Calls.IcePolicy);
+
+        var withSlashes = new WebRtcSettings { IceServers = [new IceServerSettings { Url = "turn://turn.example.com:3478" }] };
+        Assert.Equal(
+            "WebRtc:IceServers:0:Url: 'turn://turn.example.com:3478' has '//' after the scheme, which ICE server URLs do not use (RFC 7064, RFC 7065); write turn:host[:port].",
+            Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(withSlashes, "WebRtc")).Message);
+        var dtls = new WebRtcSettings { IceServers = [new IceServerSettings { Url = "turn:ok.example.com" }, new IceServerSettings { Url = "turns:turn.example.com?transport=udp" }] };
+        Assert.StartsWith(
+            "WebRtc:IceServers:1:Url: 'turns:turn.example.com?transport=udp' asks for turns: over UDP (DTLS)",
+            Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(dtls, "WebRtc")).Message,
+            StringComparison.Ordinal);
+        var badPolicy = new WebRtcSettings { IcePolicy = "Relay" };
+        Assert.StartsWith("WebRtc:IcePolicy:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(badPolicy, "WebRtc")).Message, StringComparison.Ordinal);
     }
 
     /// <summary>Answers the Twilio webhook, opens the signed media socket, and starts the stream.</summary>

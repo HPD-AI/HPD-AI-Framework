@@ -1,0 +1,14 @@
+{
+  "type": "livekit.MuteTrackRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "mute",
+      "hex": "0a0a54525f6167656e7430311001",
+      "json": {
+        "sid": "TR_agent01",
+        "muted": true
+      }
+    }
+  ]
+}

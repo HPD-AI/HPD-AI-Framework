@@ -1,6 +1,7 @@
 # HPD-Audio.WebRTC
 
-WebRTC audio calls for HPD realtime media: `WebRtcAudioCall`, `DtlsSrtpKeying`, and
+WebRTC audio calls for HPD realtime media: `WebRtcAudioCall`, an RTP audio session on one transceiver of a
+`WebRtcPeerConnection` (`PeerConnection` exposes it, with the DTLS result in `Handshake`), and
 `WebRtcAudioCallEndpoint`, the HTTP signaling front end that admits calls into an `AudioCallHost`.
 
 Descriptions offer RFC 4733 telephone events with Chrome's numbers (`telephone-event/48000` on
@@ -17,7 +18,7 @@ cancels offers still being answered, ends the calls it admitted with `HostStoppe
 Calls, the endpoint, their media sessions, and candidate gathering log through
 `WebRtcAudioCallOptions.LoggerFactory` with `[LoggerMessage]` events: ids 5000-5149 in this package
 (`HPD.Audio.WebRTC.WebRtcAudioCallEndpoint` and `HPD.Audio.WebRTC.WebRtcAudioCall`), 5150-5199 for candidate
-gathering, and 5200-5399 for RTP sessions. Nothing is logged per packet, and callers appear only at Debug.
+gathering, 5200-5399 for RTP sessions, and 5700-5799 for the call's peer connection and TURN over TCP and TLS. Nothing is logged per packet, and callers appear only at Debug.
 
 ## Install
 

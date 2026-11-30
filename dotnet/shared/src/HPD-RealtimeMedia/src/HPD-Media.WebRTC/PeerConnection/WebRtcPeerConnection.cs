@@ -1,0 +1,1215 @@
+#nullable enable
+
+using System.Buffers.Binary;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Channels;
+using HPD.Media.Sctp;
+using HPD.Media.Sdp;
+using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace HPD.Media.WebRTC;
+
+/// <summary>
+/// A bundled WebRTC peer connection for audio: one ICE path, one DTLS association, SRTP per SSRC, and any number of
+/// audio transceivers, each with a plaintext <see cref="WebRtcMediaStream"/> an RTP session runs on (RFC 8829 JSEP,
+/// RFC 8843 BUNDLE, RFC 5764 DTLS-SRTP).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Negotiation.</b> Add transceivers with <see cref="AddTransceiver"/> and offer with <see cref="CreateOfferAsync"/>, then
+/// apply the answer with <see cref="SetRemoteAnswerAsync"/>; or apply a peer's offer with <see cref="SetRemoteOfferAsync"/>
+/// and answer with <see cref="CreateAnswerAsync"/>. Descriptions are Unified Plan with BUNDLE, rtcp-mux, trickle ICE,
+/// <c>a=msid</c>, <c>a=ssrc</c> with a CNAME for sending transceivers, the audio level and MID header extensions, and,
+/// with <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/>, a data channel section. One negotiation runs at
+/// a time; changes made meanwhile raise one <see cref="WebRtcPeerConnectionEventKind.NegotiationNeeded"/> when it ends.
+/// Offers are numbered; an answer to an older offer is ignored. Glare follows <see cref="WebRtcPeerConnectionOptions.Polite"/>.
+/// </para>
+/// <para>
+/// <b>Transport.</b> After the first exchange, ICE connects (controlling when this side offered first, or when the peer is
+/// ICE-lite), DTLS runs in the role the descriptions set, and SRTP keys every stream. One receive loop classifies datagrams
+/// (RFC 7983), unprotects SRTP and SRTCP with the sender SSRC's context, and routes them: RTP by MID extension, SSRC, or
+/// payload type, holding unknown SSRCs briefly (<see cref="WebRtcPeerConnectionOptions.UnknownSsrc"/>); RTCP per packet.
+/// An ICE restart (<c>CreateOfferAsync(iceRestart: true)</c>, or a remote offer with new credentials) keeps media on the old
+/// pair until the new one is selected.
+/// </para>
+/// <para>
+/// <b>Data channels.</b> With <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/>, an SCTP association
+/// (<see cref="Sctp"/>) runs over DTLS application data once the data channel section is negotiated on both sides (RFC 8261,
+/// RFC 8831): both sides initiate it, and the collision resolves to one association. Open negotiated channels with
+/// <see cref="OpenDataChannelAsync"/>, before or after connecting. The peer's <c>a=max-message-size</c> limits what is sent.
+/// An ICE restart keeps the association; closing the connection aborts it and sends DTLS close_notify.
+/// </para>
+/// <para>
+/// <b>Events</b> (local candidates to trickle, negotiation needed, connection state) are read in order with
+/// <see cref="ReadEventAsync"/>; no handler code runs on the connection's loops. Every member is thread-safe.
+/// </para>
+/// </remarks>
+public sealed partial class WebRtcPeerConnection : IAsyncDisposable
+{
+    private const int ReceiveBufferBytes = 2048;
+    private const int MaxEarlyPackets = 64;
+    private const int MaxInboundContexts = 256;
+    private const int EventCapacity = 256;
+    private const int DtlsViewCapacity = 64;
+
+    // SCTP bursts a congestion window of records; the view holds them while the DTLS reader catches up.
+    private const int DtlsViewDataCapacity = 512;
+    private static readonly TimeSpan GatheringGrace = TimeSpan.FromSeconds(1);
+
+    private readonly WebRtcPeerConnectionOptions options;
+    private readonly ILogger logger;
+    private readonly FullIceDatagramPathFactory ice;
+    private readonly X509Certificate2 certificate;
+    private readonly bool ownsCertificate;
+    private readonly LocalCertificate localCertificate;
+    private readonly string cname;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationToken closing;
+    private readonly Channel<WebRtcPeerConnectionEvent> events = Channel.CreateBounded<WebRtcPeerConnectionEvent>(
+        new BoundedChannelOptions(EventCapacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly WebRtcRtpDemultiplexer demux;
+    private readonly DtlsView dtlsView;
+    private readonly object processGate = new();
+    private readonly Queue<byte[]> early = new();
+    private readonly Dictionary<uint, IPacketProtector> inboundRtp = [];
+    private readonly Dictionary<uint, IPacketProtector> inboundRtcp = [];
+    private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object candidateGate = new();
+    private readonly List<IceCandidate> localCandidates = [];
+    private readonly SemaphoreSlim restartGate = new(1, 1);
+    private readonly Task candidatePump;
+    private readonly SctpAssociation? sctp;
+    private ISecureApplicationDataTransport? applicationData;
+    private int sctpStarted;
+    private IDatagramPath? path;
+    private CancellationTokenSource? pathStop;
+    private Task receiveLoop = Task.CompletedTask;
+    private Task connectTask = Task.CompletedTask;
+    private CancellationTokenSource? connectStop;
+    private Task restartTask = Task.CompletedTask;
+    private IPacketProtectorFactory? protectors;
+    private HandshakeBox? handshake;
+    private volatile WebRtcPeerConnectionState state;
+    private volatile WebRtcPeerConnectionFailure failure;
+    private volatile PathState pathState = Transport.PathState.Created;
+    private long rejectedSrtp;
+    private TaskCompletionSource gatheringComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource? gatheringBackstop;
+    private int gatheringGeneration = 1;
+    private int writtenCandidates = -1;
+    private bool endOfCandidatesRaised;
+    private bool gathered;
+    private int disposed;
+
+    private WebRtcPeerConnection(WebRtcPeerConnectionOptions options, FullIceDatagramPathFactory ice, X509Certificate2 certificate, bool ownsCertificate, SctpAssociation? sctp)
+    {
+        this.sctp = sctp;
+        this.options = options;
+        this.ice = ice;
+        this.certificate = certificate;
+        this.ownsCertificate = ownsCertificate;
+        localCertificate = new LocalCertificate { Certificate = certificate };
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(WebRtcPeerConnectionLog.Category);
+        closing = lifetime.Token;
+        cname = options.CanonicalName ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(12));
+        sessionState = new WebRtcSessionState(new WebRtcSessionStateOptions { SdpParser = new SdpParser(), Polite = options.Polite });
+        demux = new WebRtcRtpDemultiplexer(options.UnknownSsrc, options.TimeProvider, logger, WebRtcPeerConnectionMetrics.Get(options.MeterFactory).UnknownSsrcDropped);
+        dtlsView = new DtlsView(this, sctp is null ? DtlsViewCapacity : DtlsViewDataCapacity);
+        ArmGatheringBackstop(gatheringGeneration);
+        candidatePump = PumpCandidatesAsync();
+    }
+
+    /// <summary>Gets the connection state.</summary>
+    public WebRtcPeerConnectionState State => state;
+
+    /// <summary>
+    /// Gets the CNAME of every source this connection sends (RFC 3550 section 6.5.1): <see cref="WebRtcPeerConnectionOptions.CanonicalName"/>,
+    /// or a random one per connection (RFC 7022). Descriptions carry it in <c>a=ssrc:&lt;ssrc&gt; cname:</c>, and every
+    /// transceiver's <see cref="WebRtcMediaStream.CanonicalName"/> hands it to the RTP session, whose RTCP SDES carries it too.
+    /// </summary>
+    public string CanonicalName => cname;
+
+    /// <summary>Gets why the connection failed, or <see cref="WebRtcPeerConnectionFailure.None"/>.</summary>
+    public WebRtcPeerConnectionFailure Failure => failure;
+
+    /// <summary>Gets the completed DTLS handshake (role and SRTP profile), or null before DTLS completes.</summary>
+    public SecureHandshakeResult? Handshake => Volatile.Read(ref handshake)?.Result;
+
+    /// <summary>Gets the local ICE credentials in force (the last ones written in a description).</summary>
+    public IceCredentials LocalIceCredentials => pendingLocalCredentials ?? committedLocalCredentials ?? ice.LocalCredentials;
+
+    /// <summary>Gets the local candidates gathered so far.</summary>
+    public IReadOnlyList<IceCandidate> LocalCandidates
+    {
+        get
+        {
+            lock (candidateGate)
+            {
+                return [.. localCandidates];
+            }
+        }
+    }
+
+    /// <summary>Gets the selected pair's local endpoint, or null before ICE connects.</summary>
+    public IPEndPoint? LocalEndPoint => CurrentPath?.LocalEndPoint;
+
+    /// <summary>Gets the selected pair's remote endpoint, or null before ICE connects.</summary>
+    public IPEndPoint? RemoteEndPoint => CurrentPath?.RemoteEndPoint;
+
+    /// <summary>
+    /// Gets how the selected pair's media travels: directly over UDP, over an ICE-TCP connection, or through a TURN relay
+    /// reached over UDP, TCP or TLS; null before ICE connects. It changes when an ICE restart selects another pair.
+    /// </summary>
+    public IceCandidatePairTransport? SelectedPairTransport => CurrentPath is null ? null : ice.SelectedPairTransport;
+
+    /// <summary>
+    /// Gets the outbound packets dropped because an ICE-TCP connection did not drain (audio is dropped rather than queued
+    /// behind a stalled connection; see <see cref="WebRtcPeerConnectionOptions.IceTcp"/>).
+    /// </summary>
+    public long IceTcpDroppedPackets => ice.IceTcpDroppedPackets;
+
+    /// <summary>Gets a value indicating whether remote <c>tcp passive</c> candidates are used: ICE-TCP is on and relay-only is not.</summary>
+    private bool UsesIceTcp => options.IceTcp == IceTcpPolicy.Enabled && options.IcePolicy != IceGatheringPolicy.RelayOnly;
+
+    /// <summary>Gets the RTP packets of SSRCs nothing named in time, dropped.</summary>
+    public long DroppedUnknownSsrcPackets => demux.DroppedUnknownPackets;
+
+    /// <summary>Gets the RTP packets of unknown SSRCs held now.</summary>
+    public int HeldUnknownSsrcPackets => demux.HeldPackets;
+
+    /// <summary>
+    /// Gets the SCTP association that carries data channels, or null without
+    /// <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/>. It starts once DTLS is up and the data channel
+    /// section is negotiated on both sides; its <see cref="SctpAssociation.State"/> says where it stands.
+    /// </summary>
+    public SctpAssociation? Sctp => sctp;
+
+    /// <summary>
+    /// Opens a negotiated data channel (W3C <c>negotiated: true</c>): the peer opens the same id with the same options. The
+    /// channel receives at once; the task completes with it open once the association is established, so it may be called
+    /// before the connection is.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Data channels are off, or the id is in use.</exception>
+    /// <exception cref="SctpAssociationException">The association ended or could not be set up.</exception>
+    public ValueTask<DataChannel> OpenDataChannelAsync(DataChannelOptions channel, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        return sctp is null
+            ? throw new InvalidOperationException("Data channels are off; set WebRtcPeerConnectionOptions.EnableDataChannelSection.")
+            : sctp.OpenNegotiatedAsync(channel, cancellationToken);
+    }
+
+    /// <summary>Gets the SRTP and SRTCP packets that failed authentication or replay checks.</summary>
+    public long RejectedSrtpPackets => Interlocked.Read(ref rejectedSrtp);
+
+    internal IDatagramPath? CurrentPath => Volatile.Read(ref path);
+
+    internal IPacketProtectorFactory? Protectors => Volatile.Read(ref protectors);
+
+    internal TimeProvider Time => options.TimeProvider;
+
+    internal PathState PathState => pathState;
+
+    /// <summary>
+    /// Creates a connection and starts gathering candidates: host candidates at once, server-reflexive and relay
+    /// candidates as the STUN and TURN servers answer.
+    /// </summary>
+    /// <exception cref="ArgumentException">An option is invalid; the message names it.</exception>
+    /// <exception cref="IOException">Every port in <see cref="WebRtcPeerConnectionOptions.Ports"/> is in use.</exception>
+    public static WebRtcPeerConnection Create(WebRtcPeerConnectionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        SctpAssociation? sctp = options.EnableDataChannelSection ? new SctpAssociation(options.SctpOptionsFor(null)) : null;
+        var ice = new FullIceDatagramPathFactory(new IceDatagramPathOptions
+        {
+            Mode = IceMode.Full,
+            BindEndPoint = new IPEndPoint(options.BindAddress, 0),
+            Ports = options.Ports,
+            AdvertisedAddress = options.AdvertisedAddress,
+            Role = IceRole.Controlled,
+            GatheringPolicy = options.IcePolicy,
+            TcpPolicy = options.IceTcp,
+            IceServers = options.IceServers,
+            GatheringTimeout = options.GatheringTimeout,
+            LoggerFactory = options.LoggerFactory,
+            MeterFactory = options.MeterFactory
+        });
+
+        X509Certificate2 certificate = options.Certificate ?? CreateCertificate();
+        return new WebRtcPeerConnection(options, ice, certificate, ownsCertificate: options.Certificate is null, sctp);
+    }
+
+    /// <summary>Reads the next event in order, or null once the connection closed and every event was read.</summary>
+    public async ValueTask<WebRtcPeerConnectionEvent?> ReadEventAsync(CancellationToken cancellationToken = default)
+    {
+        ChannelReader<WebRtcPeerConnectionEvent> reader = events.Reader;
+        while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (reader.TryRead(out WebRtcPeerConnectionEvent next))
+            {
+                return next;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Waits until candidate gathering completes (every server answered or the gathering timeout passed); after
+    /// <see cref="SetIceServers"/>, until the restart's gathering from the new servers completes. Connecting never waits
+    /// for it: checks start with the candidates found so far, and later ones are trickled and paired as they come.
+    /// </summary>
+    public Task WaitForGatheringCompleteAsync(CancellationToken cancellationToken = default) =>
+        Volatile.Read(ref gatheringComplete).Task.WaitAsync(cancellationToken);
+
+    /// <summary>
+    /// Replaces the STUN and TURN servers, such as with the fresh short-lived TURN credentials a signaling server sends on
+    /// reconnect. Candidates gathered so far stay in use; the next ICE restart (<c>CreateOfferAsync(iceRestart: true)</c>,
+    /// or a remote offer that restarts ICE) gathers server-reflexive and relay candidates from the new servers and trickles
+    /// them with the restart's username fragment, then one <see cref="WebRtcPeerConnectionEventKind.LocalCandidatesComplete"/>.
+    /// Relays from the previous servers carry media until the restart selects a pair, then are released (each raises
+    /// <see cref="WebRtcPeerConnectionEventKind.LocalCandidateRemoved"/>). Credentials are never logged.
+    /// </summary>
+    /// <exception cref="ArgumentException">A server is null or its URL does not parse; the message says which.</exception>
+    /// <exception cref="ObjectDisposedException">The connection closed.</exception>
+    public void SetIceServers(ReadOnlyMemory<IceServerOptions> iceServers)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        ice.SetIceServers(iceServers);
+        WebRtcPeerConnectionLog.IceServersReplaced(logger, iceServers.Length);
+    }
+
+    /// <summary>Waits until ICE connected and DTLS-SRTP keyed every stream.</summary>
+    /// <exception cref="WebRtcPeerConnectionException">The connection failed; <see cref="WebRtcPeerConnectionException.Failure"/> says how.</exception>
+    public Task WaitForConnectedAsync(CancellationToken cancellationToken = default) =>
+        connected.Task.WaitAsync(cancellationToken);
+
+    /// <summary>
+    /// Adds a remote candidate trickled by the peer (its <c>candidate:</c> line, as in W3C <c>RTCIceCandidateInit</c>). Any
+    /// media identifier of the bundle is accepted: every m-line shares the one ICE transport. A candidate that arrives
+    /// before the description it belongs to, or during this side's ICE restart, is held until it can be used; one of a
+    /// retired generation (by <see cref="WebRtcIceCandidate.UsernameFragment"/>) is dropped. An ICE-TCP <c>tcp passive</c>
+    /// candidate is used with <see cref="WebRtcPeerConnectionOptions.IceTcp"/> on; one without it, a <c>tcp active</c> or
+    /// <c>tcp so</c> candidate (this side never listens), a candidate of another transport, or one that does not parse is
+    /// ignored (RFC 8839 section 5.1) and logged at Debug. An empty candidate, or <c>end-of-candidates</c>, ends the remote
+    /// candidates (RFC 8838).
+    /// </summary>
+    public async ValueTask AddRemoteCandidateAsync(WebRtcIceCandidate candidate, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        string text = (candidate.Candidate ?? string.Empty).Trim();
+        if (text.StartsWith("a=", StringComparison.Ordinal))
+        {
+            text = text[2..];
+        }
+
+        if (text.Length == 0 || text.Equals("end-of-candidates", StringComparison.Ordinal))
+        {
+            await EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (!IceCandidateParser.TryParse(text, candidate.SdpMid, out IceCandidate parsed, out IceCandidateRejectReason reason) ||
+            reason != IceCandidateRejectReason.None)
+        {
+            // RFC 8839 section 5.1: a candidate of an unsupported transport (such as ICE-TCP's tcp) or one that does not
+            // parse is ignored, not an error.
+            WebRtcPeerConnectionLog.RemoteCandidateIgnored(logger, reason == IceCandidateRejectReason.UnsupportedTransport
+                ? "its transport is neither UDP nor TCP"
+                : "it does not parse");
+            return;
+        }
+
+        if (parsed.IsTcp && IgnoredTcpReason(parsed) is { } tcpReason)
+        {
+            WebRtcPeerConnectionLog.RemoteCandidateIgnored(logger, tcpReason);
+            return;
+        }
+
+        if (candidate.UsernameFragment is { } ufrag && !HasUfrag(parsed))
+        {
+            parsed = parsed with { ExtensionAttributes = (IceCandidateAttribute[])[.. parsed.ExtensionAttributes.Span, new IceCandidateAttribute { Name = "ufrag", Value = ufrag }] };
+        }
+
+        WebRtcRemoteCandidateDisposition disposition;
+        lock (stateGate)
+        {
+            if (sessionState.AddRemoteCandidate(parsed, out disposition) == WebRtcSessionStatus.Closed)
+            {
+                return;
+            }
+        }
+
+        switch (disposition)
+        {
+            case WebRtcRemoteCandidateDisposition.Accepted:
+                await ice.AddRemoteCandidateAsync(parsed, cancellationToken).ConfigureAwait(false);
+                break;
+            case WebRtcRemoteCandidateDisposition.Stale:
+                WebRtcPeerConnectionLog.RemoteCandidateIgnored(logger, "it belongs to a retired ICE generation");
+                break;
+        }
+    }
+
+    /// <summary>Ends the remote candidates of the current ICE generation (RFC 8838): connecting fails as soon as every pair has failed.</summary>
+    public async ValueTask EndRemoteCandidatesAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        WebRtcRemoteCandidateDisposition disposition;
+        lock (stateGate)
+        {
+            if (sessionState.AddRemoteEndOfCandidates(out disposition) == WebRtcSessionStatus.Closed)
+            {
+                return;
+            }
+        }
+
+        if (disposition == WebRtcRemoteCandidateDisposition.Accepted)
+        {
+            await ice.EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Routes a remote SSRC to a transceiver as signaling says, for an SFU whose downstream RTP carries no MID and whose
+    /// answer may name the SSRC late (LiveKit resolves <c>mid_to_track_id</c> to a mid and the track's SSRC). Packets of the
+    /// SSRC held so far are replayed in order.
+    /// </summary>
+    /// <returns>False when no transceiver has the mid.</returns>
+    public bool MapRemoteSsrc(uint ssrc, string mid)
+    {
+        ArgumentNullException.ThrowIfNull(mid);
+        WebRtcTransceiver? transceiver = FindTransceiver(mid);
+        if (transceiver is null || transceiver.IsStopped)
+        {
+            return false;
+        }
+
+        WebRtcPeerConnectionLog.RemoteSsrcMapped(logger, ssrc, mid);
+        demux.MapSsrc(ssrc, transceiver.Stream);
+        return true;
+    }
+
+    /// <summary>
+    /// Closes the connection: streams end, ICE stops (TURN allocations are released), and the socket closes. The last
+    /// event is <see cref="WebRtcPeerConnectionEventKind.Closed"/>.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await lifetime.CancelAsync().ConfigureAwait(false);
+        lock (stateGate)
+        {
+            sessionState.Close();
+        }
+
+        connectStop?.Cancel();
+        await IgnoreFailureAsync(connectTask).ConfigureAwait(false);
+        await IgnoreFailureAsync(restartTask).ConfigureAwait(false);
+        if (sctp is not null)
+        {
+            // ABORT goes out while the path is up; then the DTLS application data closes (close_notify).
+            await sctp.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (Interlocked.Exchange(ref applicationData, null) is { } unused)
+        {
+            await unused.DisposeAsync().ConfigureAwait(false);
+        }
+
+        pathStop?.Cancel();
+        await IgnoreFailureAsync(receiveLoop).ConfigureAwait(false);
+        dtlsView.Complete();
+        foreach (WebRtcTransceiver transceiver in Transceivers)
+        {
+            transceiver.Stream.Complete();
+        }
+
+        if (Interlocked.Exchange(ref path, null) is { } last)
+        {
+            await last.DisposeAsync().ConfigureAwait(false);
+        }
+
+        await ice.DisposeAsync().ConfigureAwait(false);
+        await IgnoreFailureAsync(candidatePump).ConfigureAwait(false);
+        demux.Dispose();
+        connected.TrySetException(new WebRtcPeerConnectionException(WebRtcPeerConnectionFailure.None, "The peer connection closed."));
+        _ = connected.Task.Exception;
+        Volatile.Read(ref gatheringComplete).TrySetResult();
+        lock (candidateGate)
+        {
+            gatheringBackstop?.Dispose();
+            gatheringBackstop = null;
+        }
+
+        state = WebRtcPeerConnectionState.Closed;
+        WebRtcPeerConnectionLog.Closed(logger, Transceivers.Count, demux.DroppedUnknownPackets, Transceivers.Sum(t => t.Stream.RetransmittedPackets));
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Closed });
+        events.Writer.TryComplete();
+        if (ownsCertificate)
+        {
+            certificate.Dispose();
+        }
+
+        negotiation.Dispose();
+        lifetime.Dispose();
+    }
+
+    private static X509Certificate2 CreateCertificate()
+    {
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return new CertificateRequest("CN=HPD WebRTC", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(30));
+    }
+
+    /// <summary>Why a remote TCP candidate is not used, or null when it is (RFC 6544 section 6.2, active side only).</summary>
+    private string? IgnoredTcpReason(in IceCandidate candidate) =>
+        candidate.TcpType != IceTcpType.Passive ? "it is a tcp active or tcp so candidate; this side only opens TCP connections"
+        : options.IcePolicy == IceGatheringPolicy.RelayOnly ? "it is a TCP candidate, and the relay-only policy pairs nothing direct"
+        : options.IceTcp != IceTcpPolicy.Enabled ? "it is a TCP candidate, and ICE-TCP is disabled"
+        : null;
+
+    private static bool HasUfrag(in IceCandidate candidate)
+    {
+        foreach (IceCandidateAttribute attribute in candidate.ExtensionAttributes.Span)
+        {
+            if (attribute.Name.Equals("ufrag", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task IgnoreFailureAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void Raise(in WebRtcPeerConnectionEvent next) => events.Writer.TryWrite(next);
+
+    // ---- candidates ----
+
+    /// <summary>
+    /// Reads the ICE factory's candidate events for the connection's life: candidates as gathering finds them (before and
+    /// after ICE connected), the end of each gathering, and removals.
+    /// </summary>
+    private async Task PumpCandidatesAsync()
+    {
+        await Task.Yield();
+        try
+        {
+            while (await ice.ReadCandidateEventAsync(closing).ConfigureAwait(false) is { } candidateEvent)
+            {
+                switch (candidateEvent.Kind)
+                {
+                    case IceCandidateEventKind.LocalCandidateDiscovered:
+                        AddLocalCandidate(candidateEvent.Candidate, candidateEvent.SignalingCandidate.Candidate);
+                        break;
+                    case IceCandidateEventKind.LocalCandidateGatheringComplete:
+                        CompleteGathering(Volatile.Read(ref gatheringGeneration));
+                        break;
+                    case IceCandidateEventKind.LocalCandidateRemoved:
+                        RemoveLocalCandidate(candidateEvent.Candidate);
+                        Raise(new WebRtcPeerConnectionEvent
+                        {
+                            Kind = WebRtcPeerConnectionEventKind.LocalCandidateRemoved,
+                            Candidate = SignalingCandidate(candidateEvent.SignalingCandidate.Candidate ?? FormatCandidate(candidateEvent.Candidate)),
+                            Message = candidateEvent.Message
+                        });
+                        break;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            CompleteGathering(Volatile.Read(ref gatheringGeneration));
+        }
+    }
+
+    /// <summary>Completes a gathering that ran past its time plus a grace: what was found is all there is.</summary>
+    private void ArmGatheringBackstop(int generation)
+    {
+        var backstop = new CancellationTokenSource(options.GatheringTimeout + GatheringGrace);
+        _ = backstop.Token.Register(() => CompleteGathering(generation));
+        CancellationTokenSource? previous;
+        lock (candidateGate)
+        {
+            previous = gatheringBackstop;
+            gatheringBackstop = backstop;
+        }
+
+        previous?.Dispose();
+    }
+
+    /// <summary>
+    /// Starts gathering again for an ICE restart when <see cref="SetIceServers"/> replaced the servers: the restart's
+    /// description lists what is known now, and the new servers' candidates are trickled, then the end of candidates.
+    /// </summary>
+    private void BeginRestartGathering()
+    {
+        int generation;
+        lock (candidateGate)
+        {
+            // Reset under the gate before the factory starts, so none of the new gathering's events is read as the old one's.
+            if (!ice.TryBeginRestartGathering())
+            {
+                return;
+            }
+
+            generation = ++gatheringGeneration;
+            gathered = false;
+            endOfCandidatesRaised = false;
+            Volatile.Write(ref gatheringComplete, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+
+        ArmGatheringBackstop(generation);
+    }
+
+    private void AddLocalCandidate(in IceCandidate candidate, string text)
+    {
+        bool trickle;
+        lock (candidateGate)
+        {
+            localCandidates.Add(candidate);
+            trickle = writtenCandidates >= 0;
+        }
+
+        // Candidates found after a description was written are trickled, also after ICE connected (a relay that took
+        // longer than the checks); earlier ones are in the description.
+        if (trickle)
+        {
+            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.LocalCandidate, Candidate = SignalingCandidate(text) });
+        }
+    }
+
+    private void RemoveLocalCandidate(in IceCandidate removed)
+    {
+        IPEndPoint? endPoint = removed.EndPoint;
+        IceCandidateType type = removed.CandidateType;
+        lock (candidateGate)
+        {
+            _ = localCandidates.RemoveAll(candidate => candidate.CandidateType == type && Equals(candidate.EndPoint, endPoint));
+        }
+    }
+
+    private void CompleteGathering(int generation)
+    {
+        bool raise;
+        TaskCompletionSource completed;
+        lock (candidateGate)
+        {
+            if (gathered || generation != gatheringGeneration)
+            {
+                return;
+            }
+
+            gathered = true;
+            raise = writtenCandidates >= 0 && !endOfCandidatesRaised;
+            endOfCandidatesRaised |= raise;
+            completed = gatheringComplete;
+        }
+
+        completed.TrySetResult();
+        if (raise)
+        {
+            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.LocalCandidatesComplete, Candidate = SignalingCandidate(string.Empty) });
+        }
+    }
+
+    private static string FormatCandidate(in IceCandidate candidate)
+    {
+        var writer = new System.Buffers.ArrayBufferWriter<char>();
+        _ = IceCandidateParser.TryWrite(candidate, writer);
+        return new string(writer.WrittenSpan);
+    }
+
+    /// <summary>Takes the candidates for a description being written; later ones are trickled, and the end of candidates is raised once.</summary>
+    private IceCandidate[] TakeCandidatesForDescription(out bool complete)
+    {
+        bool raise;
+        IceCandidate[] snapshot;
+        lock (candidateGate)
+        {
+            snapshot = [.. localCandidates];
+            complete = gathered;
+            bool first = writtenCandidates < 0;
+            writtenCandidates = snapshot.Length;
+            raise = first && gathered && !endOfCandidatesRaised;
+            endOfCandidatesRaised |= raise;
+        }
+
+        if (raise)
+        {
+            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.LocalCandidatesComplete, Candidate = SignalingCandidate(string.Empty) });
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>A local candidate as signaling carries it: the bundle's first mid and the current username fragment.</summary>
+    private WebRtcIceCandidate SignalingCandidate(string text) => new()
+    {
+        Candidate = text,
+        SdpMid = BundleTag,
+        SdpMLineIndex = 0,
+        UsernameFragment = LocalIceCredentials.UsernameFragment
+    };
+
+    // ---- transport ----
+
+    /// <summary>Starts ICE, then DTLS, after the first exchange.</summary>
+    private void StartTransport()
+    {
+        connectStop = CancellationTokenSource.CreateLinkedTokenSource(closing);
+        CancellationToken token = connectStop.Token;
+        SetState(WebRtcPeerConnectionState.Connecting);
+        connectTask = RunTransportAsync(ct => ice.ConnectAsync(ct), token, iceSettled: null);
+    }
+
+    private async Task RunTransportAsync(Func<CancellationToken, ValueTask<IDatagramPath>> connect, CancellationToken cancellationToken, TaskCompletionSource? iceSettled)
+    {
+        IDatagramPath selected;
+        try
+        {
+            // Checks start at once with the candidates known now; gathering goes on, and each later candidate is paired as
+            // it arrives (RFC 8838), so a slow or unreachable server never delays connecting over what already works.
+            selected = await connect(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            iceSettled?.TrySetResult();
+            return;
+        }
+        catch (Exception ex)
+        {
+            iceSettled?.TrySetResult();
+            WebRtcPeerConnectionLog.IceFailed(logger, ex);
+            Fail(WebRtcPeerConnectionFailure.IceFailed, "ICE found no working candidate pair: " + ex.Message, ex);
+            return;
+        }
+
+        iceSettled?.TrySetResult();
+        InstallPath(selected);
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            WebRtcPeerConnectionLog.IceConnected(logger, selected.LocalEndPoint, selected.RemoteEndPoint, iceRole ?? IceRole.Controlled);
+        }
+
+        Raise(new WebRtcPeerConnectionEvent
+        {
+            Kind = WebRtcPeerConnectionEventKind.IceConnected,
+            LocalEndPoint = selected.LocalEndPoint,
+            RemoteEndPoint = selected.RemoteEndPoint
+        });
+        await KeyAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs DTLS in the negotiated role, checks the peer's fingerprint, and keys SRTP for every stream.</summary>
+    private async Task KeyAsync(CancellationToken cancellationToken)
+    {
+        DtlsRole role = dtlsRole ?? DtlsRole.Client;
+        SecureHandshakeResult result;
+        try
+        {
+            ISecureHandshake provider = options.Dtls(role);
+            result = await provider.HandshakeAsync(
+                dtlsView,
+                localCertificate,
+                new SecureHandshakeOptions { PreferredLocalRole = role, SrtpProfiles = options.SrtpProfiles.ToArray(), ApplicationData = sctp is not null },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            FailDtls(role, "The DTLS-SRTP handshake failed: " + ex.Message, ex);
+            return;
+        }
+
+        if (peerIdentity is not { } expected ||
+            !new CertificateFingerprintPeerIdentityVerifier().Verify(result.PeerProof, expected).IsVerified)
+        {
+            if (result.ApplicationData is { } rejected)
+            {
+                await rejected.DisposeAsync().ConfigureAwait(false);
+            }
+
+            FailDtls(role, "The peer's certificate does not match the fingerprint in its description.", null);
+            return;
+        }
+
+        if (sctp is not null)
+        {
+            if (result.ApplicationData is null)
+            {
+                WebRtcPeerConnectionLog.DataChannelsUnavailable(logger, "the DTLS provider does not keep the association open for application data");
+            }
+            else if (Volatile.Read(ref disposed) != 0)
+            {
+                await result.ApplicationData.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                Volatile.Write(ref applicationData, result.ApplicationData);
+            }
+        }
+
+        IPacketProtectorFactory factory;
+        try
+        {
+            factory = options.Srtp.Create(new WebRtcSrtpKeySchedule().Derive(result));
+        }
+        catch (Exception ex)
+        {
+            FailDtls(role, "The SRTP keys could not be derived: " + ex.Message, ex);
+            return;
+        }
+
+        Volatile.Write(ref handshake, new HandshakeBox(result));
+        lock (processGate)
+        {
+            Volatile.Write(ref protectors, factory);
+            while (early.TryDequeue(out byte[]? datagram))
+            {
+                ProcessProtectedLocked(factory, datagram, datagram.Length);
+            }
+        }
+
+        WebRtcPeerConnectionLog.DtlsConnected(logger, result.LocalRole, result.NegotiatedSrtpProfile);
+        SetState(WebRtcPeerConnectionState.Connected);
+        connected.TrySetResult();
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Connected, DtlsRole = result.LocalRole });
+        TryStartSctp();
+    }
+
+    /// <summary>
+    /// Starts the SCTP association once both hold: DTLS kept its application data, and the data channel section is
+    /// negotiated on both sides. Either may come last (a renegotiation can add the section after DTLS is up).
+    /// </summary>
+    private void TryStartSctp()
+    {
+        WebRtcDataChannelSection? section = DataChannel;
+        if (sctp is null || section is not { Accepted: true } || Volatile.Read(ref applicationData) is not { } transport ||
+            Interlocked.Exchange(ref sctpStarted, 1) != 0)
+        {
+            return;
+        }
+
+        Volatile.Write(ref applicationData, null);
+
+        // RFC 8841: no a=max-message-size means 64 KiB; 0 means no limit.
+        sctp.SetRemoteMaxMessageSize(section.RemoteMaxMessageSize ?? 65536);
+        ushort remotePort = section.RemoteSctpPort is >= 1 and <= 65535 ? (ushort)section.RemoteSctpPort.Value : (ushort)5000;
+        try
+        {
+            sctp.Start(transport, remotePort);
+            WebRtcPeerConnectionLog.SctpStarted(logger, options.SctpPort, remotePort, section.RemoteMaxMessageSize ?? 65536);
+        }
+        catch (ObjectDisposedException)
+        {
+            _ = transport.DisposeAsync();
+        }
+    }
+
+    private void FailDtls(DtlsRole role, string message, Exception? exception)
+    {
+        WebRtcPeerConnectionLog.DtlsFailed(logger, role, message, exception);
+        Fail(WebRtcPeerConnectionFailure.DtlsFailed, message, exception);
+    }
+
+    private void Fail(WebRtcPeerConnectionFailure reason, string message, Exception? exception)
+    {
+        if (closing.IsCancellationRequested || State is WebRtcPeerConnectionState.Failed or WebRtcPeerConnectionState.Closed)
+        {
+            return;
+        }
+
+        failure = reason;
+        SetState(WebRtcPeerConnectionState.Failed);
+        connected.TrySetException(new WebRtcPeerConnectionException(reason, message, exception));
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Failed, Failure = reason, Message = message });
+    }
+
+    private void SetState(WebRtcPeerConnectionState next) => state = next;
+
+    /// <summary>Makes a newly selected path current: its receive loop and consent watch start, the previous path's stop.</summary>
+    private void InstallPath(IDatagramPath selected)
+    {
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(closing);
+        Volatile.Write(ref path, selected);
+        pathStop = stop;
+        pathState = Transport.PathState.Ready;
+        receiveLoop = ReceiveLoopAsync(selected, stop.Token);
+        _ = WatchPathAsync(selected, stop.Token);
+        ReportStreamState(Transport.PathState.Ready, "ICE path selected.");
+    }
+
+    private void ReportStreamState(PathState next, string reason)
+    {
+        pathState = next;
+        foreach (WebRtcTransceiver transceiver in Transceivers)
+        {
+            transceiver.Stream.ReportState(next, reason);
+        }
+    }
+
+    /// <summary>The one receive loop: RFC 7983 demultiplexing of DTLS, SRTP and SRTCP on the selected path.</summary>
+    private async Task ReceiveLoopAsync(IDatagramPath source, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[ReceiveBufferBytes];
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            DatagramReceiveResult result;
+            try
+            {
+                result = await source.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                return;
+            }
+
+            if (!result.HasDatagram)
+            {
+                return;
+            }
+
+            switch (result.Hint)
+            {
+                case DatagramProtocolHint.Dtls:
+                    dtlsView.Deliver(buffer.AsSpan(0, result.BytesWritten));
+                    break;
+                case DatagramProtocolHint.SrtpOrSrtcp:
+                    lock (processGate)
+                    {
+                        if (Volatile.Read(ref protectors) is { } factory)
+                        {
+                            ProcessProtectedLocked(factory, buffer, result.BytesWritten);
+                        }
+                        else if (early.Count < MaxEarlyPackets)
+                        {
+                            // Media that beat the DTLS handshake (the peer finished first) is replayed once keyed.
+                            early.Enqueue(buffer.AsSpan(0, result.BytesWritten).ToArray());
+                        }
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Unprotects one SRTP or SRTCP packet with its sender SSRC's context and routes it.</summary>
+    private void ProcessProtectedLocked(IPacketProtectorFactory factory, byte[] buffer, int length)
+    {
+        if (length < 8)
+        {
+            return;
+        }
+
+        // RFC 5761 section 4: payload types 64-95 in the second byte are RTCP.
+        bool rtcp = (buffer[1] & 0x7F) is >= 64 and <= 95;
+        if (!rtcp && length < 12)
+        {
+            return;
+        }
+
+        uint ssrc = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(rtcp ? 4 : 8, 4));
+        Dictionary<uint, IPacketProtector> contexts = rtcp ? inboundRtcp : inboundRtp;
+        bool known = contexts.TryGetValue(ssrc, out IPacketProtector? protector);
+        if (!known)
+        {
+            if (contexts.Count >= MaxInboundContexts)
+            {
+                Interlocked.Increment(ref rejectedSrtp);
+                return;
+            }
+
+            protector = factory.Create(rtcp ? PacketProtectionPurpose.Rtcp : PacketProtectionPurpose.Rtp, PacketDirection.Inbound, ssrc);
+        }
+
+        if (protector!.Unprotect(buffer, length, out int clear) != PacketProtectionStatus.Success)
+        {
+            Interlocked.Increment(ref rejectedSrtp);
+            return;
+        }
+
+        if (!known)
+        {
+            // A context is kept only once a packet of its SSRC authenticates, so forged SSRCs never take a slot.
+            contexts[ssrc] = protector;
+        }
+
+        if (rtcp)
+        {
+            demux.RouteRtcp(buffer.AsSpan(0, clear));
+        }
+        else
+        {
+            demux.RouteRtp(buffer.AsSpan(0, clear));
+        }
+    }
+
+    /// <summary>Maps ICE consent on the selected path to Disconnected, Connected and Failed.</summary>
+    private async Task WatchPathAsync(IDatagramPath watched, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                PathStateChange? change = await watched.ReadStateChangeAsync(cancellationToken).ConfigureAwait(false);
+                if (change is not { } next || !ReferenceEquals(watched, CurrentPath))
+                {
+                    return;
+                }
+
+                switch (next.State)
+                {
+                    case Transport.PathState.Degraded:
+                        ReportStreamState(Transport.PathState.Degraded, next.Reason ?? "ICE consent checks are failing.");
+                        if (State == WebRtcPeerConnectionState.Connected)
+                        {
+                            WebRtcPeerConnectionLog.ConsentDegraded(logger);
+                            SetState(WebRtcPeerConnectionState.Disconnected);
+                            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Disconnected, Message = next.Reason });
+                        }
+
+                        break;
+                    case Transport.PathState.Ready:
+                        ReportStreamState(Transport.PathState.Ready, next.Reason ?? "ICE consent recovered.");
+                        if (State == WebRtcPeerConnectionState.Disconnected)
+                        {
+                            WebRtcPeerConnectionLog.ConsentRecovered(logger);
+                            SetState(WebRtcPeerConnectionState.Connected);
+                            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Reconnected });
+                        }
+
+                        break;
+                    case Transport.PathState.Failed:
+                        ReportStreamState(Transport.PathState.Failed, next.Reason ?? "ICE consent expired.");
+                        WebRtcPeerConnectionLog.ConsentExpired(logger);
+                        Fail(WebRtcPeerConnectionFailure.ConsentExpired, "ICE consent expired.", null);
+                        return;
+                    case Transport.PathState.Closed:
+                        return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Restarts ICE with new credentials on both sides. Media stays on the old pair, whose datagrams the new agent hands
+    /// over, until a new pair is selected; a restart before the first pair was selected starts connecting afresh.
+    /// The caller holds <see cref="restartGate"/>; this releases it when the restart settles.
+    /// </summary>
+    private void BeginIceRestart(IceCredentials remote, IceCredentials local, bool locallyInitiated)
+    {
+        WebRtcPeerConnectionLog.IceRestartStarted(logger, locallyInitiated ? "local" : "remote");
+        Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.IceRestartStarted });
+        var request = new IceRestartRequest { RemoteCredentials = remote, RestartId = remote.UsernameFragment, LocalCredentials = local };
+        if (CurrentPath is null)
+        {
+            restartTask = RestartBeforeConnectedAsync(request);
+            return;
+        }
+
+        ValueTask<IDatagramPath> next;
+        try
+        {
+            next = ice.RestartAsync(request, closing);
+        }
+        catch (Exception ex)
+        {
+            restartGate.Release();
+            WebRtcPeerConnectionLog.IceRestartFailed(logger, ex);
+            Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.IceRestartFailed, Message = ex.Message });
+            return;
+        }
+
+        restartTask = CompleteRestartAsync(next);
+    }
+
+    private async Task CompleteRestartAsync(ValueTask<IDatagramPath> pending)
+    {
+        try
+        {
+            IDatagramPath next = await pending.ConfigureAwait(false);
+            IDatagramPath? old = CurrentPath;
+            CancellationTokenSource? oldStop = pathStop;
+            oldStop?.Cancel();
+            await IgnoreFailureAsync(receiveLoop).ConfigureAwait(false);
+            InstallPath(next);
+
+            // The association carries on over the new path; its congestion state starts over (RFC 8261 section 6.1).
+            sctp?.OnPathChanged();
+
+            // A restart that repairs a connection whose consent was failing makes it connected again, as recovered consent does.
+            if (State == WebRtcPeerConnectionState.Disconnected)
+            {
+                WebRtcPeerConnectionLog.ConsentRecovered(logger);
+                SetState(WebRtcPeerConnectionState.Connected);
+                Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.Reconnected });
+            }
+            oldStop?.Dispose();
+            if (old is not null && !ReferenceEquals(old, next))
+            {
+                // The old path shares the socket and does not own it; disposing it stops its consent checks.
+                await old.DisposeAsync().ConfigureAwait(false);
+            }
+
+            WebRtcPeerConnectionLog.IceRestartCompleted(logger, next.RemoteEndPoint);
+            Raise(new WebRtcPeerConnectionEvent
+            {
+                Kind = WebRtcPeerConnectionEventKind.IceRestartCompleted,
+                LocalEndPoint = next.LocalEndPoint,
+                RemoteEndPoint = next.RemoteEndPoint
+            });
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!closing.IsCancellationRequested)
+            {
+                WebRtcPeerConnectionLog.IceRestartFailed(logger, ex);
+                Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.IceRestartFailed, Message = ex.Message });
+            }
+        }
+        finally
+        {
+            ReleaseRestartGate();
+        }
+    }
+
+    private async Task RestartBeforeConnectedAsync(IceRestartRequest request)
+    {
+        try
+        {
+            connectStop?.Cancel();
+            await IgnoreFailureAsync(connectTask).ConfigureAwait(false);
+            if (closing.IsCancellationRequested)
+            {
+                return;
+            }
+
+            connectStop = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            connectTask = RunTransportAsync(ct => ice.RestartAsync(request, ct), connectStop.Token, settled);
+            await settled.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseRestartGate();
+        }
+    }
+
+    private void ReleaseRestartGate()
+    {
+        try
+        {
+            restartGate.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private sealed record HandshakeBox(SecureHandshakeResult Result);
+
+    /// <summary>
+    /// The DTLS association's view of the path: only DTLS-class datagrams (RFC 7983) reach it, sends go to the current
+    /// path. It stays open after the handshake, so a server that lingers can answer a retransmitted final flight, and DTLS
+    /// application data (SCTP data channels) keeps flowing through it across ICE restarts.
+    /// </summary>
+    private sealed class DtlsView(WebRtcPeerConnection owner, int capacity) : IDatagramPath
+    {
+        private static readonly IPEndPoint Unbound = new(IPAddress.Any, 0);
+        private readonly Channel<(byte[] Buffer, int Length)> datagrams = Channel.CreateBounded<(byte[] Buffer, int Length)>(
+            new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true },
+            static dropped => System.Buffers.ArrayPool<byte>.Shared.Return(dropped.Buffer));
+
+        public IPEndPoint LocalEndPoint => owner.CurrentPath?.LocalEndPoint ?? Unbound;
+
+        public IPEndPoint RemoteEndPoint => owner.CurrentPath?.RemoteEndPoint ?? Unbound;
+
+        public PathState State => owner.pathState;
+
+        public void Deliver(ReadOnlySpan<byte> datagram)
+        {
+            byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(datagram.Length);
+            datagram.CopyTo(buffer);
+            if (!datagrams.Writer.TryWrite((buffer, datagram.Length)))
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        public void Complete() => datagrams.Writer.TryComplete();
+
+        public ValueTask<PathStateChange?> ReadStateChangeAsync(CancellationToken cancellationToken = default) =>
+            owner.CurrentPath?.ReadStateChangeAsync(cancellationToken) ?? ValueTask.FromResult<PathStateChange?>(null);
+
+        public async ValueTask<DatagramReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            (byte[] Buffer, int Length) datagram;
+            while (true)
+            {
+                if (!await datagrams.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    return new DatagramReceiveResult { HasDatagram = false };
+                }
+
+                if (datagrams.Reader.TryRead(out datagram))
+                {
+                    break;
+                }
+            }
+
+            int length = Math.Min(datagram.Length, destination.Length);
+            datagram.Buffer.AsSpan(0, length).CopyTo(destination.Span);
+            System.Buffers.ArrayPool<byte>.Shared.Return(datagram.Buffer);
+            return new DatagramReceiveResult
+            {
+                HasDatagram = true,
+                BytesWritten = length,
+                LocalEndPoint = LocalEndPoint,
+                RemoteEndPoint = RemoteEndPoint,
+                ReceivedAt = DateTimeOffset.UtcNow,
+                Hint = DatagramProtocolHint.Dtls
+            };
+        }
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
+            owner.CurrentPath is { } current
+                ? current.SendAsync(payload, cancellationToken)
+                : throw new InvalidOperationException("The peer connection has no selected path.");
+
+        // The connection owns the path; the handshake must not dispose it.
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "livekit.MediaSectionsRequirement",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "three audio",
+      "hex": "0803",
+      "json": {
+        "numAudios": 3
+      }
+    },
+    {
+      "name": "zero",
+      "hex": "",
+      "json": {}
+    }
+  ]
+}

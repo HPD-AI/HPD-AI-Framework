@@ -1,0 +1,16 @@
+{
+  "type": "livekit.SIPParticipantInfo",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "answered",
+      "hex": "0a0a50415f73697030303031120d7369705f2b31353535303130301a0c737570706f72742d726f6f6d220753434c5f616263",
+      "json": {
+        "participantId": "PA_sip0001",
+        "participantIdentity": "sip_+15550100",
+        "roomName": "support-room",
+        "sipCallId": "SCL_abc"
+      }
+    }
+  ]
+}

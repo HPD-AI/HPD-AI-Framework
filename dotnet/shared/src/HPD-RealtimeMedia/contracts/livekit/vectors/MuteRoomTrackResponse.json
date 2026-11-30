@@ -1,0 +1,37 @@
+{
+  "type": "livekit.MuteRoomTrackResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "track",
+      "hex": "0a650a0a54525f736970303030311a0b6167656e742d617564696f200148025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310039a01020100",
+      "json": {
+        "track": {
+          "sid": "TR_sip0001",
+          "name": "agent-audio",
+          "muted": true,
+          "source": "MICROPHONE",
+          "mimeType": "audio/opus",
+          "mid": "1",
+          "codecs": [
+            {
+              "mimeType": "audio/opus",
+              "mid": "1",
+              "cid": "agent-mic"
+            }
+          ],
+          "disableRed": true,
+          "stream": "agent",
+          "version": {
+            "unixMicro": "1764500000123456",
+            "ticks": 3
+          },
+          "audioFeatures": [
+            "TF_NO_DTX",
+            "TF_STEREO"
+          ]
+        }
+      }
+    }
+  ]
+}

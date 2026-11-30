@@ -424,12 +424,12 @@ public sealed class RtpAudioSessionTests
         // The offerer reaches the answerer only through its TURN allocation (ChannelData); the
         // answerer talks to the relayed address. DTLS, SRTP, and RTP all cross the real server.
         var codec = Pcmu();
-        UdpTurnRelayAllocation? allocation = null;
+        TurnRelayAllocation? allocation = null;
         try
         {
             await using Peers peers = await Peers.ConnectAsync(codec, connectPaths: async () =>
             {
-                allocation = await UdpTurnRelayAllocation.AllocateAsync(TurnServer.Options!, new IPEndPoint(IPAddress.Any, 0));
+                allocation = await TurnRelayAllocation.AllocateAsync(TurnServer.Options!, new IPEndPoint(IPAddress.Any, 0));
                 Assert.NotNull(allocation);
                 Socket answererSocket = TurnServer.CreatePeerSocket();
                 IDatagramPath? relayed = await allocation.OpenChannelDataPathAsync(0x4000, (IPEndPoint)answererSocket.LocalEndPoint!);
@@ -704,9 +704,9 @@ public sealed class RtpAudioSessionTests
 
         public RtpAudioSessionOptions AnswererOptions { get; private set; } = null!;
 
-        public DtlsSrtpKeying OffererKeying => (DtlsSrtpKeying)OffererOptions.Keying;
+        public SessionDtlsSrtpKeying OffererKeying => (SessionDtlsSrtpKeying)OffererOptions.Keying;
 
-        public DtlsSrtpKeying AnswererKeying => (DtlsSrtpKeying)AnswererOptions.Keying;
+        public SessionDtlsSrtpKeying AnswererKeying => (SessionDtlsSrtpKeying)AnswererOptions.Keying;
 
         public CapturingKeySchedule OffererKeys => (CapturingKeySchedule)OffererKeying.KeySchedule;
 
@@ -891,7 +891,7 @@ public sealed class RtpAudioSessionTests
                 RtcpInterval = rtcpInterval ?? TimeSpan.FromSeconds(5),
                 InboundAudioSink = inboundSink,
                 Path = path,
-                Keying = new DtlsSrtpKeying
+                Keying = new SessionDtlsSrtpKeying
                 {
                     Handshake = new BouncyCastleDtlsSrtpHandshake(new BouncyCastleDtlsOptions
                     {

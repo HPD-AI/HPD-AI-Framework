@@ -1,0 +1,21 @@
+{
+  "type": "livekit.Pong",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "pong",
+      "hex": "08fb9a95a3ad3310aa9b95a3ad33",
+      "json": {
+        "lastPingTimestamp": "1764500000123",
+        "timestamp": "1764500000170"
+      }
+    },
+    {
+      "name": "minimum",
+      "hex": "0880808080808080808001",
+      "json": {
+        "lastPingTimestamp": "-9223372036854775808"
+      }
+    }
+  ]
+}

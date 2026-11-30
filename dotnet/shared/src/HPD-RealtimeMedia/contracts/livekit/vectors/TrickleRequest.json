@@ -1,0 +1,21 @@
+{
+  "type": "livekit.TrickleRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "candidate",
+      "hex": "0a657b2263616e646964617465223a2263616e6469646174653a312031207564702032313232323630323233203139322e302e322e31302035343332312074797020686f7374222c227364704d6964223a2231222c227364704d4c696e65496e646578223a307d1001",
+      "json": {
+        "candidateInit": "{\"candidate\":\"candidate:1 1 udp 2122260223 192.0.2.10 54321 typ host\",\"sdpMid\":\"1\",\"sdpMLineIndex\":0}",
+        "target": "SUBSCRIBER"
+      }
+    },
+    {
+      "name": "end of candidates",
+      "hex": "1801",
+      "json": {
+        "final": true
+      }
+    }
+  ]
+}

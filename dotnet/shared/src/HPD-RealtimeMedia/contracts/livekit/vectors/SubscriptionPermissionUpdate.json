@@ -1,0 +1,14 @@
+{
+  "type": "livekit.SubscriptionPermissionUpdate",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "denied",
+      "hex": "0a0850415f6f74686572120a54525f6167656e743031",
+      "json": {
+        "participantSid": "PA_other",
+        "trackSid": "TR_agent01"
+      }
+    }
+  ]
+}

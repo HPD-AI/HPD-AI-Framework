@@ -121,6 +121,27 @@ public sealed class WebRtcSignalingJsonTests
     }
 
     [Fact]
+    public void IceCandidate_RoundTripsTheUsernameFragment_AsW3cRtcIceCandidateInit()
+    {
+        var candidate = new WebRtcIceCandidate
+        {
+            Candidate = "candidate:842163049 1 udp 1677729535 192.0.2.33 54400 typ host",
+            SdpMid = "0",
+            SdpMLineIndex = 0,
+            UsernameFragment = "Wqzv"
+        };
+        var writer = new ArrayBufferWriter<byte>();
+
+        WebRtcSignalingJson.WriteIceCandidate(candidate, writer);
+        Assert.Contains("\"usernameFragment\":\"Wqzv\"", Encoding.UTF8.GetString(writer.WrittenSpan));
+        Assert.True(WebRtcSignalingJson.TryParseIceCandidate(writer.WrittenSpan, out WebRtcIceCandidate reparsed));
+        Assert.Equal("Wqzv", reparsed.UsernameFragment);
+
+        Assert.True(WebRtcSignalingJson.TryParseIceCandidate("""{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","usernameFragment":null}"""u8, out WebRtcIceCandidate none));
+        Assert.Null(none.UsernameFragment);
+    }
+
+    [Fact]
     public void IceCandidate_ParsesNullOptionalFields()
     {
         ReadOnlySpan<byte> json = """{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","sdpMid":null,"sdpMLineIndex":null}"""u8;

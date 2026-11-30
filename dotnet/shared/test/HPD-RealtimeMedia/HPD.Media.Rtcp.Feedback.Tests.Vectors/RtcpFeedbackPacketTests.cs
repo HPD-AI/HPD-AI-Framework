@@ -188,10 +188,10 @@ public sealed class RtcpFeedbackPacketTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[16];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[16];
             if (RtcpFeedbackPacketWriter.TryWrite(feedback, destination, out int written) != RtcpPacketStatus.Success ||
                 RtcpFeedbackPacketReader.TryParse(destination[..written], out RtcpFeedbackPacketView parsed) != RtcpPacketStatus.Success ||
                 parsed.FeedbackControlInformation.Length != 4)
@@ -839,10 +839,10 @@ public sealed class RtcpFeedbackPacketTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[16];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[16];
             if (RtcpFeedbackPacketWriter.TryWriteGenericNack(nack, destination, out int written) != RtcpPacketStatus.Success ||
                 RtcpFeedbackPacketReader.TryParseGenericNack(destination[..written], parsedEntries, out RtcpNackPacket parsed) != RtcpPacketStatus.Success ||
                 parsed.Entries.Span[0].PacketId != 0x1200)
@@ -885,10 +885,10 @@ public sealed class RtcpFeedbackPacketTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[20];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[20];
             if (RtcpFeedbackPacketWriter.TryWriteFullIntraRequest(fir, destination, out int written) != RtcpPacketStatus.Success ||
                 RtcpFeedbackPacketReader.TryParseFullIntraRequest(destination[..written], parsedEntries, out RtcpFullIntraRequest parsed) != RtcpPacketStatus.Success ||
                 parsed.Entries.Span[0].Ssrc != 0x10203040)
@@ -921,10 +921,10 @@ public sealed class RtcpFeedbackPacketTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[12];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[12];
             if (RtcpFeedbackPacketWriter.TryWritePictureLossIndication(pli, destination, out int written) != RtcpPacketStatus.Success ||
                 RtcpFeedbackPacketReader.TryParsePictureLossIndication(destination[..written], out RtcpPictureLossIndication parsed) != RtcpPacketStatus.Success ||
                 parsed.SenderSsrc != 1)
@@ -966,10 +966,10 @@ public sealed class RtcpFeedbackPacketTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[24];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[24];
             if (RtcpFeedbackPacketWriter.TryWriteReceiverEstimatedMaximumBitrate(remb, destination, out int written) != RtcpPacketStatus.Success ||
                 RtcpFeedbackPacketReader.TryParseReceiverEstimatedMaximumBitrate(
                     destination[..written],

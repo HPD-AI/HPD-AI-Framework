@@ -88,13 +88,15 @@ public sealed class RtcpSenderReportBlockTests
     public void Reporter_ClampsCumulativeLossToTwentyFourBits()
     {
         // RFC 3550 appendix A.3: a long, lossy stream clamps at 0x7FFFFF rather than wrapping or
-        // making the report unwritable.
+        // making the report unwritable. Each packet after the first two is 2999 ahead, just inside MAX_DROPOUT,
+        // so the stream stays valid and loses 2998 packets per step (about 9 million in all).
         var reporter = new RtcpReceptionReporter();
-        ushort sequence = 0;
-        for (int i = 0; i < 300; i++)
+        reporter.OnRtpPacket(0x55, 0, 0, 0);
+        ushort sequence = 1;
+        for (int i = 1; i < 3_000; i++)
         {
             reporter.OnRtpPacket(0x55, sequence, (uint)i * 160, (uint)i * 160);
-            sequence = unchecked((ushort)(sequence + 30_000));
+            sequence = unchecked((ushort)(sequence + 2_999));
         }
 
         var blocks = new RtcpReceptionReportBlock[1];

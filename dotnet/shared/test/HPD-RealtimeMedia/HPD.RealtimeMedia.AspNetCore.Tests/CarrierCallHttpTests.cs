@@ -90,7 +90,7 @@ public sealed class CarrierCallHttpTests
         {
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-            JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+            JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
             Assert.Equal("invalid_request", (string?)problem["reason"]);
         }
     }
@@ -183,7 +183,7 @@ public sealed class CarrierCallHttpTests
         using HttpResponseMessage response = await host.Client.GetAsync($"/phone/fake/media/{token}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("invalid_request", (string?)problem["reason"]);
         Assert.Contains("UseWebSockets", (string?)problem["detail"], StringComparison.Ordinal);
     }
@@ -326,7 +326,7 @@ public sealed class CarrierCallHttpTests
             using HttpResponseMessage response = await host.Client.SendAsync(request);
 
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+            JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
             Assert.Equal("invalid_request", (string?)problem["reason"]);
             Assert.Contains("app.UseWebSockets()", (string?)problem["detail"], StringComparison.Ordinal);
             Assert.Contains("middleware is missing", (string?)problem["detail"], StringComparison.Ordinal);

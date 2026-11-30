@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Media.LiveKit</RootNamespace>
+    <AssemblyName>HPD.Media.LiveKit</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Media.LiveKit</PackageId>
+    <Description>A native LiveKit room client for HPD realtime media: the signal connection, the room protocol over the bundled WebRTC peer connection, access tokens, and an AOT-safe, reflection-free codec for the LiveKit signal, data and server API messages.</Description>
+    <PackageTags>hpd;media;livekit;webrtc;protobuf;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Media.LiveKit.Tests" />
+    <InternalsVisibleTo Include="HPD.Media.LiveKit.Interop.Tests" />
+    <InternalsVisibleTo Include="HPD.Media.AotSmoke.App" />
+    <!-- The LiveKit call tests run the in-process signal server of HPD.Media.LiveKit.Tests (linked), which speaks the protocol types. -->
+    <InternalsVisibleTo Include="HPD.Audio.LiveKit.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
+    <ProjectReference Include="..\HPD-Media.WebRTC\HPD-Media.WebRTC.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+  </ItemGroup>
+
+</Project>

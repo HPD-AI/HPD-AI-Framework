@@ -12,13 +12,13 @@ namespace HPD.Audio.Rtp;
 /// <remarks>
 /// <para>
 /// <b>Event ids.</b> RTP owns the event id range 5200-5399; no other package uses it. 5200-5299 are the session's
-/// lifecycle, keying, and path; 5300-5399 are reserved for its media pipeline.
+/// lifecycle, keying, and path; 5300-5399 are its media pipeline.
 /// </para>
 /// <para>
 /// <b>Levels.</b> Warning reports a media timeout and an SRTP key that reached its lifetime; Debug reports the session
-/// starting and stopping, keying, path and remote changes, and renegotiated media. No event is written per packet: each
-/// event is written once per occurrence of a condition, such as a remote change or a timeout, and alerts are written once
-/// until they clear.
+/// starting and stopping, keying, path and remote changes, renegotiated media, and a remote stream that restarted its
+/// sequence or timestamp space. No event is written per packet: each event is written once per occurrence of a
+/// condition, such as a remote change, a resynchronization, or a timeout, and alerts are written once until they clear.
 /// </para>
 /// <para>
 /// <b>Personal data and secrets.</b> Addresses appear only at Debug. SRTP keys and keying material are never written.
@@ -72,6 +72,10 @@ internal static partial class RtpAudioSessionLog
     [LoggerMessage(EventId = 5210, EventName = "RtpSessionKeyExpired", Level = LogLevel.Warning,
         Message = "RTP audio session: an SRTP master key reached its lifetime; new keys must be exchanged.")]
     public static partial void KeyExpired(ILogger logger);
+
+    [LoggerMessage(EventId = 5300, EventName = "RtpSessionStreamResynchronized", Level = LogLevel.Debug,
+        Message = "RTP audio session: the remote stream restarted its sequence numbers or timestamps on the same SSRC; the jitter buffer resynchronized ({Resyncs} so far).")]
+    public static partial void StreamResynchronized(ILogger logger, long resyncs);
 
     /// <summary>Gets a path's local endpoint for a log line, or null when the path cannot say (it is closed).</summary>
     public static IPEndPoint? LocalEndPointOf(HPD.Media.Transport.IDatagramPath path)

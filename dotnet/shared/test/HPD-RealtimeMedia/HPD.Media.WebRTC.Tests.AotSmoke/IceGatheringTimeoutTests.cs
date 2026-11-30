@@ -115,21 +115,26 @@ public sealed class IceGatheringTimeoutTests
     }
 
     [Fact]
-    public async Task Connecting_StopsGatheringThatIsStillRunning()
+    public async Task Connecting_DoesNotWaitForOrStopGatheringThatIsStillRunning()
     {
         using Socket stun = BlackHole();
-        await using FullIceDatagramPathFactory factory = Factory(TimeSpan.FromSeconds(30), Stun(stun));
+        TimeSpan gatheringTimeout = TimeSpan.FromSeconds(2);
+        await using FullIceDatagramPathFactory factory = Factory(gatheringTimeout, Stun(stun));
+        var clock = Stopwatch.StartNew();
         IceCandidateEvent? host = await factory.ReadCandidateEventAsync();
         Assert.Equal(IceCandidateType.Host, host!.Value.Candidate.CandidateType);
 
-        // Connecting needs the socket, so gathering stops; with no remote side the connection then fails.
-        var clock = Stopwatch.StartNew();
+        // Checks start at once (trickle ICE); with no remote side the connect gives up when cancelled, long before
+        // gathering's time is out.
         using var connectTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        await factory.SetRemoteCredentialsAsync(new IceCredentials { UsernameFragment = "remote", Password = "remote-password-123456" });
         await Assert.ThrowsAnyAsync<Exception>(() => factory.ConnectAsync(connectTimeout.Token).AsTask());
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"Connecting waited {clock.Elapsed} for gathering.");
+        Assert.True(clock.Elapsed < gatheringTimeout, $"Connecting waited {clock.Elapsed} for gathering.");
 
+        // Gathering went on regardless and completes at its own time.
         IceCandidateEvent? complete = await factory.ReadCandidateEventAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(IceCandidateEventKind.LocalCandidateGatheringComplete, complete!.Value.Kind);
+        Assert.InRange(clock.Elapsed, gatheringTimeout * 0.9, gatheringTimeout + TimeSpan.FromSeconds(3));
     }
 
     /// <summary>

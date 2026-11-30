@@ -144,7 +144,7 @@ public sealed class SipClientTransactionTests
     }
 
     [Fact]
-    public void CancelIsHeldUntilAProvisionalArrives()
+    public async Task CancelIsHeldUntilAProvisionalArrives()
     {
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
         SipRequest request = Request(SipMethod.Invite);
@@ -152,7 +152,7 @@ public sealed class SipClientTransactionTests
         request.Headers.Add("Proxy-Authorization", "Digest username=\"alice\"");
         ISipClientTransaction transaction = alice.SendRequest(request, null);
         harness.Clock.Advance(TimeSpan.FromSeconds(1));
-        transaction.CancelAsync(new SipReason("Q.850", 16, "Normal call clearing")).AsTask().GetAwaiter().GetResult();
+        await transaction.CancelAsync(new SipReason("Q.850", 16, "Normal call clearing"));
         harness.Clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Empty(bob.Requests("CANCEL"));
 
@@ -180,21 +180,21 @@ public sealed class SipClientTransactionTests
     }
 
     [Fact]
-    public void CancelOverUdpIsRetransmittedLikeAnyNonInvite()
+    public async Task CancelOverUdpIsRetransmittedLikeAnyNonInvite()
     {
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
         ISipClientTransaction transaction = alice.SendRequest(Request(SipMethod.Invite), null);
         harness.Clock.Advance(TimeSpan.Zero);
         bob.Reply(bob.Received[0], RawPeer.Respond(bob.Received[0], 180));
         harness.Clock.Advance(TimeSpan.Zero);
-        transaction.CancelAsync(null).AsTask().GetAwaiter().GetResult();
+        await transaction.CancelAsync(null);
         harness.Clock.Advance(TimeSpan.FromSeconds(2));
         Assert.Equal([0, 0.5, 1.5], Instants(harness.Sent(Alice, "CANCEL ")));
         Assert.DoesNotContain("Reason:", bob.Requests("CANCEL").First().Text);
     }
 
     [Fact]
-    public void WithoutAFinalAfterTheCancelTheInviteEndsAfter64T1()
+    public async Task WithoutAFinalAfterTheCancelTheInviteEndsAfter64T1()
     {
         // RFC 3261 section 9.1; decision 37.
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
@@ -202,7 +202,7 @@ public sealed class SipClientTransactionTests
         harness.Clock.Advance(TimeSpan.Zero);
         bob.Reply(bob.Received[0], RawPeer.Respond(bob.Received[0], 180));
         harness.Clock.AdvanceTo(TimeSpan.FromSeconds(10));
-        transaction.CancelAsync(null).AsTask().GetAwaiter().GetResult();
+        await transaction.CancelAsync(null);
         harness.Clock.AdvanceTo(TimeSpan.FromSeconds(41.999));
         Assert.False(transaction.FinalResponse.IsCompleted);
         harness.Clock.AdvanceTo(TimeSpan.FromSeconds(42));
@@ -213,25 +213,25 @@ public sealed class SipClientTransactionTests
     }
 
     [Fact]
-    public void CancelAfterTheFinalSendsNothing()
+    public async Task CancelAfterTheFinalSendsNothing()
     {
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
         ISipClientTransaction transaction = alice.SendRequest(Request(SipMethod.Invite), null);
         harness.Clock.Advance(TimeSpan.Zero);
         bob.Reply(bob.Received[0], RawPeer.Respond(bob.Received[0], 200));
         harness.Clock.Advance(TimeSpan.Zero);
-        transaction.CancelAsync(null).AsTask().GetAwaiter().GetResult();
+        await transaction.CancelAsync(null);
         harness.Clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Empty(bob.Requests("CANCEL"));
     }
 
     [Fact]
-    public void AFinalArrivingWhileACancelIsHeldCancelsNothing()
+    public async Task AFinalArrivingWhileACancelIsHeldCancelsNothing()
     {
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
         ISipClientTransaction transaction = alice.SendRequest(Request(SipMethod.Invite), null);
         harness.Clock.Advance(TimeSpan.Zero);
-        transaction.CancelAsync(null).AsTask().GetAwaiter().GetResult();
+        await transaction.CancelAsync(null);
         bob.Reply(bob.Received[0], RawPeer.Respond(bob.Received[0], 200));
         harness.Clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Empty(bob.Requests("CANCEL"));
@@ -348,14 +348,14 @@ public sealed class SipClientTransactionTests
     }
 
     [Fact]
-    public void AckForA2xxIsSentOnceAndKeepsItsBranchWhenResent()
+    public async Task AckForA2xxIsSentOnceAndKeepsItsBranchWhenResent()
     {
         // RFC 3261 section 13.2.2.4: the ACK for a 2xx is its own transaction-less request, re-sent for each 2xx.
         (TransactionHarness harness, SipTransactionLayer alice, _, RawPeer bob) = Setup();
         SipRequest ack = Request(SipMethod.Ack);
-        alice.SendAckAsync(ack, null, default).AsTask().GetAwaiter().GetResult();
+        await alice.SendAckAsync(ack, null, default);
         harness.Clock.Advance(TimeSpan.FromSeconds(5));
-        alice.SendAckAsync(ack, null, default).AsTask().GetAwaiter().GetResult();
+        await alice.SendAckAsync(ack, null, default);
         harness.Clock.Advance(TimeSpan.FromSeconds(5));
 
         RawReceived[] acks = bob.Requests("ACK").ToArray();
@@ -366,12 +366,12 @@ public sealed class SipClientTransactionTests
     }
 
     [Fact]
-    public void AckFailoverSkipsAFailedTarget()
+    public async Task AckFailoverSkipsAFailedTarget()
     {
         (TransactionHarness harness, SipTransactionLayer alice, _, _) = Setup();
         RawPeer second = harness.Peer(new IPEndPoint(IPAddress.Parse("192.0.2.12"), 5060), SipTransportProtocol.Tcp);
         harness.Resolver.Add("pool.example.com", FakeResolver.Tcp("192.0.2.11"), FakeResolver.Tcp("192.0.2.12"));
-        alice.SendAckAsync(Request(SipMethod.Ack, "sip:bob@pool.example.com"), null, default).AsTask().GetAwaiter().GetResult();
+        await alice.SendAckAsync(Request(SipMethod.Ack, "sip:bob@pool.example.com"), null, default);
         harness.Clock.Advance(TimeSpan.Zero);
         Assert.Single(second.Received);
         Assert.Single(harness.Resolver.Failures);

@@ -116,9 +116,9 @@ public sealed class IceCandidateParserTests
     }
 
     [Fact]
-    public void TryParse_RejectsTcpCandidateAsUnsupportedTransport()
+    public void TryParse_RejectsATransportOtherThanUdpAndTcpAsUnsupported()
     {
-        const string Candidate = "candidate:3 1 tcp 1518280447 192.0.2.44 9 typ host tcptype active";
+        const string Candidate = "candidate:3 1 ssltcp 1518280447 192.0.2.44 443 typ host";
 
         bool parsed = IceCandidateParser.TryParse(Candidate, null, out _, out IceCandidateRejectReason rejectReason);
 

@@ -23,6 +23,11 @@ telephone events go to `RtpAudioSessionOptions.TelephoneEventReceived`, RFC 3389
 fills transmission gaps, a codec switch on one SSRC swaps decoders, and unknown payload types are
 counted and dropped, all without interrupting the audio stream.
 
+On a stream of a bundled transport (an `IRtpStreamPath`, such as a WebRTC peer connection's transceiver) the
+session runs with `RtpKeying.ProtectedByPath`: it sends and receives plaintext while the path's owner applies SRTP,
+and each audio packet carries its RFC 6464 level (`RtpAudioLevelMeter`, measured from the PCM before encoding) for
+the path's `ssrc-audio-level` extension.
+
 For SIP media the session also takes a separate RTCP path (`RtcpPath`, with a closing BYE),
 symmetric RTP latching (`RtpLatchingOptions`), a media timeout (`RtpInactivityOptions`, reported
 through `Alert`), new signaled remotes (`UpdateRemote`), and SDES rekeying (`UpdateKeyingAsync`).

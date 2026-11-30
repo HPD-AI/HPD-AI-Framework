@@ -2,6 +2,37 @@
 
 All notable changes to the HPD AI Framework are documented in this file.
 
+## Unreleased
+
+### Workflows replace multi-agent orchestration
+
+**Breaking.** These changes have no aliases or migration.
+
+| Before | After |
+| --- | --- |
+| `HPD-MultiAgent`, `HPD.MultiAgent.*` | `HPD-Agent.Workflows`, `HPD.Agent.Workflows.*` |
+| `[MultiAgent]`, `[MultiAgent<T>]` returning `AgentWorkflowInstance` | `[Workflow]`, `[Workflow<T>]` returning `GraphBuilder`, `GraphConfig`, or `WorkflowRef` |
+| `StreamEvents` on the attribute | Removed. A workflow's events are always seen under the caller's thread |
+| `ToolCallType`, `HPDCapabilityKind`, `CapabilityFunctionKind` value `MultiAgent` | `Workflow` |
+| `AgentOperationSourceKind.MultiAgent` | Removed. Workflow operations use `Workflow`; `ProviderOperation` keeps its saved value |
+| `IMultiAgentWorkflow`, `MultiAgentRuntime` | Removed |
+
+**Saved data:** a thread in which an agent called a `[MultiAgent]` tool no longer loads.
+
+A workflow tool call returns the output node's answer, not every node's text. A workflow is registered with `AddWorkflow` or returned by a `[Workflow]` method, and run with `RunWorkflowAsync`.
+
+A workflow file is an HPD-Graph file, registered with `AddWorkflowFile`. A node names a registered agent (`agentId`), writes its own (`agent`), or names a file beside the workflow file (`agentFile`).
+
+`runtime.Workflows` creates, reads, updates, and deletes saved workflows, and `RunWorkflowAsync` runs them. They live in an HPD-Graph definition store, given with `WithWorkflowStore`; `HPD-Agent.Workflows.HpdBase` has a durable one. A run keeps the revision it started with. `IGraphDefinitionStore` gains `CreateAsync`, `SaveIfUnchangedAsync`, and `PersistenceCapability`.
+
+### HPD-Graph
+
+**Breaking.** Graphs are written in one format: `start`, `output`, node ids as keys, `handler`, `with`, `when`, `limit`, and `cases`. The old member names are refused, so saved graphs and queued activations in the old form no longer load.
+
+Comparisons are case-sensitive unless a condition says otherwise, values of different kinds do not compare, and a default edge is followed only when no other conditional edge from its node is.
+
+A map node writes its results as the `results` output, not as a bare list, and runs every item at once unless `maxParallel` limits it. A sub-graph or map item returns its output nodes' outputs, and starts without the outer graph's node results.
+
 ## HPD-Agent 0.9.7 - 2026-11-21
 
 ### Highlights

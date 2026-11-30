@@ -9,6 +9,7 @@ using HPD.Audio.Primitives;
 using HPD.Media.Rtp;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.Transport;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Audio.Rtp;
 
@@ -29,7 +30,7 @@ public sealed partial class RtpAudioSession
     private RtpJitterBuffer? jitterBuffer;
     private PeriodicTimer? playoutTimer;
     private Task playoutLoop = Task.CompletedTask;
-    private long countedLatePackets;
+    private long countedBufferDrops;
     private bool pendingDiscontinuity;
     private byte[] comfortNoiseScratch = [];
 
@@ -190,12 +191,17 @@ public sealed partial class RtpAudioSession
             // order and forged packets are never buffered; decoded at playout with the decoder of its payload type.
             RtpJitterBuffer buffer = EnsureJitterBufferLocked(ClockRate(binding));
             Interlocked.Increment(ref receivedRtpPackets);
-            if (buffer.Insert(header, payload, Stopwatch.GetTimestamp()) == RtpJitterBufferInsertResult.Duplicate)
+            RtpJitterBufferInsertResult inserted = buffer.Insert(header, payload, Stopwatch.GetTimestamp());
+            if (inserted == RtpJitterBufferInsertResult.Duplicate)
             {
                 Interlocked.Increment(ref droppedRtpPackets);
             }
+            else if (inserted == RtpJitterBufferInsertResult.Resynchronized)
+            {
+                ReportResyncLocked(buffer);
+            }
 
-            CountLatePacketsLocked(buffer);
+            CountDroppedPacketsLocked(buffer);
             return;
         }
 
@@ -268,7 +274,25 @@ public sealed partial class RtpAudioSession
     {
         if (jitterBuffer is { } buffer)
         {
-            _ = buffer.MarkSkipped(header, Stopwatch.GetTimestamp());
+            if (buffer.MarkSkipped(header, Stopwatch.GetTimestamp()) == RtpJitterBufferInsertResult.Resynchronized)
+            {
+                ReportResyncLocked(buffer);
+            }
+
+            // A skipped sequence number can drop a held audio packet as stray.
+            CountDroppedPacketsLocked(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Writes one event per resynchronization: the remote stream restarted its sequence or timestamp space without
+    /// changing its SSRC, and the jitter buffer moved the new space onto its playout timeline.
+    /// </summary>
+    private void ReportResyncLocked(RtpJitterBuffer buffer)
+    {
+        if (logger.IsEnabled(LogLevel.Debug))
+        {
+            RtpAudioSessionLog.StreamResynchronized(logger, buffer.Statistics.Resyncs);
         }
     }
 
@@ -389,7 +413,7 @@ public sealed partial class RtpAudioSession
         playoutEntry = null;
         if (jitterBuffer is { } buffer)
         {
-            CountLatePacketsLocked(buffer);
+            CountDroppedPacketsLocked(buffer);
             buffer.Reset();
         }
     }
@@ -450,7 +474,7 @@ public sealed partial class RtpAudioSession
             playoutEntry = null;
             if (jitterBuffer is { } buffer)
             {
-                CountLatePacketsLocked(buffer);
+                CountDroppedPacketsLocked(buffer);
                 buffer.Reset();
             }
         }
@@ -569,12 +593,12 @@ public sealed partial class RtpAudioSession
 
         if (jitterBuffer is { } previous)
         {
-            CountLatePacketsLocked(previous);
+            CountDroppedPacketsLocked(previous);
             pendingDiscontinuity = previous.Statistics.PlayedPackets > 0;
         }
 
         jitterBuffer = new RtpJitterBuffer(options.JitterBuffer!, clockRate, ReceiveBufferBytes);
-        countedLatePackets = 0;
+        countedBufferDrops = 0;
         return jitterBuffer;
     }
 
@@ -660,7 +684,7 @@ public sealed partial class RtpAudioSession
             }
         }
 
-        CountLatePacketsLocked(buffer);
+        CountDroppedPacketsLocked(buffer);
     }
 
     private AudioFrameFlags TakeFlags(bool isDiscontinuity)
@@ -699,14 +723,18 @@ public sealed partial class RtpAudioSession
         }
     }
 
-    /// <summary>Adds the packets the jitter buffer dropped as late since the last count to <see cref="DroppedRtpPackets"/>.</summary>
-    private void CountLatePacketsLocked(RtpJitterBuffer buffer)
+    /// <summary>
+    /// Adds the packets the jitter buffer dropped since the last count, late ones and stray out-of-range ones, to
+    /// <see cref="DroppedRtpPackets"/>.
+    /// </summary>
+    private void CountDroppedPacketsLocked(RtpJitterBuffer buffer)
     {
-        long late = buffer.Statistics.LatePackets;
-        if (late != countedLatePackets)
+        RtpJitterBufferStatistics statistics = buffer.Statistics;
+        long dropped = statistics.LatePackets + statistics.StrayPackets;
+        if (dropped != countedBufferDrops)
         {
-            Interlocked.Add(ref droppedRtpPackets, late - countedLatePackets);
-            countedLatePackets = late;
+            Interlocked.Add(ref droppedRtpPackets, dropped - countedBufferDrops);
+            countedBufferDrops = dropped;
         }
     }
 

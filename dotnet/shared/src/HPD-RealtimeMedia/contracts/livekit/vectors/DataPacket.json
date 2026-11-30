@@ -1,0 +1,138 @@
+{
+  "type": "livekit.DataPacket",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "user payload",
+      "hex": "121c120d68c3a96c6c6f2077c3b6726c6422046368617442056d73672d31220e6167656e742d33663961316332622a0d7369705f2b31353535303130302a086f627365727665728001018a010a50415f6167656e743031",
+      "json": {
+        "user": {
+          "payload": "aMOpbGxvIHfDtnJsZA==",
+          "topic": "chat",
+          "id": "msg-1"
+        },
+        "participantIdentity": "agent-3f9a1c2b",
+        "destinationIdentities": [
+          "sip_+15550100",
+          "observer"
+        ],
+        "sequence": 1,
+        "participantSid": "PA_agent01"
+      }
+    },
+    {
+      "name": "user empty payload and topic",
+      "hex": "0801120f2200480050ffffffffffffffffff01",
+      "json": {
+        "kind": "LOSSY",
+        "user": {
+          "topic": "",
+          "startTime": "0",
+          "endTime": "18446744073709551615"
+        }
+      }
+    },
+    {
+      "name": "sip dtmf",
+      "hex": "220d7369705f2b31353535303130303205180b2201238001ffffffff0f",
+      "json": {
+        "participantIdentity": "sip_+15550100",
+        "sipDtmf": {
+          "code": 11,
+          "digit": "#"
+        },
+        "sequence": 4294967295
+      }
+    },
+    {
+      "name": "sip dtmf zero",
+      "hex": "3203220130",
+      "json": {
+        "sipDtmf": {
+          "digit": "0"
+        }
+      }
+    },
+    {
+      "name": "chat message",
+      "hex": "2a0663616c6c65724a2c0a03632d3110fb9a95a3ad331800221ad09fd180d0b8d0b2d0b5d1822c20e4b896e7958c2120f09f918b3001",
+      "json": {
+        "destinationIdentities": [
+          "caller"
+        ],
+        "chatMessage": {
+          "id": "c-1",
+          "timestamp": "1764500000123",
+          "editTimestamp": "0",
+          "message": "Привет, 世界! 👋",
+          "generated": true
+        }
+      }
+    },
+    {
+      "name": "transcription",
+      "hex": "3a4d120d7369705f2b31353535303130301a0a54525f7369703030303122140a027331120568656c6c6f20b00928013202656e221a0a027332120a7769652067656874277318b00920e01232026465",
+      "json": {
+        "transcription": {
+          "transcribedParticipantIdentity": "sip_+15550100",
+          "trackId": "TR_sip0001",
+          "segments": [
+            {
+              "id": "s1",
+              "text": "hello",
+              "endTime": "1200",
+              "final": true,
+              "language": "en"
+            },
+            {
+              "id": "s2",
+              "text": "wie geht's",
+              "startTime": "1200",
+              "endTime": "2400",
+              "language": "de"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "metrics (not generated)",
+      "hex": "220e6167656e742d3366396131633262420708fb9a95a3ad33",
+      "json": {
+        "participantIdentity": "agent-3f9a1c2b",
+        "metrics": {
+          "timestampMs": "1764500000123"
+        }
+      },
+      "omittedJsonKeys": [
+        "metrics"
+      ]
+    },
+    {
+      "name": "rpc request",
+      "hex": "220663616c6c6572521d0a057270632d3112066c6f6f6b75701a077b2271223a317d20904e2801",
+      "json": {
+        "participantIdentity": "caller",
+        "rpcRequest": {
+          "id": "rpc-1",
+          "method": "lookup",
+          "payload": "{\"q\":1}",
+          "responseTimeoutMs": 10000,
+          "version": 1
+        }
+      }
+    },
+    {
+      "name": "stream chunk",
+      "hex": "72170a03732d3110ffffffffffffffffff011a030102032a00",
+      "json": {
+        "streamChunk": {
+          "streamId": "s-1",
+          "chunkIndex": "18446744073709551615",
+          "content": "AQID",
+          "iv": ""
+        }
+      }
+    }
+  ]
+}

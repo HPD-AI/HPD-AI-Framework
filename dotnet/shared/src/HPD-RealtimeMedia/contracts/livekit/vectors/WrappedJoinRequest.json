@@ -1,0 +1,21 @@
+{
+  "type": "livekit.WrappedJoinRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "uncompressed",
+      "hex": "12210a1f080f1205302e392e32181222056d61634f532a0432362e33320561726d3634",
+      "json": {
+        "joinRequest": "Ch8IDxIFMC45LjIYEiIFbWFjT1MqBDI2LjMyBWFybTY0"
+      }
+    },
+    {
+      "name": "gzip",
+      "hex": "0801120c1f8b080000000000000300ff",
+      "json": {
+        "compression": "GZIP",
+        "joinRequest": "H4sIAAAAAAAAAwD/"
+      }
+    }
+  ]
+}

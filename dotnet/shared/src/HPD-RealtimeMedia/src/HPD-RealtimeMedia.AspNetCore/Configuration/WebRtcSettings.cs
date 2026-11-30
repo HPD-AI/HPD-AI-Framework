@@ -23,8 +23,17 @@ public sealed class WebRtcSettings : RtpMediaSettings
     /// <summary>Gets or sets how long candidate gathering may take before an answer is sent. Default 00:00:05.</summary>
     public string? GatheringTimeout { get; set; }
 
-    /// <summary>Gets or sets which local candidates are gathered: <c>All</c>, <c>HostOnly</c>, or <c>RelayOnly</c>.</summary>
+    /// <summary>
+    /// Gets or sets which local candidates are gathered and paired: <c>All</c>, <c>HostOnly</c>, or <c>RelayOnly</c>
+    /// (only relay candidates, so the host is never revealed).
+    /// </summary>
     public string? IcePolicy { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether ICE also runs over TCP to peers that listen for it (RFC 6544): <c>Enabled</c> or <c>Disabled</c>.
+    /// Default <c>Disabled</c>; browsers offer nothing to connect to.
+    /// </summary>
+    public string? IceTcp { get; set; }
 
     /// <summary>Gets or sets the STUN and TURN servers.</summary>
     public List<IceServerSettings> IceServers { get; set; } = [];
@@ -33,7 +42,11 @@ public sealed class WebRtcSettings : RtpMediaSettings
 /// <summary>A STUN or TURN server.</summary>
 public sealed class IceServerSettings
 {
-    /// <summary>Gets or sets the server's URI, such as <c>stun:stun.example.com:3478</c> or <c>turn:turn.example.com:3478?transport=udp</c>.</summary>
+    /// <summary>
+    /// Gets or sets the server's URL: <c>stun:host[:port]</c>, <c>turn:host[:port][?transport=udp|tcp]</c>, or
+    /// <c>turns:host[:port][?transport=tcp]</c> (RFC 7064, RFC 7065), with an IPv6 address in brackets; the default port
+    /// is 3478, or 5349 for <c>turns:</c>.
+    /// </summary>
     public string? Url { get; set; }
 
     /// <summary>Gets or sets the TURN user name.</summary>
@@ -62,7 +75,8 @@ internal static class WebRtcSettingsMapper
         calls = calls with
         {
             GatheringTimeout = Duration(settings.GatheringTimeout, Key(path, "GatheringTimeout")) ?? calls.GatheringTimeout,
-            IcePolicy = Enum<IceGatheringPolicy>(settings.IcePolicy, Key(path, "IcePolicy")) ?? calls.IcePolicy
+            IcePolicy = Enum<IceGatheringPolicy>(settings.IcePolicy, Key(path, "IcePolicy")) ?? calls.IcePolicy,
+            IceTcp = Enum<IceTcpPolicy>(settings.IceTcp, Key(path, "IceTcp")) ?? calls.IceTcp
         };
 
         if (settings.IceServers.Count > 0)
@@ -73,9 +87,9 @@ internal static class WebRtcSettingsMapper
                 string serverPath = Key(path, "IceServers", i);
                 IceServerSettings server = settings.IceServers[i] ?? throw Error(serverPath, "the server is empty.");
                 string url = Text(server.Url) ?? throw Error(Key(serverPath, "Url"), "every ICE server needs a URL.");
-                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("stun" or "stuns" or "turn" or "turns"))
+                if (!IceServerUri.TryParse(url, out _, out string? error) || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
                 {
-                    throw Error(Key(serverPath, "Url"), $"'{url}' is not a stun:, stuns:, turn:, or turns: URI.");
+                    throw Error(Key(serverPath, "Url"), $"'{url}' {error ?? "is not a URI."}");
                 }
 
                 servers[i] = new IceServerOptions { Uri = uri, Username = Text(server.UserName), Credential = server.Credential };

@@ -1,0 +1,40 @@
+{
+  "type": "livekit.SendDataRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "reliable",
+      "hex": "0a0c737570706f72742d726f6f6d12117b2274797065223a226e6f74696365227d2a076e6f7469636573320e6167656e742d33663961316332623a100102030405060708090a0b0c0d0e0f10",
+      "json": {
+        "room": "support-room",
+        "data": "eyJ0eXBlIjoibm90aWNlIn0=",
+        "topic": "notices",
+        "destinationIdentities": [
+          "agent-3f9a1c2b"
+        ],
+        "nonce": "AQIDBAUGBwgJCgsMDQ4PEA=="
+      }
+    },
+    {
+      "name": "lossy empty topic",
+      "hex": "0a017212010018012a00",
+      "json": {
+        "room": "r",
+        "data": "AA==",
+        "kind": "LOSSY",
+        "topic": ""
+      }
+    },
+    {
+      "name": "deprecated destination sids",
+      "hex": "0a0172120178220450415f61",
+      "json": {
+        "room": "r",
+        "data": "eA==",
+        "destinationSids": [
+          "PA_a"
+        ]
+      }
+    }
+  ]
+}

@@ -183,7 +183,8 @@
           "not_found",
           "unreachable",
           "authentication_failed",
-          "not_acceptable"
+          "not_acceptable",
+          "connection_lost"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as \u0060unknown_call\u0060."
       },

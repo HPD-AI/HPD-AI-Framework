@@ -67,7 +67,13 @@ public enum DtmfSource
     InBand,
 
     /// <summary>A SIP INFO request carrying the digit, as <c>application/dtmf-relay</c> or <c>application/dtmf</c>.</summary>
-    SipInfo
+    SipInfo,
+
+    /// <summary>
+    /// A message on the media service's data channel, such as a LiveKit <c>sip_dtmf</c> packet from a phone participant
+    /// bridged into a room. The message carries no tone duration.
+    /// </summary>
+    DataChannel
 }
 
 /// <summary>A DTMF digit received on a call.</summary>

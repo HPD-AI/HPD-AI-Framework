@@ -1,0 +1,67 @@
+{
+  "type": "livekit.RequestResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "trickle not found",
+      "hex": "080410011a0f747261636b206e6f7420666f756e6422040a027b7d",
+      "json": {
+        "requestId": 4,
+        "reason": "NOT_FOUND",
+        "message": "track not found",
+        "trickle": {
+          "candidateInit": "{}"
+        }
+      }
+    },
+    {
+      "name": "add track limit",
+      "hex": "080510032a280a096167656e742d6d6963120b6167656e742d617564696f400268017a056167656e748a01020100",
+      "json": {
+        "requestId": 5,
+        "reason": "LIMIT_EXCEEDED",
+        "addTrack": {
+          "cid": "agent-mic",
+          "name": "agent-audio",
+          "source": "MICROPHONE",
+          "disableRed": true,
+          "stream": "agent",
+          "audioFeatures": [
+            "TF_NO_DTX",
+            "TF_STEREO"
+          ]
+        }
+      }
+    },
+    {
+      "name": "ok without request",
+      "hex": "0806",
+      "json": {
+        "requestId": 6
+      }
+    },
+    {
+      "name": "update metadata not allowed",
+      "hex": "080c10023a05120178200c",
+      "json": {
+        "requestId": 12,
+        "reason": "NOT_ALLOWED",
+        "updateMetadata": {
+          "name": "x",
+          "requestId": 12
+        }
+      }
+    },
+    {
+      "name": "mute",
+      "hex": "080d320e0a0a54525f6167656e7430311001",
+      "json": {
+        "requestId": 13,
+        "mute": {
+          "sid": "TR_agent01",
+          "muted": true
+        }
+      }
+    }
+  ]
+}

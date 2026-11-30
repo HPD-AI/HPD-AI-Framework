@@ -1,0 +1,13 @@
+{
+  "type": "livekit.TrackUnpublishedResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "audio",
+      "hex": "0a0a54525f6167656e743031",
+      "json": {
+        "trackSid": "TR_agent01"
+      }
+    }
+  ]
+}

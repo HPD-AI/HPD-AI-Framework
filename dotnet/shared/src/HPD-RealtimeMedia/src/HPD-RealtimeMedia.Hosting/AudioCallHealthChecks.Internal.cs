@@ -12,8 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HPD.RealtimeMedia.Hosting;
 
 /// <summary>
-/// Registers the checks when the health check options are first built, so SIP endpoints added in any order (and named in
-/// code) each get theirs.
+/// Registers the checks when the health check options are first built, so SIP endpoints and LiveKit routes added in any
+/// order (and named in code) each get theirs.
 /// </summary>
 internal sealed class AudioCallHealthCheckRegistrations(IServiceProvider provider, string[] tags) : IConfigureOptions<HealthCheckServiceOptions>
 {
@@ -30,6 +30,16 @@ internal sealed class AudioCallHealthCheckRegistrations(IServiceProvider provide
             options.Registrations.Add(new HealthCheckRegistration(
                 AudioCallsHealthChecksBuilderExtensions.SipCheckPrefix + frontEnd.Endpoint.Name,
                 _ => new SipEndpointHealthCheck(frontEnd),
+                failureStatus: null,
+                tags));
+        }
+
+        foreach (LiveKitRegistration registration in provider.GetServices<LiveKitRegistration>())
+        {
+            HPD.Audio.LiveKit.LiveKitRooms rooms = registration.Get(provider).Rooms;
+            options.Registrations.Add(new HealthCheckRegistration(
+                AudioCallsHealthChecksBuilderExtensions.LiveKitCheckName(rooms.RouteName),
+                _ => new LiveKitHealthCheck(rooms),
                 failureStatus: null,
                 tags));
         }

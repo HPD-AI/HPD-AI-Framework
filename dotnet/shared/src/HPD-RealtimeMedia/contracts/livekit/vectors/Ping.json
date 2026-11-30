@@ -1,0 +1,22 @@
+{
+  "type": "livekit.Ping",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "ping",
+      "hex": "08fb9a95a3ad33102a",
+      "json": {
+        "timestamp": "1764500000123",
+        "rtt": "42"
+      }
+    },
+    {
+      "name": "negative and extreme",
+      "hex": "08ffffffffffffffffff0110ffffffffffffffff7f",
+      "json": {
+        "timestamp": "-1",
+        "rtt": "9223372036854775807"
+      }
+    }
+  ]
+}

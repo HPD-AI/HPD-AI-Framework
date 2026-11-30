@@ -7,6 +7,7 @@ using HPD.Audio.Calls;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Audio.WebRTC;
+using HPD.Media.Stun;
 using HPD.Media.Tests.Shared;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
@@ -81,6 +82,68 @@ public sealed class WebRtcAudioCallTests
         Assert.DoesNotContain("typ host", answerer.LocalDescription, StringComparison.Ordinal);
         await AssertToneBothWaysAsync(offerer, answerer);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
+    }
+
+    /// <summary>
+    /// The answerer of an offer is normally controlled, but a lite peer (a=ice-lite) never checks or nominates: the call
+    /// checks it and nominates with USE-CANDIDATE as the controlling agent.
+    /// </summary>
+    [Fact]
+    public async Task AnswerAsync_ToAnIceLiteOffer_ChecksAndNominatesAsTheControllingAgent()
+    {
+        using var peer = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Dgram, System.Net.Sockets.ProtocolType.Udp);
+        peer.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        int port = ((IPEndPoint)peer.LocalEndPoint!).Port;
+        const string PeerUfrag = "litepeer";
+        const string PeerPassword = "lite-peer-password-0123";
+        string offer = string.Join("\r\n",
+            "v=0",
+            "o=- 1 1 IN IP4 127.0.0.1",
+            "s=-",
+            "t=0 0",
+            "a=ice-lite",
+            "a=group:BUNDLE 0",
+            "m=audio 9 UDP/TLS/RTP/SAVPF 0",
+            "c=IN IP4 0.0.0.0",
+            "a=mid:0",
+            "a=sendrecv",
+            "a=rtcp-mux",
+            "a=rtpmap:0 PCMU/8000",
+            $"a=ice-ufrag:{PeerUfrag}",
+            $"a=ice-pwd:{PeerPassword}",
+            "a=fingerprint:sha-256 " + string.Join(':', Enumerable.Repeat("AB", 32)),
+            "a=setup:actpass",
+            $"a=candidate:1 1 udp 2130706431 127.0.0.1 {port} typ host",
+            "a=end-of-candidates",
+            string.Empty);
+
+        await using WebRtcAudioCall answerer = await WebRtcAudioCall.AnswerAsync(offer, Options with { Codecs = [RtpAudioCodec.Pcmu()] });
+        string callUfrag = System.Text.RegularExpressions.Regex.Match(answerer.LocalDescription, @"a=ice-ufrag:(\S+)").Groups[1].Value;
+        byte[] key = IceStunMessage.CreateShortTermKey(PeerPassword);
+        byte[] buffer = new byte[2048];
+        byte[] response = new byte[IceStunMessage.MaxMessageLength];
+        using var timeout = new CancellationTokenSource(Timeout);
+        bool controlling = false;
+        bool nominated = false;
+        while (!nominated)
+        {
+            System.Net.Sockets.SocketReceiveFromResult received = await peer.ReceiveFromAsync(buffer, System.Net.Sockets.SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), timeout.Token);
+            ReadOnlySpan<byte> packet = buffer.AsSpan(0, received.ReceivedBytes);
+            if (!IceStunMessage.TryParse(packet, out IceStunMessageView check) ||
+                check.Username != PeerUfrag + ":" + callUfrag ||
+                !IceStunMessage.VerifyIntegrity(packet, check, key))
+            {
+                continue;
+            }
+
+            controlling = check.IceControlling is not null && check.IceControlled is null;
+            Assert.True(controlling, "The call checked the lite peer without claiming the controlling role.");
+            nominated = check.UseCandidate;
+            Assert.True(IceStunMessage.TryWriteBindingSuccessResponse(response, check.TransactionId, (IPEndPoint)received.RemoteEndPoint, key, out int length));
+            await peer.SendToAsync(response.AsMemory(0, length), System.Net.Sockets.SocketFlags.None, received.RemoteEndPoint);
+        }
+
+        Assert.True(controlling);
     }
 
     [Fact]

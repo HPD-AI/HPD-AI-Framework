@@ -8,6 +8,8 @@
     <IsTestProject>true</IsTestProject>
     <!-- SIP calls over loopback sockets; one target framework at a time. -->
     <TestTfmsInParallel>false</TestTfmsInParallel>
+    <!-- Configuration binding through the source generator, as the libraries under test bind it. -->
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
   </PropertyGroup>
 
   <ItemGroup>

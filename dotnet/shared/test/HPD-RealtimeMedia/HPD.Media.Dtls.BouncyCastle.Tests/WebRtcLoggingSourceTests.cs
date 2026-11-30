@@ -9,22 +9,23 @@ namespace HPD.Media.Dtls.BouncyCastle.Tests.Logging;
 /// <summary>
 /// The log events of the WebRTC and RTP packages (T-S8 8.1 and 11.1), checked by scanning the sources (no reflection), so a
 /// new event in any file is checked without updating a list here: WebRTC owns 5000-5199 (HPD.Audio.WebRTC 5000-5149,
-/// HPD.Media.WebRTC 5150-5199) and RTP owns 5200-5399.
+/// HPD.Media.WebRTC 5150-5199), RTP owns 5200-5399, and the WebRTC peer connection (HPD.Media.WebRTC, including TURN over
+/// TCP and TLS) owns 5700-5799.
 /// </summary>
 public sealed partial class WebRtcLoggingSourceTests
 {
-    private static readonly (string Project, int First, int Last)[] Ranges =
+    private static readonly (string Project, (int First, int Last)[] Ids)[] Ranges =
     [
-        ("HPD-Audio.WebRTC", 5000, 5149),
-        ("HPD-Media.WebRTC", 5150, 5199),
-        ("HPD-Audio.Rtp", 5200, 5399)
+        ("HPD-Audio.WebRTC", [(5000, 5149)]),
+        ("HPD-Media.WebRTC", [(5150, 5199), (5700, 5799)]),
+        ("HPD-Audio.Rtp", [(5200, 5399)])
     ];
 
     [Fact]
     public void EventIdsAreExplicitUniqueAndInEachPackagesRange()
     {
         List<(string Project, string File, int Id, string Name)> events = [];
-        foreach ((string project, int first, int last) in Ranges)
+        foreach ((string project, (int First, int Last)[] ids) in Ranges)
         {
             foreach (string file in SourceFiles(project))
             {
@@ -37,7 +38,9 @@ public sealed partial class WebRtcLoggingSourceTests
                     Assert.True(id.Success, $"{Path.GetFileName(file)}: a [LoggerMessage] without an explicit EventId: {arguments}");
                     Assert.True(name.Success, $"{Path.GetFileName(file)}: a [LoggerMessage] without an EventName: {arguments}");
                     int value = int.Parse(id.Groups[1].Value, CultureInfo.InvariantCulture);
-                    Assert.True(value >= first && value <= last, $"{project}/{Path.GetFileName(file)}: event {value} ({name.Groups[1].Value}) is outside {first}-{last}.");
+                    Assert.True(
+                        ids.Any(range => value >= range.First && value <= range.Last),
+                        $"{project}/{Path.GetFileName(file)}: event {value} ({name.Groups[1].Value}) is outside {string.Join(", ", ids.Select(range => $"{range.First}-{range.Last}"))}.");
                     events.Add((project, Path.GetFileName(file), value, name.Groups[1].Value));
                 }
             }
@@ -53,7 +56,7 @@ public sealed partial class WebRtcLoggingSourceTests
     [Fact]
     public void NoSystemDiagnosticsTraceRemains()
     {
-        foreach ((string project, _, _) in Ranges)
+        foreach ((string project, _) in Ranges)
         {
             foreach (string file in SourceFiles(project))
             {

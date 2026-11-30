@@ -35,6 +35,7 @@
   <ItemGroup>
     <Compile Include="../Shared/RelayingTurnServer.cs" Link="Shared/RelayingTurnServer.cs" />
     <Compile Include="../Shared/LoopbackStunServer.cs" Link="Shared/LoopbackStunServer.cs" />
+    <Compile Include="../Shared/ManualTimeProvider.cs" Link="Shared/ManualTimeProvider.cs" />
   </ItemGroup>
 
 </Project>

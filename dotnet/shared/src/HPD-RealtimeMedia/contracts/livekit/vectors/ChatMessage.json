@@ -1,0 +1,17 @@
+{
+  "type": "livekit.ChatMessage",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "edited",
+      "hex": "0a03632d321005180622066564697465642801",
+      "json": {
+        "id": "c-2",
+        "timestamp": "5",
+        "editTimestamp": "6",
+        "message": "edited",
+        "deleted": true
+      }
+    }
+  ]
+}

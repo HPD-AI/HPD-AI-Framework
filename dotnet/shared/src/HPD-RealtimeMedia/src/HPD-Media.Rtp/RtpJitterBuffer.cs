@@ -124,10 +124,30 @@ public enum RtpJitterBufferInsertResult
     Duplicate,
 
     /// <summary>
-    /// The packet starts a new stream (a new SSRC, or a sequence jump beyond the buffer's capacity):
-    /// the buffer reset, then buffered the packet. The next playout step is a discontinuity.
+    /// The packet starts a new stream (a new SSRC, or a forward sequence jump beyond the buffer's capacity
+    /// but within 3000): the buffer reset, then buffered the packet. The next playout step is a discontinuity.
     /// </summary>
     Restarted,
+
+    /// <summary>
+    /// The packet's sequence number is out of the stream's range (more than 3000 ahead of the highest one
+    /// received or more than 100 behind it, RFC 3550 appendix A.1), or its timestamp is out of step with its
+    /// arrival time by more than the larger of <see cref="RtpJitterBufferOptions.MaxDelay"/> and 100 ms. The
+    /// buffer holds it as the possible first packet of a restarted sequence or timestamp space. When the next
+    /// packet continues it, the stream resynchronizes (<see cref="Resynchronized"/>) and the held packet plays;
+    /// when a packet of the current stream arrives first, the held packet is dropped and counted in
+    /// <see cref="RtpJitterBufferStatistics.StrayPackets"/>.
+    /// </summary>
+    OutOfRange,
+
+    /// <summary>
+    /// The packet continues a held <see cref="OutOfRange"/> packet: the sender restarted its sequence or
+    /// timestamp space (an SFU resuming a track, a B2BUA switching media). The buffer moved the new space onto
+    /// its playout timeline after the packets it already holds, so the held packet and this one play without
+    /// being late, and counted <see cref="RtpJitterBufferStatistics.Resyncs"/>. The first step of the new space
+    /// is a discontinuity.
+    /// </summary>
+    Resynchronized,
 }
 
 /// <summary>
@@ -207,6 +227,14 @@ public readonly ref struct RtpPlayoutItem
 /// they are included in <paramref name="ConcealedFrames"/>.
 /// </param>
 /// <param name="Restarts">Times a packet restarted the buffer (<see cref="RtpJitterBufferInsertResult.Restarted"/>).</param>
+/// <param name="Resyncs">
+/// Times the stream resynchronized onto a restarted sequence or timestamp space of the same SSRC
+/// (<see cref="RtpJitterBufferInsertResult.Resynchronized"/>).
+/// </param>
+/// <param name="StrayPackets">
+/// Audio packets held as <see cref="RtpJitterBufferInsertResult.OutOfRange"/> that no packet continued; they
+/// are dropped without playing.
+/// </param>
 public readonly record struct RtpJitterBufferStatistics(
     TimeSpan TargetDelay,
     TimeSpan CurrentDelay,
@@ -218,7 +246,9 @@ public readonly record struct RtpJitterBufferStatistics(
     long SilenceFrames,
     long DiscardedPackets,
     long Underruns,
-    long Restarts);
+    long Restarts,
+    long Resyncs = 0,
+    long StrayPackets = 0);
 
 /// <summary>
 /// A codec-free adaptive jitter buffer for one RTP audio stream. It copies packets into preallocated
@@ -260,6 +290,19 @@ public readonly record struct RtpJitterBufferStatistics(
 /// discarded (at most one adjustment per 200 ms).</item>
 /// </list>
 /// <para>
+/// Sequence numbers are validated as in RFC 3550 appendix A.1 (MAX_DROPOUT 3000, MAX_MISORDER 100, two
+/// sequential packets to accept a new space). A packet more than 3000 ahead of the highest sequence number or
+/// more than 100 behind it, or an audio packet whose timestamp is out of step with its arrival time by more than
+/// the larger of <see cref="RtpJitterBufferOptions.MaxDelay"/> and 100 ms (measured against the fastest recent
+/// arrival), is held as <see cref="RtpJitterBufferInsertResult.OutOfRange"/>. When the next sequence number of
+/// the new space arrives, the stream resynchronizes: the new sequence space continues after the highest
+/// sequence number held, its timestamps keep their spacing and are moved, when they are out of step, to follow
+/// the arrival time, and both packets play after the packets already buffered
+/// (<see cref="RtpJitterBufferInsertResult.Resynchronized"/>). A held packet that nothing continues is dropped.
+/// Validation applies while playout runs; after <see cref="RtpJitterBufferOptions.IdleTimeout"/> the next
+/// packet starts a fresh timeline whatever its sequence number and timestamp.
+/// </para>
+/// <para>
 /// The slot ring holds the next power of two of (MaxDelay + 100 ms) / packet duration slots (at least 8)
 /// and is allocated once, when two consecutive packets fix the packet duration (or at the first playout
 /// step, which assumes 20 ms). Later duration changes are adopted after two consecutive agreeing
@@ -275,6 +318,12 @@ public sealed class RtpJitterBuffer
     private const double Quantile = 0.95;
     private const long EmptySlot = long.MinValue;
     private const long NoTime = long.MinValue;
+    private const long NoResync = long.MaxValue;
+
+    // RFC 3550 appendix A.1.
+    private const int MaxDropout = 3000;
+    private const int MaxMisorder = 100;
+    private const int SequenceModulus = 1 << 16;
 
     private readonly RtpJitterBufferOptions options;
     private readonly int maxPayloadBytes;
@@ -289,14 +338,30 @@ public sealed class RtpJitterBuffer
     private readonly long ticks20ms;
     private readonly long ticks60ms;
     private readonly long ringHeadroomTicks;
-    private readonly long maxDelayUnits;
+    private readonly long timestampJumpTicks;
     private readonly long minFrameUnits;
     private readonly long maxFrameUnits;
     private readonly long fallbackFrameUnits;
     private readonly double[] histogram;
     private readonly long[] transitWindow = new long[TransitWindowSize];
     private readonly SlotRing staging;
+    private readonly byte[] heldPayload;
     private SlotRing? main;
+
+    // The mapping of the sender's current sequence and timestamp space onto the buffer's: added to every
+    // received sequence number and timestamp. Zero until a resynchronization moves a new space onto the timeline.
+    private ushort seqShift;
+    private uint tsShift;
+    private long resyncAtSeq = NoResync;
+
+    // RFC 3550 appendix A.1 probation: the packet that may start a restarted space (bad_seq is heldNextSeq).
+    private bool holdExpecting;
+    private ushort heldNextSeq;
+    private bool holdHasPacket;
+    private bool heldIsAudio;
+    private RtpHeader heldHeader;
+    private int heldLength;
+    private long heldArrival;
 
     // Stream state. A stream can exist before its first audio packet (hasAudio false): it then holds only
     // skipped sequence numbers and stays paused until audio arrives.
@@ -306,6 +371,7 @@ public sealed class RtpJitterBuffer
     private byte payloadType;
     private long highestSeq;
     private long lastTs;
+    private long lastTsSeq;
     private long referenceTs;
     private bool durationFixed;
     private long duration;
@@ -344,6 +410,8 @@ public sealed class RtpJitterBuffer
     private long discarded;
     private long underruns;
     private long restarts;
+    private long resyncs;
+    private long strays;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RtpJitterBuffer"/> class.
@@ -372,12 +440,13 @@ public sealed class RtpJitterBuffer
         ticks20ms = ToStopwatchTicks(TimeSpan.FromMilliseconds(20));
         ticks60ms = ToStopwatchTicks(TimeSpan.FromMilliseconds(60));
         ringHeadroomTicks = ToStopwatchTicks(TimeSpan.FromMilliseconds(100));
-        maxDelayUnits = TicksToUnits(maxDelayTicks);
+        timestampJumpTicks = Math.Max(maxDelayTicks, ringHeadroomTicks);
         minFrameUnits = Math.Max(1, clockRate / 400);  // 2.5 ms
         maxFrameUnits = Math.Max(minFrameUnits, clockRate * 120L / 1000);
         fallbackFrameUnits = Math.Max(minFrameUnits, clockRate / 50);  // 20 ms
         histogram = new double[(int)((maxDelayTicks + bucketTicks - 1) / bucketTicks) + 1];
         staging = new SlotRing(StagingCapacity, maxPayloadBytes);
+        heldPayload = new byte[maxPayloadBytes];
         targetTicks = initialDelayTicks;
     }
 
@@ -396,7 +465,9 @@ public sealed class RtpJitterBuffer
         silence,
         discarded,
         underruns,
-        restarts);
+        restarts,
+        resyncs,
+        strays);
 
     private SlotRing Ring => main ?? staging;
 
@@ -429,9 +500,25 @@ public sealed class RtpJitterBuffer
             return result;
         }
 
+        switch (Validate(header, audio: true, arrivalTimestamp, out bool sequenceJump))
+        {
+            case Verdict.Hold:
+                Hold(header, payload, audio: true, arrivalTimestamp);
+                return RtpJitterBufferInsertResult.OutOfRange;
+            case Verdict.Resync:
+                Resynchronize(header, payload, audio: true, sequenceJump, arrivalTimestamp);
+                return RtpJitterBufferInsertResult.Resynchronized;
+            default:
+                return InsertCore(header, payload, arrivalTimestamp);
+        }
+    }
+
+    private RtpJitterBufferInsertResult InsertCore(in RtpHeader header, ReadOnlySpan<byte> payload, long arrivalTimestamp)
+    {
+        RtpJitterBufferInsertResult result = RtpJitterBufferInsertResult.Buffered;
         payloadType = header.PayloadType;
-        long seq = highestSeq + (short)(header.SequenceNumber - (ushort)highestSeq);
-        long ts = hasAudio ? lastTs + (int)(header.Timestamp - (uint)lastTs) : (1L << 32) + header.Timestamp;
+        long seq = ExtendSeq(header.SequenceNumber);
+        long ts = ExtendTs(header.Timestamp);
 
         if (paused)
         {
@@ -445,7 +532,12 @@ public sealed class RtpJitterBuffer
                 referenceTs = ts;
             }
 
+            // The sender's timestamps may not have kept pace with the pause (or restarted): the fastest
+            // arrival is measured afresh on the new timeline. The delay histogram and target carry on.
+            ResetTransitWindow();
+
             lastTs = ts;
+            lastTsSeq = seq;
             StartTimeline(seq, ts, arrivalTimestamp + targetTicks);
             Store(seq, ts, header, payload);
             FeedDelay(ts, arrivalTimestamp);
@@ -491,6 +583,7 @@ public sealed class RtpJitterBuffer
         {
             highestSeq = seq;
             lastTs = ts;
+            lastTsSeq = seq;
         }
 
         ObserveNeighbors(seq, ts);
@@ -525,12 +618,13 @@ public sealed class RtpJitterBuffer
     /// sequence number between two audio packets is still declared lost.
     /// </para>
     /// <para>
-    /// Duplicates, late arrivals, wraparound, reordering, SSRC changes, and sequence jumps beyond the buffer's
-    /// capacity are handled as by <see cref="Insert"/>. Before the stream's first audio packet (or while it is
+    /// Duplicates, late arrivals, wraparound, reordering, SSRC changes, sequence jumps beyond the buffer's
+    /// capacity, and out-of-range sequence numbers (held, then resynchronized or dropped) are handled as by
+    /// <see cref="Insert"/>; the timestamp is not validated. Before the stream's first audio packet (or while it is
     /// paused after <see cref="RtpJitterBufferOptions.IdleTimeout"/>) the skipped sequence numbers are kept
     /// without starting playout; the first audio packet starts playout and keeps those that follow it. A
     /// skipped sequence number changes no statistics counter except <see cref="RtpJitterBufferStatistics.Restarts"/>
-    /// when it restarts the stream.
+    /// when it restarts the stream and <see cref="RtpJitterBufferStatistics.Resyncs"/> when it resynchronizes it.
     /// </para>
     /// </remarks>
     public RtpJitterBufferInsertResult MarkSkipped(in RtpHeader header, long arrivalTimestamp)
@@ -549,7 +643,22 @@ public sealed class RtpJitterBuffer
             return result;
         }
 
-        long seq = highestSeq + (short)(header.SequenceNumber - (ushort)highestSeq);
+        switch (Validate(header, audio: false, arrivalTimestamp, out bool sequenceJump))
+        {
+            case Verdict.Hold:
+                Hold(header, default, audio: false, arrivalTimestamp);
+                return RtpJitterBufferInsertResult.OutOfRange;
+            case Verdict.Resync:
+                Resynchronize(header, default, audio: false, sequenceJump, arrivalTimestamp);
+                return RtpJitterBufferInsertResult.Resynchronized;
+            default:
+                return MarkSkippedCore(header, arrivalTimestamp);
+        }
+    }
+
+    private RtpJitterBufferInsertResult MarkSkippedCore(in RtpHeader header, long arrivalTimestamp)
+    {
+        long seq = ExtendSeq(header.SequenceNumber);
         lastArrival = arrivalTimestamp;
         SlotRing ring = Ring;
         if (paused)
@@ -601,6 +710,9 @@ public sealed class RtpJitterBuffer
         {
             paused = true;
             ClearRing();
+            DropHeld();
+            holdExpecting = false;
+            resyncAtSeq = NoResync;
             aboveSince = NoTime;
             return false;
         }
@@ -611,6 +723,13 @@ public sealed class RtpJitterBuffer
             if (nowTimestamp < due)
             {
                 return false;
+            }
+
+            if (nextSeq >= resyncAtSeq)
+            {
+                // Playout reached the first sequence number of a resynchronized space.
+                pendingDiscontinuity = true;
+                resyncAtSeq = NoResync;
             }
 
             if (!durationFixed)
@@ -629,8 +748,8 @@ public sealed class RtpJitterBuffer
             RtpHeader stepHeader = new()
             {
                 PayloadType = payloadType,
-                SequenceNumber = (ushort)nextSeq,
-                Timestamp = (uint)nextPlayTs,
+                SequenceNumber = (ushort)((ushort)nextSeq - seqShift),
+                Timestamp = (uint)nextPlayTs - tsShift,
                 Ssrc = ssrc,
             };
 
@@ -650,21 +769,13 @@ public sealed class RtpJitterBuffer
                 long delta = ring.Ts[index] - nextPlayTs;
                 if (delta < -half)
                 {
-                    if (-delta <= maxDelayUnits)
-                    {
-                        // Its playout step already passed (filled by silence): drop it as late.
-                        ring.Seq[index] = EmptySlot;
-                        buffered--;
-                        late++;
-                        nextSeq++;
-                        continue;
-                    }
-
-                    // The timestamp moved backwards beyond any plausible lateness: resynchronize on it.
-                    nextPlayTs = ring.Ts[index];
-                    ResetDelayEstimation();
-                    pendingDiscontinuity = true;
-                    delta = 0;
+                    // Its playout step already passed (filled by silence): drop it as late. A timestamp that
+                    // jumped backwards never gets here: Insert holds it and resynchronizes on its successor.
+                    ring.Seq[index] = EmptySlot;
+                    buffered--;
+                    late++;
+                    nextSeq++;
+                    continue;
                 }
 
                 if (delta <= half && belowSustained)
@@ -811,6 +922,8 @@ public sealed class RtpJitterBuffer
         pendingDiscontinuity = emittedAny;
         candidateDuration = 0;
         aboveSince = NoTime;
+        holdExpecting = false;
+        holdHasPacket = false;
         ResetDelayEstimation();
         targetTicks = initialDelayTicks;
     }
@@ -820,10 +933,12 @@ public sealed class RtpJitterBuffer
         hasStream = true;
         hasAudio = true;
         paused = false;
+        ResetSpaceMapping();
         ssrc = header.Ssrc;
         payloadType = header.PayloadType;
         highestSeq = (1L << 16) + header.SequenceNumber;
         lastTs = (1L << 32) + header.Timestamp;
+        lastTsSeq = highestSeq;
         referenceTs = lastTs;
         StartTimeline(highestSeq, lastTs, arrival + targetTicks);
         Store(highestSeq, lastTs, header, payload);
@@ -837,10 +952,180 @@ public sealed class RtpJitterBuffer
         hasStream = true;
         hasAudio = false;
         paused = true;
+        ResetSpaceMapping();
         ssrc = header.Ssrc;
         highestSeq = (1L << 16) + header.SequenceNumber;
         StoreSkip(highestSeq);
         lastArrival = arrival;
+    }
+
+    // A new stream takes the sender's sequence numbers and timestamps as they are, with nothing held.
+    private void ResetSpaceMapping()
+    {
+        seqShift = 0;
+        tsShift = 0;
+        resyncAtSeq = NoResync;
+        holdExpecting = false;
+        holdHasPacket = false;
+    }
+
+    // The sequence number in the buffer's extended space, relative to the highest one received.
+    private long ExtendSeq(ushort sequenceNumber) =>
+        highestSeq + (short)((ushort)(sequenceNumber + seqShift) - (ushort)highestSeq);
+
+    // The timestamp in the buffer's extended space, relative to the highest audio packet's.
+    private long ExtendTs(uint timestamp)
+    {
+        uint mapped = timestamp + tsShift;
+        return hasAudio ? lastTs + (int)(mapped - (uint)lastTs) : (1L << 32) + mapped;
+    }
+
+    // How far a packet's transit is from the fastest recent one; near zero, up to the network jitter, when the
+    // sender's timestamps keep pace with its sending.
+    private long TransitDeviation(long ts, long arrival) => arrival - UnitsToTicks(ts - referenceTs) - minTransit;
+
+    /// <summary>
+    /// RFC 3550 appendix A.1 for a packet of the stream's SSRC while playout runs: accepts it, holds it as the
+    /// possible start of a restarted space (bad_seq), or resynchronizes when it is the next packet of the held one.
+    /// An audio packet that is the new highest is also held when its timestamp is out of step with its arrival.
+    /// </summary>
+    private Verdict Validate(in RtpHeader header, bool audio, long arrival, out bool sequenceJump)
+    {
+        sequenceJump = false;
+        if (paused)
+        {
+            return Verdict.Accept;
+        }
+
+        int udelta = (ushort)((ushort)(header.SequenceNumber + seqShift) - (ushort)highestSeq);
+        sequenceJump = udelta >= MaxDropout && udelta <= SequenceModulus - MaxMisorder;
+
+        // Within MAX_MISORDER behind (or equal to the highest), sequence numbers alone cannot tell a restart from
+        // reordering; the timestamp can. A reordered or duplicated audio packet is no newer than the audio packet
+        // with the highest sequence number; a packet of a restarted space that landed at or behind it is newer.
+        sequenceJump |= audio && hasAudio && (udelta == 0 || udelta > SequenceModulus - MaxMisorder) &&
+            highestSeq + (short)udelta <= lastTsSeq && ExtendTs(header.Timestamp) > lastTs;
+        bool timestampJump = !sequenceJump && audio && hasAudio && transitCount > 0 && udelta is > 0 and < MaxDropout &&
+            Math.Abs(TransitDeviation(ExtendTs(header.Timestamp), arrival)) > timestampJumpTicks;
+        if (!sequenceJump && !timestampJump)
+        {
+            // A packet of the current space: a held packet that nothing continued is a stray. The expected
+            // sequence number stays (RFC 3550 bad_seq), so a restart interleaved with late packets still resynchronizes.
+            DropHeld();
+            return Verdict.Accept;
+        }
+
+        return holdExpecting && header.SequenceNumber == heldNextSeq && ContinuesHeld(header, audio, arrival)
+            ? Verdict.Resync
+            : Verdict.Hold;
+    }
+
+    // Two audio packets belong to one space when their timestamp spacing matches their arrival spacing.
+    private bool ContinuesHeld(in RtpHeader header, bool audio, long arrival)
+    {
+        if (!holdHasPacket || !audio || !heldIsAudio)
+        {
+            return true;
+        }
+
+        long spacing = UnitsToTicks((int)(header.Timestamp - heldHeader.Timestamp));
+        return Math.Abs(arrival - heldArrival - spacing) <= timestampJumpTicks;
+    }
+
+    private void Hold(in RtpHeader header, ReadOnlySpan<byte> payload, bool audio, long arrival)
+    {
+        DropHeld();
+        holdExpecting = true;
+        heldNextSeq = (ushort)(header.SequenceNumber + 1);
+        holdHasPacket = true;
+        heldIsAudio = audio;
+        heldHeader = header;
+        heldLength = payload.Length;
+        heldArrival = arrival;
+        payload.CopyTo(heldPayload);
+        lastArrival = arrival;
+    }
+
+    private void DropHeld()
+    {
+        if (holdHasPacket && heldIsAudio)
+        {
+            strays++;
+        }
+
+        holdHasPacket = false;
+    }
+
+    /// <summary>
+    /// Moves the sender's restarted space onto the timeline after the highest sequence number held, then
+    /// inserts the held packet (when still held) and <paramref name="header"/>'s packet.
+    /// </summary>
+    private void Resynchronize(in RtpHeader header, ReadOnlySpan<byte> payload, bool audio, bool sequenceJump, long arrival)
+    {
+        bool replay = holdHasPacket;
+        holdExpecting = false;
+        holdHasPacket = false;
+
+        // The first sequence number of the new space is the held packet's (this packet continues it). When the
+        // held packet was dropped, its sequence number still takes its place and plays as a loss.
+        ushort anchor = (ushort)(header.SequenceNumber - 1);
+        if (sequenceJump)
+        {
+            seqShift = (ushort)((ushort)(highestSeq + 1) - anchor);
+        }
+
+        long anchorSeq = ExtendSeq(anchor);
+        if (replay && heldIsAudio)
+        {
+            RebaseTimestamp(heldHeader.Timestamp, heldArrival, anchorSeq);
+        }
+        else if (audio)
+        {
+            RebaseTimestamp(header.Timestamp, arrival, anchorSeq + 1);
+        }
+
+        resyncs++;
+        resyncAtSeq = anchorSeq;
+        if (replay)
+        {
+            if (heldIsAudio)
+            {
+                InsertCore(heldHeader, heldPayload.AsSpan(0, heldLength), heldArrival);
+            }
+            else
+            {
+                MarkSkippedCore(heldHeader, heldArrival);
+            }
+        }
+
+        if (audio)
+        {
+            InsertCore(header, payload, arrival);
+        }
+        else
+        {
+            MarkSkippedCore(header, arrival);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the sender's timestamps when the packet at <paramref name="seq"/> is in step with its arrival;
+    /// otherwise moves them so that packet's transit matches the latest packet's, on the frame grid after the
+    /// highest audio timestamp. The delay measurements then carry on undisturbed.
+    /// </summary>
+    private void RebaseTimestamp(uint timestamp, long arrival, long seq)
+    {
+        if (!hasAudio || transitCount == 0 ||
+            Math.Abs(TransitDeviation(ExtendTs(timestamp), arrival)) <= timestampJumpTicks)
+        {
+            return;
+        }
+
+        long frame = durationFixed ? duration : fallbackFrameUnits;
+        long latestTransit = transitWindow[(transitIndex - 1) & (TransitWindowSize - 1)];
+        long wanted = referenceTs + TicksToUnits(arrival - latestTransit);
+        long frames = Math.Max(Math.Max(1, seq - highestSeq), (long)Math.Round((double)(wanted - lastTs) / frame));
+        tsShift = (uint)(lastTs + (frames * frame)) - timestamp;
     }
 
     private RtpJitterBufferInsertResult StoreSkip(long seq)
@@ -1185,6 +1470,11 @@ public sealed class RtpJitterBuffer
         Array.Clear(histogram);
         histogramTotal = 0;
         samples = 0;
+        ResetTransitWindow();
+    }
+
+    private void ResetTransitWindow()
+    {
         transitCount = 0;
         transitIndex = 0;
         minTransit = 0;
@@ -1197,6 +1487,13 @@ public sealed class RtpJitterBuffer
     private long ToStopwatchTicks(TimeSpan value) => (long)((Int128)value.Ticks * frequency / TimeSpan.TicksPerSecond);
 
     private TimeSpan ToTimeSpan(long stopwatchTicks) => TimeSpan.FromTicks((long)((Int128)stopwatchTicks * TimeSpan.TicksPerSecond / frequency));
+
+    private enum Verdict
+    {
+        Accept,
+        Hold,
+        Resync,
+    }
 
     private sealed class SlotRing
     {

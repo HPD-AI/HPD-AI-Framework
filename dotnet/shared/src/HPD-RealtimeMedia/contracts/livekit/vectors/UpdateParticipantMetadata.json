@@ -1,0 +1,19 @@
+{
+  "type": "livekit.UpdateParticipantMetadata",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "attributes",
+      "hex": "0a027b7d12094173697374656e74651a1a0a0e6c6b2e6167656e742e73746174651208737065616b696e671a0b0a0772656d6f7665641200200c",
+      "json": {
+        "metadata": "{}",
+        "name": "Asistente",
+        "attributes": {
+          "lk.agent.state": "speaking",
+          "removed": ""
+        },
+        "requestId": 12
+      }
+    }
+  ]
+}

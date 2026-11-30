@@ -270,7 +270,7 @@ public sealed class SipServerTransactionTests
     }
 
     [Fact]
-    public void AcceptedAbsorbsRetransmissionsPassesAcksUpAndEndsAtTimerL()
+    public async Task AcceptedAbsorbsRetransmissionsPassesAcksUpAndEndsAtTimerL()
     {
         // RFC 6026 section 8.7; pjsip UAS TEST8 differs (pjsip retransmits 2xx in the transaction).
         (TransactionHarness harness, SipTransactionLayer bob, RecordingUser user, RawPeer alice) = Setup();
@@ -286,7 +286,7 @@ public sealed class SipServerTransactionTests
         harness.Clock.Advance(TimeSpan.Zero);
         Assert.Single(alice.Responses, r => r.StartLine.StartsWith("SIP/2.0 200", StringComparison.Ordinal));
 
-        transaction.ResendFinalResponseAsync(default).AsTask().GetAwaiter().GetResult();
+        await transaction.ResendFinalResponseAsync(default);
         harness.Clock.Advance(TimeSpan.Zero);
         Assert.Equal(2, alice.Responses.Count(r => r.StartLine.StartsWith("SIP/2.0 200", StringComparison.Ordinal)));
 
@@ -307,7 +307,7 @@ public sealed class SipServerTransactionTests
         alice.Send(Bob, RawRequest("ACK", "SIP/2.0/UDP 192.0.2.1:5060;branch=z9hG4bKack2xx", toTag: tag));
         harness.Clock.Advance(TimeSpan.Zero);
         Assert.Null(user.Acks[1].Invite);
-        transaction.ResendFinalResponseAsync(default).AsTask().GetAwaiter().GetResult();
+        await transaction.ResendFinalResponseAsync(default);
         Assert.Equal(2, alice.Responses.Count(r => r.StartLine.StartsWith("SIP/2.0 200", StringComparison.Ordinal)));
     }
 

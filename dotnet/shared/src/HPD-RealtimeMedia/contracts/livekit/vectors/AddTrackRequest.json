@@ -1,0 +1,32 @@
+{
+  "type": "livekit.AddTrackRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "audio",
+      "hex": "0a096167656e742d6d6963120b6167656e742d617564696f400268017a056167656e748a01020100",
+      "json": {
+        "cid": "agent-mic",
+        "name": "agent-audio",
+        "source": "MICROPHONE",
+        "disableRed": true,
+        "stream": "agent",
+        "audioFeatures": [
+          "TF_NO_DTX",
+          "TF_STEREO"
+        ]
+      }
+    },
+    {
+      "name": "muted with deprecated fields",
+      "hex": "0a056d69632d323001380140026001",
+      "json": {
+        "cid": "mic-2",
+        "muted": true,
+        "disableDtx": true,
+        "source": "MICROPHONE",
+        "stereo": true
+      }
+    }
+  ]
+}

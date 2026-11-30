@@ -27,7 +27,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task ControlRequest_RetriesOnceWithTheNonceFromAStaleNonceError(TurnRequestKind kind)
     {
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
         server.RejectNextWithStaleNonce(kind);
 
         bool succeeded = kind switch
@@ -49,7 +49,7 @@ public sealed class TurnAllocationRefreshTests
     {
         // coturn adds SOFTWARE, MESSAGE-INTEGRITY, and FINGERPRINT to these responses.
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
 
         Assert.True(await allocation.CreatePermissionAsync(PeerA));
         Assert.True(await allocation.BindChannelAsync(0x4001, PeerB));
@@ -63,7 +63,7 @@ public sealed class TurnAllocationRefreshTests
     {
         // RFC 8489 section 9.2.4: the success of an authenticated request must verify with its key.
         await using var server = new FakeTurnServer { Signing = signing };
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
 
         Assert.False(await allocation.CreatePermissionAsync(PeerA));
         Assert.False(await allocation.BindChannelAsync(0x4001, PeerB));
@@ -78,7 +78,7 @@ public sealed class TurnAllocationRefreshTests
         // Without preset credentials the server challenges first and the retry is checked; with
         // them the first Allocate is already authenticated and its success is checked.
         await using var server = new FakeTurnServer { Signing = ResponseSigning.UnsignedAll };
-        UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateAsync(
+        TurnRelayAllocation? allocation = await TurnRelayAllocation.AllocateAsync(
             new IceServerOptions
             {
                 Uri = new Uri($"turn:127.0.0.1:{server.EndPoint.Port}"),
@@ -97,7 +97,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task Refresh_UsesTheLifetimeTheServerGrantsInsteadOfTheRequestedOne()
     {
         await using var server = new FakeTurnServer { GrantedRefreshSeconds = 120 };
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
 
         Assert.True(await allocation.RefreshAsync(TimeSpan.FromSeconds(600)));
         Assert.Equal(TimeSpan.FromSeconds(120), allocation.Lifetime);
@@ -107,7 +107,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task ControlRequest_RecomputesTheKeyWhenAnUnauthorizedErrorChangesTheRealm()
     {
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
         server.RotateRealm("other.example.org");
 
         Assert.True(await allocation.CreatePermissionAsync(PeerA));
@@ -120,7 +120,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task ControlRequest_GivesUpAfterOneRetry()
     {
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy { Enabled = false });
         server.RejectNextWithStaleNonce(TurnRequestKind.CreatePermission, times: 2);
 
         Assert.False(await allocation.CreatePermissionAsync(PeerA));
@@ -131,7 +131,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task RefreshLoop_RefreshesTheAllocationBeforeItExpires()
     {
         await using var server = new FakeTurnServer { LifetimeSeconds = 1 };
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
         {
             AllocationRefreshMargin = TimeSpan.FromMilliseconds(700),
             BindingRefreshInterval = TimeSpan.FromHours(1)
@@ -150,7 +150,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task RefreshLoop_RebindsChannelsAndRefreshesPermissionsNotCoveredByAChannel()
     {
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
         {
             BindingRefreshInterval = TimeSpan.FromMilliseconds(150)
         });
@@ -172,7 +172,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task RefreshLoop_KeepsWorkingThroughAnOpenChannelDataPath()
     {
         await using var server = new FakeTurnServer();
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
+        await using TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
         {
             BindingRefreshInterval = TimeSpan.FromMilliseconds(150)
         });
@@ -195,7 +195,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task RefreshLoop_ReportsFailureThenExpiryWhenTheServerStopsAnswering()
     {
         await using var server = new FakeTurnServer { LifetimeSeconds = 1 };
-        await using UdpTurnRelayAllocation allocation = await AllocateAsync(
+        await using TurnRelayAllocation allocation = await AllocateAsync(
             server,
             new TurnRefreshPolicy
             {
@@ -222,7 +222,7 @@ public sealed class TurnAllocationRefreshTests
     public async Task Dispose_StopsTheRefreshLoopAndDeletesTheAllocation()
     {
         await using var server = new FakeTurnServer();
-        UdpTurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
+        TurnRelayAllocation allocation = await AllocateAsync(server, new TurnRefreshPolicy
         {
             BindingRefreshInterval = TimeSpan.FromMilliseconds(50)
         });
@@ -237,12 +237,12 @@ public sealed class TurnAllocationRefreshTests
         Assert.Equal(TimeSpan.Zero, last.Lifetime);
     }
 
-    private static async Task<UdpTurnRelayAllocation> AllocateAsync(
+    private static async Task<TurnRelayAllocation> AllocateAsync(
         FakeTurnServer server,
         TurnRefreshPolicy policy,
         TimeSpan? requestTimeout = null)
     {
-        UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateAsync(
+        TurnRelayAllocation? allocation = await TurnRelayAllocation.AllocateAsync(
             new IceServerOptions
             {
                 Uri = new Uri($"turn:127.0.0.1:{server.EndPoint.Port}"),
@@ -256,7 +256,7 @@ public sealed class TurnAllocationRefreshTests
         return allocation;
     }
 
-    private static async Task<TurnAllocationEventKind> ReadEvent(UdpTurnRelayAllocation allocation)
+    private static async Task<TurnAllocationEventKind> ReadEvent(TurnRelayAllocation allocation)
     {
         using var timeout = new CancellationTokenSource(TestTimeout);
         TurnAllocationEvent? allocationEvent = await allocation.ReadEventAsync(timeout.Token);

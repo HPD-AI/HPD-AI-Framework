@@ -1,0 +1,68 @@
+{
+  "type": "livekit.TrackInfo",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "audio",
+      "hex": "0a0a54525f6167656e7430311a0b6167656e742d617564696f48025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310039a01020100",
+      "json": {
+        "sid": "TR_agent01",
+        "name": "agent-audio",
+        "source": "MICROPHONE",
+        "mimeType": "audio/opus",
+        "mid": "1",
+        "codecs": [
+          {
+            "mimeType": "audio/opus",
+            "mid": "1",
+            "cid": "agent-mic"
+          }
+        ],
+        "disableRed": true,
+        "stream": "agent",
+        "version": {
+          "unixMicro": "1764500000123456",
+          "ticks": 3
+        },
+        "audioFeatures": [
+          "TF_NO_DTX",
+          "TF_STEREO"
+        ]
+      }
+    },
+    {
+      "name": "encrypted video",
+      "hex": "0a0754525f65326565100128800a30d0053801400148015212080210800a18d00520e0c65b28ffffffff0f7001800101a00101",
+      "json": {
+        "sid": "TR_e2ee",
+        "type": "VIDEO",
+        "width": 1280,
+        "height": 720,
+        "simulcast": true,
+        "disableDtx": true,
+        "source": "CAMERA",
+        "layers": [
+          {
+            "quality": "HIGH",
+            "width": 1280,
+            "height": 720,
+            "bitrate": 1500000,
+            "ssrc": 4294967295
+          }
+        ],
+        "stereo": true,
+        "encryption": "GCM",
+        "backupCodecPolicy": "SIMULCAST"
+      }
+    },
+    {
+      "name": "data track type",
+      "hex": "0a0754525f646174611002800102",
+      "json": {
+        "sid": "TR_data",
+        "type": "DATA",
+        "encryption": "CUSTOM"
+      }
+    }
+  ]
+}

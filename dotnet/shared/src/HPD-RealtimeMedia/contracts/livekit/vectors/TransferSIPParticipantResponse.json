@@ -1,0 +1,24 @@
+{
+  "type": "livekit.TransferSIPParticipantResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "empty",
+      "hex": "",
+      "json": {}
+    },
+    {
+      "name": "busy",
+      "hex": "0a0454585f3110011803220e08e6031209427573792048657265",
+      "json": {
+        "transferId": "TX_1",
+        "status": "STS_TRANSFER_FAILED",
+        "reason": "STR_REJECTED",
+        "sipStatus": {
+          "code": "SIP_STATUS_BUSY_HERE",
+          "status": "Busy Here"
+        }
+      }
+    }
+  ]
+}

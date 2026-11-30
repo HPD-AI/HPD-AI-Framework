@@ -1,0 +1,1213 @@
+{
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "messages": {
+    "google.protobuf.Duration": {
+      "1": "seconds",
+      "2": "nanos"
+    },
+    "livekit.ActiveSpeakerUpdate": {
+      "1": "speakers"
+    },
+    "livekit.AddTrackRequest": {
+      "1": "cid",
+      "2": "name",
+      "3": "type",
+      "4": "width",
+      "5": "height",
+      "6": "muted",
+      "7": "disable_dtx",
+      "8": "source",
+      "9": "layers",
+      "10": "simulcast_codecs",
+      "11": "sid",
+      "12": "stereo",
+      "13": "disable_red",
+      "14": "encryption",
+      "15": "stream",
+      "16": "backup_codec_policy",
+      "17": "audio_features",
+      "18": "packet_trailer_features"
+    },
+    "livekit.ChatMessage": {
+      "1": "id",
+      "2": "timestamp",
+      "3": "edit_timestamp",
+      "4": "message",
+      "5": "deleted",
+      "6": "generated"
+    },
+    "livekit.ClientConfiguration": {
+      "1": "video",
+      "2": "screen",
+      "3": "resume_connection",
+      "4": "disabled_codecs",
+      "5": "force_relay"
+    },
+    "livekit.ClientInfo": {
+      "1": "sdk",
+      "2": "version",
+      "3": "protocol",
+      "4": "os",
+      "5": "os_version",
+      "6": "device_model",
+      "7": "browser",
+      "8": "browser_version",
+      "9": "address",
+      "10": "network",
+      "11": "other_sdks",
+      "12": "client_protocol",
+      "13": "capabilities"
+    },
+    "livekit.Codec": {
+      "1": "mime",
+      "2": "fmtp_line"
+    },
+    "livekit.ConnectionQualityInfo": {
+      "1": "participant_sid",
+      "2": "quality",
+      "3": "score"
+    },
+    "livekit.ConnectionQualityUpdate": {
+      "1": "updates"
+    },
+    "livekit.ConnectionSettings": {
+      "1": "auto_subscribe",
+      "2": "adaptive_stream",
+      "3": "subscriber_allow_pause",
+      "4": "disable_ice_lite",
+      "5": "auto_subscribe_data_track"
+    },
+    "livekit.CreateRoomRequest": {
+      "1": "name",
+      "2": "empty_timeout",
+      "3": "max_participants",
+      "4": "node_id",
+      "5": "metadata",
+      "6": "egress",
+      "7": "min_playout_delay",
+      "8": "max_playout_delay",
+      "9": "sync_streams",
+      "10": "departure_timeout",
+      "12": "room_preset",
+      "13": "replay_enabled",
+      "14": "agents",
+      "15": "tags"
+    },
+    "livekit.CreateSIPParticipantRequest": {
+      "1": "sip_trunk_id",
+      "2": "sip_call_to",
+      "3": "room_name",
+      "4": "participant_identity",
+      "5": "dtmf",
+      "6": "play_ringtone",
+      "7": "participant_name",
+      "8": "participant_metadata",
+      "9": "participant_attributes",
+      "10": "hide_phone_number",
+      "11": "ringing_timeout",
+      "12": "max_call_duration",
+      "13": "play_dialtone",
+      "14": "krisp_enabled",
+      "15": "sip_number",
+      "16": "headers",
+      "17": "include_headers",
+      "18": "media_encryption",
+      "19": "wait_until_answered",
+      "20": "trunk",
+      "21": "display_name",
+      "22": "destination",
+      "23": "media",
+      "24": "sip_request_uri",
+      "25": "sip_to_header",
+      "26": "sip_from_header",
+      "27": "to_user_override",
+      "28": "dialtone",
+      "29": "sip_source_call_id"
+    },
+    "livekit.DataBlob": {
+      "1": "key",
+      "2": "contents"
+    },
+    "livekit.DataBlobKey": {
+      "1": "generic",
+      "2": "schema_id"
+    },
+    "livekit.DataChannelInfo": {
+      "1": "label",
+      "2": "id",
+      "3": "target"
+    },
+    "livekit.DataChannelReceiveState": {
+      "1": "publisher_sid",
+      "2": "last_seq"
+    },
+    "livekit.DataPacket": {
+      "1": "kind",
+      "2": "user",
+      "3": "speaker",
+      "4": "participant_identity",
+      "5": "destination_identities",
+      "6": "sip_dtmf",
+      "7": "transcription",
+      "8": "metrics",
+      "9": "chat_message",
+      "10": "rpc_request",
+      "11": "rpc_ack",
+      "12": "rpc_response",
+      "13": "stream_header",
+      "14": "stream_chunk",
+      "15": "stream_trailer",
+      "16": "sequence",
+      "17": "participant_sid",
+      "18": "encrypted_packet"
+    },
+    "livekit.DataStream": {},
+    "livekit.DataStream.ByteHeader": {
+      "1": "name"
+    },
+    "livekit.DataStream.Chunk": {
+      "1": "stream_id",
+      "2": "chunk_index",
+      "3": "content",
+      "4": "version",
+      "5": "iv"
+    },
+    "livekit.DataStream.Header": {
+      "1": "stream_id",
+      "2": "timestamp",
+      "3": "topic",
+      "4": "mime_type",
+      "5": "total_length",
+      "7": "encryption_type",
+      "8": "attributes",
+      "9": "text_header",
+      "10": "byte_header",
+      "11": "inline_content",
+      "12": "compression"
+    },
+    "livekit.DataStream.TextHeader": {
+      "1": "operation_type",
+      "2": "version",
+      "3": "reply_to_stream_id",
+      "4": "attached_stream_ids",
+      "5": "generated"
+    },
+    "livekit.DataStream.Trailer": {
+      "1": "stream_id",
+      "2": "reason",
+      "3": "attributes"
+    },
+    "livekit.DataTrackDemandUpdate": {
+      "1": "pub_handle",
+      "2": "has_subscribers"
+    },
+    "livekit.DataTrackFrameEncoding": {
+      "1": "well_known",
+      "2": "custom"
+    },
+    "livekit.DataTrackInfo": {
+      "1": "pub_handle",
+      "2": "sid",
+      "3": "name",
+      "4": "encryption",
+      "5": "frame_encoding",
+      "6": "schema"
+    },
+    "livekit.DataTrackSchemaEncoding": {
+      "1": "well_known",
+      "2": "custom"
+    },
+    "livekit.DataTrackSchemaId": {
+      "1": "name",
+      "2": "encoding"
+    },
+    "livekit.DataTrackSubscriberHandles": {
+      "1": "sub_handles"
+    },
+    "livekit.DataTrackSubscriberHandles.PublishedDataTrack": {
+      "1": "publisher_identity",
+      "2": "publisher_sid",
+      "3": "track_sid"
+    },
+    "livekit.DataTrackSubscriptionOptions": {
+      "1": "target_fps"
+    },
+    "livekit.DeleteRoomRequest": {
+      "1": "room"
+    },
+    "livekit.DeleteRoomResponse": {},
+    "livekit.Destination": {
+      "1": "city",
+      "2": "country",
+      "3": "region"
+    },
+    "livekit.DisabledCodecs": {
+      "1": "codecs",
+      "2": "publish"
+    },
+    "livekit.EncryptedPacket": {
+      "1": "encryption_type",
+      "2": "iv",
+      "3": "key_index",
+      "4": "encrypted_value"
+    },
+    "livekit.Encryption": {},
+    "livekit.GetDataBlobRequest": {
+      "1": "request_id",
+      "2": "participant_identity",
+      "3": "key"
+    },
+    "livekit.GetDataBlobResponse": {
+      "1": "request_id",
+      "2": "blob"
+    },
+    "livekit.ICEServer": {
+      "1": "urls",
+      "2": "username",
+      "3": "credential"
+    },
+    "livekit.JoinRequest": {
+      "1": "client_info",
+      "2": "connection_settings",
+      "3": "metadata",
+      "4": "participant_attributes",
+      "5": "add_track_requests",
+      "6": "publisher_offer",
+      "7": "reconnect",
+      "8": "reconnect_reason",
+      "9": "participant_sid",
+      "10": "sync_state"
+    },
+    "livekit.JoinResponse": {
+      "1": "room",
+      "2": "participant",
+      "3": "other_participants",
+      "4": "server_version",
+      "5": "ice_servers",
+      "6": "subscriber_primary",
+      "7": "alternative_url",
+      "8": "client_configuration",
+      "9": "server_region",
+      "10": "ping_timeout",
+      "11": "ping_interval",
+      "12": "server_info",
+      "13": "sif_trailer",
+      "14": "enabled_publish_codecs",
+      "15": "fast_publish"
+    },
+    "livekit.LeaveRequest": {
+      "1": "can_reconnect",
+      "2": "reason",
+      "3": "action",
+      "4": "regions"
+    },
+    "livekit.ListParticipantsRequest": {
+      "1": "room"
+    },
+    "livekit.ListParticipantsResponse": {
+      "1": "participants"
+    },
+    "livekit.ListRoomsRequest": {
+      "1": "names"
+    },
+    "livekit.ListRoomsResponse": {
+      "1": "rooms"
+    },
+    "livekit.MediaSectionsRequirement": {
+      "1": "num_audios",
+      "2": "num_videos"
+    },
+    "livekit.MuteRoomTrackRequest": {
+      "1": "room",
+      "2": "identity",
+      "3": "track_sid",
+      "4": "muted"
+    },
+    "livekit.MuteRoomTrackResponse": {
+      "1": "track"
+    },
+    "livekit.MuteTrackRequest": {
+      "1": "sid",
+      "2": "muted"
+    },
+    "livekit.ParticipantInfo": {
+      "1": "sid",
+      "2": "identity",
+      "3": "state",
+      "4": "tracks",
+      "5": "metadata",
+      "6": "joined_at",
+      "9": "name",
+      "10": "version",
+      "11": "permission",
+      "12": "region",
+      "13": "is_publisher",
+      "14": "kind",
+      "15": "attributes",
+      "16": "disconnect_reason",
+      "17": "joined_at_ms",
+      "18": "kind_details",
+      "19": "data_tracks",
+      "20": "client_protocol",
+      "21": "capabilities"
+    },
+    "livekit.ParticipantPermission": {
+      "1": "can_subscribe",
+      "2": "can_publish",
+      "3": "can_publish_data",
+      "7": "hidden",
+      "8": "recorder",
+      "9": "can_publish_sources",
+      "10": "can_update_metadata",
+      "11": "agent",
+      "12": "can_subscribe_metrics",
+      "13": "can_manage_agent_session"
+    },
+    "livekit.ParticipantTracks": {
+      "1": "participant_sid",
+      "2": "track_sids"
+    },
+    "livekit.ParticipantUpdate": {
+      "1": "participants"
+    },
+    "livekit.Ping": {
+      "1": "timestamp",
+      "2": "rtt"
+    },
+    "livekit.Pong": {
+      "1": "last_ping_timestamp",
+      "2": "timestamp"
+    },
+    "livekit.PublishDataTrackRequest": {
+      "1": "pub_handle",
+      "2": "name",
+      "3": "encryption",
+      "4": "frame_encoding",
+      "5": "schema"
+    },
+    "livekit.PublishDataTrackResponse": {
+      "1": "info"
+    },
+    "livekit.ReconnectResponse": {
+      "1": "ice_servers",
+      "2": "client_configuration",
+      "3": "server_info",
+      "4": "last_message_seq"
+    },
+    "livekit.RegionInfo": {
+      "1": "region",
+      "2": "url",
+      "3": "distance"
+    },
+    "livekit.RegionSettings": {
+      "1": "regions"
+    },
+    "livekit.RemoveParticipantResponse": {},
+    "livekit.RequestResponse": {
+      "1": "request_id",
+      "2": "reason",
+      "3": "message",
+      "4": "trickle",
+      "5": "add_track",
+      "6": "mute",
+      "7": "update_metadata",
+      "8": "update_audio_track",
+      "9": "update_video_track",
+      "10": "publish_data_track",
+      "11": "unpublish_data_track"
+    },
+    "livekit.Room": {
+      "1": "sid",
+      "2": "name",
+      "3": "empty_timeout",
+      "4": "max_participants",
+      "5": "creation_time",
+      "6": "turn_password",
+      "7": "enabled_codecs",
+      "8": "metadata",
+      "9": "num_participants",
+      "10": "active_recording",
+      "11": "num_publishers",
+      "13": "version",
+      "14": "departure_timeout",
+      "15": "creation_time_ms"
+    },
+    "livekit.RoomAgentDispatch": {
+      "1": "agent_name",
+      "2": "metadata",
+      "3": "restart_policy",
+      "4": "deployment",
+      "5": "attributes",
+      "6": "thread_id"
+    },
+    "livekit.RoomMovedResponse": {
+      "1": "room",
+      "2": "token",
+      "3": "participant",
+      "4": "other_participants"
+    },
+    "livekit.RoomParticipantIdentity": {
+      "1": "room",
+      "2": "identity",
+      "3": "revoke_token_ts"
+    },
+    "livekit.RoomUpdate": {
+      "1": "room"
+    },
+    "livekit.RpcAck": {
+      "1": "request_id"
+    },
+    "livekit.RpcError": {
+      "1": "code",
+      "2": "message",
+      "3": "data"
+    },
+    "livekit.RpcRequest": {
+      "1": "id",
+      "2": "method",
+      "3": "payload",
+      "4": "response_timeout_ms",
+      "5": "version",
+      "6": "compressed_payload"
+    },
+    "livekit.RpcResponse": {
+      "1": "request_id",
+      "2": "payload",
+      "3": "error",
+      "4": "compressed_payload"
+    },
+    "livekit.SIPCodec": {
+      "1": "name",
+      "2": "rate"
+    },
+    "livekit.SIPMediaConfig": {
+      "1": "only_listed_codecs",
+      "2": "codecs",
+      "3": "encryption",
+      "4": "media_timeout",
+      "5": "drop_audio_during_dtmf"
+    },
+    "livekit.SIPNamedDest": {
+      "1": "raw",
+      "2": "values",
+      "3": "display_name"
+    },
+    "livekit.SIPOutboundConfig": {
+      "1": "hostname",
+      "2": "transport",
+      "3": "auth_username",
+      "4": "auth_password",
+      "5": "headers_to_attributes",
+      "6": "attributes_to_headers",
+      "7": "destination_country",
+      "8": "from_host"
+    },
+    "livekit.SIPParticipantInfo": {
+      "1": "participant_id",
+      "2": "participant_identity",
+      "3": "room_name",
+      "4": "sip_call_id"
+    },
+    "livekit.SIPRequestDest": {
+      "1": "raw",
+      "2": "values"
+    },
+    "livekit.SIPStatus": {
+      "1": "code",
+      "2": "status"
+    },
+    "livekit.SIPUri": {
+      "1": "user",
+      "2": "host",
+      "3": "ip",
+      "4": "port",
+      "5": "transport"
+    },
+    "livekit.SendDataRequest": {
+      "1": "room",
+      "2": "data",
+      "3": "kind",
+      "4": "destination_sids",
+      "5": "topic",
+      "6": "destination_identities",
+      "7": "nonce"
+    },
+    "livekit.SendDataResponse": {},
+    "livekit.ServerInfo": {
+      "1": "edition",
+      "2": "version",
+      "3": "protocol",
+      "4": "region",
+      "5": "node_id",
+      "6": "debug_info",
+      "7": "agent_protocol"
+    },
+    "livekit.SessionDescription": {
+      "1": "type",
+      "2": "sdp",
+      "3": "id",
+      "4": "mid_to_track_id"
+    },
+    "livekit.SignalRequest": {
+      "1": "offer",
+      "2": "answer",
+      "3": "trickle",
+      "4": "add_track",
+      "5": "mute",
+      "6": "subscription",
+      "7": "track_setting",
+      "8": "leave",
+      "10": "update_layers",
+      "11": "subscription_permission",
+      "12": "sync_state",
+      "13": "simulate",
+      "14": "ping",
+      "15": "update_metadata",
+      "16": "ping_req",
+      "17": "update_audio_track",
+      "18": "update_video_track",
+      "19": "publish_data_track_request",
+      "20": "unpublish_data_track_request",
+      "21": "update_data_subscription",
+      "22": "store_data_blob_request",
+      "23": "get_data_blob_request"
+    },
+    "livekit.SignalResponse": {
+      "1": "join",
+      "2": "answer",
+      "3": "offer",
+      "4": "trickle",
+      "5": "update",
+      "6": "track_published",
+      "8": "leave",
+      "9": "mute",
+      "10": "speakers_changed",
+      "11": "room_update",
+      "12": "connection_quality",
+      "13": "stream_state_update",
+      "14": "subscribed_quality_update",
+      "15": "subscription_permission_update",
+      "16": "refresh_token",
+      "17": "track_unpublished",
+      "18": "pong",
+      "19": "reconnect",
+      "20": "pong_resp",
+      "21": "subscription_response",
+      "22": "request_response",
+      "23": "track_subscribed",
+      "24": "room_moved",
+      "25": "media_sections_requirement",
+      "26": "subscribed_audio_codec_update",
+      "27": "publish_data_track_response",
+      "28": "unpublish_data_track_response",
+      "29": "data_track_subscriber_handles",
+      "30": "store_data_blob_response",
+      "31": "get_data_blob_response",
+      "32": "data_track_demand_update"
+    },
+    "livekit.SimulateScenario": {
+      "1": "speaker_update",
+      "2": "node_failure",
+      "3": "migration",
+      "4": "server_leave",
+      "5": "switch_candidate_protocol",
+      "6": "subscriber_bandwidth",
+      "7": "disconnect_signal_on_resume",
+      "8": "disconnect_signal_on_resume_no_messages",
+      "9": "leave_request_full_reconnect"
+    },
+    "livekit.SimulcastCodec": {
+      "1": "codec",
+      "2": "cid",
+      "4": "layers",
+      "5": "video_layer_mode"
+    },
+    "livekit.SimulcastCodecInfo": {
+      "1": "mime_type",
+      "2": "mid",
+      "3": "cid",
+      "4": "layers",
+      "5": "video_layer_mode",
+      "6": "sdp_cid"
+    },
+    "livekit.SipDTMF": {
+      "3": "code",
+      "4": "digit"
+    },
+    "livekit.SpeakerInfo": {
+      "1": "sid",
+      "2": "level",
+      "3": "active"
+    },
+    "livekit.SpeakersChanged": {
+      "1": "speakers"
+    },
+    "livekit.StoreDataBlobRequest": {
+      "1": "request_id",
+      "2": "blob"
+    },
+    "livekit.StoreDataBlobResponse": {
+      "1": "request_id",
+      "2": "key"
+    },
+    "livekit.StreamStateInfo": {
+      "1": "participant_sid",
+      "2": "track_sid",
+      "3": "state"
+    },
+    "livekit.StreamStateUpdate": {
+      "1": "stream_states"
+    },
+    "livekit.SubscribedAudioCodec": {
+      "1": "codec",
+      "2": "enabled"
+    },
+    "livekit.SubscribedAudioCodecUpdate": {
+      "1": "track_sid",
+      "2": "subscribed_audio_codecs"
+    },
+    "livekit.SubscribedCodec": {
+      "1": "codec",
+      "2": "qualities"
+    },
+    "livekit.SubscribedQuality": {
+      "1": "quality",
+      "2": "enabled"
+    },
+    "livekit.SubscribedQualityUpdate": {
+      "1": "track_sid",
+      "2": "subscribed_qualities",
+      "3": "subscribed_codecs"
+    },
+    "livekit.SubscriptionPermission": {
+      "1": "all_participants",
+      "2": "track_permissions"
+    },
+    "livekit.SubscriptionPermissionUpdate": {
+      "1": "participant_sid",
+      "2": "track_sid",
+      "3": "allowed"
+    },
+    "livekit.SubscriptionResponse": {
+      "1": "track_sid",
+      "2": "err"
+    },
+    "livekit.SyncState": {
+      "1": "answer",
+      "2": "subscription",
+      "3": "publish_tracks",
+      "4": "data_channels",
+      "5": "offer",
+      "6": "track_sids_disabled",
+      "7": "datachannel_receive_states",
+      "8": "publish_data_tracks",
+      "9": "data_subscription"
+    },
+    "livekit.TimedVersion": {
+      "1": "unix_micro",
+      "2": "ticks"
+    },
+    "livekit.TrackInfo": {
+      "1": "sid",
+      "2": "type",
+      "3": "name",
+      "4": "muted",
+      "5": "width",
+      "6": "height",
+      "7": "simulcast",
+      "8": "disable_dtx",
+      "9": "source",
+      "10": "layers",
+      "11": "mime_type",
+      "12": "mid",
+      "13": "codecs",
+      "14": "stereo",
+      "15": "disable_red",
+      "16": "encryption",
+      "17": "stream",
+      "18": "version",
+      "19": "audio_features",
+      "20": "backup_codec_policy",
+      "21": "packet_trailer_features"
+    },
+    "livekit.TrackPermission": {
+      "1": "participant_sid",
+      "2": "all_tracks",
+      "3": "track_sids",
+      "4": "participant_identity"
+    },
+    "livekit.TrackPublishedResponse": {
+      "1": "cid",
+      "2": "track"
+    },
+    "livekit.TrackSubscribed": {
+      "1": "track_sid"
+    },
+    "livekit.TrackUnpublishedResponse": {
+      "1": "track_sid"
+    },
+    "livekit.Transcription": {
+      "2": "transcribed_participant_identity",
+      "3": "track_id",
+      "4": "segments"
+    },
+    "livekit.TranscriptionSegment": {
+      "1": "id",
+      "2": "text",
+      "3": "start_time",
+      "4": "end_time",
+      "5": "final",
+      "6": "language"
+    },
+    "livekit.TransferSIPParticipantRequest": {
+      "1": "participant_identity",
+      "2": "room_name",
+      "3": "transfer_to",
+      "4": "play_dialtone",
+      "5": "headers",
+      "6": "ringing_timeout",
+      "7": "dialtone"
+    },
+    "livekit.TransferSIPParticipantResponse": {
+      "1": "transfer_id",
+      "2": "status",
+      "3": "reason",
+      "4": "sip_status"
+    },
+    "livekit.TrickleRequest": {
+      "1": "candidateInit",
+      "2": "target",
+      "3": "final"
+    },
+    "livekit.UnpublishDataTrackRequest": {
+      "1": "pub_handle"
+    },
+    "livekit.UnpublishDataTrackResponse": {
+      "1": "info"
+    },
+    "livekit.UpdateDataSubscription": {
+      "1": "updates"
+    },
+    "livekit.UpdateDataSubscription.Update": {
+      "1": "track_sid",
+      "2": "subscribe",
+      "3": "options"
+    },
+    "livekit.UpdateLocalAudioTrack": {
+      "1": "track_sid",
+      "2": "features"
+    },
+    "livekit.UpdateLocalVideoTrack": {
+      "1": "track_sid",
+      "2": "width",
+      "3": "height"
+    },
+    "livekit.UpdateParticipantMetadata": {
+      "1": "metadata",
+      "2": "name",
+      "3": "attributes",
+      "4": "request_id"
+    },
+    "livekit.UpdateParticipantRequest": {
+      "1": "room",
+      "2": "identity",
+      "3": "metadata",
+      "4": "permission",
+      "5": "name",
+      "6": "attributes"
+    },
+    "livekit.UpdateRoomMetadataRequest": {
+      "1": "room",
+      "2": "metadata"
+    },
+    "livekit.UpdateSubscription": {
+      "1": "track_sids",
+      "2": "subscribe",
+      "3": "participant_tracks"
+    },
+    "livekit.UpdateSubscriptionsRequest": {
+      "1": "room",
+      "2": "identity",
+      "3": "track_sids",
+      "4": "subscribe",
+      "5": "participant_tracks"
+    },
+    "livekit.UpdateSubscriptionsResponse": {},
+    "livekit.UpdateTrackSettings": {
+      "1": "track_sids",
+      "3": "disabled",
+      "4": "quality",
+      "5": "width",
+      "6": "height",
+      "7": "fps",
+      "8": "priority"
+    },
+    "livekit.UpdateVideoLayers": {
+      "1": "track_sid",
+      "2": "layers"
+    },
+    "livekit.UserPacket": {
+      "1": "participant_sid",
+      "2": "payload",
+      "3": "destination_sids",
+      "4": "topic",
+      "5": "participant_identity",
+      "6": "destination_identities",
+      "8": "id",
+      "9": "start_time",
+      "10": "end_time",
+      "11": "nonce"
+    },
+    "livekit.VideoConfiguration": {
+      "1": "hardware_encoder"
+    },
+    "livekit.VideoLayer": {
+      "1": "quality",
+      "2": "width",
+      "3": "height",
+      "4": "bitrate",
+      "5": "ssrc",
+      "6": "spatial_layer",
+      "7": "rid",
+      "8": "repair_ssrc"
+    },
+    "livekit.WrappedJoinRequest": {
+      "1": "compression",
+      "2": "join_request"
+    }
+  },
+  "enums": {
+    "livekit.AudioTrackFeature": {
+      "0": "TF_STEREO",
+      "1": "TF_NO_DTX",
+      "2": "TF_AUTO_GAIN_CONTROL",
+      "3": "TF_ECHO_CANCELLATION",
+      "4": "TF_NOISE_SUPPRESSION",
+      "5": "TF_ENHANCED_NOISE_CANCELLATION",
+      "6": "TF_PRECONNECT_BUFFER"
+    },
+    "livekit.BackupCodecPolicy": {
+      "0": "PREFER_REGRESSION",
+      "1": "SIMULCAST",
+      "2": "REGRESSION"
+    },
+    "livekit.CandidateProtocol": {
+      "0": "UDP",
+      "1": "TCP",
+      "2": "TLS"
+    },
+    "livekit.ClientConfigSetting": {
+      "0": "UNSET",
+      "1": "DISABLED",
+      "2": "ENABLED"
+    },
+    "livekit.ClientInfo.Capability": {
+      "0": "CAP_UNUSED",
+      "1": "CAP_PACKET_TRAILER",
+      "2": "CAP_COMPRESSION_DEFLATE_RAW"
+    },
+    "livekit.ClientInfo.SDK": {
+      "0": "UNKNOWN",
+      "1": "JS",
+      "2": "SWIFT",
+      "3": "ANDROID",
+      "4": "FLUTTER",
+      "5": "GO",
+      "6": "UNITY",
+      "7": "REACT_NATIVE",
+      "8": "RUST",
+      "9": "PYTHON",
+      "10": "CPP",
+      "11": "UNITY_WEB",
+      "12": "NODE",
+      "13": "UNREAL",
+      "14": "ESP32",
+      "15": "DOTNET"
+    },
+    "livekit.ConnectionQuality": {
+      "0": "POOR",
+      "1": "GOOD",
+      "2": "EXCELLENT",
+      "3": "LOST"
+    },
+    "livekit.DataPacket.Kind": {
+      "0": "RELIABLE",
+      "1": "LOSSY"
+    },
+    "livekit.DataStream.CompressionType": {
+      "0": "NONE",
+      "1": "DEFLATE_RAW"
+    },
+    "livekit.DataStream.OperationType": {
+      "0": "CREATE",
+      "1": "UPDATE",
+      "2": "DELETE",
+      "3": "REACTION"
+    },
+    "livekit.DataTrackFrameEncoding.WellKnownFrameEncoding": {
+      "0": "WELL_KNOWN_FRAME_ENCODING_UNSPECIFIED",
+      "1": "WELL_KNOWN_FRAME_ENCODING_ROS1",
+      "2": "WELL_KNOWN_FRAME_ENCODING_CDR",
+      "3": "WELL_KNOWN_FRAME_ENCODING_PROTOBUF",
+      "4": "WELL_KNOWN_FRAME_ENCODING_FLATBUFFER",
+      "5": "WELL_KNOWN_FRAME_ENCODING_CBOR",
+      "6": "WELL_KNOWN_FRAME_ENCODING_MSGPACK",
+      "7": "WELL_KNOWN_FRAME_ENCODING_JSON"
+    },
+    "livekit.DataTrackSchemaEncoding.WellKnownSchemaEncoding": {
+      "0": "WELL_KNOWN_SCHEMA_ENCODING_UNSPECIFIED",
+      "1": "WELL_KNOWN_SCHEMA_ENCODING_PROTOBUF",
+      "2": "WELL_KNOWN_SCHEMA_ENCODING_FLATBUFFER",
+      "3": "WELL_KNOWN_SCHEMA_ENCODING_ROS1_MSG",
+      "4": "WELL_KNOWN_SCHEMA_ENCODING_ROS2_MSG",
+      "5": "WELL_KNOWN_SCHEMA_ENCODING_ROS2_IDL",
+      "6": "WELL_KNOWN_SCHEMA_ENCODING_OMG_IDL",
+      "7": "WELL_KNOWN_SCHEMA_ENCODING_JSON_SCHEMA"
+    },
+    "livekit.DisconnectReason": {
+      "0": "UNKNOWN_REASON",
+      "1": "CLIENT_INITIATED",
+      "2": "DUPLICATE_IDENTITY",
+      "3": "SERVER_SHUTDOWN",
+      "4": "PARTICIPANT_REMOVED",
+      "5": "ROOM_DELETED",
+      "6": "STATE_MISMATCH",
+      "7": "JOIN_FAILURE",
+      "8": "MIGRATION",
+      "9": "SIGNAL_CLOSE",
+      "10": "ROOM_CLOSED",
+      "11": "USER_UNAVAILABLE",
+      "12": "USER_REJECTED",
+      "13": "SIP_TRUNK_FAILURE",
+      "14": "CONNECTION_TIMEOUT",
+      "15": "MEDIA_FAILURE",
+      "16": "AGENT_ERROR"
+    },
+    "livekit.Encryption.Type": {
+      "0": "NONE",
+      "1": "GCM",
+      "2": "CUSTOM"
+    },
+    "livekit.JobRestartPolicy": {
+      "0": "JRP_ON_FAILURE",
+      "1": "JRP_NEVER"
+    },
+    "livekit.LeaveRequest.Action": {
+      "0": "DISCONNECT",
+      "1": "RESUME",
+      "2": "RECONNECT"
+    },
+    "livekit.PacketTrailerFeature": {
+      "0": "PTF_USER_TIMESTAMP",
+      "1": "PTF_FRAME_ID",
+      "2": "PTF_USER_DATA"
+    },
+    "livekit.ParticipantInfo.Kind": {
+      "0": "STANDARD",
+      "1": "INGRESS",
+      "2": "EGRESS",
+      "3": "SIP",
+      "4": "AGENT",
+      "7": "CONNECTOR",
+      "8": "BRIDGE"
+    },
+    "livekit.ParticipantInfo.KindDetail": {
+      "0": "CLOUD_AGENT",
+      "1": "FORWARDED",
+      "2": "CONNECTOR_WHATSAPP",
+      "3": "CONNECTOR_TWILIO",
+      "4": "BRIDGE_RTSP",
+      "5": "SIMULATION"
+    },
+    "livekit.ParticipantInfo.State": {
+      "0": "JOINING",
+      "1": "JOINED",
+      "2": "ACTIVE",
+      "3": "DISCONNECTED"
+    },
+    "livekit.ReconnectReason": {
+      "0": "RR_UNKNOWN",
+      "1": "RR_SIGNAL_DISCONNECTED",
+      "2": "RR_PUBLISHER_FAILED",
+      "3": "RR_SUBSCRIBER_FAILED",
+      "4": "RR_SWITCH_CANDIDATE"
+    },
+    "livekit.RequestResponse.Reason": {
+      "0": "OK",
+      "1": "NOT_FOUND",
+      "2": "NOT_ALLOWED",
+      "3": "LIMIT_EXCEEDED",
+      "4": "QUEUED",
+      "5": "UNSUPPORTED_TYPE",
+      "6": "UNCLASSIFIED_ERROR",
+      "7": "INVALID_HANDLE",
+      "8": "INVALID_NAME",
+      "9": "DUPLICATE_HANDLE",
+      "10": "DUPLICATE_NAME",
+      "11": "INVALID_REQUEST"
+    },
+    "livekit.SIPDialtone": {
+      "0": "SIP_DIALTONE_DISABLED",
+      "1": "SIP_DIALTONE_ETSI",
+      "2": "SIP_DIALTONE_AUTO",
+      "3": "SIP_DIALTONE_US",
+      "4": "SIP_DIALTONE_UK",
+      "5": "SIP_DIALTONE_JP",
+      "6": "SIP_DIALTONE_AU"
+    },
+    "livekit.SIPHeaderOptions": {
+      "0": "SIP_NO_HEADERS",
+      "1": "SIP_X_HEADERS",
+      "2": "SIP_ALL_HEADERS"
+    },
+    "livekit.SIPMediaEncryption": {
+      "0": "SIP_MEDIA_ENCRYPT_DISABLE",
+      "1": "SIP_MEDIA_ENCRYPT_ALLOW",
+      "2": "SIP_MEDIA_ENCRYPT_REQUIRE"
+    },
+    "livekit.SIPStatusCode": {
+      "0": "SIP_STATUS_UNKNOWN",
+      "100": "SIP_STATUS_TRYING",
+      "180": "SIP_STATUS_RINGING",
+      "181": "SIP_STATUS_CALL_IS_FORWARDED",
+      "182": "SIP_STATUS_QUEUED",
+      "183": "SIP_STATUS_SESSION_PROGRESS",
+      "199": "SIP_STATUS_EARLY_DIALOG_TERMINATED",
+      "200": "SIP_STATUS_OK",
+      "202": "SIP_STATUS_ACCEPTED",
+      "204": "SIP_STATUS_NO_NOTIFICATION",
+      "300": "SIP_STATUS_MULTIPLE_CHOICES",
+      "301": "SIP_STATUS_MOVED_PERMANENTLY",
+      "302": "SIP_STATUS_MOVED_TEMPORARILY",
+      "305": "SIP_STATUS_USE_PROXY",
+      "380": "SIP_STATUS_ALTERNATIVE_SERVICE",
+      "400": "SIP_STATUS_BAD_REQUEST",
+      "401": "SIP_STATUS_UNAUTHORIZED",
+      "402": "SIP_STATUS_PAYMENT_REQUIRED",
+      "403": "SIP_STATUS_FORBIDDEN",
+      "404": "SIP_STATUS_NOTFOUND",
+      "405": "SIP_STATUS_METHOD_NOT_ALLOWED",
+      "406": "SIP_STATUS_NOT_ACCEPTABLE",
+      "407": "SIP_STATUS_PROXY_AUTH_REQUIRED",
+      "408": "SIP_STATUS_REQUEST_TIMEOUT",
+      "409": "SIP_STATUS_CONFLICT",
+      "410": "SIP_STATUS_GONE",
+      "411": "SIP_STATUS_LENGTH_REQUIRED",
+      "412": "SIP_STATUS_CONDITIONAL_REQUEST_FAILED",
+      "413": "SIP_STATUS_REQUEST_ENTITY_TOO_LARGE",
+      "414": "SIP_STATUS_REQUEST_URI_TOO_LONG",
+      "415": "SIP_STATUS_UNSUPPORTED_MEDIA_TYPE",
+      "416": "SIP_STATUS_REQUESTED_RANGE_NOT_SATISFIABLE",
+      "417": "SIP_STATUS_UNKNOWN_RESOURCE_PRIORITY",
+      "420": "SIP_STATUS_BAD_EXTENSION",
+      "421": "SIP_STATUS_EXTENSION_REQUIRED",
+      "422": "SIP_STATUS_SESSION_INTERVAL_TOO_SMALL",
+      "423": "SIP_STATUS_INTERVAL_TOO_BRIEF",
+      "424": "SIP_STATUS_BAD_LOCATION_INFORMATION",
+      "425": "SIP_STATUS_BAD_ALERT_MESSAGE",
+      "428": "SIP_STATUS_USE_IDENTITY_HEADER",
+      "429": "SIP_STATUS_PROVIDE_REFERRER_IDENTITY",
+      "430": "SIP_STATUS_FLOW_FAILED",
+      "433": "SIP_STATUS_ANONYMITY_DISALLOWED",
+      "436": "SIP_STATUS_BAD_IDENTITY_INFO",
+      "437": "SIP_STATUS_UNSUPPORTED_CERTIFICATE",
+      "438": "SIP_STATUS_INVALID_IDENTITY_HEADER",
+      "439": "SIP_STATUS_FIRST_HOP_LACKS_OUTBOUND_SUPPORT",
+      "440": "SIP_STATUS_MAX_BREADTH_EXCEEDED",
+      "469": "SIP_STATUS_BAD_INFO_PACKAGE",
+      "470": "SIP_STATUS_CONSENT_NEEDED",
+      "480": "SIP_STATUS_TEMPORARILY_UNAVAILABLE",
+      "481": "SIP_STATUS_CALL_TRANSACTION_DOES_NOT_EXISTS",
+      "482": "SIP_STATUS_LOOP_DETECTED",
+      "483": "SIP_STATUS_TOO_MANY_HOPS",
+      "484": "SIP_STATUS_ADDRESS_INCOMPLETE",
+      "485": "SIP_STATUS_AMBIGUOUS",
+      "486": "SIP_STATUS_BUSY_HERE",
+      "487": "SIP_STATUS_REQUEST_TERMINATED",
+      "488": "SIP_STATUS_NOT_ACCEPTABLE_HERE",
+      "489": "SIP_STATUS_BAD_EVENT",
+      "491": "SIP_STATUS_REQUEST_PENDING",
+      "493": "SIP_STATUS_UNDECIPHERABLE",
+      "494": "SIP_STATUS_SECURITY_AGREEMENT_REQUIRED",
+      "500": "SIP_STATUS_INTERNAL_SERVER_ERROR",
+      "501": "SIP_STATUS_NOT_IMPLEMENTED",
+      "502": "SIP_STATUS_BAD_GATEWAY",
+      "503": "SIP_STATUS_SERVICE_UNAVAILABLE",
+      "504": "SIP_STATUS_GATEWAY_TIMEOUT",
+      "505": "SIP_STATUS_VERSION_NOT_SUPPORTED",
+      "513": "SIP_STATUS_MESSAGE_TOO_LARGE",
+      "600": "SIP_STATUS_GLOBAL_BUSY_EVERYWHERE",
+      "603": "SIP_STATUS_GLOBAL_DECLINE",
+      "604": "SIP_STATUS_GLOBAL_DOES_NOT_EXIST_ANYWHERE",
+      "606": "SIP_STATUS_GLOBAL_NOT_ACCEPTABLE",
+      "607": "SIP_STATUS_GLOBAL_UNWANTED",
+      "608": "SIP_STATUS_GLOBAL_REJECTED"
+    },
+    "livekit.SIPTransferReason": {
+      "0": "STR_UNSPECIFIED",
+      "1": "STR_COMPLETED",
+      "2": "STR_CALL_ENDED",
+      "3": "STR_REJECTED",
+      "4": "STR_RINGING_TIMEOUT",
+      "5": "STR_SUBSCRIPTION_TERMINATED",
+      "6": "STR_CANCELED"
+    },
+    "livekit.SIPTransferStatus": {
+      "0": "STS_TRANSFER_ONGOING",
+      "1": "STS_TRANSFER_FAILED",
+      "2": "STS_TRANSFER_SUCCESSFUL"
+    },
+    "livekit.SIPTransport": {
+      "0": "SIP_TRANSPORT_AUTO",
+      "1": "SIP_TRANSPORT_UDP",
+      "2": "SIP_TRANSPORT_TCP",
+      "3": "SIP_TRANSPORT_TLS"
+    },
+    "livekit.ServerInfo.Edition": {
+      "0": "Standard",
+      "1": "Cloud"
+    },
+    "livekit.SignalTarget": {
+      "0": "PUBLISHER",
+      "1": "SUBSCRIBER"
+    },
+    "livekit.StreamState": {
+      "0": "ACTIVE",
+      "1": "PAUSED"
+    },
+    "livekit.SubscriptionError": {
+      "0": "SE_UNKNOWN",
+      "1": "SE_CODEC_UNSUPPORTED",
+      "2": "SE_TRACK_NOTFOUND"
+    },
+    "livekit.TrackSource": {
+      "0": "UNKNOWN",
+      "1": "CAMERA",
+      "2": "MICROPHONE",
+      "3": "SCREEN_SHARE",
+      "4": "SCREEN_SHARE_AUDIO"
+    },
+    "livekit.TrackType": {
+      "0": "AUDIO",
+      "1": "VIDEO",
+      "2": "DATA"
+    },
+    "livekit.VideoLayer.Mode": {
+      "0": "MODE_UNUSED",
+      "1": "ONE_SPATIAL_LAYER_PER_STREAM",
+      "2": "MULTIPLE_SPATIAL_LAYERS_PER_STREAM",
+      "3": "ONE_SPATIAL_LAYER_PER_STREAM_INCOMPLETE_RTCP_SR"
+    },
+    "livekit.VideoQuality": {
+      "0": "LOW",
+      "1": "MEDIUM",
+      "2": "HIGH",
+      "3": "OFF"
+    },
+    "livekit.WrappedJoinRequest.Compression": {
+      "0": "NONE",
+      "1": "GZIP"
+    }
+  },
+  "missingMessages": []
+}

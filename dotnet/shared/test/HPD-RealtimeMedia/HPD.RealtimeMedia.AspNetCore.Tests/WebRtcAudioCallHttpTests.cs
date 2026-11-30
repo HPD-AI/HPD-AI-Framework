@@ -29,9 +29,9 @@ public sealed class WebRtcAudioCallHttpTests
         await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
 
-        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        JsonObject answer = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject answer = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("answer", (string?)answer["type"]);
         Assert.StartsWith("pc_", (string?)answer["pc_id"], StringComparison.Ordinal);
 
@@ -46,9 +46,9 @@ public sealed class WebRtcAudioCallHttpTests
         await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
 
-        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription });
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription }, HttpTestJsonContext.Default.JsonObject);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        JsonObject answer = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject answer = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("answer", (string?)answer["type"]);
     }
 
@@ -58,13 +58,13 @@ public sealed class WebRtcAudioCallHttpTests
         await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
         using var request = new HttpRequestMessage(HttpMethod.Patch, "/offer")
         {
-            Content = JsonContent.Create(new { pc_id = "pc_missing", candidates = Array.Empty<object>() })
+            Content = JsonContent.Create(new JsonObject { ["pc_id"] = "pc_missing", ["candidates"] = new JsonArray() }, HttpTestJsonContext.Default.JsonObject)
         };
         using HttpResponseMessage response = await host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("unknown_call", (string?)problem["reason"]);
         Assert.Equal("urn:hpd:realtime-media:unknown_call", (string?)problem["type"]);
         Assert.Equal(404, (int?)problem["status"]);
@@ -80,14 +80,14 @@ public sealed class WebRtcAudioCallHttpTests
             await Task.Delay(Timeout, ct);
         });
         await using WebRtcAudioCall client = await WebRtcAudioCall.OfferAsync(Options);
-        using HttpResponseMessage offered = await host.Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
-        JsonObject answer = (await offered.Content.ReadFromJsonAsync<JsonObject>())!;
+        using HttpResponseMessage offered = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
+        JsonObject answer = (await offered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         string pcId = (string)answer["pc_id"]!;
         await client.AcceptAnswerAsync((string)answer["sdp"]!);
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         AudioCall call = await handled.Task.WaitAsync(Timeout);
 
-        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = pcId }) };
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new JsonObject { ["pc_id"] = pcId }, HttpTestJsonContext.Default.JsonObject) };
         using HttpResponseMessage response = await host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -101,12 +101,12 @@ public sealed class WebRtcAudioCallHttpTests
     public async Task DeleteForAnUnknownCall_IsA404UnknownCall()
     {
         await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
-        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = "pc_missing" }) };
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new JsonObject { ["pc_id"] = "pc_missing" }, HttpTestJsonContext.Default.JsonObject) };
         using HttpResponseMessage response = await host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("unknown_call", (string?)problem["reason"]);
     }
 
@@ -122,7 +122,7 @@ public sealed class WebRtcAudioCallHttpTests
         using HttpResponseMessage response = await host.Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("invalid_request", (string?)problem["reason"]);
     }
 
@@ -141,7 +141,7 @@ public sealed class WebRtcAudioCallHttpTests
 
         foreach (string path in new[] { "/offer", "/gcm/offer" })
         {
-            using var request = new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(new { pc_id = "pc_none", candidates = Array.Empty<object>() }) };
+            using var request = new HttpRequestMessage(HttpMethod.Patch, path) { Content = JsonContent.Create(new JsonObject { ["pc_id"] = "pc_none", ["candidates"] = new JsonArray() }, HttpTestJsonContext.Default.JsonObject) };
             using HttpResponseMessage response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
@@ -160,7 +160,7 @@ public sealed class WebRtcAudioCallHttpTests
         using HttpResponseMessage response = await host.Client.PostAsync("/offer", new StringContent(body, Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("invalid_request", (string?)problem["reason"]);
     }
 
@@ -168,10 +168,10 @@ public sealed class WebRtcAudioCallHttpTests
     public async Task AnOfferThatIsNotSdp_IsA400OfferRejected()
     {
         await using Host host = await Host.StartAsync((_, _) => Task.CompletedTask);
-        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new { sdp = "not sdp", type = "offer" });
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = "not sdp", ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        JsonObject problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        JsonObject problem = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("offer_rejected", (string?)problem["reason"]);
     }
 

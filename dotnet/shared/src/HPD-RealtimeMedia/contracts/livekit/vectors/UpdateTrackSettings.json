@@ -1,0 +1,17 @@
+{
+  "type": "livekit.UpdateTrackSettings",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "disable",
+      "hex": "0a0a54525f7369703030303118014001",
+      "json": {
+        "trackSids": [
+          "TR_sip0001"
+        ],
+        "disabled": true,
+        "priority": 1
+      }
+    }
+  ]
+}

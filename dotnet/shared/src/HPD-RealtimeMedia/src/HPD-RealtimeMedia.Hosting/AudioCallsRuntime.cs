@@ -33,7 +33,7 @@ internal sealed class AudioCallsRuntime(IServiceProvider services, IEnumerable<A
                         if (!names.Add(frontEnd.Name))
                         {
                             throw new InvalidOperationException(
-                                $"Two audio call routes are named '{frontEnd.Name}'. Give each AddSip a distinct Name, and add each other route once.");
+                                $"Two audio call routes are named '{frontEnd.Name}'. Give each AddSip a distinct Name and each AddLiveKit a distinct RouteName, and add each other route once.");
                         }
 
                         created.Add(frontEnd);

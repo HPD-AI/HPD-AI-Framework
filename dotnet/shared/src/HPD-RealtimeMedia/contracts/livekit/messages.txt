@@ -1,0 +1,82 @@
+# The LiveKit protocol messages HPD-Media.LiveKit uses (design T-S9 section 6.1).
+# hpd-protobuf-generator emits these and their transitive closure into
+# src/HPD-Media.LiveKit/Protocol/Generated. See README.md.
+
+source livekit/protocol 36e1b27375d9
+namespace HPD.Media.LiveKit.Protocol
+
+# Signal connection: requests, responses and their payloads.
+livekit.SignalRequest
+livekit.SignalResponse
+livekit.JoinRequest
+livekit.WrappedJoinRequest
+livekit.JoinResponse
+livekit.ReconnectResponse
+livekit.SessionDescription
+livekit.TrickleRequest
+livekit.AddTrackRequest
+livekit.TrackPublishedResponse
+livekit.TrackUnpublishedResponse
+livekit.MuteTrackRequest
+livekit.UpdateSubscription
+livekit.UpdateTrackSettings
+livekit.SubscriptionPermission
+livekit.SubscriptionPermissionUpdate
+livekit.SubscriptionResponse
+livekit.ParticipantUpdate
+livekit.SpeakersChanged
+livekit.ConnectionQualityUpdate
+livekit.RoomUpdate
+livekit.LeaveRequest
+livekit.Ping
+livekit.Pong
+livekit.RequestResponse
+livekit.TrackSubscribed
+livekit.MediaSectionsRequirement
+livekit.SyncState
+livekit.UpdateParticipantMetadata
+livekit.RoomMovedResponse
+
+# Data channel packets and their payloads.
+livekit.DataPacket
+livekit.UserPacket
+livekit.SipDTMF
+livekit.ChatMessage
+livekit.Transcription
+
+# Shared models.
+livekit.ClientInfo
+livekit.ParticipantInfo
+livekit.TrackInfo
+livekit.Room
+livekit.ICEServer
+
+# Server API (Twirp, design section 6.6): RoomService.
+livekit.CreateRoomRequest                 # CreateRoom -> Room
+livekit.DeleteRoomRequest                 # DeleteRoom
+livekit.DeleteRoomResponse
+livekit.ListRoomsRequest                  # ListRooms
+livekit.ListRoomsResponse
+livekit.ListParticipantsRequest           # ListParticipants
+livekit.ListParticipantsResponse
+livekit.RoomParticipantIdentity           # GetParticipant -> ParticipantInfo, RemoveParticipant
+livekit.RemoveParticipantResponse
+livekit.UpdateParticipantRequest          # UpdateParticipant -> ParticipantInfo
+livekit.MuteRoomTrackRequest              # MutePublishedTrack
+livekit.MuteRoomTrackResponse
+livekit.UpdateSubscriptionsRequest        # UpdateSubscriptions
+livekit.UpdateSubscriptionsResponse
+livekit.SendDataRequest                   # SendData
+livekit.SendDataResponse
+livekit.UpdateRoomMetadataRequest         # UpdateRoomMetadata -> Room
+
+# Server API (Twirp): SIP service.
+livekit.CreateSIPParticipantRequest       # CreateSIPParticipant
+livekit.SIPParticipantInfo
+livekit.TransferSIPParticipantRequest     # TransferSIPParticipant
+livekit.TransferSIPParticipantResponse
+
+# Types outside the client's scope whose .proto files are not part of the pinned subset.
+# Fields of these types are not generated; a reader skips them and counts them as unknown.
+skip livekit.RoomEgress                   # CreateRoomRequest.egress (livekit_egress.proto)
+skip livekit.MetricsBatch                 # DataPacket.metrics (livekit_metrics.proto)

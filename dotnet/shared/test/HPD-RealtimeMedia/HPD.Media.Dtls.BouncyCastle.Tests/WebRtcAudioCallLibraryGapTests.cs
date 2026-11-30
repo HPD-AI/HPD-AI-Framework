@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -69,13 +70,7 @@ public sealed class WebRtcAudioCallLibraryGapTests
     {
         // Statics are per load, so a fresh load context gives RealtimeMediaDefaults a libopus that
         // other tests in this process have not touched yet.
-        var context = new IsolatedHpdLoadContext();
-        Assembly isolated = context.LoadFromAssemblyName(typeof(IsolatedOpusScenario).Assembly.GetName());
-        Type scenario = isolated.GetType(typeof(IsolatedOpusScenario).FullName!)!;
-        Assert.NotSame(typeof(IsolatedOpusScenario), scenario);
-
-        var run = (Task<string>)scenario.GetMethod(nameof(IsolatedOpusScenario.RunAsync))!.Invoke(null, null)!;
-        string observed = await run.WaitAsync(Timeout);
+        string observed = await StartIsolatedOpusScenario().WaitAsync(Timeout);
 
         // Read with G.711 only: nothing loaded. The defaults' own Opus loads libopus once asked.
         Assert.Equal("read:False,call:False,opus-asked:True", observed);
@@ -109,6 +104,18 @@ public sealed class WebRtcAudioCallLibraryGapTests
         }
     }
 
+    // The isolated copy of IsolatedOpusScenario can only be reached by name; this test assembly is never trimmed.
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Test-only reflection into an isolated load context of an untrimmed test assembly.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "IsolatedOpusScenario.RunAsync is public and rooted by its use in this test.")]
+    private static Task<string> StartIsolatedOpusScenario()
+    {
+        var context = new IsolatedHpdLoadContext();
+        Assembly isolated = context.LoadFromAssemblyName(typeof(IsolatedOpusScenario).Assembly.GetName());
+        Type scenario = isolated.GetType(typeof(IsolatedOpusScenario).FullName!)!;
+        Assert.NotSame(typeof(IsolatedOpusScenario), scenario);
+        return (Task<string>)scenario.GetMethod(nameof(IsolatedOpusScenario.RunAsync))!.Invoke(null, null)!;
+    }
+
     private static string WithIceCredentials(string sdp, string ufrag)
     {
         string[] lines = sdp.Split("\r\n");
@@ -130,6 +137,8 @@ public sealed class WebRtcAudioCallLibraryGapTests
     /// <summary>Loads HPD assemblies afresh, so their statics start unset; everything else is shared.</summary>
     private sealed class IsolatedHpdLoadContext() : AssemblyLoadContext("isolated-hpd")
     {
+        // Loading fresh copies of the HPD assemblies from the untrimmed test output is the point of this context.
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Test-only load context over the untrimmed test output directory.")]
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             string path = Path.Combine(AppContext.BaseDirectory, assemblyName.Name + ".dll");

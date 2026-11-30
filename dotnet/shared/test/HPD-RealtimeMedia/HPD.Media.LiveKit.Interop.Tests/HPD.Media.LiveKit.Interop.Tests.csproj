@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- One LiveKit server container per run and real-time audio: frameworks run one after the other. -->
+    <TestTfmsInParallel>false</TestTfmsInParallel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Asterisk configuration LiveKitSipFixture mounts into its container. -->
+    <None Include="sip/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.LiveKit\HPD-Media.LiveKit.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Rtp\HPD-Audio.Rtp.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
+    <!-- RealtimeMediaDefaults.Codecs: Opus through the bundled libopus, then PCMU. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
+    <!-- LiveKit calls in a hosted application (AddAudioCalls().AddLiveKit), with raw room clients as the users. -->
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.LiveKit\HPD-Audio.LiveKit.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia.Hosting\HPD-RealtimeMedia.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

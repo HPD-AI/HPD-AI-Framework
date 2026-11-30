@@ -1,8 +1,10 @@
 #nullable enable
 
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Threading.Channels;
 using HPD.Media.Transport;
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Security;
@@ -61,9 +63,22 @@ public sealed class BouncyCastleDtlsOptions
 /// must answer a retransmitted final flight after completing can keep reading for
 /// <see cref="BouncyCastleDtlsOptions.ServerRetransmitLinger"/> on a DTLS-only path.
 /// </para>
+/// <para>
+/// With <see cref="SecureHandshakeOptions.ApplicationData"/> the association stays open after the
+/// handshake and <see cref="SecureHandshakeResult.ApplicationData"/> carries its application data
+/// (SCTP for data channels, RFC 8261): the path keeps being read for DTLS records, which also
+/// answers a retransmitted final flight, until that transport is disposed (sending close_notify).
+/// The peer's close_notify or a fatal alert ends it with that reason. The handshake's cancellation
+/// token bounds only the handshake.
+/// </para>
 /// </remarks>
 public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
 {
+    private const int HandshakeQueue = 64;
+
+    // Data channels burst a congestion window of records at once; the record layer queues more while it keeps up.
+    private const int ApplicationDataQueue = 512;
+
     private readonly BouncyCastleDtlsOptions options;
 
     /// <summary>Initializes a new instance of the <see cref="BouncyCastleDtlsSrtpHandshake"/> class.</summary>
@@ -115,22 +130,39 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         LocalCredentials credentials = LocalCredentials.Create(localCertificate.Certificate, crypto);
         int timeoutMillis = (int)Math.Min(int.MaxValue, this.options.HandshakeTimeout.TotalMilliseconds);
 
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var transport = new DatagramPathTransport(path, this.options.MaximumDatagramSize, cancellation.Token);
-        bool lingering = false;
+        // The handshake's own token only bounds the handshake; an association kept for application data outlives it.
+        var cancellation = options.ApplicationData ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using CancellationTokenRegistration handshakeCancellation = options.ApplicationData
+            ? cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), cancellation)
+            : default;
+        var transport = new DatagramPathTransport(
+            path,
+            this.options.MaximumDatagramSize,
+            options.ApplicationData ? ApplicationDataQueue : HandshakeQueue,
+            cancellation.Token);
+        var alerts = new AlertState();
+        bool kept = false;
         try
         {
             (SecureHandshakeResult result, DtlsTransport dtls) = await Task.Factory.StartNew(
                 () => role == DtlsRole.Client
-                    ? RunClient(crypto, credentials, profiles, timeoutMillis, transport)
-                    : RunServer(crypto, credentials, profiles, timeoutMillis, transport),
+                    ? RunClient(crypto, credentials, profiles, timeoutMillis, transport, alerts)
+                    : RunServer(crypto, credentials, profiles, timeoutMillis, transport, alerts),
                 cancellation.Token,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default).ConfigureAwait(false);
 
+            if (options.ApplicationData)
+            {
+                // The record layer stays open for SCTP (RFC 8261); its reader also answers a retransmitted final flight.
+                await handshakeCancellation.DisposeAsync().ConfigureAwait(false);
+                kept = true;
+                return result with { ApplicationData = new ApplicationDataTransport(dtls, transport, cancellation, alerts) };
+            }
+
             if (role == DtlsRole.Server && this.options.ServerRetransmitLinger > TimeSpan.Zero)
             {
-                lingering = true;
+                kept = true;
                 _ = LingerAsync(dtls, transport, cancellation, this.options.ServerRetransmitLinger);
             }
 
@@ -142,7 +174,7 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         }
         finally
         {
-            if (!lingering)
+            if (!kept)
             {
                 await cancellation.CancelAsync().ConfigureAwait(false);
                 await transport.DisposeAsync().ConfigureAwait(false);
@@ -201,9 +233,10 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         LocalCredentials credentials,
         int[] profiles,
         int timeoutMillis,
-        DatagramPathTransport transport)
+        DatagramPathTransport transport,
+        AlertState alerts)
     {
-        var client = new SrtpClient(crypto, credentials, profiles, timeoutMillis);
+        var client = new SrtpClient(crypto, credentials, profiles, timeoutMillis, alerts);
         DtlsTransport dtls = new DtlsClientProtocol().Connect(client, transport);
         return (CreateResult(DtlsRole.Client, client.PeerCertificateDer, client.SelectedProfile, client.SrtpKeyingMaterial), dtls);
     }
@@ -213,9 +246,10 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         LocalCredentials credentials,
         int[] profiles,
         int timeoutMillis,
-        DatagramPathTransport transport)
+        DatagramPathTransport transport,
+        AlertState alerts)
     {
-        var server = new SrtpServer(crypto, credentials, profiles, timeoutMillis);
+        var server = new SrtpServer(crypto, credentials, profiles, timeoutMillis, alerts);
         DtlsTransport dtls = new DtlsServerProtocol().Accept(server, transport);
         return (CreateResult(DtlsRole.Server, server.PeerCertificateDer, server.SelectedProfile, server.SrtpKeyingMaterial), dtls);
     }
@@ -380,9 +414,11 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         CipherSuite.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
     ];
 
-    private sealed class SrtpClient(BcTlsCrypto crypto, LocalCredentials credentials, int[] profiles, int timeoutMillis)
+    private sealed class SrtpClient(BcTlsCrypto crypto, LocalCredentials credentials, int[] profiles, int timeoutMillis, AlertState alerts)
         : DefaultTlsClient(crypto)
     {
+        public override void NotifyAlertReceived(short alertLevel, short alertDescription) => alerts.Received(alertLevel, alertDescription);
+
         public byte[]? PeerCertificateDer { get; private set; }
 
         public int SelectedProfile { get; private set; } = -1;
@@ -448,9 +484,11 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         private readonly BcTlsCrypto crypto = crypto;
     }
 
-    private sealed class SrtpServer(BcTlsCrypto crypto, LocalCredentials credentials, int[] profiles, int timeoutMillis)
+    private sealed class SrtpServer(BcTlsCrypto crypto, LocalCredentials credentials, int[] profiles, int timeoutMillis, AlertState alerts)
         : DefaultTlsServer(crypto)
     {
+        public override void NotifyAlertReceived(short alertLevel, short alertDescription) => alerts.Received(alertLevel, alertDescription);
+
         private UseSrtpData? selection;
 
         public byte[]? PeerCertificateDer { get; private set; }
@@ -566,28 +604,237 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
         }
     }
 
+    /// <summary>The alerts the peer sent, as BouncyCastle reports them to the TLS peer object.</summary>
+    private sealed class AlertState
+    {
+        private int last = -1;
+
+        /// <summary>Gets the last alert received as level * 256 + description, or -1.</summary>
+        public int Last => Volatile.Read(ref last);
+
+        public void Received(short level, short description) => Volatile.Write(ref last, (level << 8) | (description & 0xFF));
+    }
+
     /// <summary>
-    /// Adapts an async <see cref="IDatagramPath"/> to BouncyCastle's blocking DTLS transport. A pump
-    /// reads DTLS datagrams into a queue for the handshake thread and stops when disposed.
+    /// The open DTLS association's application data (RFC 8261): a reader thread takes records from BouncyCastle's
+    /// blocking record layer into a bounded queue; sends are protected under a lock. Disposing sends close_notify.
+    /// </summary>
+    private sealed class ApplicationDataTransport : ISecureApplicationDataTransport
+    {
+        private const int WaitMillis = 1000;
+        private const int QueuedRecords = 512;
+
+        private readonly DtlsTransport dtls;
+        private readonly DatagramPathTransport transport;
+        private readonly CancellationTokenSource cancellation;
+        private readonly AlertState alerts;
+        private readonly object sendGate = new();
+        private readonly Channel<(byte[] Buffer, int Length)> records = Channel.CreateBounded<(byte[], int)>(
+            new BoundedChannelOptions(QueuedRecords) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
+        private readonly Task reader;
+        private Ending? end;
+        private int disposed;
+
+        public ApplicationDataTransport(DtlsTransport dtls, DatagramPathTransport transport, CancellationTokenSource cancellation, AlertState alerts)
+        {
+            this.dtls = dtls;
+            this.transport = transport;
+            this.cancellation = cancellation;
+            this.alerts = alerts;
+            MaximumPayloadSize = dtls.GetSendLimit();
+            reader = Task.Factory.StartNew(ReadRecords, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        public int MaximumPayloadSize { get; }
+
+        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0 || Volatile.Read(ref end) is not null, this);
+            if (payload.Length > MaximumPayloadSize)
+            {
+                throw new ArgumentException($"The payload is {payload.Length} bytes; one DTLS record carries at most {MaximumPayloadSize}.", nameof(payload));
+            }
+
+            lock (sendGate)
+            {
+                dtls.Send(payload.Span);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask<SecureApplicationDataReceiveResult> ReceiveAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        {
+            ChannelReader<(byte[] Buffer, int Length)> queue = records.Reader;
+            while (await queue.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (queue.TryRead(out (byte[] Buffer, int Length) record))
+                {
+                    int length = Math.Min(record.Length, destination.Length);
+                    record.Buffer.AsSpan(0, length).CopyTo(destination.Span);
+                    ArrayPool<byte>.Shared.Return(record.Buffer);
+                    return SecureApplicationDataReceiveResult.Record(length);
+                }
+            }
+
+            return Volatile.Read(ref end) is { } ending
+                ? SecureApplicationDataReceiveResult.Closed(ending.Kind, ending.Reason)
+                : SecureApplicationDataReceiveResult.Closed(SecureApplicationDataCloseKind.Disposed, "the transport was disposed");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref end) is null)
+            {
+                try
+                {
+                    lock (sendGate)
+                    {
+                        // close_notify (RFC 5246 section 7.2.1).
+                        dtls.Close();
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            Finish(SecureApplicationDataCloseKind.Disposed, "the transport was disposed");
+            await cancellation.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await reader.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+
+            await transport.DisposeAsync().ConfigureAwait(false);
+            cancellation.Dispose();
+            while (records.Reader.TryRead(out (byte[] Buffer, int Length) record))
+            {
+                ArrayPool<byte>.Shared.Return(record.Buffer);
+            }
+        }
+
+        private void ReadRecords()
+        {
+            int limit = Math.Max(dtls.GetReceiveLimit(), 2048);
+            while (!cancellation.IsCancellationRequested)
+            {
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(limit);
+                int received;
+                try
+                {
+                    received = dtls.Receive(buffer, 0, limit, WaitMillis);
+                }
+                catch (OperationCanceledException)
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    Finish(SecureApplicationDataCloseKind.Disposed, "the transport was disposed");
+                    return;
+                }
+                catch (TlsFatalAlertReceived ex)
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    Finish(SecureApplicationDataCloseKind.Alert, "the peer sent the fatal alert " + AlertDescription.GetText(ex.AlertDescription));
+                    return;
+                }
+                catch (TlsFatalAlert ex)
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    Finish(SecureApplicationDataCloseKind.Alert, "the association failed with " + AlertDescription.GetText(ex.AlertDescription));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    Finish(SecureApplicationDataCloseKind.TransportClosed, ex.Message);
+                    return;
+                }
+
+                if (received > 0)
+                {
+                    if (!records.Writer.TryWrite((buffer, received)))
+                    {
+                        // The association is not reading: wait for room rather than drop, bounded by the queue.
+                        try
+                        {
+                            records.Writer.WriteAsync((buffer, received), cancellation.Token).AsTask().GetAwaiter().GetResult();
+                        }
+                        catch (Exception)
+                        {
+                            ArrayPool<byte>.Shared.Return(buffer);
+                            return;
+                        }
+                    }
+
+                    continue;
+                }
+
+                ArrayPool<byte>.Shared.Return(buffer);
+                int alert = alerts.Last;
+                if (alert >= 0)
+                {
+                    short description = (short)(alert & 0xFF);
+                    if (description == AlertDescription.close_notify)
+                    {
+                        Finish(SecureApplicationDataCloseKind.CloseNotify, "the peer sent close_notify");
+                    }
+                    else
+                    {
+                        Finish(SecureApplicationDataCloseKind.Alert, "the peer sent the alert " + AlertDescription.GetText(description));
+                    }
+
+                    return;
+                }
+
+                if (transport.IsPathCompleted)
+                {
+                    Finish(SecureApplicationDataCloseKind.TransportClosed, "the datagram path ended");
+                    return;
+                }
+            }
+
+            Finish(SecureApplicationDataCloseKind.Disposed, "the transport was disposed");
+        }
+
+        private void Finish(SecureApplicationDataCloseKind kind, string reason)
+        {
+            _ = Interlocked.CompareExchange(ref end, new Ending(kind, reason), null);
+            records.Writer.TryComplete();
+        }
+
+        private sealed record Ending(SecureApplicationDataCloseKind Kind, string Reason);
+    }
+
+    /// <summary>
+    /// Adapts an async <see cref="IDatagramPath"/> to BouncyCastle's blocking DTLS transport. A pump reads DTLS datagrams
+    /// into a bounded queue (pooled buffers) for the record layer and stops when disposed.
     /// </summary>
     private sealed class DatagramPathTransport : DatagramTransport, IAsyncDisposable
     {
         private const int ReceiveLimit = 2048;
-        private const int MaxQueuedDatagrams = 64;
 
         private readonly IDatagramPath path;
         private readonly int sendLimit;
         private readonly CancellationToken cancellationToken;
-        private readonly BlockingCollection<byte[]> received = new(MaxQueuedDatagrams);
+        private readonly BlockingCollection<(byte[] Buffer, int Length)> received;
         private readonly CancellationTokenSource stopPump = new();
         private readonly Task pump;
         private volatile bool pathCompleted;
 
-        public DatagramPathTransport(IDatagramPath path, int sendLimit, CancellationToken cancellationToken)
+        public DatagramPathTransport(IDatagramPath path, int sendLimit, int queueCapacity, CancellationToken cancellationToken)
         {
             this.path = path;
             this.sendLimit = sendLimit;
             this.cancellationToken = cancellationToken;
+            received = new BlockingCollection<(byte[], int)>(queueCapacity);
             pump = Task.Run(() => PumpAsync(stopPump.Token));
         }
 
@@ -605,13 +852,14 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (!received.TryTake(out byte[]? datagram, waitMillis, cancellationToken))
+                if (!received.TryTake(out (byte[] Buffer, int Length) datagram, waitMillis, cancellationToken))
                 {
                     return -1;
                 }
 
                 int length = Math.Min(datagram.Length, buffer.Length);
-                datagram.AsSpan(0, length).CopyTo(buffer);
+                datagram.Buffer.AsSpan(0, length).CopyTo(buffer);
+                ArrayPool<byte>.Shared.Return(datagram.Buffer);
                 return length;
             }
             catch (InvalidOperationException)
@@ -620,12 +868,27 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
             }
         }
 
-        public void Send(byte[] buf, int off, int len) => Send(buf.AsSpan(off, len));
+        public void Send(byte[] buf, int off, int len)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // The send completes before this returns, so the record layer's buffer can be lent to the path.
+            path.SendAsync(buf.AsMemory(off, len), cancellationToken).AsTask().GetAwaiter().GetResult();
+        }
 
         public void Send(ReadOnlySpan<byte> buffer)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            path.SendAsync(buffer.ToArray(), cancellationToken).AsTask().GetAwaiter().GetResult();
+            byte[] copy = ArrayPool<byte>.Shared.Rent(buffer.Length);
+            try
+            {
+                buffer.CopyTo(copy);
+                path.SendAsync(copy.AsMemory(0, buffer.Length), cancellationToken).AsTask().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(copy);
+            }
         }
 
         public void Close()
@@ -645,6 +908,11 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
             }
 
             received.CompleteAdding();
+            while (received.TryTake(out (byte[] Buffer, int Length) datagram))
+            {
+                ArrayPool<byte>.Shared.Return(datagram.Buffer);
+            }
+
             received.Dispose();
             stopPump.Dispose();
         }
@@ -675,10 +943,16 @@ public sealed class BouncyCastleDtlsSrtpHandshake : ISecureHandshake
                     return;
                 }
 
-                // RFC 7983: only DTLS belongs to the handshake; anything else is not ours to keep.
+                // RFC 7983: only DTLS belongs to the record layer; anything else is not ours to keep. A full queue drops
+                // the datagram, as the network would.
                 if (result.Hint == DatagramProtocolHint.Dtls)
                 {
-                    _ = received.TryAdd(buffer.AsSpan(0, result.BytesWritten).ToArray());
+                    byte[] copy = ArrayPool<byte>.Shared.Rent(result.BytesWritten);
+                    buffer.AsSpan(0, result.BytesWritten).CopyTo(copy);
+                    if (!received.TryAdd((copy, result.BytesWritten)))
+                    {
+                        ArrayPool<byte>.Shared.Return(copy);
+                    }
                 }
             }
         }

@@ -163,6 +163,7 @@ public sealed class AudioCallMetrics
         AudioCallFailure.Unreachable => "unreachable",
         AudioCallFailure.AuthenticationFailed => "authentication_failed",
         AudioCallFailure.NotAcceptable => "not_acceptable",
+        AudioCallFailure.ConnectionLost => "connection_lost",
         _ => "unknown"
     };
 }

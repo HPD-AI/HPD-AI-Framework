@@ -194,7 +194,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     public IClearableAudioSink? OutboundAudio => outbound;
 
     /// <summary>
-    /// Gets the keying that protects the session, such as <c>DtlsSrtpKeying</c>, whose result says what it negotiated;
+    /// Gets the keying that protects the session (<see cref="RtpKeying.ProtectedByPath"/> when the media path applies SRTP);
     /// after <see cref="UpdateKeyingAsync"/>, the latest keying.
     /// </summary>
     public IRtpKeying Keying => Volatile.Read(ref keying);
@@ -226,7 +226,9 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     /// <summary>
     /// Gets the number of RTP packets dropped: failed protection or format checks, unknown payload types, packets
     /// of another stream from an address latching does not take media from, inbound backpressure, and with a
-    /// jitter buffer duplicates and packets that arrived after their playout time.
+    /// jitter buffer duplicates, packets that arrived after their playout time, and stray packets whose sequence
+    /// number or timestamp was out of the stream's range and that no later packet continued
+    /// (<see cref="RtpJitterBufferStatistics.StrayPackets"/>).
     /// </summary>
     public long DroppedRtpPackets => Interlocked.Read(ref droppedRtpPackets);
 
@@ -301,7 +303,20 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             lock (mediaGate)
             {
                 return jitterBuffer?.Statistics ??
-                    new RtpJitterBufferStatistics(jitter.InitialDelay, TimeSpan.Zero, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    new RtpJitterBufferStatistics(
+                        TargetDelay: jitter.InitialDelay,
+                        CurrentDelay: TimeSpan.Zero,
+                        BufferedPackets: 0,
+                        PlayedPackets: 0,
+                        LatePackets: 0,
+                        ConcealedFrames: 0,
+                        FecRecoveredFrames: 0,
+                        SilenceFrames: 0,
+                        DiscardedPackets: 0,
+                        Underruns: 0,
+                        Restarts: 0,
+                        Resyncs: 0,
+                        StrayPackets: 0);
             }
         }
     }
@@ -753,7 +768,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
         }
 
         uint localSsrc = outbound?.Ssrc ?? options.LocalSsrc ?? BinaryPrimitives.ReadUInt32BigEndian(RandomNumberGenerator.GetBytes(4));
-        rtcp = new RtpAudioRtcp(context, localSsrc, time);
+        rtcp = new RtpAudioRtcp(context, localSsrc, options.CanonicalName ?? (options.Path as IRtpStreamPath)?.CanonicalName, time);
         rtcpLoop = RtcpLoopAsync(rtcp, stop.Token);
 
         // Holding the media lock while keys appear and early media replays keeps packet order:
@@ -927,7 +942,11 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             ssrc,
             payloadType,
             sequence,
-            timestamp);
+            timestamp)
+        {
+            // A stream of a bundled transport writes the level into the ssrc-audio-level extension (RFC 6464).
+            MeasuresAudioLevel = Volatile.Read(ref path) is IRtpStreamPath
+        };
         sink = new OutboundAudioSink(pcm, pump, encoder, payloadType, binding, mediaMap, options, RaiseKeyExpired);
         return true;
     }
@@ -947,7 +966,14 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
                     {
                         // RTCP goes on its own path when the session has one (RFC 3550: RTP port + 1).
                         IDatagramPath target = slot.IsRtcp && rtcpPath is not null ? rtcpPath : Volatile.Read(ref path);
-                        await target.SendAsync(slot.Buffer.AsMemory(0, slot.Length), cancellationToken).ConfigureAwait(false);
+                        if (!slot.IsRtcp && target is IRtpStreamPath stream)
+                        {
+                            await stream.SendRtpAsync(slot.Buffer.AsMemory(0, slot.Length), slot.AudioLevel, cancellationToken).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await target.SendAsync(slot.Buffer.AsMemory(0, slot.Length), cancellationToken).ConfigureAwait(false);
+                        }
                     }
                     catch (InvalidOperationException) when (!slot.IsRtcp || rtcpPath is null)
                     {
@@ -1088,7 +1114,9 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
     /// <summary>Copies protected packets into pooled slots for the send loop.</summary>
     private sealed class QueueingPacketSink(ChannelWriter<PacketSlot> writer, PacketSlotPool pool) : IProtectedRtpPacketSink
     {
-        public bool TryWrite(ReadOnlySpan<byte> packet)
+        public bool TryWrite(ReadOnlySpan<byte> packet) => TryWrite(packet, RtpAudioLevel.None);
+
+        public bool TryWrite(ReadOnlySpan<byte> packet, RtpAudioLevel audioLevel)
         {
             if (packet.Length > MaxDatagramBytes)
             {
@@ -1099,6 +1127,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             packet.CopyTo(slot.Buffer);
             slot.Length = packet.Length;
             slot.IsRtcp = false;
+            slot.AudioLevel = audioLevel;
             if (writer.TryWrite(slot))
             {
                 return true;
@@ -1116,6 +1145,7 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
             {
                 slot.Length = length;
                 slot.IsRtcp = true;
+                slot.AudioLevel = RtpAudioLevel.None;
                 if (writer.TryWrite(slot))
                 {
                     return true;
@@ -1135,6 +1165,9 @@ public sealed partial class RtpAudioSession : IAsyncDisposable
 
         /// <summary>Gets or sets whether the slot holds RTCP, which goes on the RTCP path when there is one.</summary>
         public bool IsRtcp { get; set; }
+
+        /// <summary>Gets or sets the RFC 6464 level of an audio packet, for a path that carries it.</summary>
+        public RtpAudioLevel AudioLevel { get; set; }
     }
 
     /// <summary>

@@ -1,0 +1,36 @@
+{
+  "type": "livekit.ClientInfo",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "dotnet",
+      "hex": "080f1205302e392e32181222056d61634f532a0432362e33320561726d3634",
+      "json": {
+        "sdk": "DOTNET",
+        "version": "0.9.2",
+        "protocol": 18,
+        "os": "macOS",
+        "osVersion": "26.3",
+        "deviceModel": "arm64"
+      }
+    },
+    {
+      "name": "browser with capabilities",
+      "hex": "08011206322e31352e3018103a064368726f6d6542053134322e305204776966695a0d6167656e74732d6a7340312e3060016a020102",
+      "json": {
+        "sdk": "JS",
+        "version": "2.15.0",
+        "protocol": 16,
+        "browser": "Chrome",
+        "browserVersion": "142.0",
+        "network": "wifi",
+        "otherSdks": "agents-js@1.0",
+        "clientProtocol": 1,
+        "capabilities": [
+          "CAP_PACKET_TRAILER",
+          "CAP_COMPRESSION_DEFLATE_RAW"
+        ]
+      }
+    }
+  ]
+}

@@ -48,6 +48,12 @@ public interface IProtectedRtpPacketSink
 {
     /// <summary>Attempts to accept one protected packet.</summary>
     bool TryWrite(ReadOnlySpan<byte> packet);
+
+    /// <summary>
+    /// Attempts to accept one protected packet with the RFC 6464 audio level of its audio, measured before encoding, or
+    /// <see cref="RtpAudioLevel.None"/> for a packet without audio. A sink that does not use levels ignores it.
+    /// </summary>
+    bool TryWrite(ReadOnlySpan<byte> packet, RtpAudioLevel audioLevel) => TryWrite(packet);
 }
 
 /// <summary>
@@ -91,6 +97,7 @@ public sealed class RtpAudioOutboundPump
     private uint lastTimestamp;
     private int lastClockRate;
     private bool markNext;
+    private RtpAudioLevel measuredLevel;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RtpAudioOutboundPump"/> class.
@@ -151,6 +158,15 @@ public sealed class RtpAudioOutboundPump
     /// <summary>Gets the payload type audio is sent with.</summary>
     internal byte PayloadType => payloadType;
 
+    /// <summary>
+    /// Gets or sets whether each frame's RFC 6464 audio level is measured before it is encoded, and handed to the sink with
+    /// the packets of that frame. Off by default; a session sets it when its path carries the level.
+    /// </summary>
+    internal bool MeasuresAudioLevel { get; set; }
+
+    /// <summary>Gets the level of the frame encoded last, or <see cref="RtpAudioLevel.None"/> when levels are not measured.</summary>
+    internal RtpAudioLevel MeasuredLevel => measuredLevel;
+
     /// <summary>Gets the maximum bytes the protector adds to a packet (authentication tag, index, MKI).</summary>
     internal int ProtectionOverhead => rtpProtector.MaximumExpansionBytes;
 
@@ -199,6 +215,7 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.InvalidFrame;
         }
 
+        Measure(frame);
         encodedSink.Reset(packetScratch, binding);
         AudioCodecStatus encodeStatus = encoder.Encode(frame, encodedSink);
         if (encodedSink.Status != RtpAudioOutboundStatus.Success)
@@ -253,6 +270,7 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.InvalidFrame;
         }
 
+        Measure(frame);
         AudioCodecStatus encodeStatus = encoder.Encode(frame, encoded);
         return encodeStatus switch
         {
@@ -271,12 +289,14 @@ public sealed class RtpAudioOutboundPump
     /// <param name="marker">The RTP marker bit: true on the first packet of a talkspurt (RFC 3551 section 4.1).</param>
     /// <param name="timestampJump">RTP timestamp units of silence to skip before this packet.</param>
     /// <param name="packetScratch">Where the packet is built and protected.</param>
+    /// <param name="audioLevel">The audio level of the PCM the unit was encoded from, or <see cref="RtpAudioLevel.None"/>.</param>
     internal RtpAudioOutboundStatus WritePayload(
         ReadOnlySpan<byte> payload,
         uint durationUnits,
         bool marker,
         uint timestampJump,
-        Span<byte> packetScratch)
+        Span<byte> packetScratch,
+        RtpAudioLevel audioLevel = default)
     {
         if (formatMap.Version != formatMapVersion)
         {
@@ -294,7 +314,7 @@ public sealed class RtpAudioOutboundPump
         }
 
         uint timestamp = unchecked(nextTimestamp + timestampJump);
-        return WritePacket(payloadType, payload, nextSequenceNumber, timestamp, durationUnits, marker, packetScratch, ClockRateOf(binding));
+        return WritePacket(payloadType, payload, nextSequenceNumber, timestamp, durationUnits, marker, packetScratch, ClockRateOf(binding), audioLevel);
     }
 
     /// <summary>
@@ -325,7 +345,7 @@ public sealed class RtpAudioOutboundPump
         }
 
         uint next = nextTimestamp;
-        RtpAudioOutboundStatus status = WritePacket(payloadType, payload, nextSequenceNumber, timestamp, 0, marker, packetScratch, ClockRate);
+        RtpAudioOutboundStatus status = WritePacket(payloadType, payload, nextSequenceNumber, timestamp, 0, marker, packetScratch, ClockRate, RtpAudioLevel.None);
         nextTimestamp = next;
         if (status == RtpAudioOutboundStatus.Success)
         {
@@ -360,7 +380,7 @@ public sealed class RtpAudioOutboundPump
         ushort sequenceNumber = frame.RtpSequenceNumber ?? nextSequenceNumber;
         uint timestamp = frame.RtpTimestamp ?? nextTimestamp;
         bool marker = markNext;
-        RtpAudioOutboundStatus status = WritePacket(payloadType, frame.Data, sequenceNumber, timestamp, timestampUnits, marker, packetScratch.Span, ClockRateOf(binding));
+        RtpAudioOutboundStatus status = WritePacket(payloadType, frame.Data, sequenceNumber, timestamp, timestampUnits, marker, packetScratch.Span, ClockRateOf(binding), measuredLevel);
         if (status == RtpAudioOutboundStatus.Success)
         {
             markNext = false;
@@ -377,7 +397,8 @@ public sealed class RtpAudioOutboundPump
         uint timestampUnits,
         bool marker,
         Span<byte> packetScratch,
-        int clockRate)
+        int clockRate,
+        RtpAudioLevel audioLevel)
     {
         var header = new RtpHeader
         {
@@ -421,7 +442,7 @@ public sealed class RtpAudioOutboundPump
             return RtpAudioOutboundStatus.PacketProtectionFailed;
         }
 
-        if (!sink.TryWrite(packetScratch[..protectedLength]))
+        if (!sink.TryWrite(packetScratch[..protectedLength], audioLevel))
         {
             return RtpAudioOutboundStatus.SinkBackpressure;
         }
@@ -442,6 +463,9 @@ public sealed class RtpAudioOutboundPump
 
         return RtpAudioOutboundStatus.Success;
     }
+
+    private void Measure(in AudioFrameView frame) =>
+        measuredLevel = MeasuresAudioLevel ? RtpAudioLevelMeter.Measure(frame) : RtpAudioLevel.None;
 
     private static int ClockRateOf(in RtpAudioFormatBinding binding) =>
         binding.EncodedFormat.RtpClockRate ?? binding.EncodedFormat.SampleRate;

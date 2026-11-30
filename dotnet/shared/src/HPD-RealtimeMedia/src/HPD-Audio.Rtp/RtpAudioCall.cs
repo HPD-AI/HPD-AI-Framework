@@ -632,6 +632,24 @@ public static partial class RtpKeying
     /// <summary>Gets keying for plain, unprotected RTP and RTCP.</summary>
     public static IRtpKeying None { get; } = new NoKeying();
 
+    /// <summary>
+    /// Gets keying for a path whose owner protects and unprotects every packet, such as a stream of a bundled WebRTC peer
+    /// connection (an <see cref="IRtpStreamPath"/>): the session sends and receives plaintext, runs no handshake, and
+    /// treats every packet it receives as authenticated, since the path delivers only packets that passed SRTP.
+    /// </summary>
+    /// <remarks>The session's <see cref="RtpAudioSessionOptions.Path"/> must be an <see cref="IRtpStreamPath"/>.</remarks>
+    public static IRtpKeying ProtectedByPath { get; } = new PathKeying();
+
+    /// <summary>Plaintext at the session; the path applies SRTP.</summary>
+    private sealed class PathKeying : IRtpKeying
+    {
+        public ValueTask<IPacketProtectorFactory> EstablishAsync(IDatagramPath keyingPath, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult<IPacketProtectorFactory>((NoKeying)None);
+        }
+    }
+
     private sealed class NoKeying : IRtpKeying, IPacketProtectorFactory, IPacketProtector
     {
         public int MaximumExpansionBytes => 0;

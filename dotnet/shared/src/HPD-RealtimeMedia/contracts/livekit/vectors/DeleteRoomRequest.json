@@ -1,0 +1,13 @@
+{
+  "type": "livekit.DeleteRoomRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "room",
+      "hex": "0a0c737570706f72742d726f6f6d",
+      "json": {
+        "room": "support-room"
+      }
+    }
+  ]
+}

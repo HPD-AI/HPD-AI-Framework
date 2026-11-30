@@ -1,0 +1,29 @@
+{
+  "type": "livekit.UpdateParticipantRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "permissions",
+      "hex": "0a0c737570706f72742d726f6f6d120e6167656e742d33663961316332621a027b7d220c0801100118014a02020450012a054167656e74320c0a04746965721204676f6c64",
+      "json": {
+        "room": "support-room",
+        "identity": "agent-3f9a1c2b",
+        "metadata": "{}",
+        "permission": {
+          "canSubscribe": true,
+          "canPublish": true,
+          "canPublishData": true,
+          "canPublishSources": [
+            "MICROPHONE",
+            "SCREEN_SHARE_AUDIO"
+          ],
+          "canUpdateMetadata": true
+        },
+        "name": "Agent",
+        "attributes": {
+          "tier": "gold"
+        }
+      }
+    }
+  ]
+}

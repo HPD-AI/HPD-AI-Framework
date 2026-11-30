@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Media.WebRTC</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Media.WebRTC</PackageId>
-    <Description>WebRTC signaling, provider registration, and ICE composition contracts for HPD realtime media infrastructure.</Description>
+    <Description>WebRTC for HPD realtime media: the bundled peer connection (transceivers, offers and answers, ICE, DTLS-SRTP, header extensions, NACK), SCTP data channels, signaling, and ICE with STUN and TURN.</Description>
     <PackageTags>hpd;media;webrtc;ice;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -14,7 +14,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Media.Rtcp\HPD-Media.Rtcp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp\HPD-Media.Rtp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Repair\HPD-Media.Rtp.Repair.csproj" />
+    <ProjectReference Include="..\HPD-Media.Sctp\HPD-Media.Sctp.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Stun\HPD-Media.Stun.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />
@@ -22,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="HPD.Media.WebRTC.Tests.AotSmoke" />
+    <InternalsVisibleTo Include="HPD.Media.Dtls.BouncyCastle.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,14 @@
+{
+  "type": "livekit.UpdateRoomMetadataRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "metadata",
+      "hex": "0a0c737570706f72742d726f6f6d1202c3bc",
+      "json": {
+        "room": "support-room",
+        "metadata": "ü"
+      }
+    }
+  ]
+}

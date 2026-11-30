@@ -32,7 +32,7 @@ public sealed class SipTransactionLayerTests
     }
 
     [Fact]
-    public void NextHopOptionSendsToAStrictRouterInTheRequestUri()
+    public async Task NextHopOptionSendsToAStrictRouterInTheRequestUri()
     {
         // RFC 3261 sections 8.1.2 and 12.2.1.1: route set [strict, loose;lr] puts the strict router in the Request-URI
         // and the loose one first in Route; only the dialog knows the request goes to the strict router.
@@ -52,7 +52,7 @@ public sealed class SipTransactionLayerTests
 
         SipRequest ack = Request(SipMethod.Ack, "sip:192.0.2.30", callId: "ack");
         ack.Headers.Add("Route", "<sip:192.0.2.40;lr>");
-        alice.SendAckAsync(ack, new SipSendOptions { NextHop = ack.RequestUri }, default).AsTask().GetAwaiter().GetResult();
+        await alice.SendAckAsync(ack, new SipSendOptions { NextHop = ack.RequestUri }, default);
         harness.Clock.Advance(TimeSpan.Zero);
 
         Assert.Equal(["dialog", "ack"], strict.Received.Select(r => r.Request.CallId));

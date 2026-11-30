@@ -6,18 +6,17 @@ using HPD.Media.Srtp;
 using HPD.Media.Transport;
 using HPD.Media.WebRTC;
 
-namespace HPD.Audio.WebRTC;
+namespace HPD.Media.Dtls.BouncyCastle.Tests;
 
 /// <summary>
-/// Keys an <see cref="RtpAudioSession"/> with DTLS-SRTP (RFC 5764): runs the handshake on the
-/// session's keying view of the path, checks the peer's certificate against the fingerprint from
-/// signaling, and derives the SRTP keys.
+/// Test keying: DTLS-SRTP (RFC 5764) on an <see cref="RtpAudioSession"/>'s own keying view of the path, for the session
+/// tests that run a session straight on an ICE path (WebRTC calls key at the peer connection instead).
 /// </summary>
 /// <remarks>
 /// The fingerprint check always runs: <see cref="ExpectedPeerIdentity"/> is required, so a session
 /// cannot be keyed by a peer whose certificate signaling did not vouch for.
 /// </remarks>
-public sealed class DtlsSrtpKeying : IRtpKeying
+internal sealed class SessionDtlsSrtpKeying : IRtpKeying
 {
     private readonly object gate = new();
     private SecureHandshakeResult? result;

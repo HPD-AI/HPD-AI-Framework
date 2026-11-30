@@ -1,0 +1,87 @@
+{
+  "type": "livekit.SyncState",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "resume",
+      "hex": "0aef010a06616e7377657212d101763d300d0a6f3d2d2034363131373331343030343330303531333336203220494e20495034203132372e302e302e310d0a733d2d0d0a743d3020300d0a613d67726f75703a42554e444c45203020310d0a6d3d6170706c69636174696f6e2039205544502f44544c532f53435450207765627274632d646174616368616e6e656c0d0a613d6d69643a300d0a6d3d617564696f2039205544502f544c532f5254502f5341565046203131310d0a613d6d69643a310d0a613d7274706d61703a313131206f7075732f34383030302f320d0a1803220f0a0131120a54525f7369703030303112280a0a54525f7369703030303110011a180a0a50415f73697030303031120a54525f736970303030311a700a096167656e742d6d696312630a0a54525f6167656e7430311a0b6167656e742d617564696f48025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310039a01020100220d0a095f72656c6961626c651001220a0a065f6c6f73737910022add010a056f6666657212d101763d300d0a6f3d2d2034363131373331343030343330303531333336203220494e20495034203132372e302e302e310d0a733d2d0d0a743d3020300d0a613d67726f75703a42554e444c45203020310d0a6d3d6170706c69636174696f6e2039205544502f44544c532f53435450207765627274632d646174616368616e6e656c0d0a613d6d69643a300d0a6d3d617564696f2039205544502f544c532f5254502f5341565046203131310d0a613d6d69643a310d0a613d7274706d61703a313131206f7075732f34383030302f320d0a1804320a54525f6d7574656430313a0e0a0a50415f736970303030311029",
+      "json": {
+        "answer": {
+          "type": "answer",
+          "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:1\r\na=rtpmap:111 opus/48000/2\r\n",
+          "id": 3,
+          "midToTrackId": {
+            "1": "TR_sip0001"
+          }
+        },
+        "subscription": {
+          "trackSids": [
+            "TR_sip0001"
+          ],
+          "subscribe": true,
+          "participantTracks": [
+            {
+              "participantSid": "PA_sip0001",
+              "trackSids": [
+                "TR_sip0001"
+              ]
+            }
+          ]
+        },
+        "publishTracks": [
+          {
+            "cid": "agent-mic",
+            "track": {
+              "sid": "TR_agent01",
+              "name": "agent-audio",
+              "source": "MICROPHONE",
+              "mimeType": "audio/opus",
+              "mid": "1",
+              "codecs": [
+                {
+                  "mimeType": "audio/opus",
+                  "mid": "1",
+                  "cid": "agent-mic"
+                }
+              ],
+              "disableRed": true,
+              "stream": "agent",
+              "version": {
+                "unixMicro": "1764500000123456",
+                "ticks": 3
+              },
+              "audioFeatures": [
+                "TF_NO_DTX",
+                "TF_STEREO"
+              ]
+            }
+          }
+        ],
+        "dataChannels": [
+          {
+            "label": "_reliable",
+            "id": 1
+          },
+          {
+            "label": "_lossy",
+            "id": 2
+          }
+        ],
+        "offer": {
+          "type": "offer",
+          "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:1\r\na=rtpmap:111 opus/48000/2\r\n",
+          "id": 4
+        },
+        "trackSidsDisabled": [
+          "TR_muted01"
+        ],
+        "datachannelReceiveStates": [
+          {
+            "publisherSid": "PA_sip0001",
+            "lastSeq": 41
+          }
+        ]
+      }
+    }
+  ]
+}

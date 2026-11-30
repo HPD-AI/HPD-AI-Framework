@@ -82,6 +82,31 @@ public sealed partial class PublishWorkflowTests
     }
 
     [Fact]
+    public void PublishWorkflow_PacksSctpBeforeTheWebRtcPackageThatUsesIt()
+    {
+        string[] packed = ReadPackedProjects();
+        int sctp = Array.IndexOf(packed, SourcePrefix + "HPD-Media.Sctp/HPD-Media.Sctp.csproj");
+        int webRtc = Array.IndexOf(packed, SourcePrefix + "HPD-Media.WebRTC/HPD-Media.WebRTC.csproj");
+        Assert.True(sctp >= 0, "The publish workflow does not pack HPD-Media.Sctp.");
+        Assert.True(sctp < webRtc, "HPD-Media.Sctp must be packed before HPD-Media.WebRTC.");
+    }
+
+    [Fact]
+    public void PublishWorkflow_PacksLiveKitButNotItsProtobufGenerator()
+    {
+        DirectoryInfo repositoryRoot = FindRepositoryRoot();
+        Assert.Contains(SourcePrefix + "HPD-Media.LiveKit/HPD-Media.LiveKit.csproj", ReadPackedProjects());
+        Assert.Contains(SourcePrefix + "HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj", ReadPackedProjects());
+
+        // The generator is a build tool: it emits checked-in code and never ships.
+        string workflow = File.ReadAllText(Path.Combine(repositoryRoot.FullName, ".github", "workflows", "publish-realtime-media-nuget.yml"));
+        Assert.DoesNotContain("ProtobufGenerator", workflow, StringComparison.Ordinal);
+        XDocument generator = XDocument.Load(Path.Combine(
+            repositoryRoot.FullName, "dotnet", "shared", "src", "HPD-RealtimeMedia", "tools", "HPD-RealtimeMedia.ProtobufGenerator", "HPD-RealtimeMedia.ProtobufGenerator.csproj"));
+        Assert.Equal("false", generator.Descendants("IsPackable").Single().Value.Trim(), ignoreCase: true);
+    }
+
+    [Fact]
     public void ProjectPathPattern_MatchesOnlyRealtimeMediaSourceProjects()
     {
         Assert.Matches(ProjectPath(), "\"dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj\"");

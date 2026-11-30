@@ -172,10 +172,10 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
     }
 
     [Fact]
-    public async Task DtlsSrtpKeying_RunsDtlsOverRealIcePathsAndProducesMatchingSrtpMaterial()
+    public async Task SessionDtlsSrtpKeying_RunsDtlsOverRealIcePathsAndProducesMatchingSrtpMaterial()
     {
         // The full HPD stack: authenticated ICE selects a path, DTLS runs over it, the SDP fingerprint
-        // is verified, and SRTP material is derived through DtlsSrtpKeying.
+        // is verified, and SRTP material is derived through SessionDtlsSrtpKeying.
         await using var controlling = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlling));
         await using var controlled = new PublicHostFullIceDatagramPathFactory(IceOptions(IceRole.Controlled));
         Assert.True(controlled.TryReadCandidateEvent(out IceCandidateEvent controlledCandidate));
@@ -193,8 +193,8 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         using X509Certificate2 clientCertificate = CreateEcdsaCertificate("CN=client");
         using X509Certificate2 serverCertificate = CreateEcdsaCertificate("CN=server");
         var handshake = new BouncyCastleDtlsSrtpHandshake();
-        DtlsSrtpKeying clientKeying = Keying(handshake, clientCertificate, DtlsRole.Client, Fingerprint(serverCertificate));
-        DtlsSrtpKeying serverKeying = Keying(handshake, serverCertificate, DtlsRole.Server, Fingerprint(clientCertificate));
+        SessionDtlsSrtpKeying clientKeying = Keying(handshake, clientCertificate, DtlsRole.Client, Fingerprint(serverCertificate));
+        SessionDtlsSrtpKeying serverKeying = Keying(handshake, serverCertificate, DtlsRole.Server, Fingerprint(clientCertificate));
         Task<IPacketProtectorFactory> client = clientKeying.EstablishAsync(clientPath, CancellationToken.None).AsTask();
         Task<IPacketProtectorFactory> server = serverKeying.EstablishAsync(serverPath, CancellationToken.None).AsTask();
         await Task.WhenAll(client, server).WaitAsync(TestTimeout);
@@ -207,13 +207,13 @@ public sealed class BouncyCastleDtlsSrtpHandshakeTests
         AssertSrtpRoundTrip(clientMaterial, serverMaterial);
     }
 
-    private static DtlsSrtpKeying Keying(
+    private static SessionDtlsSrtpKeying Keying(
         ISecureHandshake handshake,
         X509Certificate2 certificate,
         DtlsRole role,
         ExpectedPeerIdentity expectedPeer)
     {
-        return new DtlsSrtpKeying
+        return new SessionDtlsSrtpKeying
         {
             Handshake = handshake,
             Certificate = new LocalCertificate { Certificate = certificate },

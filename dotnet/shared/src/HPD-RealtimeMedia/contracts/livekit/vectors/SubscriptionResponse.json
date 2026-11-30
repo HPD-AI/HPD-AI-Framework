@@ -1,0 +1,14 @@
+{
+  "type": "livekit.SubscriptionResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "not found",
+      "hex": "0a0a54525f6d697373696e671002",
+      "json": {
+        "trackSid": "TR_missing",
+        "err": "SE_TRACK_NOTFOUND"
+      }
+    }
+  ]
+}

@@ -103,7 +103,15 @@ public enum AudioCallFailure
 
     /// <summary>The two sides share no media they both accept, including the media encryption.</summary>
     [JsonStringEnumMemberName("not_acceptable")]
-    NotAcceptable
+    NotAcceptable,
+
+    /// <summary>
+    /// The connection to the service that carries the call was lost and could not be recovered, such as a media room
+    /// membership that ended because its signaling connection dropped, another client took over the same identity, or the
+    /// service disconnected this side. The far end may still be there; the call cannot continue on this side.
+    /// </summary>
+    [JsonStringEnumMemberName("connection_lost")]
+    ConnectionLost
 }
 
 /// <summary>A failed call operation, with the reason.</summary>

@@ -978,6 +978,7 @@ public sealed class RtcpPacketReaderWriterTests
     [Fact]
     public void ReceptionReporter_CreatesLossAndJitterReport()
     {
+        // Packet 10 is the RFC 3550 A.1 probation packet: the counting starts at 11, so 12 of 11..13 is lost (1/3).
         var reporter = new RtcpReceptionReporter();
         RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[1];
 
@@ -996,7 +997,7 @@ public sealed class RtcpPacketReaderWriterTests
         Assert.Equal(0xAABBCCDDu, report.ReporterSsrc);
         Assert.Equal(1, report.Reports.Length);
         Assert.Equal(0x01020304u, blocks[0].Ssrc);
-        Assert.Equal(64, blocks[0].FractionLost);
+        Assert.Equal(85, blocks[0].FractionLost);
         Assert.Equal(1, blocks[0].CumulativePacketsLost);
         Assert.Equal(13u, blocks[0].ExtendedHighestSequenceNumberReceived);
         Assert.True(blocks[0].InterarrivalJitter > 0);
@@ -1055,7 +1056,7 @@ public sealed class RtcpPacketReaderWriterTests
 
         Assert.True(created);
         Assert.Equal(1, blocks[0].CumulativePacketsLost);
-        Assert.Equal(64, blocks[0].FractionLost);
+        Assert.Equal(85, blocks[0].FractionLost);
     }
 
     [Fact]
@@ -1065,8 +1066,9 @@ public sealed class RtcpPacketReaderWriterTests
         RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[1];
 
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 10, timestamp: 1_000), arrivalTimestampInRtpClock: 1_000);
-        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 12, timestamp: 1_320), arrivalTimestampInRtpClock: 1_320);
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 11, timestamp: 1_160), arrivalTimestampInRtpClock: 1_160);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 13, timestamp: 1_480), arrivalTimestampInRtpClock: 1_480);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 12, timestamp: 1_320), arrivalTimestampInRtpClock: 1_320);
 
         bool created = reporter.TryCreateReceiverReport(
             localSsrc: 0xAABBCCDD,
@@ -1110,6 +1112,7 @@ public sealed class RtcpPacketReaderWriterTests
         DateTimeOffset receivedAt = DateTimeOffset.UnixEpoch.AddSeconds(10);
 
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 1, timestamp: 1), arrivalTimestampInRtpClock: 1);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 2, timestamp: 161), arrivalTimestampInRtpClock: 161);
         reporter.OnSenderReport(
             new RtcpSenderReport
             {
@@ -1151,6 +1154,7 @@ public sealed class RtcpPacketReaderWriterTests
             },
             receivedAt);
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 1, timestamp: 1, ssrc: 0x01020304), arrivalTimestampInRtpClock: 1);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 2, timestamp: 161, ssrc: 0x01020304), arrivalTimestampInRtpClock: 161);
 
         bool created = reporter.TryCreateReceiverReport(
             localSsrc: 99,
@@ -1182,6 +1186,7 @@ public sealed class RtcpPacketReaderWriterTests
             },
             receivedAt);
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 1, timestamp: 1, ssrc: 0x01020304), arrivalTimestampInRtpClock: 1);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 2, timestamp: 161, ssrc: 0x01020304), arrivalTimestampInRtpClock: 161);
 
         bool created = reporter.TryCreateReceiverReport(
             localSsrc: 99,
@@ -1202,6 +1207,7 @@ public sealed class RtcpPacketReaderWriterTests
         RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[1];
 
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 1, timestamp: 1), arrivalTimestampInRtpClock: 1);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 2, timestamp: 161), arrivalTimestampInRtpClock: 161);
 
         for (int i = 0; i < 1_000; i++)
         {
@@ -1230,6 +1236,7 @@ public sealed class RtcpPacketReaderWriterTests
         RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[1];
 
         reporter.OnRtpPacket(CreatePacket(sequenceNumber: 1, timestamp: 1), arrivalTimestampInRtpClock: 1);
+        reporter.OnRtpPacket(CreatePacket(sequenceNumber: 2, timestamp: 161), arrivalTimestampInRtpClock: 161);
 
         for (int i = 0; i < 1_000; i++)
         {

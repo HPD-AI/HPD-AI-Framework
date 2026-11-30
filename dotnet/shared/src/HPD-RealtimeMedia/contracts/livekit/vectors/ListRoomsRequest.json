@@ -1,0 +1,17 @@
+{
+  "type": "livekit.ListRoomsRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "names",
+      "hex": "0a01610a01620a00",
+      "json": {
+        "names": [
+          "a",
+          "b",
+          ""
+        ]
+      }
+    }
+  ]
+}

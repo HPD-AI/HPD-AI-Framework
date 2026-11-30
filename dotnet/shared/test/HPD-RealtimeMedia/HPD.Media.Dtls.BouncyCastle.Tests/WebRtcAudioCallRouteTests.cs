@@ -477,7 +477,10 @@ public sealed class WebRtcAudioCallRouteTests
         Assert.Equal(LogLevel.Warning, dtls.Level);
         Assert.Equal(offerer.Id, dtls["CallId"]);
         Assert.NotNull(dtls.Exception);
-        Assert.Single(logs.WithId(5201));
+        // DTLS runs at the peer connection, which logs the failure; no media session starts.
+        CapturedLog connection = Assert.Single(logs.WithId(5722));
+        Assert.Equal("HPD.Media.WebRTC.WebRtcPeerConnection", connection.Category);
+        Assert.Equal(LogLevel.Warning, connection.Level);
         Assert.Empty(logs.WithId(5200));
 
         await using var host = new AudioCallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));

@@ -1,0 +1,32 @@
+{
+  "type": "livekit.UserPacket",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "payload",
+      "hex": "1206000102fdfeff220662696e6172795a020909",
+      "json": {
+        "payload": "AAEC/f7/",
+        "topic": "binary",
+        "nonce": "CQk="
+      }
+    },
+    {
+      "name": "deprecated addressing",
+      "hex": "0a0650415f6f6c641201781a0450415f611a0450415f622a036f6c64320161320162",
+      "json": {
+        "participantSid": "PA_old",
+        "payload": "eA==",
+        "destinationSids": [
+          "PA_a",
+          "PA_b"
+        ],
+        "participantIdentity": "old",
+        "destinationIdentities": [
+          "a",
+          "b"
+        ]
+      }
+    }
+  ]
+}

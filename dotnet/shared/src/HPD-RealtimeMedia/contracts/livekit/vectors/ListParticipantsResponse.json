@@ -1,0 +1,101 @@
+{
+  "type": "livekit.ListParticipantsResponse",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "participants",
+      "hex": "0afb010a0a50415f6167656e743031120e6167656e742d3366396131633262180222630a0a54525f6167656e7430311a0b6167656e742d617564696f48025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310039a010201002a107b22726f6c65223a226167656e74227d30a0c4b0c9064a09417373697374616e7450075a0c0801100118014a020204500162056c6f63616c680170047a1b0a0e6c6b2e6167656e742e737461746512096c697374656e696e677a130a066c616e67756512096672616ec3a76169738801fb9a95a3ad330ac0010a0a50415f73697030303031120d7369705f2b3135353530313030180122580a0a54525f736970303030311a0570686f6e6548025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310034a0b2b31203535352030313030500270037a1c0a0f7369702e70686f6e654e756d62657212092b31353535303130307a180a0e7369702e63616c6c5374617475731206616374697665",
+      "json": {
+        "participants": [
+          {
+            "sid": "PA_agent01",
+            "identity": "agent-3f9a1c2b",
+            "state": "ACTIVE",
+            "tracks": [
+              {
+                "sid": "TR_agent01",
+                "name": "agent-audio",
+                "source": "MICROPHONE",
+                "mimeType": "audio/opus",
+                "mid": "1",
+                "codecs": [
+                  {
+                    "mimeType": "audio/opus",
+                    "mid": "1",
+                    "cid": "agent-mic"
+                  }
+                ],
+                "disableRed": true,
+                "stream": "agent",
+                "version": {
+                  "unixMicro": "1764500000123456",
+                  "ticks": 3
+                },
+                "audioFeatures": [
+                  "TF_NO_DTX",
+                  "TF_STEREO"
+                ]
+              }
+            ],
+            "metadata": "{\"role\":\"agent\"}",
+            "joinedAt": "1764500000",
+            "name": "Assistant",
+            "version": 7,
+            "permission": {
+              "canSubscribe": true,
+              "canPublish": true,
+              "canPublishData": true,
+              "canPublishSources": [
+                "MICROPHONE",
+                "SCREEN_SHARE_AUDIO"
+              ],
+              "canUpdateMetadata": true
+            },
+            "region": "local",
+            "isPublisher": true,
+            "kind": "AGENT",
+            "attributes": {
+              "lk.agent.state": "listening",
+              "langue": "français"
+            },
+            "joinedAtMs": "1764500000123"
+          },
+          {
+            "sid": "PA_sip0001",
+            "identity": "sip_+15550100",
+            "state": "JOINED",
+            "tracks": [
+              {
+                "sid": "TR_sip0001",
+                "name": "phone",
+                "source": "MICROPHONE",
+                "mimeType": "audio/opus",
+                "mid": "1",
+                "codecs": [
+                  {
+                    "mimeType": "audio/opus",
+                    "mid": "1",
+                    "cid": "agent-mic"
+                  }
+                ],
+                "disableRed": true,
+                "stream": "agent",
+                "version": {
+                  "unixMicro": "1764500000123456",
+                  "ticks": 3
+                }
+              }
+            ],
+            "name": "+1 555 0100",
+            "version": 2,
+            "kind": "SIP",
+            "attributes": {
+              "sip.phoneNumber": "+15550100",
+              "sip.callStatus": "active"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

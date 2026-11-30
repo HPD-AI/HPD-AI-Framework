@@ -112,10 +112,10 @@ public sealed class TurnChannelDataTests
             }
         }
 
+        Span<byte> destination = stackalloc byte[TurnChannelDataMessage.HeaderLength + 4];
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
-            Span<byte> destination = stackalloc byte[TurnChannelDataMessage.HeaderLength + 4];
             if (TurnChannelDataMessage.TryWrite(0x4002, payload, destination, out int written) != TurnChannelDataStatus.Success ||
                 TurnChannelDataMessage.TryParse(destination[..written], out TurnChannelDataView view) != TurnChannelDataStatus.Success ||
                 view.Payload.Length != payload.Length)
@@ -487,7 +487,7 @@ public sealed class TurnChannelDataTests
     }
 
     [Fact]
-    public async Task UdpTurnRelayAllocation_PerformsPermissionChannelBindRefreshAndDelete()
+    public async Task TurnRelayAllocation_PerformsPermissionChannelBindRefreshAndDelete()
     {
         using var server = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         server.Bind(new IPEndPoint(IPAddress.Loopback, 0));
@@ -503,7 +503,7 @@ public sealed class TurnChannelDataTests
             Credential = "pass"
         };
 
-        await using UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateAsync(
+        await using TurnRelayAllocation? allocation = await TurnRelayAllocation.AllocateAsync(
             iceServer,
             new IPEndPoint(IPAddress.Loopback, 0),
             TimeSpan.FromSeconds(2));
@@ -521,7 +521,7 @@ public sealed class TurnChannelDataTests
     }
 
     [Fact]
-    public async Task UdpTurnRelayAllocation_OpenChannelDataPath_MovesMediaThroughRelay()
+    public async Task TurnRelayAllocation_OpenChannelDataPath_MovesMediaThroughRelay()
     {
         using var server = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         server.Bind(new IPEndPoint(IPAddress.Loopback, 0));
@@ -537,7 +537,7 @@ public sealed class TurnChannelDataTests
             Credential = "pass"
         };
 
-        await using UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateAsync(
+        await using TurnRelayAllocation? allocation = await TurnRelayAllocation.AllocateAsync(
             iceServer,
             new IPEndPoint(IPAddress.Loopback, 0),
             TimeSpan.FromSeconds(2));

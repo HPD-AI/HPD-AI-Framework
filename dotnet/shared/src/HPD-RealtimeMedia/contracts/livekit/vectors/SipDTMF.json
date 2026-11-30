@@ -1,0 +1,14 @@
+{
+  "type": "livekit.SipDTMF",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "star",
+      "hex": "180a22012a",
+      "json": {
+        "code": 10,
+        "digit": "*"
+      }
+    }
+  ]
+}

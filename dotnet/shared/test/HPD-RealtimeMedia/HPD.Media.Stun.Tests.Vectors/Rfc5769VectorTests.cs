@@ -94,9 +94,9 @@ public sealed class Rfc5769VectorTests
     {
         int fingerprintOffset = packet.Length - StunMessage.FingerprintAttributeLength;
         Assert.Equal(StunAttributeType.Fingerprint, BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(fingerprintOffset)));
-        Assert.Equal(
-            BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(fingerprintOffset + 4)),
-            StunMessage.ComputeFingerprint(packet.AsSpan(0, fingerprintOffset)));
+        uint expected = BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(fingerprintOffset + 4));
+        uint computed = StunMessage.ComputeFingerprint(packet.AsSpan(0, fingerprintOffset));
+        Assert.True(expected == computed, $"{name}: expected FINGERPRINT 0x{expected:X8}, computed 0x{computed:X8}.");
     }
 
     [Theory]

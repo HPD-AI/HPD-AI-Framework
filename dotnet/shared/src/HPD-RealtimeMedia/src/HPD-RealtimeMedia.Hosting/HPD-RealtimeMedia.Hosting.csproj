@@ -5,8 +5,8 @@
     <AssemblyName>HPD.RealtimeMedia.Hosting</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia.Hosting</PackageId>
-    <Description>Generic-host integration for HPD realtime media calls: AddAudioCalls with a dependency injection scope per call, SIP endpoints from configuration (AddSip, with Twilio and Telnyx trunk presets), one IAudioCallDialer across every route, start and stop with the application, health checks, and logs and metrics through the application's logging and meter factories. Needs no web server.</Description>
-    <PackageTags>hpd;audio;calls;realtime-media;sip;telephony;hosting;dependency-injection;configuration;health-checks</PackageTags>
+    <Description>Generic-host integration for HPD realtime media calls: AddAudioCalls with a dependency injection scope per call, SIP endpoints from configuration (AddSip, with Twilio and Telnyx trunk presets), LiveKit rooms from configuration (AddLiveKit), one IAudioCallDialer across every route, start and stop with the application, health checks, and logs and metrics through the application's logging and meter factories. Needs no web server.</Description>
+    <PackageTags>hpd;audio;calls;realtime-media;sip;livekit;telephony;hosting;dependency-injection;configuration;health-checks</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.Calls\HPD-Audio.Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.LiveKit\HPD-Audio.LiveKit.csproj" />
     <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
     <ProjectReference Include="..\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
   </ItemGroup>
@@ -23,6 +24,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.13" />
+    <!-- IHttpClientFactory for the LiveKit server API client. -->
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.13" />

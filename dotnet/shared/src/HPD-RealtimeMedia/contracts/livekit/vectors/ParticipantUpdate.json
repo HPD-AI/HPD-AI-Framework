@@ -1,0 +1,56 @@
+{
+  "type": "livekit.ParticipantUpdate",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "join and leave",
+      "hex": "0ac0010a0a50415f73697030303031120d7369705f2b3135353530313030180122580a0a54525f736970303030311a0570686f6e6548025a0a617564696f2f6f7075736201316a1a0a0a617564696f2f6f7075731201311a096167656e742d6d696378018a01056167656e7492010b08c0d4daddda99910310034a0b2b31203535352030313030500270037a1c0a0f7369702e70686f6e654e756d62657212092b31353535303130307a180a0e7369702e63616c6c53746174757312066163746976650a1e0a0b50415f676f6e6530303031120663616c6c657218035009706380010d",
+      "json": {
+        "participants": [
+          {
+            "sid": "PA_sip0001",
+            "identity": "sip_+15550100",
+            "state": "JOINED",
+            "tracks": [
+              {
+                "sid": "TR_sip0001",
+                "name": "phone",
+                "source": "MICROPHONE",
+                "mimeType": "audio/opus",
+                "mid": "1",
+                "codecs": [
+                  {
+                    "mimeType": "audio/opus",
+                    "mid": "1",
+                    "cid": "agent-mic"
+                  }
+                ],
+                "disableRed": true,
+                "stream": "agent",
+                "version": {
+                  "unixMicro": "1764500000123456",
+                  "ticks": 3
+                }
+              }
+            ],
+            "name": "+1 555 0100",
+            "version": 2,
+            "kind": "SIP",
+            "attributes": {
+              "sip.phoneNumber": "+15550100",
+              "sip.callStatus": "active"
+            }
+          },
+          {
+            "sid": "PA_gone0001",
+            "identity": "caller",
+            "state": "DISCONNECTED",
+            "version": 9,
+            "kind": 99,
+            "disconnectReason": "SIP_TRUNK_FAILURE"
+          }
+        ]
+      }
+    }
+  ]
+}

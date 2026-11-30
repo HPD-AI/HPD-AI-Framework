@@ -19,7 +19,8 @@ export type AudioCallFailure =
   | 'not_found'
   | 'unreachable'
   | 'authentication_failed'
-  | 'not_acceptable';
+  | 'not_acceptable'
+  | 'connection_lost';
 
 /** Every `AudioCallFailure` value, in contract order. */
 export const AudioCallFailureValues = [
@@ -41,6 +42,7 @@ export const AudioCallFailureValues = [
   'unreachable',
   'authentication_failed',
   'not_acceptable',
+  'connection_lost',
 ] as const;
 
 /**

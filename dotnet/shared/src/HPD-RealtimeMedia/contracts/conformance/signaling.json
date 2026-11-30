@@ -293,6 +293,14 @@
     },
     {
       "kind": "refusal",
+      "name": "connection_lost is HTTP 400 with the reason",
+      "status": 400,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:connection_lost\", \"title\": \"connection lost\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"connection_lost\"}",
+      "expectedReason": "connection_lost"
+    },
+    {
+      "kind": "refusal",
       "name": "a reason this client does not know is an unexpected response",
       "status": 400,
       "contentType": "application/problem+json",

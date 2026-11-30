@@ -4,8 +4,9 @@ namespace HPD.Audio.Calls;
 
 /// <summary>
 /// Merges in-band DTMF digits (<see cref="DtmfSource.InBand"/>, from a <see cref="DtmfToneDetector"/>)
-/// with out-of-band digits of the same call (<see cref="DtmfSource.Rfc4733"/> or
-/// <see cref="DtmfSource.Carrier"/>), so a key the peer sends both ways is delivered once.
+/// with out-of-band digits of the same call (every other source: <see cref="DtmfSource.Rfc4733"/>,
+/// <see cref="DtmfSource.Carrier"/>, <see cref="DtmfSource.SipInfo"/>, or <see cref="DtmfSource.DataChannel"/>), so a key
+/// the peer sends both ways is delivered once.
 /// </summary>
 /// <remarks>
 /// <para>

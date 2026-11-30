@@ -1137,15 +1137,49 @@ public interface IRtcpReceptionReporter
 /// <summary>
 /// Tracks reception statistics for one remote RTP source.
 /// </summary>
+/// <remarks>
+/// <para>
+/// The first SSRC observed is the source; packets of other SSRCs are ignored. Sequence numbers are validated as in
+/// RFC 3550 appendix A.1: the source is valid after two packets in sequence (the first of them is a probation packet
+/// and is not counted), and a receiver report exists only for a valid source. A packet up to 3000 ahead of the
+/// highest sequence number (MAX_DROPOUT) advances it, counting a wrap as a new cycle; a packet up to 100 behind it
+/// (MAX_MISORDER) is a reordered packet and is counted. A packet further away is not counted, and is remembered as the
+/// possible first packet of a restarted sequence space. When the next packet continues it, the sender restarted its
+/// sequence numbers without changing its SSRC (a sender process restart, a media server switching sources), and the
+/// statistics restart as RFC 3550 prescribes: the continuing packet becomes the base sequence number, and the cycle
+/// count and the received and expected counts start afresh, so the extended highest sequence number, the cumulative
+/// loss, and the fraction lost of later reports describe the new space. A far packet that nothing continues is a
+/// stray and changes nothing.
+/// </para>
+/// <para>
+/// Duplicates of one of the 64 most recent sequence numbers are recognized and not counted, so they do not lower
+/// the reported loss; RFC 3550's reference algorithm counts them.
+/// </para>
+/// <para>
+/// The interarrival jitter (RFC 3550 section 6.4.1) is updated for every counted packet. Its transit difference is
+/// never taken across a restart: the first packet of a restarted space is the reference for the next one, and the
+/// accumulated jitter carries on.
+/// </para>
+/// </remarks>
 public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
 {
     private const int SequenceModulus = 1 << 16;
     private const double NtpFractionUnitsPerSecond = 65536.0;
 
+    // RFC 3550 appendix A.1.
+    private const int MaxDropout = 3000;
+    private const int MaxMisorder = 100;
+    private const int MinSequential = 2;
+    private const int NoBadSequence = SequenceModulus + 1;
+    private const int BitmapSpan = 64;
+
     private readonly RealtimeMediaTelemetryEmitters telemetry;
     private readonly bool hasTelemetry;
-    private bool initialized;
+    private bool hasSource;
     private uint remoteSsrc;
+    private int probation;
+    private int badSequence = NoBadSequence;
+    private long badSequenceTransit;
     private ushort baseSequenceNumber;
     private ushort maxSequenceNumber;
     private uint sequenceCycles;
@@ -1192,7 +1226,7 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     /// <inheritdoc />
     public void OnSenderReport(in RtcpSenderReport senderReport, DateTimeOffset receivedAt)
     {
-        if (initialized && senderReport.SenderSsrc != remoteSsrc)
+        if (hasSource && senderReport.SenderSsrc != remoteSsrc)
         {
             return;
         }
@@ -1204,6 +1238,7 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     }
 
     /// <inheritdoc />
+    /// <remarks>Returns false until the source is valid: two packets in sequence (RFC 3550 appendix A.1).</remarks>
     public bool TryCreateReceiverReport(
         uint localSsrc,
         uint remoteSsrc,
@@ -1212,18 +1247,19 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         out RtcpReceiverReport receiverReport)
     {
         receiverReport = default;
-        if (!initialized || remoteSsrc != this.remoteSsrc || reportBuffer.IsEmpty)
+        if (!hasSource || probation != 0 || remoteSsrc != this.remoteSsrc || reportBuffer.IsEmpty)
         {
             return false;
         }
 
+        // RFC 3550 appendix A.3.
         uint extendedHighest = sequenceCycles + maxSequenceNumber;
         uint expected = extendedHighest - baseSequenceNumber + 1;
         uint expectedInterval = expected - expectedAtLastReport;
         uint receivedInterval = packetsReceived - receivedAtLastReport;
-        int lostInterval = checked((int)expectedInterval - (int)receivedInterval);
+        long lostInterval = (long)expectedInterval - receivedInterval;
 
-        // RFC 3550 appendix A.3: the 24-bit cumulative count clamps instead of wrapping.
+        // The 24-bit cumulative count clamps instead of wrapping.
         int cumulativeLost = (int)Math.Clamp((long)expected - packetsReceived, -8_388_608, 8_388_607);
         byte fractionLost = 0;
         if (expectedInterval != 0 && lostInterval > 0)
@@ -1258,66 +1294,127 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     /// <inheritdoc />
     public void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock)
     {
-        if (!initialized)
+        long transit = (long)arrivalTimestampInRtpClock - rtpTimestamp;
+        if (!hasSource)
         {
-            initialized = true;
+            // RFC 3550 appendix A.1: a new source starts on probation; max_seq = seq - 1 makes this packet the
+            // first of the sequential run.
+            hasSource = true;
             remoteSsrc = ssrc;
-            baseSequenceNumber = sequenceNumber;
-            maxSequenceNumber = sequenceNumber;
-            receivedSequenceBitmap = 1;
+            InitSequence(sequenceNumber);
+            maxSequenceNumber = unchecked((ushort)(sequenceNumber - 1));
+            probation = MinSequential;
         }
         else if (ssrc != remoteSsrc)
         {
             return;
         }
-        else if (!TryMarkSequenceReceived(sequenceNumber))
+
+        if (probation != 0)
         {
+            // The source is not valid until MIN_SEQUENTIAL packets arrive in sequence. The probation packets are
+            // not counted; the transit of the latest is the reference for the first counted one.
+            if (sequenceNumber == unchecked((ushort)(maxSequenceNumber + 1)))
+            {
+                probation--;
+                maxSequenceNumber = sequenceNumber;
+                if (probation == 0)
+                {
+                    InitSequence(sequenceNumber);
+                    Count(transit);
+                    return;
+                }
+            }
+            else
+            {
+                probation = MinSequential - 1;
+                maxSequenceNumber = sequenceNumber;
+            }
+
+            previousTransit = transit;
+            hasTransit = true;
             return;
         }
 
-        packetsReceived++;
-        long transit = (long)arrivalTimestampInRtpClock - rtpTimestamp;
-        if (hasTransit)
+        int delta = (ushort)(sequenceNumber - maxSequenceNumber);
+        if (delta == 0)
         {
-            long delta = Math.Abs(transit - previousTransit);
-            jitter += (delta - jitter) / 16.0;
+            // A duplicate of the highest sequence number.
+            return;
         }
 
-        previousTransit = transit;
-        hasTransit = true;
-    }
-
-    private bool TryMarkSequenceReceived(ushort sequenceNumber)
-    {
-        if (IsNewer(sequenceNumber, maxSequenceNumber))
+        if (delta < MaxDropout)
         {
-            int advance = (ushort)(sequenceNumber - maxSequenceNumber);
+            // In order, with a permissible gap.
             if (sequenceNumber < maxSequenceNumber)
             {
                 sequenceCycles += SequenceModulus;
             }
 
-            receivedSequenceBitmap = advance >= 64
-                ? 1
-                : (receivedSequenceBitmap << advance) | 1;
+            receivedSequenceBitmap = delta >= BitmapSpan ? 1 : (receivedSequenceBitmap << delta) | 1;
             maxSequenceNumber = sequenceNumber;
-            return true;
         }
-
-        int age = (ushort)(maxSequenceNumber - sequenceNumber);
-        if (age >= 64)
+        else if (delta <= SequenceModulus - MaxMisorder)
         {
-            return false;
+            // A very large jump. Two sequential packets restart the sequence space: the sender restarted without
+            // telling us; otherwise it is a stray packet.
+            if (sequenceNumber == badSequence)
+            {
+                InitSequence(sequenceNumber);
+                previousTransit = badSequenceTransit;
+                hasTransit = true;
+            }
+            else
+            {
+                badSequence = (sequenceNumber + 1) & (SequenceModulus - 1);
+                badSequenceTransit = transit;
+                return;
+            }
         }
-
-        ulong mask = 1UL << age;
-        if ((receivedSequenceBitmap & mask) != 0)
+        else
         {
-            return false;
+            // A reordered packet up to MAX_MISORDER behind the highest; a duplicate of a recent one is not counted.
+            int age = SequenceModulus - delta;
+            if (age < BitmapSpan)
+            {
+                ulong mask = 1UL << age;
+                if ((receivedSequenceBitmap & mask) != 0)
+                {
+                    return;
+                }
+
+                receivedSequenceBitmap |= mask;
+            }
         }
 
-        receivedSequenceBitmap |= mask;
-        return true;
+        Count(transit);
+    }
+
+    /// <summary>RFC 3550 appendix A.1 <c>init_seq</c>: the statistics start afresh at <paramref name="sequenceNumber"/>.</summary>
+    private void InitSequence(ushort sequenceNumber)
+    {
+        baseSequenceNumber = sequenceNumber;
+        maxSequenceNumber = sequenceNumber;
+        badSequence = NoBadSequence;
+        sequenceCycles = 0;
+        packetsReceived = 0;
+        expectedAtLastReport = 0;
+        receivedAtLastReport = 0;
+        receivedSequenceBitmap = 1;
+    }
+
+    /// <summary>Counts a valid packet and updates the interarrival jitter (RFC 3550 section 6.4.1).</summary>
+    private void Count(long transit)
+    {
+        packetsReceived++;
+        if (hasTransit)
+        {
+            long difference = Math.Abs(transit - previousTransit);
+            jitter += (difference - jitter) / 16.0;
+        }
+
+        previousTransit = transit;
+        hasTransit = true;
     }
 
     private uint GetLastSenderReport(uint reportRemoteSsrc)
@@ -1362,10 +1459,5 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
             RemoteSsrc = remoteSsrc,
             InterarrivalJitter = interarrivalJitter
         });
-    }
-
-    private static bool IsNewer(ushort sequenceNumber, ushort reference)
-    {
-        return sequenceNumber != reference && (ushort)(sequenceNumber - reference) < 0x8000;
     }
 }

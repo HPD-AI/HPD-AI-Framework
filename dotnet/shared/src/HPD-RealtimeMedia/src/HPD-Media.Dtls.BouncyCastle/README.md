@@ -30,6 +30,13 @@ WebRtcAudioCallOptions options = new()
 };
 ```
 
+## Application Data
+
+A handshake run with `SecureHandshakeOptions.ApplicationData = true` keeps the DTLS association
+open: `SecureHandshakeResult.ApplicationData` sends and receives DTLS application data records,
+which is how SCTP data channels travel (RFC 8261). Disposing it sends `close_notify`; the peer's
+`close_notify` or a fatal alert ends it with that reason. Without the option nothing changes.
+
 ## Use When
 
 Use this package when you build `WebRtcAudioCallOptions` yourself instead of starting from

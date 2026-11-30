@@ -277,7 +277,7 @@ internal sealed class Probe
                 status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
                 status["browserReportLost"] = call.Session?.RemoteReceptionReport?.CumulativePacketsLost;
                 status["browserReportJitter"] = call.Session?.RemoteReceptionReport?.InterarrivalJitter;
-                if ((call.Session?.Keying as DtlsSrtpKeying)?.Result is { } dtls)
+                if (call.PeerConnection.Handshake is { } dtls)
                 {
                     status["srtpProfile"] = dtls.NegotiatedSrtpProfile.ToString();
                     status["dtlsRole"] = dtls.LocalRole.ToString();

@@ -3,19 +3,25 @@
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
-// Relay only: every call goes through a TURN server, and the answer carries only the relay
-// candidate, so the server's own address never appears in the SDP.
+// Relay only: every call goes through a TURN server, and the answer carries only relay
+// candidates, so the server's own address never appears in the SDP.
 //
 //   export WebRtc__IceServers__0__Url=turn:host:3478
 //   export WebRtc__IceServers__0__UserName=<username>
 //   export WebRtc__IceServers__0__Credential=<password>
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/relay-only.cs
 //
-// Point it at your TURN server; both this server and the browser must reach it over UDP. The
-// WebRtc section configures the route (WebRtc__IcePolicy is RelayOnly unless you set it). Then
+// The URL takes any RFC 7065 form: turn:host[:port] reaches the TURN server over UDP (also written
+// turn:host:3478?transport=udp), turn:host:3478?transport=tcp over TCP, and turns:host:5349 or
+// turns:host:443?transport=tcp over TLS. Without a port, turn: uses 3478 and turns: 5349; an IPv6
+// host goes in brackets. Any other form, such as turn://host, stops the app at startup with the
+// reason. Add WebRtc__IceServers__1__Url and so on for more servers; the call keeps one relay per
+// transport and prefers UDP, then TCP, then TLS. The relay always reaches the browser over UDP.
+//
+// The WebRtc section configures the route (WebRtc__IcePolicy is RelayOnly unless you set it). Then
 // open http://localhost:5209/ in Chrome and click Call. The server prints the answer's candidates:
 // only `typ relay`, each with `raddr 0.0.0.0 rport 0`. You hear yourself through the relay.
-// The page gets the same TURN server for its own peer connection, filled in when the page is served.
+// The page gets the first TURN server for its own peer connection, filled in when the page is served.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
@@ -34,12 +40,15 @@ webRtc["IcePolicy"] ??= "RelayOnly";
 string? url = webRtc["IceServers:0:Url"];
 string? username = webRtc["IceServers:0:UserName"];
 string? password = webRtc["IceServers:0:Credential"];
-if (url?.StartsWith("turn:", StringComparison.Ordinal) != true || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
+if (url is null ||
+    !(url.StartsWith("turn:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("turns:", StringComparison.OrdinalIgnoreCase)) ||
+    string.IsNullOrEmpty(username) ||
+    string.IsNullOrEmpty(password))
 {
     Console.Error.WriteLine("""
-        Set WebRtc__IceServers__0__Url=turn:host:port, WebRtc__IceServers__0__UserName, and
-        WebRtc__IceServers__0__Credential; see the comment at the top of relay-only.cs.
-        Give the URL as turn:host:port and nothing more (no ?transport=...).
+        Set WebRtc__IceServers__0__Url to a TURN server, such as turn:host:3478, turn:host:3478?transport=tcp,
+        or turns:host:5349, and set WebRtc__IceServers__0__UserName and WebRtc__IceServers__0__Credential;
+        see the comment at the top of relay-only.cs.
         """);
     return 1;
 }

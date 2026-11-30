@@ -72,7 +72,8 @@ SmokeSrtpMatchesLibsrtp();
 SmokeDtlsSrtpHandshake();
 SmokeLibOpus();
 SmokeRtpAudioPumps();
-SmokeDtlsSrtpRtpAudioSessions();
+SmokeBundledPeerConnection();
+SmokeTurnStreamRelays();
 SmokePlainRtpAudioSessions();
 SmokeL16RtpAudioSessions();
 SmokeJitterBufferAndPacingRtpAudioSessions();
@@ -88,6 +89,10 @@ SmokeWebRtcAudioCall();
 SmokeRfc4733Calls();
 SmokeCarrierCall();
 HostingSmoke.Run();
+LiveKitSmoke.Run();
+LiveKitCallSmoke.Run();
+LiveKitServerSmoke.Run();
+SctpSmoke.Run();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
 return 0;
@@ -922,74 +927,181 @@ static void SmokeRtpAudioPumps()
         "RTP audio outbound pump did not write the expected RTP packet.");
 }
 
-static void SmokeDtlsSrtpRtpAudioSessions()
+static void SmokeBundledPeerConnection()
 {
-    // Two RTP audio sessions keyed by a real DTLS-SRTP handshake over an in-memory path pair.
-    using X509Certificate2 clientCertificate = CreateSmokeEcdsaCertificate("CN=HPD RTP Session Smoke Client");
-    using X509Certificate2 serverCertificate = CreateSmokeEcdsaCertificate("CN=HPD RTP Session Smoke Server");
-    (IDatagramPath clientPath, IDatagramPath serverPath) = SmokeInMemoryDatagramPath.CreatePair();
-    Func<DtlsRole, ISecureHandshake> dtls = BouncyCastleDtlsSrtpHandshake.ForCalls();
-    SrtpProtectionProfile[] profiles = [SrtpProtectionProfile.AeadAes128Gcm, SrtpProtectionProfile.Aes128CmHmacSha1_80];
-    var clientKeying = new DtlsSrtpKeying
-    {
-        Handshake = dtls(DtlsRole.Client),
-        Certificate = new LocalCertificate { Certificate = clientCertificate },
-        Options = new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Client, SrtpProfiles = profiles },
-        ExpectedPeerIdentity = Sha256Identity(serverCertificate)
-    };
-    var serverKeying = new DtlsSrtpKeying
-    {
-        Handshake = dtls(DtlsRole.Server),
-        Certificate = new LocalCertificate { Certificate = serverCertificate },
-        Options = new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Server, SrtpProfiles = profiles },
-        ExpectedPeerIdentity = Sha256Identity(clientCertificate)
-    };
-
-    RunRtpAudioSessionPair(clientPath, clientKeying, serverPath, serverKeying, "DTLS-SRTP");
-    Require(
-        clientKeying.Result is { NegotiatedSrtpProfile: SrtpProtectionProfile.AeadAes128Gcm, LocalRole: DtlsRole.Client } &&
-        serverKeying.Result is { LocalRole: DtlsRole.Server },
-        "DTLS-SRTP keying did not record the completed handshake.");
-
-    // A peer whose certificate does not match the expected fingerprint is refused.
-    (IDatagramPath badClientPath, IDatagramPath badServerPath) = SmokeInMemoryDatagramPath.CreatePair();
-    var mismatched = new DtlsSrtpKeying
-    {
-        Handshake = dtls(DtlsRole.Client),
-        Certificate = new LocalCertificate { Certificate = clientCertificate },
-        Options = new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Client, SrtpProfiles = profiles },
-        ExpectedPeerIdentity = Sha256Identity(clientCertificate)
-    };
-    var honest = new DtlsSrtpKeying
-    {
-        Handshake = dtls(DtlsRole.Server),
-        Certificate = new LocalCertificate { Certificate = serverCertificate },
-        Options = new SecureHandshakeOptions { PreferredLocalRole = DtlsRole.Server, SrtpProfiles = profiles },
-        ExpectedPeerIdentity = Sha256Identity(clientCertificate)
-    };
-    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-    RtpAudioMediaMap map = CreateSmokePcmuMediaMap();
-    Task<RtpAudioSession> refused = RtpAudioSession.StartAsync(SmokeSessionOptions(badClientPath, mismatched, map), timeout.Token).AsTask();
-    Task<RtpAudioSession> other = RtpAudioSession.StartAsync(SmokeSessionOptions(badServerPath, honest, map), timeout.Token).AsTask();
+    // Two bundled peer connections on loopback: two audio transceivers through one ICE path, one DTLS association and
+    // SRTP per SSRC, an RTP session on each stream, audio both ways on both m-lines.
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
+    WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
+    var sessions = new List<RtpAudioSession>();
     try
     {
-        refused.GetAwaiter().GetResult();
-        throw new InvalidOperationException("DTLS-SRTP keying accepted a peer whose fingerprint did not match.");
+        offerer.AddTransceiver();
+        offerer.AddTransceiver(new WebRtcTransceiverInit { StreamId = "smoke", TrackId = "smoke-track" });
+        SmokeNegotiate(offerer, answerer, timeout.Token);
+        Require(offerer.LocalDtlsRole == DtlsRole.Server && answerer.LocalDtlsRole == DtlsRole.Client, "The peer connections did not take the DTLS roles of actpass and active.");
+        Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
+        WebRtcTransceiver[] local = [.. offerer.Transceivers];
+        WebRtcTransceiver[] remote = [.. answerer.Transceivers];
+        Require(local.Length == 2 && remote.Length == 2, "The peer connections did not negotiate two transceivers.");
+        for (int i = 0; i < 2; i++)
+        {
+            Require(local[i].Negotiation is { AudioLevelExtensionId: > 0, MidExtensionId: > 0, Nack: true }, "The audio level, MID and NACK were not negotiated.");
+            RtpAudioSession left = StartSmokeStreamSession(local[i], timeout.Token);
+            sessions.Add(left);
+            RtpAudioSession right = StartSmokeStreamSession(remote[i], timeout.Token);
+            sessions.Add(right);
+            Require(CarriesAudio(left.OutboundAudio!, right.InboundAudio!, timeout.Token), $"m-line {i} did not carry audio from the offerer.");
+            Require(CarriesAudio(right.OutboundAudio!, left.InboundAudio!, timeout.Token), $"m-line {i} did not carry audio from the answerer.");
+        }
+
+        Require(offerer.RejectedSrtpPackets == 0 && answerer.RejectedSrtpPackets == 0, "SRTP rejected packets of the bundle.");
     }
-    catch (AudioCallException ex) when (ex.Reason == AudioCallFailure.DtlsFailed)
+    finally
     {
+        foreach (RtpAudioSession session in sessions)
+        {
+            session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        offerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        answerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
-    timeout.Cancel();
+    // A peer whose certificate does not match its fingerprint fails DTLS.
+    WebRtcPeerConnection client = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
+    WebRtcPeerConnection server = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
+    WebRtcPeerConnection stranger = WebRtcPeerConnection.Create(SmokePeerConnectionOptions());
     try
     {
-        other.GetAwaiter().GetResult().DisposeAsync().AsTask().GetAwaiter().GetResult();
+        client.AddTransceiver();
+        stranger.AddTransceiver();
+        Task.WhenAll(client.WaitForGatheringCompleteAsync(timeout.Token), server.WaitForGatheringCompleteAsync(timeout.Token)).GetAwaiter().GetResult();
+        WebRtcLocalOffer offer = client.CreateOfferAsync(cancellationToken: timeout.Token).GetAwaiter().GetResult();
+        string otherFingerprint = SmokeFingerprintLine(stranger.CreateOfferAsync(cancellationToken: timeout.Token).GetAwaiter().GetResult().Description.Sdp);
+        WebRtcRemoteOfferResult applied = server.SetRemoteOfferAsync(offer.Description.Sdp, timeout.Token).GetAwaiter().GetResult();
+        applied.Added[0].Direction = SdpMediaDirection.SendRecv;
+        string answer = server.CreateAnswerAsync(timeout.Token).GetAwaiter().GetResult().Sdp;
+        client.SetRemoteAnswerAsync(answer.Replace(SmokeFingerprintLine(answer), otherFingerprint, StringComparison.Ordinal), offer.OfferId, timeout.Token).GetAwaiter().GetResult();
+        try
+        {
+            client.WaitForConnectedAsync(timeout.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("The peer connection accepted a peer whose fingerprint did not match.");
+        }
+        catch (WebRtcPeerConnectionException ex) when (ex.Failure == WebRtcPeerConnectionFailure.DtlsFailed)
+        {
+        }
     }
-    catch (Exception)
+    finally
     {
-        // The honest side's handshake may finish or be cancelled; either way it is torn down.
+        client.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        server.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        stranger.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 }
+
+static void SmokeTurnStreamRelays()
+{
+    // Relay-only peer connections through TURN over TCP and over TLS (RFC 6062 client transport, RFC 5766 section 2.1).
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    var turn = new HPD.Media.Tests.Shared.RelayingTurnServer(streams: true);
+    try
+    {
+        foreach ((IceServerOptions server, string label) in new[] { (turn.TcpOptions, "TCP"), (turn.TlsOptions, "TLS") })
+        {
+            WebRtcPeerConnectionOptions relayOnly = SmokePeerConnectionOptions() with { IceServers = new[] { server }, IcePolicy = IceGatheringPolicy.RelayOnly };
+            WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(relayOnly);
+            WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(relayOnly);
+            try
+            {
+                WebRtcTransceiver local = offerer.AddTransceiver();
+                (string offer, string answer) = SmokeNegotiate(offerer, answerer, timeout.Token);
+                Require(!offer.Contains("typ host", StringComparison.Ordinal) && offer.Contains("typ relay", StringComparison.Ordinal), $"The TURN over {label} offer did not carry only the relay.");
+                Require(!answer.Contains("typ host", StringComparison.Ordinal), $"The TURN over {label} answer revealed a host.");
+                Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
+                WebRtcTransceiver remote = answerer.Transceivers[0];
+                byte[] packet = new byte[12 + 160];
+                Require(RtpPacketWriter.TryWrite(new RtpHeader { PayloadType = 0, SequenceNumber = 1, Timestamp = 160, Ssrc = local.LocalSsrc }, ReadOnlySpan<uint>.Empty, new byte[160], ReadOnlySpan<byte>.Empty, packet, out _) == RtpPacketStatus.Success, "The smoke RTP packet was not written.");
+                byte[] received = new byte[2048];
+                ValueTask<DatagramReceiveResult> read = remote.Stream.ReceiveAsync(received, timeout.Token);
+                for (int attempt = 0; attempt < 50 && !read.IsCompleted; attempt++)
+                {
+                    local.Stream.SendRtpAsync(packet, RtpAudioLevel.Silence, timeout.Token).AsTask().GetAwaiter().GetResult();
+                    Thread.Sleep(20);
+                }
+
+                Require(read.AsTask().GetAwaiter().GetResult().HasDatagram, $"RTP did not cross the TURN over {label} relay.");
+                Require(turn.PeerSources.All(source => turn.RelayedEndPoints.Contains(source)), $"Media bypassed the TURN over {label} relay.");
+            }
+            finally
+            {
+                offerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                answerer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }
+
+        Require(turn.TlsServerNames.Contains("localhost"), "TURN over TLS did not send the server name.");
+    }
+    finally
+    {
+        turn.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+static WebRtcPeerConnectionOptions SmokePeerConnectionOptions() => new()
+{
+    Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
+    Srtp = new SmokeSrtpProvider(),
+    Audio = new SdpAudioOfferOptions
+    {
+        PayloadTypes = new byte[] { 0 },
+        RtpMaps = new[] { new SdpRtpMap { PayloadType = 0, EncodingName = "PCMU", ClockRate = 8000 } }
+    },
+    BindAddress = IPAddress.Loopback
+};
+
+static (string Offer, string Answer) SmokeNegotiate(WebRtcPeerConnection offerer, WebRtcPeerConnection answerer, CancellationToken cancellationToken)
+{
+    Task.WhenAll(offerer.WaitForGatheringCompleteAsync(cancellationToken), answerer.WaitForGatheringCompleteAsync(cancellationToken)).GetAwaiter().GetResult();
+    WebRtcLocalOffer offer = offerer.CreateOfferAsync(cancellationToken: cancellationToken).GetAwaiter().GetResult();
+    WebRtcRemoteOfferResult remote = answerer.SetRemoteOfferAsync(offer.Description.Sdp, cancellationToken).GetAwaiter().GetResult();
+    Require(remote.Status == WebRtcSessionStatus.Success, "The bundled offer was refused.");
+    foreach (WebRtcTransceiver added in remote.Added)
+    {
+        added.Direction = SdpMediaDirection.SendRecv;
+    }
+
+    string answer = answerer.CreateAnswerAsync(cancellationToken).GetAwaiter().GetResult().Sdp;
+    Require(offerer.SetRemoteAnswerAsync(answer, offer.OfferId, cancellationToken).GetAwaiter().GetResult() == WebRtcSessionStatus.Success, "The bundled answer was refused.");
+    return (offer.Description.Sdp, answer);
+}
+
+static RtpAudioSession StartSmokeStreamSession(WebRtcTransceiver transceiver, CancellationToken cancellationToken)
+{
+    WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
+    Require(RtpAudioMediaMap.TryCreate(
+        negotiated.LocalSection,
+        negotiated.RemoteSection,
+        negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+        negotiated.Direction,
+        transceiver.Mid,
+        negotiated.Generation,
+        null,
+        out RtpAudioMediaMap? map) == RtpAudioMediaMapStatus.Success, "The transceiver's media map was not built.");
+    return RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+    {
+        Path = transceiver.Stream,
+        Keying = RtpKeying.ProtectedByPath,
+        LocalSsrc = transceiver.LocalSsrc,
+        MediaMap = map!,
+        Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
+        RtcpInterval = TimeSpan.FromMilliseconds(200)
+    }, cancellationToken).AsTask().GetAwaiter().GetResult();
+}
+
+static string SmokeFingerprintLine(string sdp) =>
+    sdp.Split("\r\n").First(line => line.StartsWith("a=fingerprint:", StringComparison.Ordinal));
 
 static void SmokePlainRtpAudioSessions()
 {
@@ -1552,8 +1664,6 @@ static RtpAudioSessionOptions SmokeSessionOptions(IDatagramPath path, IRtpKeying
     RtcpInterval = TimeSpan.FromMilliseconds(200)
 };
 
-static RtpAudioMediaMap CreateSmokePcmuMediaMap() => CreateSmokeMediaMap(RtpAudioCodec.Pcmu());
-
 static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
 {
     var local = new SdpAudioOfferOptions
@@ -1569,11 +1679,7 @@ static RtpAudioMediaMap CreateSmokeMediaMap(RtpAudioCodec codec)
     return map!;
 }
 
-static ExpectedPeerIdentity Sha256Identity(X509Certificate2 certificate) => new()
-{
-    FingerprintAlgorithm = CertificateFingerprintAlgorithm.Sha256,
-    Fingerprint = SHA256.HashData(certificate.RawData)
-};
+
 static void SmokeWebRtcAudioCall()
 {
     WebRtcAudioCallOptions options = RealtimeMediaDefaults.WebRtc with { BindAddress = IPAddress.Loopback };
@@ -2510,4 +2616,10 @@ internal sealed class SmokeRecordingSink(AudioFormat format) : IClearableAudioSi
     public ValueTask CompleteAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class SmokeSrtpProvider : IWebRtcPacketProtectorFactoryProvider
+{
+    public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+        new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
 }

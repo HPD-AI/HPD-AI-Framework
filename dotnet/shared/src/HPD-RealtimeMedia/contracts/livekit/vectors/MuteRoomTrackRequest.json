@@ -1,0 +1,16 @@
+{
+  "type": "livekit.MuteRoomTrackRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "mute",
+      "hex": "0a0c737570706f72742d726f6f6d120663616c6c65721a0a54525f736970303030312001",
+      "json": {
+        "room": "support-room",
+        "identity": "caller",
+        "trackSid": "TR_sip0001",
+        "muted": true
+      }
+    }
+  ]
+}

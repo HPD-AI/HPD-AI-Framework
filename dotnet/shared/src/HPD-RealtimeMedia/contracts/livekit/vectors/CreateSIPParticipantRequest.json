@@ -1,0 +1,81 @@
+{
+  "type": "livekit.CreateSIPParticipantRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "dial",
+      "hex": "0a0a53545f7472756e6b303112092b31353535303130301a0c737570706f72742d726f6f6d220d7369705f2b31353535303130302a07777731323334233a0643616c6c657242027b7d4a0e0a0663726d2e696412043437313150015a02081e620908901c1080cab5ee0170017a092b313535353031393982010e0a08582d5469636b657412023432900101980101aa0100",
+      "json": {
+        "sipTrunkId": "ST_trunk01",
+        "sipCallTo": "+15550100",
+        "roomName": "support-room",
+        "participantIdentity": "sip_+15550100",
+        "dtmf": "ww1234#",
+        "participantName": "Caller",
+        "participantMetadata": "{}",
+        "participantAttributes": {
+          "crm.id": "4711"
+        },
+        "hidePhoneNumber": true,
+        "ringingTimeout": "30s",
+        "maxCallDuration": "3600.500s",
+        "krispEnabled": true,
+        "sipNumber": "+15550199",
+        "headers": {
+          "X-Ticket": "42"
+        },
+        "mediaEncryption": "SIP_MEDIA_ENCRYPT_ALLOW",
+        "waitUntilAnswered": true,
+        "displayName": ""
+      }
+    },
+    {
+      "name": "durations",
+      "hex": "12033130305a0b1080b6ca91feffffffff016205080110e807",
+      "json": {
+        "sipCallTo": "100",
+        "ringingTimeout": "-0.500s",
+        "maxCallDuration": "1.000001s"
+      }
+    },
+    {
+      "name": "trunk and headers",
+      "hex": "12092b313535353031303030016801880101a201650a107369702e6578616d706c652e7465737410031a0475736572220d746573742d70617373776f72642a110a06582d43616c6c120763616c6c2e6964320f0a0663726d2e69641205582d43726d3a02555342126167656e742e6578616d706c652e74657374aa0107537570706f7274b201110a075ac3bc72696368120243481a026575ba010a080118002202080f2801da01083135353530313030e00103ea010753434c5f737263",
+      "json": {
+        "sipCallTo": "+15550100",
+        "playRingtone": true,
+        "playDialtone": true,
+        "includeHeaders": "SIP_X_HEADERS",
+        "trunk": {
+          "hostname": "sip.example.test",
+          "transport": "SIP_TRANSPORT_TLS",
+          "authUsername": "user",
+          "authPassword": "test-password",
+          "headersToAttributes": {
+            "X-Call": "call.id"
+          },
+          "attributesToHeaders": {
+            "crm.id": "X-Crm"
+          },
+          "destinationCountry": "US",
+          "fromHost": "agent.example.test"
+        },
+        "displayName": "Support",
+        "destination": {
+          "city": "Zürich",
+          "country": "CH",
+          "region": "eu"
+        },
+        "media": {
+          "onlyListedCodecs": true,
+          "encryption": "SIP_MEDIA_ENCRYPT_DISABLE",
+          "mediaTimeout": "15s",
+          "dropAudioDuringDtmf": true
+        },
+        "toUserOverride": "15550100",
+        "dialtone": "SIP_DIALTONE_US",
+        "sipSourceCallId": "SCL_src"
+      }
+    }
+  ]
+}

@@ -5,8 +5,8 @@
     <AssemblyName>HPD.RealtimeMedia</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-RealtimeMedia</PackageId>
-    <Description>One install for HPD realtime media audio calls, with every call kind and route: the call model, host, and dialer, WebRTC calls with BouncyCastle DTLS, SIP calls and trunks (Twilio and Telnyx presets), carrier phone calls with Twilio, Opus (bundled libopus) and G.711, and AudioBridge for connecting two calls.</Description>
-    <PackageTags>hpd;media;webrtc;audio;realtime-media;sip;telephony;twilio</PackageTags>
+    <Description>One install for HPD realtime media audio calls, with every call kind and route: the call model, host, and dialer, WebRTC calls with BouncyCastle DTLS, LiveKit rooms as calls, SIP calls and trunks (Twilio and Telnyx presets), carrier phone calls with Twilio, Opus (bundled libopus) and G.711, and AudioBridge for connecting two calls.</Description>
+    <PackageTags>hpd;media;webrtc;audio;realtime-media;sip;telephony;twilio;livekit</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HPD-Audio.WebRTC\HPD-Audio.WebRTC.csproj" />
+    <ProjectReference Include="..\HPD-Audio.LiveKit\HPD-Audio.LiveKit.csproj" />
     <ProjectReference Include="..\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
     <ProjectReference Include="..\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
     <ProjectReference Include="..\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />

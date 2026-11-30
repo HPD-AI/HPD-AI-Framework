@@ -1,0 +1,31 @@
+{
+  "type": "livekit.SubscriptionPermission",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "private track",
+      "hex": "121b1a0a54525f6167656e743031220d7369705f2b3135353530313030120d0a0950415f6567726573731001",
+      "json": {
+        "trackPermissions": [
+          {
+            "trackSids": [
+              "TR_agent01"
+            ],
+            "participantIdentity": "sip_+15550100"
+          },
+          {
+            "participantSid": "PA_egress",
+            "allTracks": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "all participants",
+      "hex": "0801",
+      "json": {
+        "allParticipants": true
+      }
+    }
+  ]
+}

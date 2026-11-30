@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -53,6 +54,12 @@ public readonly struct WebRtcIceCandidate
 
     /// <summary>Gets the SDP m-line index when present.</summary>
     public int? SdpMLineIndex { get; init; }
+
+    /// <summary>
+    /// Gets the ICE username fragment of the generation the candidate belongs to (W3C <c>usernameFragment</c>), or null
+    /// when the candidate does not name one. A candidate of a retired generation is dropped rather than paired.
+    /// </summary>
+    public string? UsernameFragment { get; init; }
 }
 
 /// <summary>
@@ -242,6 +249,11 @@ public static class WebRtcSignalingJson
             writer.WriteNumber("sdpMLineIndex", candidate.SdpMLineIndex.Value);
         }
 
+        if (candidate.UsernameFragment is not null)
+        {
+            writer.WriteString("usernameFragment", candidate.UsernameFragment);
+        }
+
         writer.WriteEndObject();
     }
 
@@ -275,6 +287,7 @@ public static class WebRtcSignalingJson
         string? candidateText = null;
         string? sdpMid = null;
         int? sdpMLineIndex = null;
+        string? usernameFragment = null;
 
         if (reader.TokenType != JsonTokenType.StartObject)
         {
@@ -316,6 +329,12 @@ public static class WebRtcSignalingJson
                 case "sdpMLineIndex" when reader.TokenType == JsonTokenType.Null:
                     sdpMLineIndex = null;
                     break;
+                case "usernameFragment" when reader.TokenType == JsonTokenType.String:
+                    usernameFragment = reader.GetString();
+                    break;
+                case "usernameFragment" when reader.TokenType == JsonTokenType.Null:
+                    usernameFragment = null;
+                    break;
                 default:
                     reader.Skip();
                     break;
@@ -334,7 +353,8 @@ public static class WebRtcSignalingJson
         {
             Candidate = candidateText,
             SdpMid = sdpMid,
-            SdpMLineIndex = sdpMLineIndex
+            SdpMLineIndex = sdpMLineIndex,
+            UsernameFragment = string.IsNullOrEmpty(usernameFragment) ? null : usernameFragment
         };
         return true;
     }
@@ -614,8 +634,18 @@ public readonly struct WebRtcMediaDescription
     /// <summary>Gets the remote DTLS setup role.</summary>
     public WebRtcDtlsSetup Setup { get; init; }
 
-    /// <summary>Gets parsed remote ICE candidates for this media section.</summary>
+    /// <summary>
+    /// Gets parsed remote ICE candidates for this media section: the ones an agent can pair, well formed UDP candidates and
+    /// ICE-TCP <c>tcp passive</c> candidates (RFC 6544), which an agent with <see cref="IceTcpPolicy.Enabled"/> connects to.
+    /// </summary>
     public ReadOnlyMemory<IceCandidate> IceCandidates { get; init; }
+
+    /// <summary>
+    /// Gets how many <c>a=candidate</c> lines of the section were ignored (RFC 8839 section 5.1): a transport other than UDP
+    /// and TCP, an ICE-TCP <c>tcp active</c> or <c>tcp so</c> candidate (this side never accepts connections), or a line
+    /// that does not parse. The rest of the description applies.
+    /// </summary>
+    public int IgnoredCandidateCount { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether the m-line is rejected: port 0 without <c>a=bundle-only</c>.
@@ -655,6 +685,12 @@ public readonly struct WebRtcParsedSessionDescription
 
     /// <summary>Gets the parsed WebRTC media descriptions.</summary>
     public required ReadOnlyMemory<WebRtcMediaDescription> MediaDescriptions { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the description's agent is ICE-lite: <c>a=ice-lite</c> at session level
+    /// (RFC 8839 section 5.3). Such a peer only answers checks, so the full agent facing it is controlling.
+    /// </summary>
+    public bool IceLite { get; init; }
 }
 
 /// <summary>
@@ -701,7 +737,8 @@ public static class WebRtcSdpNegotiation
         {
             Description = description,
             Sdp = sdp,
-            MediaDescriptions = mediaDescriptions
+            MediaDescriptions = mediaDescriptions,
+            IceLite = HasSessionAttribute(sdp, "ice-lite")
         };
         status = SdpStatus.Success;
         return true;
@@ -743,18 +780,27 @@ public static class WebRtcSdpNegotiation
             return false;
         }
 
-        var candidates = new IceCandidate[media.IceCandidates.Length];
+        // RFC 8839 section 5.1: a candidate line with a transport this agent does not support, one it cannot pair (ICE-TCP
+        // active and simultaneous-open candidates: this side only opens connections), or one that does not parse is
+        // ignored; the rest of the description applies. Passive TCP candidates (LiveKit's rtc.tcp_port) are kept.
+        var candidates = new List<IceCandidate>(media.IceCandidates.Length);
+        int ignored = 0;
         for (int i = 0; i < media.IceCandidates.Length; i++)
         {
             string candidateText = media.IceCandidates.Span[i];
-            if (!IceCandidateParser.TryParse(
+            if (IceCandidateParser.TryParse(
                     candidateText,
                     media.Mid,
-                    out candidates[i],
-                    out IceCandidateRejectReason rejectReason) ||
-                rejectReason != IceCandidateRejectReason.None)
+                    out IceCandidate candidate,
+                    out IceCandidateRejectReason rejectReason) &&
+                rejectReason == IceCandidateRejectReason.None &&
+                (!candidate.IsTcp || candidate.TcpType == IceTcpType.Passive))
             {
-                return false;
+                candidates.Add(candidate);
+            }
+            else
+            {
+                ignored++;
             }
         }
 
@@ -771,9 +817,23 @@ public static class WebRtcSdpNegotiation
             IceCredentials = credentials,
             ExpectedPeerIdentity = identity,
             Setup = setup,
-            IceCandidates = candidates
+            IceCandidates = candidates.ToArray(),
+            IgnoredCandidateCount = ignored
         };
         return true;
+    }
+
+    private static bool HasSessionAttribute(in SdpSessionDescription session, string name)
+    {
+        foreach (SdpAttribute attribute in session.Attributes.Span)
+        {
+            if (attribute.Name.Equals(name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? GetSessionSetup(in SdpSessionDescription session)
@@ -918,7 +978,7 @@ public sealed class WebRtcDescriptionOptions
 /// </summary>
 public static class WebRtcSessionDescriptionBuilder
 {
-    private static readonly SdpConnectionData DummyConnection = new()
+    internal static readonly SdpConnectionData DummyConnection = new()
     {
         AddressType = SdpAddressType.IP4,
         Address = "0.0.0.0"
@@ -1132,7 +1192,7 @@ public static class WebRtcSessionDescriptionBuilder
         return true;
     }
 
-    private static bool TryCreateFingerprint(
+    internal static bool TryCreateFingerprint(
         LocalCertificate certificate,
         CertificateFingerprintAlgorithm algorithm,
         out SdpFingerprint fingerprint)
@@ -1173,7 +1233,7 @@ public static class WebRtcSessionDescriptionBuilder
         };
     }
 
-    private static bool TryFormatSetup(WebRtcDtlsSetup setup, out string value)
+    internal static bool TryFormatSetup(WebRtcDtlsSetup setup, out string value)
     {
         value = setup switch
         {
@@ -1203,7 +1263,7 @@ public static class WebRtcSessionDescriptionBuilder
         return answerSetup != WebRtcDtlsSetup.Unknown;
     }
 
-    private static bool TryFormatLocalCandidates(ReadOnlySpan<IceCandidate> candidates, out string[] formattedCandidates)
+    internal static bool TryFormatLocalCandidates(ReadOnlySpan<IceCandidate> candidates, out string[] formattedCandidates)
     {
         formattedCandidates = new string[candidates.Length];
         for (int i = 0; i < candidates.Length; i++)
@@ -1479,12 +1539,20 @@ public enum IceMode
 }
 
 /// <summary>
-/// Selects which local ICE candidate types may be gathered.
+/// Selects which local ICE candidate types may be gathered and paired.
 /// </summary>
 public enum IceGatheringPolicy
 {
+    /// <summary>Host, server-reflexive, and relay candidates.</summary>
     All = 0,
+
+    /// <summary>Host candidates only; no STUN or TURN server is queried.</summary>
     HostOnly = 1,
+
+    /// <summary>
+    /// Relay candidates only, gathered and paired (the W3C <c>iceTransportPolicy: "relay"</c>): peers only ever see relayed
+    /// addresses.
+    /// </summary>
     RelayOnly = 2
 }
 
@@ -1524,6 +1592,12 @@ public readonly struct IceCredentials
 
     /// <summary>Gets the ICE password.</summary>
     public required string Password { get; init; }
+
+    /// <summary>
+    /// Creates random credentials: a 64-bit username fragment and a 192-bit password, well above the RFC 8445 section
+    /// 5.3 minimums of 24 and 128 bits, as the ICE factories do for their own.
+    /// </summary>
+    public static IceCredentials CreateRandom() => PublicHostFullIceDatagramPathFactory.CreateCredentials();
 }
 
 /// <summary>
@@ -1531,8 +1605,18 @@ public readonly struct IceCredentials
 /// </summary>
 public sealed class IceServerOptions
 {
-    /// <summary>Gets the ICE server URI.</summary>
+    /// <summary>
+    /// Gets the ICE server URI, in one of the forms <see cref="IceServerUri"/> parses: <c>stun:host[:port]</c>,
+    /// <c>turn:host[:port][?transport=udp|tcp]</c>, or <c>turns:host[:port][?transport=tcp]</c>, with an IPv6 address
+    /// in brackets. Its original text is parsed, and options validation rejects any other form with the reason.
+    /// </summary>
     public required Uri Uri { get; init; }
+
+    /// <summary>
+    /// Gets the TLS settings of a <c>turns:</c> server, or null for SNI with the URL's host and the platform's certificate
+    /// validation. Only <c>turns:</c> servers take TLS settings.
+    /// </summary>
+    public TurnTlsOptions? Tls { get; init; }
 
     /// <summary>Gets the username when the server requires credentials.</summary>
     public string? Username { get; init; }
@@ -1567,6 +1651,9 @@ public interface ITurnRelayAllocation : IAsyncDisposable
     /// <summary>Gets the relayed endpoint assigned by the TURN server.</summary>
     IPEndPoint RelayedEndPoint { get; }
 
+    /// <summary>Gets the transport between the client and the TURN server; the relayed transport is always UDP.</summary>
+    IceServerTransport Transport { get; }
+
     /// <summary>Gets the most recently confirmed allocation lifetime.</summary>
     TimeSpan Lifetime { get; }
 
@@ -1590,7 +1677,10 @@ public interface ITurnRelayAllocation : IAsyncDisposable
     /// <summary>Refreshes the allocation lifetime.</summary>
     ValueTask<bool> RefreshAsync(TimeSpan lifetime, CancellationToken cancellationToken = default);
 
-    /// <summary>Gets a value indicating whether the allocation expired because refreshes kept failing.</summary>
+    /// <summary>
+    /// Gets a value indicating whether the relay is gone: its lifetime passed because refreshes kept failing, or its TCP or
+    /// TLS connection to the server was lost.
+    /// </summary>
     bool IsExpired { get; }
 
     /// <summary>Reads the next refresh lifecycle event, or null when the allocation is disposed.</summary>
@@ -1612,7 +1702,10 @@ public enum TurnAllocationEventKind
     RefreshFailed = 2,
 
     /// <summary>The allocation lifetime passed without a successful refresh. The relay is gone.</summary>
-    Expired = 3
+    Expired = 3,
+
+    /// <summary>The TCP or TLS connection to the TURN server was lost. The relay is gone with it.</summary>
+    ConnectionLost = 4
 }
 
 /// <summary>
@@ -3017,929 +3110,6 @@ public static class TurnAllocationMessage
 }
 
 /// <summary>
-/// Maintains a UDP TURN relay allocation and its authenticated control-plane operations.
-/// </summary>
-public sealed class UdpTurnRelayAllocation : ITurnRelayAllocation
-{
-    private static readonly TimeSpan InitialRetransmissionTimeout = TimeSpan.FromMilliseconds(250);
-
-    private readonly Socket socket;
-    private readonly IPEndPoint serverEndPoint;
-    private readonly string username;
-    private readonly string password;
-    private readonly TimeSpan timeout;
-    private readonly TurnRefreshPolicy refreshPolicy;
-    private readonly object gate = new();
-    private readonly SemaphoreSlim controlGate = new(1, 1);
-    private readonly Dictionary<IPAddress, IPEndPoint> permissions = new();
-    private readonly Dictionary<ushort, IPEndPoint> channels = new();
-    private readonly WebRtcAsyncEventQueue<TurnAllocationEvent> events = new();
-    private readonly CancellationTokenSource disposal = new();
-    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-    private readonly Task refreshLoop;
-    private string realm;
-    private string nonce;
-    private byte[] longTermCredentialKey;
-    private readonly bool sharedSocket;
-    private readonly Dictionary<IPEndPoint, ushort> assignedChannels = new();
-    private ushort nextChannel = TurnChannelDataMessage.MinimumChannelNumber;
-    private int openChannelPaths;
-    private PendingControl? pendingControl;
-    private TimeSpan expiresAt;
-    private bool disposed;
-
-    private UdpTurnRelayAllocation(
-        Socket socket,
-        IPEndPoint serverEndPoint,
-        IceCandidate candidate,
-        TimeSpan lifetime,
-        string username,
-        string password,
-        string realm,
-        string nonce,
-        byte[] longTermCredentialKey,
-        TimeSpan timeout,
-        TurnRefreshPolicy refreshPolicy,
-        bool sharedSocket = false)
-    {
-        this.socket = socket;
-        this.sharedSocket = sharedSocket;
-        this.serverEndPoint = serverEndPoint;
-        Candidate = candidate;
-        RelayedEndPoint = candidate.EndPoint ?? new IPEndPoint(IPAddress.None, 0);
-        Lifetime = lifetime;
-        this.username = username;
-        this.password = password;
-        this.realm = realm;
-        this.nonce = nonce;
-        this.longTermCredentialKey = longTermCredentialKey;
-        this.timeout = timeout;
-        this.refreshPolicy = refreshPolicy;
-        expiresAt = clock.Elapsed + lifetime;
-        refreshLoop = refreshPolicy.Enabled ? RunRefreshLoopAsync(disposal.Token) : Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public IceCandidate Candidate { get; }
-
-    /// <inheritdoc />
-    public IPEndPoint RelayedEndPoint { get; }
-
-    /// <inheritdoc />
-    public TimeSpan Lifetime { get; private set; }
-
-    /// <inheritdoc />
-    public bool IsExpired { get; private set; }
-
-    /// <inheritdoc />
-    public ValueTask<TurnAllocationEvent?> ReadEventAsync(CancellationToken cancellationToken = default)
-    {
-        return events.ReadAsync(cancellationToken);
-    }
-
-    /// <summary>Allocates a UDP TURN relay and keeps the allocation socket open for lifecycle operations.</summary>
-    /// <param name="server">The TURN server and long-term credentials.</param>
-    /// <param name="localEndPoint">The local address to bind; port 0 picks one.</param>
-    /// <param name="timeout">The per-request timeout, 3 seconds by default.</param>
-    /// <param name="refreshPolicy">When the allocation refreshes itself; <see cref="TurnRefreshPolicy"/> defaults when null.</param>
-    /// <param name="cancellationToken">A token that cancels the allocation.</param>
-    public static async ValueTask<UdpTurnRelayAllocation?> AllocateAsync(
-        IceServerOptions server,
-        IPEndPoint localEndPoint,
-        TimeSpan? timeout = null,
-        TurnRefreshPolicy? refreshPolicy = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(server);
-        cancellationToken.ThrowIfCancellationRequested();
-        TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(3);
-        if (string.IsNullOrEmpty(server.Username) ||
-            string.IsNullOrEmpty(server.Credential) ||
-            !StunSaslPrep.TryPrepare(server.Credential, out _) ||
-            !TryGetUdpTurnServerEndPoint(server.Uri, out string host, out int port))
-        {
-            return null;
-        }
-
-        IPAddress[] addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
-        IPAddress? address = SelectCompatibleAddress(addresses, localEndPoint.AddressFamily);
-        if (address is null)
-        {
-            return null;
-        }
-
-        var socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-        try
-        {
-            socket.Bind(new IPEndPoint(NormalizeBindAddress(localEndPoint.Address, address.AddressFamily), 0));
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-
-        return await AllocateOnSocketAsync(server, socket, ownsSocket: true, new IPEndPoint(address, port), effectiveTimeout, refreshPolicy, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Allocates on a socket the caller owns, such as an ICE agent's. With <paramref name="ownsSocket"/>
-    /// false the allocation never reads the socket after the Allocate exchange: whoever reads it hands
-    /// TURN control responses to <see cref="DeliverControl"/>, and disposal leaves the socket open.
-    /// With <paramref name="exchange"/>, each Allocate request goes through it instead of a send and receive on the socket
-    /// (an ICE factory's gathering, which runs several server transactions on one socket at once).
-    /// </summary>
-    internal static async ValueTask<UdpTurnRelayAllocation?> AllocateOnSocketAsync(
-        IceServerOptions server,
-        Socket socket,
-        bool ownsSocket,
-        IPEndPoint serverEndPoint,
-        TimeSpan effectiveTimeout,
-        TurnRefreshPolicy? refreshPolicy,
-        CancellationToken cancellationToken,
-        TurnAllocateExchange? exchange = null)
-    {
-        if (string.IsNullOrEmpty(server.Username) ||
-            string.IsNullOrEmpty(server.Credential) ||
-            !StunSaslPrep.TryPrepare(server.Credential, out _))
-        {
-            if (ownsSocket)
-            {
-                socket.Dispose();
-            }
-
-            return null;
-        }
-
-        Socket? owned = ownsSocket ? socket : null;
-        try
-        {
-            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
-            byte[] request = new byte[576];
-            byte[] response = new byte[576];
-            string? realm = server.Realm;
-            string? nonce = server.Nonce;
-            byte[]? key = !string.IsNullOrEmpty(realm) && !string.IsNullOrEmpty(nonce)
-                ? StunMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential)
-                : null;
-
-            StunBindingMessage.CreateTransactionId(transactionId);
-            TurnAllocationStatus writeStatus = key is null
-                ? TurnAllocationMessage.TryWriteUdpAllocateRequest(request, transactionId, out int requestLength)
-                : TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
-                    request,
-                    transactionId,
-                    server.Username,
-                    realm!,
-                    nonce!,
-                    key,
-                    out requestLength);
-            if (writeStatus != TurnAllocationStatus.Success)
-            {
-                return null;
-            }
-
-            int receivedBytes = (exchange is null
-                ? await SendReceiveAsync(socket, serverEndPoint, request.AsMemory(0, requestLength), response, effectiveTimeout, cancellationToken).ConfigureAwait(false)
-                : await exchange(serverEndPoint, request.AsMemory(0, requestLength), response, cancellationToken).ConfigureAwait(false));
-            if (receivedBytes <= 0)
-            {
-                return null;
-            }
-
-            TurnAllocationStatus successStatus = TurnAllocationMessage.TryParseAllocateSuccessResponse(
-                response.AsSpan(0, receivedBytes),
-                transactionId,
-                out IPEndPoint relayedEndPoint,
-                out TimeSpan lifetime);
-            if (successStatus == TurnAllocationStatus.Success &&
-                key is not null &&
-                !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, receivedBytes), key))
-            {
-                // RFC 8489 section 9.2.4: an authenticated request's success must verify with the same key.
-                return null;
-            }
-
-            if (successStatus != TurnAllocationStatus.Success)
-            {
-                TurnAllocationStatus challengeStatus = TurnAllocationMessage.TryParseChallengeResponse(
-                    response.AsSpan(0, receivedBytes),
-                    transactionId,
-                    out TurnAllocationChallenge challenge);
-                if (challengeStatus is not (TurnAllocationStatus.Unauthorized or TurnAllocationStatus.StaleNonce))
-                {
-                    return null;
-                }
-
-                realm = challenge.Realm;
-                nonce = challenge.Nonce;
-                key = StunMessage.CreateLongTermCredentialKey(server.Username, realm, server.Credential);
-                StunBindingMessage.CreateTransactionId(transactionId);
-                writeStatus = TurnAllocationMessage.TryWriteAuthenticatedUdpAllocateRequest(
-                    request,
-                    transactionId,
-                    server.Username,
-                    realm,
-                    nonce,
-                    key,
-                    out requestLength);
-                if (writeStatus != TurnAllocationStatus.Success)
-                {
-                    return null;
-                }
-
-                receivedBytes = (exchange is null
-                    ? await SendReceiveAsync(socket, serverEndPoint, request.AsMemory(0, requestLength), response, effectiveTimeout, cancellationToken).ConfigureAwait(false)
-                    : await exchange(serverEndPoint, request.AsMemory(0, requestLength), response, cancellationToken).ConfigureAwait(false));
-                if (receivedBytes <= 0 ||
-                    TurnAllocationMessage.TryParseAllocateSuccessResponse(
-                        response.AsSpan(0, receivedBytes),
-                        transactionId,
-                        out relayedEndPoint,
-                        out lifetime) != TurnAllocationStatus.Success ||
-                    !TurnAllocationMessage.TryVerifyMessageIntegrity(response.AsSpan(0, receivedBytes), key))
-                {
-                    return null;
-                }
-            }
-
-            if (string.IsNullOrEmpty(realm) || string.IsNullOrEmpty(nonce) || key is null)
-            {
-                return null;
-            }
-
-            // The related address would reveal the host behind the relay, which relay-only exists to
-            // hide; browsers advertise 0.0.0.0 0 for relay candidates in that mode, and so does HPD.
-            var candidate = new IceCandidate
-            {
-                Foundation = "relay",
-                ComponentId = 1,
-                Transport = "UDP",
-                Priority = 16_777_215,
-                EndPoint = relayedEndPoint,
-                CandidateType = IceCandidateType.Relay,
-                ExtensionAttributes = new[]
-                {
-                    new IceCandidateAttribute { Name = "raddr", Value = "0.0.0.0" },
-                    new IceCandidateAttribute { Name = "rport", Value = "0" },
-                    new IceCandidateAttribute { Name = "turn-lifetime", Value = ((uint)lifetime.TotalSeconds).ToString(CultureInfo.InvariantCulture) }
-                }
-            };
-
-            var allocation = new UdpTurnRelayAllocation(
-                socket,
-                serverEndPoint,
-                candidate,
-                lifetime,
-                server.Username,
-                server.Credential,
-                realm,
-                nonce,
-                key,
-                effectiveTimeout,
-                refreshPolicy ?? new TurnRefreshPolicy(),
-                sharedSocket: !ownsSocket);
-            owned = null;
-            return allocation;
-        }
-        finally
-        {
-            owned?.Dispose();
-        }
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<bool> CreatePermissionAsync(IPEndPoint peerEndPoint, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(peerEndPoint);
-        bool created = await SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
-                TurnAllocationMessage.TryWriteAuthenticatedCreatePermissionRequest(
-                    destination,
-                    transactionId,
-                    peerEndPoint,
-                    credentials.Username,
-                    credentials.Realm,
-                    credentials.Nonce,
-                    credentials.Key,
-                    out bytesWritten),
-            TurnAllocationMessage.TryParseCreatePermissionSuccessResponse,
-            cancellationToken).ConfigureAwait(false);
-        if (created)
-        {
-            lock (gate)
-            {
-                permissions[peerEndPoint.Address] = peerEndPoint;
-            }
-        }
-
-        return created;
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<bool> BindChannelAsync(
-        ushort channelNumber,
-        IPEndPoint peerEndPoint,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(peerEndPoint);
-        bool bound = await SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
-                TurnAllocationMessage.TryWriteAuthenticatedChannelBindRequest(
-                    destination,
-                    transactionId,
-                    channelNumber,
-                    peerEndPoint,
-                    credentials.Username,
-                    credentials.Realm,
-                    credentials.Nonce,
-                    credentials.Key,
-                    out bytesWritten),
-            TurnAllocationMessage.TryParseChannelBindSuccessResponse,
-            cancellationToken).ConfigureAwait(false);
-        if (bound)
-        {
-            lock (gate)
-            {
-                channels[channelNumber] = peerEndPoint;
-            }
-        }
-
-        return bound;
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// While the returned path is open, TURN control responses arrive through it, so the path must
-    /// keep being read for background refreshes to succeed.
-    /// </remarks>
-    public async ValueTask<IDatagramPath?> OpenChannelDataPathAsync(
-        ushort channelNumber,
-        IPEndPoint peerEndPoint,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(peerEndPoint);
-        if (disposed ||
-            !await CreatePermissionAsync(peerEndPoint, cancellationToken).ConfigureAwait(false) ||
-            !await BindChannelAsync(channelNumber, peerEndPoint, cancellationToken).ConfigureAwait(false))
-        {
-            return null;
-        }
-
-        Interlocked.Increment(ref openChannelPaths);
-        return new TurnChannelDataDatagramPath(
-            new UdpDatagramPath(socket, serverEndPoint, new UdpDatagramPathOptions(), ownsSocket: false),
-            channelNumber,
-            maximumPayloadLength: 1500,
-            DispatchControlResponse,
-            () => Interlocked.Decrement(ref openChannelPaths));
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<bool> RefreshAsync(TimeSpan lifetime, CancellationToken cancellationToken = default)
-    {
-        TimeSpan? granted = null;
-        bool refreshed = await SendControlRequestAsync(
-            (Span<byte> destination, ReadOnlySpan<byte> transactionId, in Credentials credentials, out int bytesWritten) =>
-                TurnAllocationMessage.TryWriteAuthenticatedRefreshRequest(
-                    destination,
-                    transactionId,
-                    lifetime,
-                    credentials.Username,
-                    credentials.Realm,
-                    credentials.Nonce,
-                    credentials.Key,
-                    out bytesWritten),
-            (ReadOnlySpan<byte> packet, ReadOnlySpan<byte> transactionId) =>
-                TurnAllocationMessage.TryParseRefreshSuccessResponse(packet, transactionId, out granted),
-            cancellationToken).ConfigureAwait(false);
-        if (refreshed)
-        {
-            // RFC 8656 section 7.3: the server decides the lifetime; the requested one is only a hint.
-            TimeSpan effective = granted ?? lifetime;
-            Lifetime = effective;
-            lock (gate)
-            {
-                expiresAt = clock.Elapsed + effective;
-            }
-        }
-
-        return refreshed;
-    }
-
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync()
-    {
-        if (disposed)
-        {
-            return;
-        }
-
-        await disposal.CancelAsync().ConfigureAwait(false);
-        try
-        {
-            await refreshLoop.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-
-        try
-        {
-            if (!IsExpired)
-            {
-                // On a shared socket the reader may already be gone, so the delete is sent but not
-                // waited on for long; the server expires the allocation anyway.
-                using var source = new CancellationTokenSource(sharedSocket ? TimeSpan.FromMilliseconds(250) : timeout);
-                _ = await RefreshAsync(TimeSpan.Zero, source.Token).ConfigureAwait(false);
-            }
-        }
-        catch (Exception)
-        {
-        }
-        finally
-        {
-            disposed = true;
-            events.Complete();
-            if (!sharedSocket)
-            {
-                socket.Dispose();
-            }
-
-            disposal.Dispose();
-        }
-    }
-
-    private async Task RunRefreshLoopAsync(CancellationToken cancellationToken)
-    {
-        TimeSpan nextAllocationRefresh = ScheduleAllocationRefresh(clock.Elapsed);
-        TimeSpan nextBindingRefresh = clock.Elapsed + refreshPolicy.BindingRefreshInterval;
-        try
-        {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                TimeSpan next = nextAllocationRefresh < nextBindingRefresh ? nextAllocationRefresh : nextBindingRefresh;
-                TimeSpan delay = next - clock.Elapsed;
-                if (delay > TimeSpan.Zero)
-                {
-                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (clock.Elapsed >= nextAllocationRefresh)
-                {
-                    TimeSpan requested = Lifetime > TimeSpan.Zero ? Lifetime : TimeSpan.FromMinutes(10);
-                    if (await RefreshAsync(requested, cancellationToken).ConfigureAwait(false))
-                    {
-                        events.Enqueue(new TurnAllocationEvent { Kind = TurnAllocationEventKind.AllocationRefreshed });
-                        nextAllocationRefresh = ScheduleAllocationRefresh(clock.Elapsed);
-                    }
-                    else if (HasExpired())
-                    {
-                        IsExpired = true;
-                        events.Enqueue(new TurnAllocationEvent
-                        {
-                            Kind = TurnAllocationEventKind.Expired,
-                            Message = "The TURN allocation lifetime passed without a successful refresh."
-                        });
-                        return;
-                    }
-                    else
-                    {
-                        events.Enqueue(new TurnAllocationEvent
-                        {
-                            Kind = TurnAllocationEventKind.RefreshFailed,
-                            Message = "The TURN allocation refresh failed and will be retried."
-                        });
-                        nextAllocationRefresh = clock.Elapsed + refreshPolicy.RetryInterval;
-                    }
-                }
-
-                if (clock.Elapsed >= nextBindingRefresh)
-                {
-                    if (await RefreshBindingsAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        events.Enqueue(new TurnAllocationEvent { Kind = TurnAllocationEventKind.BindingsRefreshed });
-                        nextBindingRefresh = clock.Elapsed + refreshPolicy.BindingRefreshInterval;
-                    }
-                    else
-                    {
-                        events.Enqueue(new TurnAllocationEvent
-                        {
-                            Kind = TurnAllocationEventKind.RefreshFailed,
-                            Message = "A TURN permission or channel binding refresh failed and will be retried."
-                        });
-                        nextBindingRefresh = clock.Elapsed + refreshPolicy.RetryInterval;
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    private TimeSpan ScheduleAllocationRefresh(TimeSpan now)
-    {
-        TimeSpan beforeExpiry = Lifetime - refreshPolicy.AllocationRefreshMargin;
-        TimeSpan half = Lifetime / 2;
-        return now + (beforeExpiry > half ? beforeExpiry : half);
-    }
-
-    private bool HasExpired()
-    {
-        lock (gate)
-        {
-            return clock.Elapsed >= expiresAt;
-        }
-    }
-
-    private async ValueTask<bool> RefreshBindingsAsync(CancellationToken cancellationToken)
-    {
-        KeyValuePair<ushort, IPEndPoint>[] channelSnapshot;
-        List<IPEndPoint> permissionSnapshot = [];
-        lock (gate)
-        {
-            channelSnapshot = [.. channels];
-            HashSet<IPAddress> covered = [];
-            foreach (KeyValuePair<ushort, IPEndPoint> channel in channelSnapshot)
-            {
-                covered.Add(channel.Value.Address);
-            }
-
-            foreach (KeyValuePair<IPAddress, IPEndPoint> permission in permissions)
-            {
-                if (!covered.Contains(permission.Key))
-                {
-                    permissionSnapshot.Add(permission.Value);
-                }
-            }
-        }
-
-        bool succeeded = true;
-
-        // RFC 8656 section 12: re-binding a channel refreshes the binding and its peer's permission.
-        foreach (KeyValuePair<ushort, IPEndPoint> channel in channelSnapshot)
-        {
-            succeeded &= await BindChannelAsync(channel.Key, channel.Value, cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (IPEndPoint peer in permissionSnapshot)
-        {
-            succeeded &= await CreatePermissionAsync(peer, cancellationToken).ConfigureAwait(false);
-        }
-
-        return succeeded;
-    }
-
-    private readonly struct Credentials
-    {
-        public required string Username { get; init; }
-
-        public required string Realm { get; init; }
-
-        public required string Nonce { get; init; }
-
-        public required byte[] Key { get; init; }
-    }
-
-    private delegate TurnAllocationStatus TryWriteTurnRequest(
-        Span<byte> destination,
-        ReadOnlySpan<byte> transactionId,
-        in Credentials credentials,
-        out int bytesWritten);
-
-    private delegate TurnAllocationStatus TryParseTurnSuccess(
-        ReadOnlySpan<byte> packet,
-        ReadOnlySpan<byte> transactionId);
-
-    private async ValueTask<bool> SendControlRequestAsync(
-        TryWriteTurnRequest writeRequest,
-        TryParseTurnSuccess parseSuccess,
-        CancellationToken cancellationToken)
-    {
-        if (disposed)
-        {
-            return false;
-        }
-
-        await controlGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            byte[] transactionId = new byte[StunMessage.TransactionIdLength];
-            byte[] request = new byte[576];
-            byte[] response = new byte[576];
-
-            // One retry: a 401 or 438 carries the realm and nonce the server wants (RFC 8489 9.2.4).
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                Credentials credentials;
-                lock (gate)
-                {
-                    credentials = new Credentials
-                    {
-                        Username = username,
-                        Realm = realm,
-                        Nonce = nonce,
-                        Key = longTermCredentialKey
-                    };
-                }
-
-                StunBindingMessage.CreateTransactionId(transactionId);
-                if (writeRequest(request, transactionId, credentials, out int requestLength) != TurnAllocationStatus.Success)
-                {
-                    return false;
-                }
-
-                int receivedBytes = await ExchangeAsync(
-                    request.AsMemory(0, requestLength),
-                    transactionId,
-                    response,
-                    cancellationToken).ConfigureAwait(false);
-                if (receivedBytes <= 0)
-                {
-                    return false;
-                }
-
-                ReadOnlySpan<byte> packet = response.AsSpan(0, receivedBytes);
-                if (parseSuccess(packet, transactionId) == TurnAllocationStatus.Success)
-                {
-                    // RFC 8489 section 9.2.4: a success response to an authenticated request must carry a
-                    // MESSAGE-INTEGRITY made with the same key, or it is discarded.
-                    return TurnAllocationMessage.TryVerifyMessageIntegrity(packet, credentials.Key);
-                }
-
-                if (TurnAllocationMessage.TryParseChallengeResponse(packet, transactionId, out TurnAllocationChallenge challenge) is
-                    not (TurnAllocationStatus.Unauthorized or TurnAllocationStatus.StaleNonce))
-                {
-                    return false;
-                }
-
-                lock (gate)
-                {
-                    if (!string.Equals(realm, challenge.Realm, StringComparison.Ordinal))
-                    {
-                        realm = challenge.Realm;
-                        longTermCredentialKey = StunMessage.CreateLongTermCredentialKey(username, realm, password);
-                    }
-
-                    nonce = challenge.Nonce;
-                }
-            }
-
-            return false;
-        }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
-        {
-            return false;
-        }
-        finally
-        {
-            controlGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// Sends a control request with retransmission until a response with the same transaction id
-    /// arrives or the timeout passes. While a ChannelData path is open, responses arrive through
-    /// that path; otherwise the allocation reads the socket itself.
-    /// </summary>
-    private async ValueTask<int> ExchangeAsync(
-        ReadOnlyMemory<byte> request,
-        byte[] transactionId,
-        byte[] response,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        var pending = new PendingControl(transactionId, response);
-        lock (gate)
-        {
-            pendingControl = pending;
-        }
-
-        try
-        {
-            Task<int> received = sharedSocket || Volatile.Read(ref openChannelPaths) > 0
-                ? pending.Completion.Task
-                : ReceiveDirectAsync(pending, timeoutSource.Token);
-            TimeSpan retransmission = InitialRetransmissionTimeout;
-            while (true)
-            {
-                _ = await socket.SendToAsync(request, SocketFlags.None, serverEndPoint, timeoutSource.Token).ConfigureAwait(false);
-                Task finished = await Task.WhenAny(received, Task.Delay(retransmission, timeoutSource.Token)).ConfigureAwait(false);
-                if (finished == received)
-                {
-                    return await received.ConfigureAwait(false);
-                }
-
-                timeoutSource.Token.ThrowIfCancellationRequested();
-                retransmission *= 2;
-            }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return 0;
-        }
-        finally
-        {
-            lock (gate)
-            {
-                if (ReferenceEquals(pendingControl, pending))
-                {
-                    pendingControl = null;
-                }
-            }
-        }
-    }
-
-    private async Task<int> ReceiveDirectAsync(PendingControl pending, CancellationToken cancellationToken)
-    {
-        byte[] buffer = new byte[576];
-        EndPoint any = new IPEndPoint(
-            serverEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
-            0);
-        while (true)
-        {
-            SocketReceiveFromResult result = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, cancellationToken)
-                .ConfigureAwait(false);
-            if (result.RemoteEndPoint is IPEndPoint source &&
-                source.Address.Equals(serverEndPoint.Address) &&
-                source.Port == serverEndPoint.Port &&
-                pending.TryComplete(buffer.AsSpan(0, result.ReceivedBytes)))
-            {
-                return await pending.Completion.Task.ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <summary>Gets the TURN server endpoint the allocation talks to.</summary>
-    internal IPEndPoint ServerEndPoint => serverEndPoint;
-
-    /// <summary>
-    /// Gets the channel number for a peer, stable for the allocation's life, so a reconnect binds the
-    /// same channel to the same peer (a refresh) rather than a second one.
-    /// </summary>
-    internal bool TryGetChannelFor(IPEndPoint peer, out ushort channel)
-    {
-        lock (gate)
-        {
-            if (assignedChannels.TryGetValue(peer, out channel))
-            {
-                return true;
-            }
-
-            if (nextChannel > TurnChannelDataMessage.MaximumChannelNumber)
-            {
-                return false;
-            }
-
-            channel = nextChannel++;
-            assignedChannels[peer] = channel;
-            return true;
-        }
-    }
-
-    /// <summary>Hands the allocation a TURN control response read from the shared socket.</summary>
-    internal void DeliverControl(ReadOnlySpan<byte> datagram) => DispatchControlResponse(datagram);
-
-    /// <summary>Wraps a path to the server in ChannelData for one bound channel, routing control responses back here.</summary>
-    internal IDatagramPath CreateSharedChannelPath(IDatagramPath serverPath, ushort channel) =>
-        new TurnChannelDataDatagramPath(serverPath, channel, maximumPayloadLength: 1500, DispatchControlResponse, onDisposed: null);
-
-    private void DispatchControlResponse(ReadOnlySpan<byte> datagram)
-    {
-        PendingControl? pending;
-        lock (gate)
-        {
-            pending = pendingControl;
-        }
-
-        pending?.TryComplete(datagram);
-    }
-
-    private sealed class PendingControl(byte[] transactionId, byte[] response)
-    {
-        public TaskCompletionSource<int> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public bool TryComplete(ReadOnlySpan<byte> datagram)
-        {
-            if (datagram.Length < StunMessage.HeaderLength ||
-                datagram.Length > response.Length ||
-                !datagram.Slice(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId) ||
-                Completion.Task.IsCompleted)
-            {
-                return false;
-            }
-
-            datagram.CopyTo(response);
-            return Completion.TrySetResult(datagram.Length);
-        }
-    }
-
-    private static async ValueTask<int> SendReceiveAsync(
-        Socket socket,
-        IPEndPoint serverEndPoint,
-        ReadOnlyMemory<byte> request,
-        byte[] response,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        _ = await socket.SendToAsync(request, SocketFlags.None, serverEndPoint, timeoutSource.Token)
-            .ConfigureAwait(false);
-
-        // On a shared ICE socket other datagrams can arrive first, such as a late answer to a STUN
-        // Binding request from server-reflexive gathering; only the answer to this request counts.
-        ReadOnlyMemory<byte> transactionId = request.Slice(8, StunMessage.TransactionIdLength);
-        EndPoint remote = new IPEndPoint(
-            serverEndPoint.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any,
-            0);
-        while (true)
-        {
-            SocketReceiveFromResult result;
-            try
-            {
-                result = await socket.ReceiveFromAsync(
-                    response,
-                    SocketFlags.None,
-                    remote,
-                    timeoutSource.Token).ConfigureAwait(false);
-            }
-            catch (SocketException) when (!timeoutSource.IsCancellationRequested)
-            {
-                // ICMP port-unreachable from an earlier send surfaces as a reset on some platforms.
-                continue;
-            }
-
-            if (result.RemoteEndPoint is IPEndPoint responseEndPoint &&
-                responseEndPoint.Address.Equals(serverEndPoint.Address) &&
-                responseEndPoint.Port == serverEndPoint.Port &&
-                result.ReceivedBytes >= StunMessage.HeaderLength &&
-                response.AsSpan(8, StunMessage.TransactionIdLength).SequenceEqual(transactionId.Span))
-            {
-                return result.ReceivedBytes;
-            }
-        }
-    }
-
-    internal static bool TryGetUdpTurnServerEndPoint(Uri uri, out string host, out int port)
-    {
-        host = string.Empty;
-        port = 0;
-        if (!uri.Scheme.Equals("turn", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string server = uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host)
-            ? uri.Host
-            : uri.OriginalString[(uri.Scheme.Length + 1)..];
-        int colon = server.LastIndexOf(':');
-        if (colon >= 0 && int.TryParse(server[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPort))
-        {
-            host = server[..colon];
-            port = parsedPort;
-        }
-        else
-        {
-            host = server;
-            port = 3478;
-        }
-
-        return !string.IsNullOrWhiteSpace(host) && port is >= IPEndPoint.MinPort and <= IPEndPoint.MaxPort;
-    }
-
-    private static IPAddress? SelectCompatibleAddress(IPAddress[] addresses, AddressFamily addressFamily)
-    {
-        for (int i = 0; i < addresses.Length; i++)
-        {
-            if (addresses[i].AddressFamily == addressFamily)
-            {
-                return addresses[i];
-            }
-        }
-
-        return addresses.Length == 0 ? null : addresses[0];
-    }
-
-    private static IPAddress NormalizeBindAddress(IPAddress address, AddressFamily addressFamily)
-    {
-        if (addressFamily == AddressFamily.InterNetworkV6)
-        {
-            return address.AddressFamily == AddressFamily.InterNetworkV6 && !address.Equals(IPAddress.IPv6Loopback)
-                ? address
-                : IPAddress.IPv6Any;
-        }
-
-        return address.AddressFamily == AddressFamily.InterNetwork && !address.Equals(IPAddress.Loopback)
-            ? address
-            : IPAddress.Any;
-    }
-}
-
-/// <summary>
 /// Resolves host names through <see cref="Dns"/> for deployments that provide mDNS through the platform resolver.
 /// </summary>
 public sealed class SystemNetIceMdnsResolver : IIceMdnsResolver
@@ -3978,14 +3148,33 @@ public sealed class IceDatagramPathOptions
     public IPAddress? AdvertisedAddress { get; init; }
 
     /// <summary>
-    /// Gets configured STUN and TURN servers. For each <c>stun:</c> server a full ICE factory sends a
-    /// Binding request from the ICE socket itself and gathers the server-reflexive candidate it learns;
-    /// a TURN relay is allocated on the same socket.
+    /// Gets configured STUN and TURN servers, in the URL forms <see cref="IceServerUri"/> parses. For each <c>stun:</c>
+    /// server a full ICE factory sends a Binding request from the ICE socket itself and gathers the server-reflexive
+    /// candidate it learns. A TURN relay over UDP is allocated on the same socket; <c>turn:host?transport=tcp</c> and
+    /// <c>turns:</c> relays each get their own TCP or TLS connection. Every server is queried at once; the factory keeps
+    /// the first relay of each transport, and relay candidates rank UDP over TCP over TLS (RFC 8445 section 5.1.2.2).
+    /// <c>stuns:</c> servers are accepted and skipped.
     /// </summary>
     public ReadOnlyMemory<IceServerOptions> IceServers { get; init; }
 
-    /// <summary>Gets the local candidate gathering policy.</summary>
+    /// <summary>
+    /// Gets the local candidate policy. <see cref="IceGatheringPolicy.RelayOnly"/> gathers and pairs only relay
+    /// candidates: nothing direct is checked, answered, or learned, even with no relay at all, so the host address is
+    /// never revealed.
+    /// </summary>
     public IceGatheringPolicy GatheringPolicy { get; init; } = IceGatheringPolicy.All;
+
+    /// <summary>
+    /// Gets whether ICE also runs over TCP (RFC 6544, active side): with <see cref="IceTcpPolicy.Enabled"/> a full agent
+    /// offers a <c>tcp active</c> host candidate (port 9) and pairs remote <c>tcp passive</c> candidates with it; a check on
+    /// such a pair opens the TCP connection (within <see cref="DegradedTimeout"/>), and the connection carries the pair's
+    /// STUN, DTLS and media with RFC 4571 framing. UDP pairs rank above TCP pairs, and TCP pairs above relays. ICE-lite
+    /// agents and <see cref="IceGatheringPolicy.RelayOnly"/> never use TCP. <see cref="IceTcpPolicy.Disabled"/> by default.
+    /// </summary>
+    public IceTcpPolicy TcpPolicy { get; init; } = IceTcpPolicy.Disabled;
+
+    /// <summary>Gets the meter factory for <c>hpd.webrtc.ice_tcp.pairs</c>, or null for the process-wide meter.</summary>
+    public System.Diagnostics.Metrics.IMeterFactory? MeterFactory { get; init; }
 
     /// <summary>Gets a value indicating whether remote mDNS candidates may be resolved.</summary>
     public bool EnableMdnsCandidateResolution { get; init; } = true;
@@ -4032,9 +3221,12 @@ public sealed class IceDatagramPathOptions
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Gets the factory of the logger that reports candidate gathering (category
-    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>, event ids 5150-5199): STUN and TURN servers that cannot be
-    /// resolved, do not answer, or refuse an allocation. Null for <see cref="NullLoggerFactory"/> (no logging).
+    /// Gets the factory of the logger that reports candidate gathering and relays (category
+    /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>): event ids 5150-5199 for STUN and TURN servers that cannot be
+    /// resolved, do not answer, or refuse an allocation, 5700-5709 for TURN over TCP and TLS (allocated, connection
+    /// or TLS handshake failed, refused, connection lost) and relays that expire, and 5738-5749 for ICE-TCP (connections,
+    /// the selected TCP pair, connection loss, backpressure). Credentials are never logged. Null for
+    /// <see cref="NullLoggerFactory"/> (no logging).
     /// </summary>
     public ILoggerFactory? LoggerFactory { get; init; }
 }
@@ -4054,6 +3246,11 @@ internal static class IceDatagramPathOptionsValidator
         if (!Enum.IsDefined(options.GatheringPolicy))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "ICE gathering policy must be a defined value.");
+        }
+
+        if (!Enum.IsDefined(options.TcpPolicy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "ICE-TCP policy must be a defined value.");
         }
 
         if (options.Ports is not null && options.BindEndPoint.Port != 0)
@@ -4087,7 +3284,12 @@ internal static class IceDatagramPathOptionsValidator
             throw new ArgumentOutOfRangeException(nameof(options), "ICE failed timeout must be greater than degraded timeout.");
         }
 
-        ReadOnlySpan<IceServerOptions> iceServers = options.IceServers.Span;
+        ValidateIceServers(options.IceServers.Span);
+    }
+
+    /// <summary>Checks STUN and TURN server entries: none null, every URL in a form <see cref="IceServerUri"/> parses.</summary>
+    public static void ValidateIceServers(ReadOnlySpan<IceServerOptions> iceServers)
+    {
         for (int i = 0; i < iceServers.Length; i++)
         {
             ValidateIceServer(iceServers[i]);
@@ -4106,13 +3308,14 @@ internal static class IceDatagramPathOptionsValidator
             throw new ArgumentException("ICE server URI is required.");
         }
 
-        string scheme = server.Uri.Scheme;
-        if (!scheme.Equals("stun", StringComparison.OrdinalIgnoreCase) &&
-            !scheme.Equals("stuns", StringComparison.OrdinalIgnoreCase) &&
-            !scheme.Equals("turn", StringComparison.OrdinalIgnoreCase) &&
-            !scheme.Equals("turns", StringComparison.OrdinalIgnoreCase))
+        if (!IceServerUri.TryParse(server.Uri, out IceServerUri? uri, out string? error))
         {
-            throw new ArgumentException("ICE server URI scheme must be stun, stuns, turn, or turns.");
+            throw new ArgumentException($"The ICE server URL '{server.Uri.OriginalString}' {error}");
+        }
+
+        if (server.Tls is not null && uri.Scheme != IceServerScheme.Turns)
+        {
+            throw new ArgumentException($"The ICE server '{uri}' has TLS settings, which only turns: servers take.");
         }
     }
 }
@@ -4128,8 +3331,17 @@ public readonly struct IceCandidate
     /// <summary>Gets the component identifier.</summary>
     public required int ComponentId { get; init; }
 
-    /// <summary>Gets the transport, usually UDP.</summary>
+    /// <summary>Gets the transport: <c>UDP</c>, or <c>TCP</c> for ICE-TCP (RFC 6544).</summary>
     public required string Transport { get; init; }
+
+    /// <summary>
+    /// Gets the connection type of a TCP candidate (RFC 6544 section 4.5, the <c>tcptype</c> extension), or
+    /// <see cref="IceTcpType.None"/> for a UDP candidate.
+    /// </summary>
+    public IceTcpType TcpType { get; init; }
+
+    /// <summary>Gets a value indicating whether the candidate is an ICE-TCP candidate.</summary>
+    public bool IsTcp => Transport.Equals("TCP", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Gets the candidate priority.</summary>
     public required uint Priority { get; init; }
@@ -4219,7 +3431,8 @@ public static class IceCandidateParser
         }
 
         string transport = parts[2];
-        if (!transport.Equals("udp", StringComparison.OrdinalIgnoreCase))
+        bool tcp = transport.Equals("tcp", StringComparison.OrdinalIgnoreCase);
+        if (!tcp && !transport.Equals("udp", StringComparison.OrdinalIgnoreCase))
         {
             rejectReason = IceCandidateRejectReason.UnsupportedTransport;
             return false;
@@ -4254,6 +3467,7 @@ public static class IceCandidateParser
         }
 
         var attributes = new List<IceCandidateAttribute>();
+        IceTcpType tcpType = IceTcpType.None;
         for (int i = 8; i < parts.Length; i++)
         {
             string name = parts[i];
@@ -4269,7 +3483,27 @@ public static class IceCandidateParser
                 return false;
             }
 
+            if (tcp && name.Equals("tcptype", StringComparison.OrdinalIgnoreCase))
+            {
+                // RFC 6544 section 4.5: tcp-type = "active" / "passive" / "so", once.
+                if (tcpType != IceTcpType.None || !TryParseTcpType(attributeValue!, out tcpType))
+                {
+                    rejectReason = IceCandidateRejectReason.InvalidSyntax;
+                    return false;
+                }
+
+                continue;
+            }
+
             attributes.Add(new IceCandidateAttribute { Name = name, Value = attributeValue });
+        }
+
+        if (tcp && (tcpType == IceTcpType.None || endPoint is null || (tcpType != IceTcpType.Active && port == 0)))
+        {
+            // A TCP candidate carries its tcptype (RFC 6544 section 4.5) and an IP address (no mDNS name for TCP here); only
+            // an active candidate's port is meaningless (9, or 0 as some agents write it).
+            rejectReason = IceCandidateRejectReason.InvalidSyntax;
+            return false;
         }
 
         parsedCandidate = new IceCandidate
@@ -4277,6 +3511,7 @@ public static class IceCandidateParser
             Foundation = parts[0],
             ComponentId = componentId,
             Transport = transport.ToUpperInvariant(),
+            TcpType = tcpType,
             Priority = priority,
             EndPoint = endPoint,
             Port = port,
@@ -4318,19 +3553,64 @@ public static class IceCandidateParser
         Write(destination, " typ ");
         Write(destination, candidateType);
 
+        // RFC 8839 section 5.1: rel-addr and rel-port come first, then extensions such as tcptype (RFC 6544 section 4.5).
         foreach (IceCandidateAttribute attribute in candidate.ExtensionAttributes.Span)
         {
-            Write(destination, " ");
-            Write(destination, attribute.Name);
-            if (attribute.Value is not null)
+            if (IsRelatedAddress(attribute.Name))
             {
-                Write(destination, " ");
-                Write(destination, attribute.Value);
+                WriteAttribute(destination, attribute);
+            }
+        }
+
+        if (candidate.TcpType != IceTcpType.None)
+        {
+            Write(destination, " tcptype ");
+            Write(destination, FormatTcpType(candidate.TcpType));
+        }
+
+        foreach (IceCandidateAttribute attribute in candidate.ExtensionAttributes.Span)
+        {
+            if (!IsRelatedAddress(attribute.Name))
+            {
+                WriteAttribute(destination, attribute);
             }
         }
 
         return true;
     }
+
+    private static void WriteAttribute(IBufferWriter<char> destination, in IceCandidateAttribute attribute)
+    {
+        Write(destination, " ");
+        Write(destination, attribute.Name);
+        if (attribute.Value is not null)
+        {
+            Write(destination, " ");
+            Write(destination, attribute.Value);
+        }
+    }
+
+    private static bool IsRelatedAddress(string name) =>
+        name.Equals("raddr", StringComparison.OrdinalIgnoreCase) || name.Equals("rport", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryParseTcpType(string value, out IceTcpType tcpType)
+    {
+        tcpType = value.ToLowerInvariant() switch
+        {
+            "active" => IceTcpType.Active,
+            "passive" => IceTcpType.Passive,
+            "so" => IceTcpType.SimultaneousOpen,
+            _ => IceTcpType.None
+        };
+        return tcpType != IceTcpType.None;
+    }
+
+    private static string FormatTcpType(IceTcpType tcpType) => tcpType switch
+    {
+        IceTcpType.Active => "active",
+        IceTcpType.Passive => "passive",
+        _ => "so"
+    };
 
     private static bool TryValidateWriteCandidate(
         in IceCandidate candidate,
@@ -4343,7 +3623,10 @@ public static class IceCandidateParser
         if (!IsValidCandidateToken(candidate.Foundation) ||
             string.IsNullOrWhiteSpace(candidate.Transport) ||
             ContainsAsciiWhitespace(candidate.Transport.AsSpan()) ||
-            !candidate.Transport.Equals("udp", StringComparison.OrdinalIgnoreCase) ||
+            !(candidate.Transport.Equals("udp", StringComparison.OrdinalIgnoreCase)
+                ? candidate.TcpType == IceTcpType.None
+                : candidate.Transport.Equals("tcp", StringComparison.OrdinalIgnoreCase) &&
+                  Enum.IsDefined(candidate.TcpType) && candidate.TcpType != IceTcpType.None && candidate.EndPoint is not null) ||
             !IsValidComponentId(candidate.ComponentId) ||
             (candidate.EndPoint is not null && candidate.MdnsHostName is not null) ||
             !IsValidCandidateToken(address) ||
@@ -4359,7 +3642,8 @@ public static class IceCandidateParser
         {
             if (!IsValidCandidateToken(attribute.Name) ||
                 (attribute.Value is null && CandidateAttributeRequiresValue(attribute.Name)) ||
-                (attribute.Value is not null && !IsValidCandidateToken(attribute.Value)))
+                (attribute.Value is not null && !IsValidCandidateToken(attribute.Value)) ||
+                (candidate.TcpType != IceTcpType.None && attribute.Name.Equals("tcptype", StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
@@ -4458,6 +3742,12 @@ public readonly struct IceRestartRequest
 
     /// <summary>Gets the generation identifier associated with the restart.</summary>
     public required string RestartId { get; init; }
+
+    /// <summary>
+    /// Gets the new local credentials when this side has already announced them, as in an offer that restarts ICE
+    /// (RFC 8445 section 9), or null for the factory to create new ones.
+    /// </summary>
+    public IceCredentials? LocalCredentials { get; init; }
 }
 
 /// <summary>
@@ -4469,7 +3759,13 @@ public enum IceCandidateEventKind
     LocalCandidateGatheringComplete = 1,
     RemoteCandidateAccepted = 2,
     RemoteEndOfCandidatesAccepted = 3,
-    CandidateRejected = 4
+    CandidateRejected = 4,
+
+    /// <summary>
+    /// A local candidate is gone: its TURN relay's TCP or TLS connection was lost, or the relay expired. Connects from
+    /// now on no longer use it; <see cref="IceCandidateEvent.Message"/> says why.
+    /// </summary>
+    LocalCandidateRemoved = 5
 }
 
 /// <summary>
@@ -4554,6 +3850,14 @@ public interface IIceDatagramPathFactory : IAsyncDisposable
     /// <summary>Installs remote ICE credentials.</summary>
     ValueTask SetRemoteCredentialsAsync(IceCredentials credentials, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records whether the remote agent is ICE-lite (<c>a=ice-lite</c> in its description). A full agent with a lite peer
+    /// is controlling whatever its configured role, uses regular nomination, and makes pairs valid from its own checks
+    /// alone, since lite peers send none (RFC 8445 sections 6.1.1 and 8.1). It applies from the next connect or restart.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="iceLite"/> is true and this agent is ICE-lite too.</exception>
+    ValueTask SetRemoteIceLiteAsync(bool iceLite, CancellationToken cancellationToken = default);
+
     /// <summary>Adds a remote ICE candidate.</summary>
     ValueTask AddRemoteCandidateAsync(IceCandidate candidate, CancellationToken cancellationToken = default);
 
@@ -4611,6 +3915,12 @@ public sealed class IceLiteDatagramPathFactory : IIceDatagramPathFactory
     }
 
     /// <inheritdoc />
+    public ValueTask SetRemoteIceLiteAsync(bool iceLite, CancellationToken cancellationToken = default)
+    {
+        return inner.SetRemoteIceLiteAsync(iceLite, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public ValueTask AddRemoteCandidateAsync(IceCandidate candidate, CancellationToken cancellationToken = default)
     {
         return inner.AddRemoteCandidateAsync(candidate, cancellationToken);
@@ -4653,24 +3963,53 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     private readonly object gate = new();
     private readonly IceDatagramPathOptions options;
     private readonly IceCandidate? localCandidate;
+    private readonly IceTcpContext? tcp;
+    private IceCandidatePairTransport? selectedTransport;
     private readonly ulong tieBreaker = CreateTieBreaker();
+    private readonly ILogger logger;
+    private readonly List<TurnRelayAllocation> relays = [];
+    private readonly Dictionary<TurnRelayAllocation, string> relayServers = [];
     private IceCandidate? selectedRemoteCandidate;
-    private IceSocketPath? currentSocketPath;
-    private UdpTurnRelayAllocation? relayAllocation;
+    private IceSelectedPairPath? currentSocketPath;
+    private TurnRelayAllocation? selectedRelay;
     private IceCredentials? remoteCredentials;
+    private bool remoteIceLite;
+    private IceRole? roleOverride;
+    private CancellationTokenSource keeperStop = new();
+    private List<Task> keepers = [];
     private IceConnectivityAgent? activeAgent;
     private bool disposed;
     private bool remoteCandidatesEnded;
     private readonly List<IceCandidate> acceptedRemoteCandidates = [];
+    private readonly Dictionary<TurnRelayAllocation, int> relayGenerations = [];
+    private readonly HashSet<TurnRelayAllocation> keptRelays = [];
+    private readonly List<IceServerTransactions> serverTransactions = [];
+    private readonly ServerDatagramHandler serverDatagramHandler;
+    private int localGathering;
+    private int gatheringGeneration;
+    private bool socketClaimed;
+    private bool agentStarting;
+    private static readonly UdpDatagramPathOptions AnySource = new() { AcceptAnySource = true };
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PublicHostFullIceDatagramPathFactory"/> class.
     /// </summary>
     /// <exception cref="System.IO.IOException">Every port in <see cref="IceDatagramPathOptions.Ports"/> is in use.</exception>
     public PublicHostFullIceDatagramPathFactory(IceDatagramPathOptions options)
+        : this(options, gathersFromServers: false)
     {
+    }
+
+    /// <summary>
+    /// Initializes the factory; with <paramref name="gathersFromServers"/> a <see cref="FullIceDatagramPathFactory"/> gathers
+    /// server candidates on its socket and reports their completion, so host gathering does not complete on its own.
+    /// </summary>
+    internal PublicHostFullIceDatagramPathFactory(IceDatagramPathOptions options, bool gathersFromServers)
+    {
+        serverDatagramHandler = TryAbsorbServerDatagram;
         IceDatagramPathOptionsValidator.Validate(options);
         this.options = options;
+        logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(IceGatheringLog.Category);
         socket = BindSocket(options);
         localEndPoint = (IPEndPoint)socket.LocalEndPoint!;
         LocalCredentials = CreateCredentials();
@@ -4691,10 +4030,43 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             });
         }
 
-        EnqueueCandidateEvent(new IceCandidateEvent
+        if (options.TcpPolicy == IceTcpPolicy.Enabled && options.Mode != IceMode.IceLite)
         {
-            Kind = IceCandidateEventKind.LocalCandidateGatheringComplete
-        });
+            if (localCandidate is { EndPoint: { } host })
+            {
+                // RFC 6544 section 4.5: an active candidate shows port 9; its connections open from ephemeral ports.
+                tcp = new IceTcpContext(logger, options.BindEndPoint.Address, WebRtcPeerConnectionMetrics.Get(options.MeterFactory).IceTcpPairs);
+                IceCandidate active = new()
+                {
+                    Foundation = "tcp1",
+                    ComponentId = 1,
+                    Transport = "TCP",
+                    TcpType = IceTcpType.Active,
+                    Priority = IceTcpPriority.ActiveHost,
+                    EndPoint = new IPEndPoint(host.Address, IceTcpPriority.ActivePort),
+                    CandidateType = IceCandidateType.Host
+                };
+                EnqueueCandidateEvent(new IceCandidateEvent
+                {
+                    Kind = IceCandidateEventKind.LocalCandidateDiscovered,
+                    Candidate = active,
+                    SignalingCandidate = new WebRtcIceCandidate { Candidate = FormatCandidate(active) }
+                });
+                IceTcpLog.CandidateOffered(logger, host.Address);
+            }
+            else
+            {
+                IceTcpLog.ExcludedByRelayOnly(logger);
+            }
+        }
+
+        if (!gathersFromServers)
+        {
+            EnqueueCandidateEvent(new IceCandidateEvent
+            {
+                Kind = IceCandidateEventKind.LocalCandidateGatheringComplete
+            });
+        }
     }
 
     /// <inheritdoc />
@@ -4702,6 +4074,21 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
     /// <inheritdoc />
     public IceCredentials LocalCredentials { get; private set; }
+
+    /// <summary>Gets how the media of the selected pair travels, or null before a pair is selected.</summary>
+    internal IceCandidatePairTransport? SelectedPairTransport
+    {
+        get
+        {
+            lock (gate)
+            {
+                return selectedTransport;
+            }
+        }
+    }
+
+    /// <summary>Gets the outbound packets ICE-TCP connections dropped because they did not drain.</summary>
+    internal long IceTcpDroppedPackets => tcp?.DroppedPackets ?? 0;
 
     /// <inheritdoc />
     public ValueTask<IceCandidateEvent?> ReadCandidateEventAsync(CancellationToken cancellationToken = default)
@@ -4725,6 +4112,36 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         lock (gate)
         {
             remoteCredentials = credentials;
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Sets the role this agent takes from the next connect on, overriding <see cref="IceDatagramPathOptions.Role"/>: a
+    /// peer connection learns it only when it first offers (controlling) or answers (controlled).
+    /// </summary>
+    internal void SetLocalRole(IceRole role)
+    {
+        lock (gate)
+        {
+            roleOverride = role;
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask SetRemoteIceLiteAsync(bool iceLite, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ThrowIfDisposed();
+        if (iceLite && options.Mode == IceMode.IceLite)
+        {
+            throw new InvalidOperationException("Both agents are ICE-lite; at least one side must run full ICE (RFC 8445 section 2.5).");
+        }
+
+        lock (gate)
+        {
+            remoteIceLite = iceLite;
         }
 
         return ValueTask.CompletedTask;
@@ -4831,33 +4248,42 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
 
+        // The agent reads the socket and every relay connection from here on; one reader at a time. Gathering goes on:
+        // its server responses reach it through the agent.
+        await ClaimSocketAsync().ConfigureAwait(false);
+        await StopRelayKeepersAsync().ConfigureAwait(false);
         IceAgentState agentState;
         IceConnectivityAgent agent;
-        IceSocketPath? previous;
+        IceSelectedPairPath? previous;
         lock (gate)
         {
             if (remoteCredentials is null)
             {
+                agentStarting = false;
+                ReleaseSocketClaimLocked();
                 EnqueuePathEvent(IcePathEventKind.Failed, "Remote ICE credentials are missing.");
                 throw new InvalidOperationException("Remote ICE credentials must be installed before connecting.");
             }
 
             if (activeAgent is not null)
             {
+                agentStarting = false;
                 throw new InvalidOperationException("An ICE connect is already in progress.");
             }
 
-            // A restart or reconnect while a path is in use: the agent reads the shared socket and hands
-            // that path its datagrams, so media keeps flowing on the old pair (RFC 8445 section 9).
+            // A restart or reconnect while a path is in use: the agent reads the shared socket and the relay
+            // connections and hands that path its datagrams, so media keeps flowing on the old pair (RFC 8445 section 9).
             previous = currentSocketPath;
             previous?.BeginHandOver();
 
-            // ICE-lite answers checks and waits for nomination; it never sends checks (RFC 8445 section 2.5).
+            // ICE-lite answers checks and waits for nomination; it never sends checks (RFC 8445 section 2.5). Facing a
+            // lite peer, a full agent is controlling, whatever the offer/answer roles (RFC 8445 section 6.1.1).
             bool lite = options.Mode == IceMode.IceLite;
+            IceRole role = lite ? IceRole.Controlled : remoteIceLite ? IceRole.Controlling : roleOverride ?? options.Role;
             agentState = new IceAgentState(
                 LocalCredentials,
                 remoteCredentials.Value,
-                lite ? IceRole.Controlled : options.Role,
+                role,
                 tieBreaker);
             agent = new IceConnectivityAgent(
                 socket,
@@ -4869,13 +4295,11 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                     PairTimeout = options.DegradedTimeout,
                     ConnectTimeout = options.FailedTimeout,
                     Previous = previous,
-                    Relay = relayAllocation is null
-                        ? null
-                        : new IceRelayTransport
-                        {
-                            Allocation = relayAllocation,
-                            RelayOnly = options.GatheringPolicy == IceGatheringPolicy.RelayOnly
-                        }
+                    Relays = [.. relays],
+                    RelayOnly = options.GatheringPolicy == IceGatheringPolicy.RelayOnly,
+                    LocalCandidatesComplete = localGathering == 0,
+                    ServerDatagram = serverDatagramHandler,
+                    Tcp = tcp
                 },
                 CreatePriorityOrderedRemoteCandidateSnapshot(),
                 (kind, reason, endPoint) => EnqueuePathEvent(kind, reason, endPoint),
@@ -4886,6 +4310,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             }
 
             activeAgent = agent;
+            agentStarting = false;
         }
 
         IceAgentResult? result;
@@ -4895,20 +4320,27 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         }
         catch
         {
+            lock (gate)
+            {
+                activeAgent = null;
+            }
+
             previous?.ResumeSocket();
+            ReleaseSocketClaim();
+            KeepUnreadRelays();
             throw;
         }
-        finally
+
+        if (result is null)
         {
             lock (gate)
             {
                 activeAgent = null;
             }
-        }
 
-        if (result is null)
-        {
             previous?.ResumeSocket();
+            ReleaseSocketClaim();
+            KeepUnreadRelays();
             EnqueuePathEvent(IcePathEventKind.Failed, "ICE connectivity checks did not select a candidate pair.");
             throw new InvalidOperationException(agent.FailedAfterEndOfCandidates
                 ? "Every ICE candidate pair failed after the remote side ended its candidates."
@@ -4916,27 +4348,64 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         }
 
         IceCandidate selected = result.Selected;
+        TurnRelayAllocation? relay = result.Relay;
+        IceTcpConnection? tcpConnection = result.TcpConnection;
         lock (gate)
         {
             selectedRemoteCandidate = selected;
+            selectedRelay = relay;
+            selectedTransport = tcpConnection is not null
+                ? IceCandidatePairTransport.Tcp
+                : relay is null
+                    ? IceCandidatePairTransport.Udp
+                    : relay.Transport switch
+                    {
+                        IceServerTransport.Tcp => IceCandidatePairTransport.RelayTcp,
+                        IceServerTransport.Tls => IceCandidatePairTransport.RelayTls,
+                        _ => IceCandidatePairTransport.RelayUdp
+                    };
         }
 
         EnqueuePathEvent(IcePathEventKind.SelectedPairChanged, "Selected ICE candidate pair changed.", selected.EndPoint);
         EnqueuePathEvent(IcePathEventKind.Ready, "ICE path ready.", selected.EndPoint);
 
-        // A relayed pair talks to the TURN server in ChannelData on its bound channel; the server
-        // relays to the peer, which only ever sees the relayed address.
-        IPEndPoint pathRemote = result.Relayed ? relayAllocation!.ServerEndPoint : selected.EndPoint!;
-        var socketPath = new IceSocketPath(socket, pathRemote, previous);
+        // A relayed pair talks to the TURN server in ChannelData on its bound channel, on the shared socket for a UDP
+        // relay or on the relay's own connection for TCP and TLS; the server relays to the peer, which only ever sees
+        // the relayed address.
+        // A path on the shared socket also reads what the STUN and TURN servers send it: responses to gathering still
+        // running, and the control responses of the other UDP relays. Anything else from another source is dropped.
+        // An ICE-TCP pair's connection is its path (RFC 6544 section 10): the path owns it from now on.
+        IceSelectedPairPath socketPath = tcpConnection is not null
+            ? new IceSelectedPairPath(tcpConnection.CreatePath(), stream: null, tcpConnection, previous, serverDatagram: null)
+            : relay is null
+            ? new IceSelectedPairPath(new UdpDatagramPath(socket, selected.EndPoint!, AnySource, ownsSocket: false), stream: null, tcpConnection: null, previous, serverDatagramHandler)
+            : relay.Connection.IsReliable
+                ? new IceSelectedPairPath(relay.Connection.CreatePath(), relay.Connection, tcpConnection: null, previous, serverDatagram: null)
+                : new IceSelectedPairPath(new UdpDatagramPath(socket, relay.ServerEndPoint, AnySource, ownsSocket: false), stream: null, tcpConnection: null, previous, serverDatagramHandler);
+        if (tcpConnection is not null)
+        {
+            ObserveSelectedTcpConnection(tcpConnection);
+        }
+
         previous?.Retire();
+        TurnRelayAllocation[] retired;
         lock (gate)
         {
             currentSocketPath = socketPath;
+            activeAgent = null;
+            retired = TakeRetiredRelaysLocked(relay);
         }
 
-        IDatagramPath transport = result.Relayed
-            ? relayAllocation!.CreateSharedChannelPath(socketPath, result.Channel)
-            : socketPath;
+        ReleaseSocketClaim();
+        foreach (TurnRelayAllocation old in retired)
+        {
+            ReleaseRetiredRelay(old);
+        }
+
+        IDatagramPath transport = relay is null
+            ? socketPath
+            : relay.CreateSharedChannelPath(socketPath, result.Channel);
+        KeepUnreadRelays();
 
         IPEndPoint selectedEndPoint = selected.EndPoint!;
         return new IceControlledDatagramPath(
@@ -4959,7 +4428,28 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                     _ => IcePathEventKind.Ready
                 },
                 reason,
-                selectedEndPoint));
+                selectedEndPoint),
+            tcpConnection?.Lost);
+    }
+
+    /// <summary>Logs and counts the end of a selected ICE-TCP pair's connection: lost by the peer or the network, or closed here.</summary>
+    private void ObserveSelectedTcpConnection(IceTcpConnection connection)
+    {
+        IceTcpContext context = tcp!;
+        _ = connection.Lost.ContinueWith(
+            _ =>
+            {
+                if (!connection.ClosedLocally)
+                {
+                    IceTcpLog.SelectedConnectionLost(context.Logger, connection.RemoteEndPoint, connection.LossReason ?? "closed");
+                    context.Count(IceTcpPairOutcome.Lost);
+                }
+
+                IceTcpLog.SelectedConnectionClosed(context.Logger, connection.RemoteEndPoint, connection.SentFrames, connection.DroppedFrames);
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void OnPeerReflexiveCandidate(IceCandidate candidate)
@@ -5000,7 +4490,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         lock (gate)
         {
             remoteCredentials = request.RemoteCredentials;
-            LocalCredentials = CreateCredentials();
+            LocalCredentials = request.LocalCredentials ?? CreateCredentials();
 
             // A restart is a new ICE generation; its candidates have not ended yet (RFC 8838 section 4).
             remoteCandidatesEnded = false;
@@ -5013,7 +4503,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        UdpTurnRelayAllocation? relay;
+        TurnRelayAllocation[] owned;
         lock (gate)
         {
             if (disposed)
@@ -5022,15 +4512,17 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             }
 
             disposed = true;
-            relay = relayAllocation;
+            owned = [.. relays];
+            relays.Clear();
         }
 
         EnqueuePathEvent(IcePathEventKind.Closed, "ICE factory disposed.");
         candidateEvents.Complete();
         pathEvents.Complete();
-        if (relay is not null)
+        await StopRelayKeepersAsync().ConfigureAwait(false);
+        foreach (TurnRelayAllocation relay in owned)
         {
-            // Releases the allocation on the server before the shared socket closes.
+            // Releases each allocation on the server before the shared socket and the relay connections close.
             await relay.DisposeAsync().ConfigureAwait(false);
         }
 
@@ -5038,13 +4530,195 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     }
 
     /// <summary>
-    /// Starts the STUN transactions of candidate gathering on this factory's socket. Call it before connecting, while
-    /// nothing else reads the socket, and dispose it before the ICE agent starts reading.
+    /// Starts the STUN transactions of candidate gathering on this factory's socket. Their own receive loop reads the
+    /// socket while nothing else does; while an ICE agent or a path on the socket reads it, responses reach them through
+    /// <see cref="TryAbsorbServerDatagram"/>. Stop them with <see cref="StopServerTransactionsAsync"/>.
     /// </summary>
     internal IceServerTransactions StartServerTransactions()
     {
-        ThrowIfDisposed();
-        return new IceServerTransactions(socket);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var transactions = new IceServerTransactions(socket);
+            serverTransactions.Add(transactions);
+            if (!socketClaimed)
+            {
+                transactions.Attach();
+            }
+
+            return transactions;
+        }
+    }
+
+    /// <summary>Ends gathering's STUN transactions: their loop stops and responses no longer reach them.</summary>
+    internal async ValueTask StopServerTransactionsAsync(IceServerTransactions transactions)
+    {
+        lock (gate)
+        {
+            serverTransactions.Remove(transactions);
+        }
+
+        await transactions.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records that a <see cref="FullIceDatagramPathFactory"/> gathering generation started: local candidates are still
+    /// coming, so a connect whose pairs have all failed waits for them (RFC 8838 section 8). Relays allocated from now on
+    /// belong to <paramref name="generation"/>; once a later generation's restart selects a pair, earlier relays it does
+    /// not use are released.
+    /// </summary>
+    internal void BeginLocalGathering(int generation)
+    {
+        lock (gate)
+        {
+            localGathering = generation;
+            gatheringGeneration = generation;
+            activeAgent?.SetLocalCandidatesComplete(false);
+        }
+    }
+
+    /// <summary>Records that a gathering generation ended.</summary>
+    /// <returns>True when it is the current generation, whose completion is reported; false for a superseded one.</returns>
+    internal bool EndLocalGathering(int generation)
+    {
+        lock (gate)
+        {
+            if (localGathering != generation || disposed)
+            {
+                return false;
+            }
+
+            localGathering = 0;
+            activeAgent?.SetLocalCandidatesComplete(true);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Takes a datagram from a STUN or TURN server that a reader of the shared socket received: a response to gathering
+    /// still running, or the control traffic of a UDP relay no running agent or selected path handles (ChannelData from
+    /// such a relay is dropped).
+    /// </summary>
+    /// <returns>True when the datagram was a server's and is handled.</returns>
+    private bool TryAbsorbServerDatagram(IPEndPoint source, ReadOnlySpan<byte> datagram)
+    {
+        IceServerTransactions? transactions = null;
+        TurnRelayAllocation? udpRelay = null;
+        lock (gate)
+        {
+            if (serverTransactions.Count != 0)
+            {
+                transactions = serverTransactions[^1];
+            }
+
+            foreach (TurnRelayAllocation relay in relays)
+            {
+                if (!relay.Connection.IsReliable && relay.ServerEndPoint.Equals(source))
+                {
+                    udpRelay = relay;
+                    break;
+                }
+            }
+        }
+
+        if (transactions is not null && transactions.TryDeliver(source, datagram))
+        {
+            return true;
+        }
+
+        if (udpRelay is null)
+        {
+            return false;
+        }
+
+        if (datagram.Length != 0 && (datagram[0] & 0xC0) != 0x40)
+        {
+            udpRelay.DeliverControl(datagram);
+        }
+
+        return true;
+    }
+
+    /// <summary>An ICE agent is about to read the shared socket: gathering's own loop stops reading it.</summary>
+    private async ValueTask ClaimSocketAsync()
+    {
+        IceServerTransactions[] reading;
+        lock (gate)
+        {
+            socketClaimed = true;
+
+            // Until the agent is registered, a relay allocated meanwhile gets no keeper: the agent reads its connection.
+            agentStarting = true;
+            reading = [.. serverTransactions];
+        }
+
+        foreach (IceServerTransactions transactions in reading)
+        {
+            await transactions.DetachAsync().ConfigureAwait(false);
+        }
+    }
+
+    private void ReleaseSocketClaim()
+    {
+        lock (gate)
+        {
+            ReleaseSocketClaimLocked();
+        }
+    }
+
+    /// <summary>The socket is read by a running agent or a selected path on it; otherwise gathering reads it itself.</summary>
+    private void ReleaseSocketClaimLocked()
+    {
+        socketClaimed = activeAgent is not null || currentSocketPath is { ReadsSocket: true };
+        if (!socketClaimed)
+        {
+            foreach (IceServerTransactions transactions in serverTransactions)
+            {
+                transactions.Attach();
+            }
+        }
+    }
+
+    /// <summary>Removes the relays of earlier gathering generations that the selected pair does not use.</summary>
+    private TurnRelayAllocation[] TakeRetiredRelaysLocked(TurnRelayAllocation? selected)
+    {
+        if (gatheringGeneration <= 1)
+        {
+            return [];
+        }
+
+        List<TurnRelayAllocation> retired = [];
+        foreach (TurnRelayAllocation relay in relays)
+        {
+            if (!ReferenceEquals(relay, selected) &&
+                relayGenerations.TryGetValue(relay, out int relayGeneration) &&
+                relayGeneration < gatheringGeneration)
+            {
+                retired.Add(relay);
+            }
+        }
+
+        foreach (TurnRelayAllocation relay in retired)
+        {
+            relays.Remove(relay);
+            relayServers.Remove(relay);
+            relayGenerations.Remove(relay);
+            keptRelays.Remove(relay);
+        }
+
+        return [.. retired];
+    }
+
+    /// <summary>Releases a relay of replaced servers on its server and reports its candidate removed.</summary>
+    private void ReleaseRetiredRelay(TurnRelayAllocation relay)
+    {
+        EnqueueCandidateEvent(new IceCandidateEvent
+        {
+            Kind = IceCandidateEventKind.LocalCandidateRemoved,
+            Candidate = relay.Candidate,
+            Message = "Its TURN server was replaced, and the ICE restart selected a pair without it."
+        });
+        _ = relay.DisposeAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
     }
 
     /// <summary>
@@ -5060,12 +4734,14 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         long deadline,
         CancellationToken cancellationToken)
     {
-        if (!TryGetUdpStunServer(server.Uri, out string serverHost, out int serverPort))
+        if (!IceServerUri.TryParse(server.Uri, out IceServerUri? uri, out _) || uri.Scheme != IceServerScheme.Stun)
         {
             return new IceServerAttempt(server.Uri.Scheme, IceServerOutcome.NotApplicable, null);
         }
 
-        string label = $"stun:{serverHost}:{serverPort}";
+        string serverHost = uri.Host;
+        int serverPort = uri.Port;
+        string label = uri.ToString();
         if (localCandidate is not { EndPoint: { } host })
         {
             return new IceServerAttempt(label, IceServerOutcome.NotApplicable, null);
@@ -5105,46 +4781,54 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     }
 
     /// <summary>
-    /// Allocates a TURN relay on one <c>turn:</c> server, on this factory's own socket, until <paramref name="deadline"/>.
-    /// The first allocation to succeed becomes the factory's relay; a later one is released, so a factory keeps one relay.
-    /// Afterwards the ICE agent and the selected path read the socket and hand TURN control responses to the allocation.
+    /// Allocates a TURN relay on one TURN server until <paramref name="deadline"/>: over UDP on this factory's own socket,
+    /// or over its own TCP or TLS connection for <c>turn:host?transport=tcp</c> and <c>turns:</c>. The factory keeps one
+    /// relay per transport to the server, the first of each to succeed; a later one of the same transport is released.
+    /// Afterwards the ICE agent and the selected path read the socket and the connections and hand TURN control
+    /// responses to the allocation. A relay that is lost later (its connection closes, or it expires) is removed.
     /// </summary>
     internal async ValueTask<IceServerAttempt> AllocateRelayAsync(
         IceServerOptions server,
+        int generation,
         IceServerTransactions transactions,
         long deadline,
         CancellationToken cancellationToken)
     {
-        if (!UdpTurnRelayAllocation.TryGetUdpTurnServerEndPoint(server.Uri, out string serverHost, out int serverPort))
+        if (!IceServerUri.TryParse(server.Uri, out IceServerUri? uri, out _) || !uri.IsTurn)
         {
             return new IceServerAttempt(server.Uri.Scheme, IceServerOutcome.NotApplicable, null);
         }
 
-        // The server's host and port only: TURN credentials live in other members and are never part of the label.
-        string label = $"turn:{serverHost}:{serverPort}";
+        // The server's scheme, host, and port only: TURN credentials live in other members and are never part of the label.
+        string label = uri.ToString();
+        IceServerTransport transport = uri.Transport;
         if (string.IsNullOrEmpty(server.Username) || string.IsNullOrEmpty(server.Credential))
         {
-            return new IceServerAttempt(label, IceServerOutcome.MissingCredentials, null);
+            return new IceServerAttempt(label, IceServerOutcome.MissingCredentials, null, transport);
         }
 
         try
         {
-            (IPAddress? address, IceServerOutcome failure) = await ResolveServerAsync(serverHost, deadline, cancellationToken).ConfigureAwait(false);
+            (IPAddress? address, IceServerOutcome failure) = await ResolveServerAsync(uri.Host, deadline, cancellationToken).ConfigureAwait(false);
             if (address is null)
             {
-                return new IceServerAttempt(label, failure, null);
+                return new IceServerAttempt(label, failure, null, transport);
+            }
+
+            var serverEndPoint = new IPEndPoint(address, uri.Port);
+            if (transport == IceServerTransport.Udp && await ReplaceEarlierUdpRelayAsync(serverEndPoint, generation).ConfigureAwait(false))
+            {
+                // The selected pair runs through this server's relay from an earlier gathering: it carries on.
+                return new IceServerAttempt(label, IceServerOutcome.Answered, null, transport);
             }
 
             int answered = 0;
-            UdpTurnRelayAllocation? allocation = await UdpTurnRelayAllocation.AllocateOnSocketAsync(
-                server,
-                socket,
-                ownsSocket: false,
-                new IPEndPoint(address, serverPort),
-                TimeSpan.FromSeconds(3),
-                refreshPolicy: null,
-                cancellationToken,
-                async (endPoint, request, response, token) =>
+            TurnServerTransport connection;
+            TurnAllocateExchange exchange;
+            if (transport == IceServerTransport.Udp)
+            {
+                connection = new UdpTurnServerTransport(socket, serverEndPoint, ownsSocket: false);
+                exchange = async (endPoint, request, response, token) =>
                 {
                     byte[]? received = await transactions.ExchangeAsync(endPoint, request, deadline, token).ConfigureAwait(false);
                     if (received is null)
@@ -5156,34 +4840,301 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                     int length = Math.Min(received.Length, response.Length);
                     received.AsSpan(0, length).CopyTo(response);
                     return length;
-                }).ConfigureAwait(false);
+                };
+            }
+            else
+            {
+                try
+                {
+                    using var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    connecting.CancelAfter(IceServerTransactions.Remaining(deadline));
+                    connection = await TurnStreamConnection.ConnectAsync(
+                        serverEndPoint,
+                        transport,
+                        uri.Host,
+                        server.Tls,
+                        localEndPoint.Address,
+                        connecting.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    return new IceServerAttempt(label, IceServerOutcome.NoAnswer, null, transport);
+                }
+                catch (SocketException exception)
+                {
+                    return new IceServerAttempt(label, IceServerOutcome.ConnectFailed, null, transport, exception);
+                }
+                catch (Exception exception) when (exception is AuthenticationException or IOException)
+                {
+                    return new IceServerAttempt(label, IceServerOutcome.TlsFailed, null, transport, exception);
+                }
+
+                TurnServerTransport stream = connection;
+                exchange = async (_, request, response, token) =>
+                {
+                    int length = await TurnRelayAllocation.ExchangeAllocateAsync(
+                        stream,
+                        exchange: null,
+                        request,
+                        response,
+                        IceServerTransactions.Remaining(deadline),
+                        token).ConfigureAwait(false);
+                    if (length > 0)
+                    {
+                        Volatile.Write(ref answered, 1);
+                    }
+
+                    return length;
+                };
+            }
+
+            TurnRelayAllocation? allocation = await TurnRelayAllocation.AllocateOnTransportAsync(
+                server,
+                connection,
+                externallyRead: true,
+                TimeSpan.FromSeconds(3),
+                refreshPolicy: null,
+                cancellationToken,
+                exchange).ConfigureAwait(false);
             if (allocation is null)
             {
-                return new IceServerAttempt(label, Volatile.Read(ref answered) == 0 ? IceServerOutcome.NoAnswer : IceServerOutcome.Refused, null);
+                return new IceServerAttempt(label, Volatile.Read(ref answered) == 0 ? IceServerOutcome.NoAnswer : IceServerOutcome.Refused, null, transport);
             }
 
             bool kept;
             lock (gate)
             {
-                kept = !disposed && relayAllocation is null;
+                kept = !disposed && !relays.Exists(relay =>
+                    relay.Transport == transport && relayGenerations.TryGetValue(relay, out int other) && other == generation);
                 if (kept)
                 {
-                    relayAllocation = allocation;
+                    relays.Add(allocation);
+                    relayServers[allocation] = label;
+                    relayGenerations[allocation] = generation;
+                    if (activeAgent is not null)
+                    {
+                        // Checks are running: the relay is paired with every remote candidate now (trickle ICE).
+                        activeAgent.AddRelay(allocation);
+                    }
+                    else if (allocation.Connection.IsReliable && !agentStarting)
+                    {
+                        // Until a connect reads the connection, a keeper hands its control responses to the allocation.
+                        StartRelayKeeperLocked(allocation);
+                    }
                 }
             }
 
             if (!kept)
             {
-                // Another server's relay came first (or the factory closed): release this one on the server.
+                // A relay of this transport came first (or the factory closed): release this one on the server.
                 _ = allocation.DisposeAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
-                return new IceServerAttempt(label, IceServerOutcome.Answered, null);
+                return new IceServerAttempt(label, IceServerOutcome.Answered, null, transport);
             }
 
-            return new IceServerAttempt(label, IceServerOutcome.Answered, allocation.Candidate);
+            allocation.ObserveLoss(OnRelayLost);
+            return new IceServerAttempt(label, IceServerOutcome.Answered, allocation.Candidate, transport);
         }
         catch (Exception exception) when (IsStopped(exception, cancellationToken))
         {
-            return new IceServerAttempt(label, IceServerOutcome.Stopped, null);
+            return new IceServerAttempt(label, IceServerOutcome.Stopped, null, transport);
+        }
+    }
+
+    /// <summary>
+    /// Makes way for a new UDP allocation on a server that already has one from an earlier gathering on this socket: a
+    /// server allows one allocation per 5-tuple (RFC 8656 section 7.2), so the earlier one is deleted first, unless the
+    /// selected pair runs through it, in which case it carries on into this generation.
+    /// </summary>
+    /// <returns>True when the earlier relay carries on and nothing new is allocated.</returns>
+    private async ValueTask<bool> ReplaceEarlierUdpRelayAsync(IPEndPoint serverEndPoint, int generation)
+    {
+        TurnRelayAllocation? earlier = null;
+        lock (gate)
+        {
+            foreach (TurnRelayAllocation relay in relays)
+            {
+                if (!relay.Connection.IsReliable &&
+                    relay.ServerEndPoint.Equals(serverEndPoint) &&
+                    relayGenerations.TryGetValue(relay, out int relayGeneration) &&
+                    relayGeneration < generation)
+                {
+                    earlier = relay;
+                    break;
+                }
+            }
+
+            if (earlier is null)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(earlier, selectedRelay))
+            {
+                relayGenerations[earlier] = generation;
+                return true;
+            }
+        }
+
+        // Still listed while it is deleted, so the delete's response reaches it; then it is gone.
+        await earlier.DisposeAsync().ConfigureAwait(false);
+        bool removed;
+        lock (gate)
+        {
+            removed = relays.Remove(earlier);
+            relayServers.Remove(earlier);
+            relayGenerations.Remove(earlier);
+            keptRelays.Remove(earlier);
+        }
+
+        if (removed)
+        {
+            EnqueueCandidateEvent(new IceCandidateEvent
+            {
+                Kind = IceCandidateEventKind.LocalCandidateRemoved,
+                Candidate = earlier.Candidate,
+                Message = "Its TURN server was replaced; the new credentials allocate a new relay."
+            });
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A relay is gone (its TCP or TLS connection was lost, or its refreshes failed until it expired): it leaves the
+    /// relays later connects use, its candidate is reported removed, and a selected pair through it fails.
+    /// </summary>
+    private void OnRelayLost(TurnRelayAllocation relay)
+    {
+        bool wasSelected;
+        string server;
+        lock (gate)
+        {
+            if (disposed || !relays.Remove(relay))
+            {
+                return;
+            }
+
+            server = relayServers.Remove(relay, out string? label) ? label : relay.ServerEndPoint.ToString();
+            relayGenerations.Remove(relay);
+            keptRelays.Remove(relay);
+            wasSelected = ReferenceEquals(selectedRelay, relay);
+        }
+
+        string reason = relay.LossReason ?? "The relay is gone.";
+        if (relay.LossKind == TurnAllocationEventKind.ConnectionLost)
+        {
+            TurnRelayLog.StreamConnectionLost(logger, relay.Transport, server, reason, relay.RelayedEndPoint);
+        }
+        else if (wasSelected)
+        {
+            TurnRelayLog.RelayExpired(logger, server, relay.RelayedEndPoint);
+        }
+        else
+        {
+            // A UDP relay that no selected pair uses is not read, so it lapses; nothing depended on it.
+            TurnRelayLog.UnusedRelayExpired(logger, server, relay.RelayedEndPoint);
+        }
+
+        EnqueueCandidateEvent(new IceCandidateEvent
+        {
+            Kind = IceCandidateEventKind.LocalCandidateRemoved,
+            Candidate = relay.Candidate,
+            Message = reason
+        });
+        if (wasSelected)
+        {
+            EnqueuePathEvent(IcePathEventKind.Failed, "The relay of the selected ICE candidate pair is gone: " + reason, relay.RelayedEndPoint);
+        }
+
+        _ = relay.DisposeAsync().AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+    }
+
+    /// <summary>Gets the relays in use, for diagnostics and tests.</summary>
+    internal TurnRelayAllocation[] Relays
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. relays];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts keepers for the TCP and TLS relays nothing else reads (all but the one the current path reads), so their
+    /// refreshes keep working while they wait for a later restart.
+    /// </summary>
+    private void KeepUnreadRelays()
+    {
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            TurnServerTransport? read = currentSocketPath?.Stream;
+            foreach (TurnRelayAllocation relay in relays)
+            {
+                if (relay.Connection.IsReliable && !ReferenceEquals(relay.Connection, read))
+                {
+                    StartRelayKeeperLocked(relay);
+                }
+            }
+        }
+    }
+
+    private void StartRelayKeeperLocked(TurnRelayAllocation relay)
+    {
+        // One reader per connection: a relay that already has a keeper keeps it.
+        if (keptRelays.Add(relay))
+        {
+            keepers.Add(KeepRelayAsync(relay, keeperStop.Token));
+        }
+    }
+
+    private async ValueTask StopRelayKeepersAsync()
+    {
+        CancellationTokenSource stop;
+        List<Task> running;
+        lock (gate)
+        {
+            stop = keeperStop;
+            running = keepers;
+            keeperStop = new CancellationTokenSource();
+            keepers = [];
+            keptRelays.Clear();
+        }
+
+        await stop.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll(running).ConfigureAwait(false);
+        stop.Dispose();
+    }
+
+    /// <summary>Reads a relay connection no one else reads: control responses go to its allocation, ChannelData is dropped.</summary>
+    private static async Task KeepRelayAsync(TurnRelayAllocation relay, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        byte[] buffer = new byte[2048];
+        try
+        {
+            while (true)
+            {
+                int received = await relay.Connection.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (received <= 0)
+                {
+                    return;
+                }
+
+                if ((buffer[0] & 0xC0) != 0x40)
+                {
+                    relay.DeliverControl(buffer.AsSpan(0, received));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -5236,36 +5187,6 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 new IceCandidateAttribute { Name = "rport", Value = host.Port.ToString(CultureInfo.InvariantCulture) }
             }
         };
-    }
-
-    /// <summary>Reads the host and port of a <c>stun:</c> URI (RFC 7064); <c>stuns:</c> needs TLS or DTLS and is skipped.</summary>
-    private static bool TryGetUdpStunServer(Uri uri, out string host, out int port)
-    {
-        host = string.Empty;
-        port = 0;
-        if (!uri.Scheme.Equals("stun", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string server = uri.IsAbsoluteUri && !string.IsNullOrEmpty(uri.Host)
-            ? uri.Host
-            : uri.OriginalString[(uri.Scheme.Length + 1)..];
-        int colon = server.LastIndexOf(':');
-        int bracket = server.LastIndexOf(']');
-        if (colon > bracket && int.TryParse(server[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPort))
-        {
-            host = server[..colon];
-            port = parsedPort;
-        }
-        else
-        {
-            host = server;
-            port = 3478;
-        }
-
-        host = host.TrimStart('[').TrimEnd(']');
-        return !string.IsNullOrWhiteSpace(host) && port is > IPEndPoint.MinPort and <= IPEndPoint.MaxPort;
     }
 
     private static Socket BindSocket(IceDatagramPathOptions options)
@@ -5321,7 +5242,15 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             return IceCandidateRejectReason.UnsupportedTransport;
         }
 
-        if (!candidate.Transport.Equals("UDP", StringComparison.OrdinalIgnoreCase))
+        if (candidate.Transport.Equals("TCP", StringComparison.OrdinalIgnoreCase))
+        {
+            // ICE-TCP, active side only (RFC 6544 section 6.2): a remote passive candidate, when this agent runs ICE-TCP.
+            if (tcp is null || candidate.TcpType != IceTcpType.Passive || candidate.EndPoint is null)
+            {
+                return IceCandidateRejectReason.UnsupportedTransport;
+            }
+        }
+        else if (!candidate.Transport.Equals("UDP", StringComparison.OrdinalIgnoreCase))
         {
             return IceCandidateRejectReason.UnsupportedTransport;
         }
@@ -5399,6 +5328,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
             Foundation = candidate.Foundation,
             ComponentId = candidate.ComponentId,
             Transport = candidate.Transport,
+            TcpType = candidate.TcpType,
             Priority = candidate.Priority,
             EndPoint = endPoint,
             Port = candidate.Port,
@@ -5463,7 +5393,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         };
     }
 
-    private static IceCredentials CreateCredentials()
+    internal static IceCredentials CreateCredentials()
     {
         return new IceCredentials
         {
@@ -5493,7 +5423,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
     {
         return reason switch
         {
-            IceCandidateRejectReason.UnsupportedTransport => "Only UDP ICE candidates are supported by this factory.",
+            IceCandidateRejectReason.UnsupportedTransport =>
+                "Only UDP candidates, and with ICE-TCP enabled tcp passive ones, are supported by this factory.",
             IceCandidateRejectReason.PolicyRejected => "The ICE candidate was rejected by gathering policy.",
             IceCandidateRejectReason.Duplicate => "The ICE candidate was already accepted.",
             IceCandidateRejectReason.MdnsResolutionFailed => "The ICE candidate requires mDNS resolution that is not available.",
@@ -5507,6 +5438,7 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         if (!left.Foundation.Equals(right.Foundation, StringComparison.Ordinal) ||
             left.ComponentId != right.ComponentId ||
             !left.Transport.Equals(right.Transport, StringComparison.OrdinalIgnoreCase) ||
+            left.TcpType != right.TcpType ||
             left.CandidateType != right.CandidateType)
         {
             return false;
@@ -5536,7 +5468,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
         return candidates;
     }
 
-    private void EnqueueCandidateEvent(IceCandidateEvent candidateEvent)
+    /// <summary>Reports a candidate event to <see cref="ReadCandidateEventAsync"/>, in order.</summary>
+    internal void EnqueueCandidateEvent(IceCandidateEvent candidateEvent)
     {
         candidateEvents.Enqueue(candidateEvent);
     }
@@ -5592,20 +5525,29 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
 
 /// <summary>
 /// Creates a full ICE datagram path and gathers host, STUN server-reflexive, and TURN relay
-/// candidates, all on one ICE socket: Binding requests to <c>stun:</c> servers and the TURN
-/// allocation are sent from the socket that checks and media use.
+/// candidates: Binding requests to <c>stun:</c> servers and UDP TURN allocations are sent from the
+/// socket that checks and media use, and TURN over TCP or TLS uses one connection per relay.
 /// </summary>
+/// <remarks>
+/// Gathering and connectivity checks run side by side (trickle ICE, RFC 8838 and RFC 8445 section 5.1): checks start as
+/// soon as there are pairs, and a server that answers after ICE connected still yields its candidate, which is reported,
+/// paired while checks run, and used by later restarts. A slow or unreachable server never delays connecting over the
+/// candidates that already work.
+/// </remarks>
 public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
 {
     private readonly PublicHostFullIceDatagramPathFactory inner;
     private readonly IceDatagramPathOptions options;
     private readonly ILogger logger;
-    private readonly WebRtcAsyncEventQueue<IceCandidateEvent> gatheredEvents = new();
-    private readonly CancellationTokenSource gatheringStop = new();
+    private readonly CancellationTokenSource closing = new();
     private readonly HashSet<IPEndPoint> gatheredEndPoints = [];
     private readonly object gate = new();
-    private Task? gathering;
-    private bool gatheringCompleteRead;
+    private IceServerOptions[] servers;
+    private bool serversReplaced;
+    private int generation;
+    private CancellationTokenSource? generationStop;
+    private Task gathering = Task.CompletedTask;
+    private bool started;
     private bool disposed;
 
     /// <summary>
@@ -5616,11 +5558,24 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
         ArgumentNullException.ThrowIfNull(options);
         this.options = options;
         logger = (options.LoggerFactory ?? NullLoggerFactory.Instance).CreateLogger(IceGatheringLog.Category);
-        inner = new PublicHostFullIceDatagramPathFactory(options);
+        inner = new PublicHostFullIceDatagramPathFactory(options, gathersFromServers: true);
+        servers = options.IceServers.ToArray();
     }
 
     /// <inheritdoc />
     public IceMode Mode => IceMode.Full;
+
+    /// <summary>Sets the role from the next connect on; see <see cref="PublicHostFullIceDatagramPathFactory.SetLocalRole"/>.</summary>
+    internal void SetLocalRole(IceRole role) => inner.SetLocalRole(role);
+
+    /// <summary>Gets the relays in use, for diagnostics and tests.</summary>
+    internal TurnRelayAllocation[] Relays => inner.Relays;
+
+    /// <summary>Gets how the media of the selected pair travels, or null before a pair is selected.</summary>
+    internal IceCandidatePairTransport? SelectedPairTransport => inner.SelectedPairTransport;
+
+    /// <summary>Gets the outbound packets ICE-TCP connections dropped because they did not drain.</summary>
+    internal long IceTcpDroppedPackets => inner.IceTcpDroppedPackets;
 
     /// <inheritdoc />
     public IceCredentials LocalCredentials => inner.LocalCredentials;
@@ -5628,26 +5583,15 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     /// <inheritdoc />
     /// <remarks>
     /// The first read starts gathering. Host candidates come at once; server-reflexive and relay candidates follow as
-    /// their servers answer, all servers being queried at once; gathering completes once every server has answered or
-    /// <see cref="IceDatagramPathOptions.GatheringTimeout"/> has run out, whichever is first.
+    /// their servers answer, all servers being queried at once and independently of connecting; gathering completes once
+    /// every server has answered or <see cref="IceDatagramPathOptions.GatheringTimeout"/> has run out, whichever is first.
+    /// A restart that gathers again (<see cref="TryBeginRestartGathering"/>) reports its candidates and its own completion.
     /// </remarks>
-    public async ValueTask<IceCandidateEvent?> ReadCandidateEventAsync(CancellationToken cancellationToken = default)
+    public ValueTask<IceCandidateEvent?> ReadCandidateEventAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         StartGathering();
-        if (!Volatile.Read(ref gatheringCompleteRead))
-        {
-            IceCandidateEvent? next = await gatheredEvents.ReadAsync(cancellationToken).ConfigureAwait(false);
-            if (next is null || next.Value.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
-            {
-                return next;
-            }
-
-            Volatile.Write(ref gatheringCompleteRead, true);
-            return next;
-        }
-
-        return await inner.ReadCandidateEventAsync(cancellationToken).ConfigureAwait(false);
+        return inner.ReadCandidateEventAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -5663,6 +5607,12 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     }
 
     /// <inheritdoc />
+    public ValueTask SetRemoteIceLiteAsync(bool iceLite, CancellationToken cancellationToken = default)
+    {
+        return inner.SetRemoteIceLiteAsync(iceLite, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public ValueTask AddRemoteCandidateAsync(IceCandidate candidate, CancellationToken cancellationToken = default)
     {
         return inner.AddRemoteCandidateAsync(candidate, cancellationToken);
@@ -5675,23 +5625,73 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
     }
 
     /// <inheritdoc />
-    /// <remarks>Gathering still running stops first: connectivity checks own the socket from here on.</remarks>
-    public async ValueTask<IDatagramPath> ConnectAsync(CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Connecting does not wait for gathering and does not stop it: checks start with the candidates found so far, and
+    /// each later one is paired as it arrives. Until gathering completes, a run whose pairs have all failed keeps waiting
+    /// for them (RFC 8838 section 8), within <see cref="IceDatagramPathOptions.FailedTimeout"/>.
+    /// </remarks>
+    public ValueTask<IDatagramPath> ConnectAsync(CancellationToken cancellationToken = default)
     {
-        await StopGatheringAsync().ConfigureAwait(false);
-        return await inner.ConnectAsync(cancellationToken).ConfigureAwait(false);
+        StartGathering();
+        return inner.ConnectAsync(cancellationToken);
     }
 
     /// <inheritdoc />
-    public async ValueTask<IDatagramPath> RestartAsync(IceRestartRequest request, CancellationToken cancellationToken = default)
+    public ValueTask<IDatagramPath> RestartAsync(IceRestartRequest request, CancellationToken cancellationToken = default)
     {
-        await StopGatheringAsync().ConfigureAwait(false);
-        return await inner.RestartAsync(request, cancellationToken).ConfigureAwait(false);
+        StartGathering();
+        return inner.RestartAsync(request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Replaces the STUN and TURN servers, such as with fresh short-lived TURN credentials. Candidates already gathered
+    /// stay in use; the next <see cref="TryBeginRestartGathering"/> gathers from the new servers.
+    /// </summary>
+    /// <exception cref="ArgumentException">A server is null or its URL does not parse; the message says which.</exception>
+    public void SetIceServers(ReadOnlyMemory<IceServerOptions> iceServers)
+    {
+        IceServerOptions[] replacement = iceServers.ToArray();
+        IceDatagramPathOptionsValidator.ValidateIceServers(replacement);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            servers = replacement;
+            serversReplaced = true;
+        }
+    }
+
+    /// <summary>
+    /// Starts gathering again from the servers <see cref="SetIceServers"/> set, for an ICE restart, if they were replaced
+    /// since the last gathering: a gathering still running stops, the new one's candidates are reported as they come and
+    /// complete with their own <see cref="IceCandidateEventKind.LocalCandidateGatheringComplete"/>, and relays from the
+    /// previous servers are released once a restart selects a pair that does not use them.
+    /// </summary>
+    /// <returns>True when a new gathering started; false when the servers were not replaced.</returns>
+    public bool TryBeginRestartGathering()
+    {
+        lock (gate)
+        {
+            if (disposed || !serversReplaced)
+            {
+                return false;
+            }
+
+            serversReplaced = false;
+            if (!started)
+            {
+                // Nothing was gathered yet: the first gathering uses the new servers.
+                return false;
+            }
+
+            BeginGenerationLocked();
+            return true;
+        }
     }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        Task running;
         lock (gate)
         {
             if (disposed)
@@ -5700,79 +5700,81 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             }
 
             disposed = true;
+            running = gathering;
         }
 
-        await StopGatheringAsync().ConfigureAwait(false);
-        gatheredEvents.Complete();
-        gatheringStop.Dispose();
+        await closing.CancelAsync().ConfigureAwait(false);
+        await running.ConfigureAwait(false);
+        closing.Dispose();
         await inner.DisposeAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Hands out the host candidates and starts querying the servers, once.</summary>
+    /// <summary>Starts the first gathering, once: host candidates are already reported; the servers are queried now.</summary>
     private void StartGathering()
     {
         lock (gate)
         {
-            if (gathering is not null || disposed)
+            if (started || disposed)
             {
                 return;
             }
 
-            // Host candidates exist from construction: they are available at once and never wait for a server.
-            while (inner.TryReadCandidateEvent(out IceCandidateEvent hostEvent))
-            {
-                if (hostEvent.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
-                {
-                    gatheredEvents.Enqueue(hostEvent);
-                }
-            }
-
-            // The budget starts now, not when the gathering task gets a thread, so a busy thread pool cannot stretch it.
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            CancellationToken stop = gatheringStop.Token;
-            gathering = Task.Run(() => GatherFromServersAsync(started, stop), CancellationToken.None);
+            started = true;
+            serversReplaced = false;
+            BeginGenerationLocked();
         }
     }
 
-    private async ValueTask StopGatheringAsync()
+    /// <summary>Starts a gathering generation from the current servers; one still running is superseded and stops first.</summary>
+    private void BeginGenerationLocked()
     {
-        Task? running;
-        lock (gate)
-        {
-            running = gathering;
-        }
+        generationStop?.Cancel();
+        int current = ++generation;
+        IceServerOptions[] snapshot = servers;
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        generationStop = stop;
+        inner.BeginLocalGathering(current);
 
-        if (running is null || running.IsCompleted)
+        // The budget starts now, not when the gathering task gets a thread, so a busy thread pool cannot stretch it.
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Task previous = gathering;
+        gathering = Task.Run(async () =>
         {
-            return;
-        }
+            await previous.ConfigureAwait(false);
+            try
+            {
+                await GatherFromServersAsync(snapshot, current, startedAt, stop.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    // A newer generation cancels only a source still listed; once unlisted, it can go.
+                    if (ReferenceEquals(generationStop, stop))
+                    {
+                        generationStop = null;
+                    }
+                }
 
-        try
-        {
-            gatheringStop.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-
-        await running.ConfigureAwait(false);
+                stop.Dispose();
+            }
+        }, CancellationToken.None);
     }
 
     /// <summary>
     /// Queries every STUN and TURN server at once, each within what is left of the gathering time, hands out each
-    /// candidate as it arrives, and completes gathering.
+    /// candidate as it arrives, and completes the generation's gathering unless a newer generation superseded it.
     /// </summary>
-    private async Task GatherFromServersAsync(long started, CancellationToken stop)
+    private async Task GatherFromServersAsync(IceServerOptions[] snapshot, int current, long started, CancellationToken stop)
     {
         long deadline = started + (long)(options.GatheringTimeout.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
         var attempts = new List<Task<IceServerAttempt>>();
         IceServerTransactions? transactions = null;
         try
         {
-            IceServerOptions[] servers = options.IceServers.ToArray();
-            for (int i = 0; i < servers.Length; i++)
+            for (int i = 0; i < snapshot.Length; i++)
             {
-                IceServerOptions server = servers[i];
+                IceServerOptions server = snapshot[i];
                 int index = i;
                 bool stun = options.GatheringPolicy == IceGatheringPolicy.All && IsStunServer(server.Uri);
                 bool turn = options.GatheringPolicy != IceGatheringPolicy.HostOnly && IsTurnServer(server.Uri);
@@ -5786,7 +5788,7 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
                 string label = server.Uri.Scheme + " server " + (index + 1).ToString(CultureInfo.InvariantCulture);
                 attempts.Add(stun
                     ? AttemptAsync(() => inner.QueryServerReflexiveAsync(server, index, shared, deadline, stop), label)
-                    : AttemptAsync(() => inner.AllocateRelayAsync(server, shared, deadline, stop), label));
+                    : AttemptAsync(() => inner.AllocateRelayAsync(server, current, shared, deadline, stop), label));
             }
 
             if (attempts.Count != 0)
@@ -5804,7 +5806,7 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             {
                 if (transactions is not null)
                 {
-                    await transactions.DisposeAsync().ConfigureAwait(false);
+                    await inner.StopServerTransactionsAsync(transactions).ConfigureAwait(false);
                 }
 
                 ReportOutcomes(attempts, System.Diagnostics.Stopwatch.GetElapsedTime(started), stop.IsCancellationRequested);
@@ -5812,8 +5814,11 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             finally
             {
                 // Whatever happened above, readers learn that gathering is over: a lost completion would leave the caller
-                // waiting for candidates that never come.
-                gatheredEvents.Enqueue(new IceCandidateEvent { Kind = IceCandidateEventKind.LocalCandidateGatheringComplete });
+                // waiting for candidates that never come. A superseded generation's end is not the current one's.
+                if (inner.EndLocalGathering(current))
+                {
+                    inner.EnqueueCandidateEvent(new IceCandidateEvent { Kind = IceCandidateEventKind.LocalCandidateGatheringComplete });
+                }
             }
         }
     }
@@ -5864,15 +5869,28 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
             switch (result.Outcome)
             {
                 case IceServerOutcome.Answered when result.Candidate is { } candidate:
-                    if (candidate.CandidateType == IceCandidateType.Relay)
+                    if (candidate.CandidateType != IceCandidateType.Relay)
+                    {
+                        IceGatheringLog.ServerReflexiveGathered(logger, result.Server, candidate.EndPoint);
+                    }
+                    else if (result.Transport == IceServerTransport.Udp)
                     {
                         IceGatheringLog.TurnAllocated(logger, result.Server, candidate.EndPoint);
                     }
                     else
                     {
-                        IceGatheringLog.ServerReflexiveGathered(logger, result.Server, candidate.EndPoint);
+                        TurnRelayLog.StreamRelayAllocated(logger, result.Server, candidate.EndPoint, result.Transport);
                     }
 
+                    break;
+                case IceServerOutcome.ConnectFailed:
+                    TurnRelayLog.StreamConnectFailed(logger, result.Server, result.Transport, result.Error?.Message ?? "connection failed");
+                    break;
+                case IceServerOutcome.TlsFailed:
+                    TurnRelayLog.TlsAuthenticationFailed(logger, result.Server, result.Error ?? new AuthenticationException("TLS handshake failed."));
+                    break;
+                case IceServerOutcome.Refused when result.Transport != IceServerTransport.Udp:
+                    TurnRelayLog.StreamRelayRefused(logger, result.Server, result.Transport);
                     break;
                 case IceServerOutcome.NoAnswer:
                     unanswered.Add(result.Server);
@@ -5906,7 +5924,7 @@ public sealed class FullIceDatagramPathFactory : IIceDatagramPathFactory
 
     private void EnqueueLocalCandidate(in IceCandidate candidate)
     {
-        gatheredEvents.Enqueue(new IceCandidateEvent
+        inner.EnqueueCandidateEvent(new IceCandidateEvent
         {
             Kind = IceCandidateEventKind.LocalCandidateDiscovered,
             Candidate = candidate,
@@ -5965,20 +5983,45 @@ internal enum IceServerOutcome
     Stopped,
 
     /// <summary>Querying the server failed unexpectedly; the failure is logged and gathering goes on.</summary>
-    Failed
+    Failed,
+
+    /// <summary>The TCP connection to a TURN server failed, for example because it was refused.</summary>
+    ConnectFailed,
+
+    /// <summary>The TLS handshake with a <c>turns:</c> server failed, for example on an untrusted certificate.</summary>
+    TlsFailed
 }
 
-/// <summary>One server's part in candidate gathering: its label (scheme, host, and port only), how it went, and its candidate.</summary>
-internal readonly record struct IceServerAttempt(string Server, IceServerOutcome Outcome, IceCandidate? Candidate);
+/// <summary>
+/// One server's part in candidate gathering: its label (scheme, host, and port only), how it went, its candidate, the
+/// transport to it, and the error of a failed connection.
+/// </summary>
+internal readonly record struct IceServerAttempt(
+    string Server,
+    IceServerOutcome Outcome,
+    IceCandidate? Candidate,
+    IceServerTransport Transport = IceServerTransport.Udp,
+    Exception? Error = null);
 
 /// <summary>Sends one TURN Allocate request and returns the response's length in <c>response</c>, or 0 when none came.</summary>
+/// <summary>
+/// Takes a datagram a reader of the shared ICE socket received from a source it does not handle itself; returns true when
+/// it was a STUN or TURN server's and is handled.
+/// </summary>
+internal delegate bool ServerDatagramHandler(IPEndPoint source, ReadOnlySpan<byte> datagram);
+
 internal delegate ValueTask<int> TurnAllocateExchange(IPEndPoint server, ReadOnlyMemory<byte> request, byte[] response, CancellationToken cancellationToken);
 
 /// <summary>
-/// The STUN transactions of candidate gathering on one shared socket: a single receive loop hands each response to the
-/// request it answers (same source, same transaction id), so Binding and Allocate requests to several servers run at
-/// once. Requests are retransmitted from 250 ms, doubling, until their deadline (RFC 8489 section 6.2.1).
+/// The STUN transactions of candidate gathering on one shared socket: each response is handed to the request it answers
+/// (same source, same transaction id), so Binding and Allocate requests to several servers run at once. Requests are
+/// retransmitted from 250 ms, doubling, until their deadline (RFC 8489 section 6.2.1).
 /// </summary>
+/// <remarks>
+/// Whoever reads the socket hands server responses in: the transactions' own receive loop while nothing else reads it
+/// (<see cref="Attach"/>), otherwise the ICE agent's loop or the selected path, through <see cref="TryDeliver"/>. So
+/// gathering goes on while connectivity checks run and after a pair is selected (trickle ICE, RFC 8838).
+/// </remarks>
 internal sealed class IceServerTransactions : IAsyncDisposable
 {
     private static readonly TimeSpan InitialRetransmission = TimeSpan.FromMilliseconds(250);
@@ -5987,14 +6030,15 @@ internal sealed class IceServerTransactions : IAsyncDisposable
     // Task.WaitAsync counts in whole milliseconds: a shorter wait is no wait at all, so less time than this is no time.
     private static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(1);
     private readonly Socket socket;
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<byte[]>> pending = new(StringComparer.Ordinal);
-    private readonly CancellationTokenSource stop = new();
-    private readonly Task receiving;
+    private readonly ConcurrentDictionary<TransactionKey, TaskCompletionSource<byte[]>> pending = new();
+    private readonly object gate = new();
+    private CancellationTokenSource? loopStop;
+    private Task receiving = Task.CompletedTask;
+    private bool disposed;
 
     public IceServerTransactions(Socket socket)
     {
         this.socket = socket;
-        receiving = Task.Run(ReceiveLoopAsync);
     }
 
     /// <summary>Gets the time left until a <see cref="System.Diagnostics.Stopwatch"/> timestamp, never negative.</summary>
@@ -6004,13 +6048,72 @@ internal sealed class IceServerTransactions : IAsyncDisposable
         return now >= deadline ? TimeSpan.Zero : System.Diagnostics.Stopwatch.GetElapsedTime(now, deadline);
     }
 
+    /// <summary>Starts the transactions' own receive loop: nothing else reads the socket now.</summary>
+    public void Attach()
+    {
+        lock (gate)
+        {
+            if (disposed || loopStop is not null)
+            {
+                return;
+            }
+
+            var stop = new CancellationTokenSource();
+            loopStop = stop;
+            Task previous = receiving;
+            receiving = Task.Run(async () =>
+            {
+                // A detached loop finishes its last receive before this one starts: one reader at a time.
+                await previous.ConfigureAwait(false);
+                await ReceiveLoopAsync(stop.Token).ConfigureAwait(false);
+            });
+        }
+    }
+
+    /// <summary>Stops the own receive loop, so another reader (the ICE agent) has the socket; responses come through <see cref="TryDeliver"/>.</summary>
+    public async ValueTask DetachAsync()
+    {
+        CancellationTokenSource? stop;
+        Task running;
+        lock (gate)
+        {
+            stop = loopStop;
+            loopStop = null;
+            running = receiving;
+        }
+
+        if (stop is not null)
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            await running.ConfigureAwait(false);
+            stop.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Hands a datagram another reader received to the transaction it answers. Cheap for anything else: only a STUN
+    /// response while a transaction is pending is looked up.
+    /// </summary>
+    /// <returns>True when the datagram answered a pending transaction.</returns>
+    public bool TryDeliver(IPEndPoint source, ReadOnlySpan<byte> datagram)
+    {
+        if (pending.IsEmpty || !IsStunResponse(datagram) ||
+            !pending.TryRemove(Key(source, datagram.Slice(8, StunMessage.TransactionIdLength)), out TaskCompletionSource<byte[]>? waiter))
+        {
+            return false;
+        }
+
+        waiter.TrySetResult(datagram.ToArray());
+        return true;
+    }
+
     /// <summary>
     /// Sends <paramref name="request"/> to <paramref name="server"/> and returns its response, or null when none came before
     /// the deadline. Requests are resent after 250 ms, doubling up to 4 s; less than a millisecond left counts as none.
     /// </summary>
     public async ValueTask<byte[]?> ExchangeAsync(IPEndPoint server, ReadOnlyMemory<byte> request, long deadline, CancellationToken cancellationToken)
     {
-        string key = Key(server, request.Span.Slice(8, StunMessage.TransactionIdLength));
+        TransactionKey key = Key(server, request.Span.Slice(8, StunMessage.TransactionIdLength));
         var response = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!pending.TryAdd(key, response))
         {
@@ -6054,30 +6157,50 @@ internal sealed class IceServerTransactions : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops the receive loop, so the socket is free for the ICE agent.</summary>
+    /// <summary>Stops the receive loop; pending transactions get no more responses.</summary>
     public async ValueTask DisposeAsync()
     {
-        await stop.CancelAsync().ConfigureAwait(false);
-        await receiving.ConfigureAwait(false);
-        stop.Dispose();
+        lock (gate)
+        {
+            disposed = true;
+        }
+
+        await DetachAsync().ConfigureAwait(false);
+        Task last;
+        lock (gate)
+        {
+            last = receiving;
+        }
+
+        await last.ConfigureAwait(false);
     }
 
-    private static string Key(IPEndPoint source, ReadOnlySpan<byte> transactionId)
+    /// <summary>A STUN success or error response (RFC 8489 section 5: top bits 00, class bit C1 (0x0100) set, magic cookie).</summary>
+    private static bool IsStunResponse(ReadOnlySpan<byte> datagram) =>
+        datagram.Length >= StunMessage.HeaderLength &&
+        (datagram[0] & 0xC0) == 0 &&
+        (datagram[0] & 0x01) != 0 &&
+        BinaryPrimitives.ReadUInt32BigEndian(datagram.Slice(4, 4)) == StunMessage.MagicCookie;
+
+    private static TransactionKey Key(IPEndPoint source, ReadOnlySpan<byte> transactionId)
     {
         IPAddress address = source.Address.IsIPv4MappedToIPv6 ? source.Address.MapToIPv4() : source.Address;
-        return address + "|" + source.Port.ToString(CultureInfo.InvariantCulture) + "|" + Convert.ToHexString(transactionId);
+        return new TransactionKey(
+            address,
+            source.Port,
+            new UInt128(BinaryPrimitives.ReadUInt32BigEndian(transactionId), BinaryPrimitives.ReadUInt64BigEndian(transactionId[4..])));
     }
 
-    private async Task ReceiveLoopAsync()
+    private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[1500];
         EndPoint any = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
-        while (!stop.IsCancellationRequested)
+        while (!cancellationToken.IsCancellationRequested)
         {
             SocketReceiveFromResult received;
             try
             {
-                received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, stop.Token).ConfigureAwait(false);
+                received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -6093,14 +6216,15 @@ internal sealed class IceServerTransactions : IAsyncDisposable
                 continue;
             }
 
-            if (received.ReceivedBytes >= StunMessage.HeaderLength &&
-                received.RemoteEndPoint is IPEndPoint source &&
-                pending.TryRemove(Key(source, buffer.AsSpan(8, StunMessage.TransactionIdLength)), out TaskCompletionSource<byte[]>? waiter))
+            if (received.RemoteEndPoint is IPEndPoint source)
             {
-                waiter.TrySetResult(buffer.AsSpan(0, received.ReceivedBytes).ToArray());
+                _ = TryDeliver(source, buffer.AsSpan(0, received.ReceivedBytes));
             }
         }
     }
+
+    /// <summary>A transaction: the server's address and port, and the 96-bit transaction id.</summary>
+    private readonly record struct TransactionKey(IPAddress Address, int Port, UInt128 Id);
 }
 
 internal sealed class WebRtcAsyncEventQueue<T>

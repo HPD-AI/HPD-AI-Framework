@@ -36,8 +36,10 @@ public sealed class RtpAudioSessionOptions
     public required IDatagramPath Path { get; init; }
 
     /// <summary>
-    /// Gets how the session gets its packet protection: <see cref="RtpKeying.None"/> for plain RTP, or
-    /// a keying such as DTLS-SRTP that runs on the session's keying view of the path.
+    /// Gets how the session gets its packet protection: <see cref="RtpKeying.None"/> for plain RTP,
+    /// <see cref="RtpKeying.ProtectedByPath"/> for an <see cref="IRtpStreamPath"/> whose owner applies SRTP,
+    /// <see cref="RtpKeying.Sdes"/> for keys from signaling, or a keying of your own that runs on the session's keying
+    /// view of the path.
     /// </summary>
     public required IRtpKeying Keying { get; init; }
 
@@ -55,6 +57,14 @@ public sealed class RtpAudioSessionOptions
 
     /// <summary>Gets the local RTP SSRC, or null for a random one.</summary>
     public uint? LocalSsrc { get; init; }
+
+    /// <summary>
+    /// Gets the CNAME the session's RTCP carries in SDES (RFC 3550 section 6.5.1), or null for the path's
+    /// <see cref="IRtpStreamPath.CanonicalName"/> (a WebRTC peer connection's stream names the CNAME of its description's
+    /// <c>a=ssrc</c> lines), else a random one per session (RFC 7022). Set it when other signaling names the source, so RTCP
+    /// and signaling agree. At most 255 bytes of UTF-8, with no whitespace or control characters.
+    /// </summary>
+    public string? CanonicalName { get; init; }
 
     /// <summary>Gets how many decoded frames <see cref="RtpAudioSession.InboundAudio"/> buffers before dropping.</summary>
     public int InboundFrameCapacity { get; init; } = 50;
@@ -190,6 +200,11 @@ public sealed class RtpAudioSessionOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.InboundFrameCapacity");
         ArgumentOutOfRangeException.ThrowIfNegative(EarlyMediaCapacity, "options.EarlyMediaCapacity");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(RtcpInterval, TimeSpan.Zero, "options.RtcpInterval");
+        if (CanonicalName is { } canonicalName && !IsValidCanonicalName(canonicalName))
+        {
+            throw new ArgumentException("The canonical name must be 1 to 255 bytes of UTF-8 with no whitespace or control characters.", "options.CanonicalName");
+        }
+
         JitterBuffer?.Validate();
         if (Pacing is { } pacing)
         {
@@ -211,6 +226,19 @@ public sealed class RtpAudioSessionOptions
             throw new ArgumentOutOfRangeException("options.IdleFill", IdleFill, "The idle fill is not defined.");
         }
 
+        if (ReferenceEquals(Keying, RtpKeying.ProtectedByPath))
+        {
+            if (Path is not IRtpStreamPath)
+            {
+                throw new ArgumentException("RtpKeying.ProtectedByPath needs a media path that implements IRtpStreamPath, such as a WebRTC peer connection's stream.", "options.Path");
+            }
+
+            if (RtcpPath is not null)
+            {
+                throw new ArgumentException("A path that protects its own packets carries RTCP too; leave the RTCP path null.", "options.RtcpPath");
+            }
+        }
+
         if (ReferenceEquals(RtcpPath, Path))
         {
             throw new ArgumentException("The RTCP path must differ from the media path; leave it null for rtcp-mux.", "options.RtcpPath");
@@ -228,5 +256,23 @@ public sealed class RtpAudioSessionOptions
                 throw new ArgumentException("Latching needs an RTCP path that implements ILatchingDatagramPath, such as UdpDatagramPath.", "options.RtcpPath");
             }
         }
+    }
+
+    private static bool IsValidCanonicalName(string value)
+    {
+        if (value.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(value) > 255)
+        {
+            return false;
+        }
+
+        foreach (char ch in value)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

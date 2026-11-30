@@ -29,11 +29,24 @@ public sealed record WebRtcAudioCallOptions : RtpAudioCallOptions
     /// </summary>
     public required Func<DtlsRole, ISecureHandshake> Dtls { get; init; }
 
-    /// <summary>Gets STUN and TURN servers.</summary>
+    /// <summary>
+    /// Gets STUN and TURN servers: <c>stun:</c>, <c>turn:</c> over UDP or TCP (<c>?transport=tcp</c>), and <c>turns:</c>
+    /// over TLS. UDP relays are preferred over TCP, and TCP over TLS.
+    /// </summary>
     public ReadOnlyMemory<IceServerOptions> IceServers { get; init; }
 
-    /// <summary>Gets which local candidates are gathered; <see cref="IceGatheringPolicy.RelayOnly"/> hides the host.</summary>
+    /// <summary>
+    /// Gets which local candidates are gathered and paired; <see cref="IceGatheringPolicy.RelayOnly"/> gathers and pairs only
+    /// relay candidates, so the host is never revealed.
+    /// </summary>
     public IceGatheringPolicy IcePolicy { get; init; } = IceGatheringPolicy.All;
+
+    /// <summary>
+    /// Gets whether ICE also runs over TCP (RFC 6544, active side: connections to the peer's <c>tcp passive</c> candidates).
+    /// <see cref="IceTcpPolicy.Disabled"/> by default: browsers offer no passive TCP candidate this side could connect to,
+    /// so it only matters for a peer that listens for ICE over TCP. <see cref="IceGatheringPolicy.RelayOnly"/> excludes it.
+    /// </summary>
+    public IceTcpPolicy IceTcp { get; init; } = IceTcpPolicy.Disabled;
 
     /// <summary>Gets the DTLS certificate, or null for a fresh self-signed ECDSA P-256 certificate per call.</summary>
     public X509Certificate2? Certificate { get; init; }
@@ -61,10 +74,11 @@ public sealed record WebRtcAudioCallOptions : RtpAudioCallOptions
 }
 
 /// <summary>
-/// One WebRTC audio call, assembled from the HPD-RealtimeMedia primitives: ICE (with STUN and TURN),
-/// offer/answer, DTLS-SRTP, RTP, RTCP, and the codecs. Answer a browser's offer with
-/// <see cref="AnswerAsync"/>, or offer with <see cref="OfferAsync"/> and <see cref="AcceptAnswerAsync"/>;
-/// a later offer from the peer, such as after <c>pc.restartIce()</c>, goes to <see cref="RenegotiateAsync"/>.
+/// One WebRTC audio call, assembled from the HPD-RealtimeMedia primitives: a <see cref="WebRtcPeerConnection"/> with one
+/// audio transceiver (ICE with STUN and TURN, offer/answer, DTLS-SRTP) and an <see cref="RtpAudioSession"/> on its stream
+/// (RTP, RTCP, and the codecs). Answer a browser's offer with <see cref="AnswerAsync"/>, or offer with
+/// <see cref="OfferAsync"/> and <see cref="AcceptAnswerAsync"/>; a later offer from the peer, such as after
+/// <c>pc.restartIce()</c>, goes to <see cref="RenegotiateAsync"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -76,26 +90,25 @@ public sealed record WebRtcAudioCallOptions : RtpAudioCallOptions
 /// <para>
 /// Local candidates are gathered before the description is written, so the description carries them
 /// all and ends with end-of-candidates. Remote candidates may come in the description or later through
-/// <see cref="AddRemoteCandidateAsync"/>. The primitives stay available for anything this does not cover,
-/// and <see cref="RtpAudioCall.Session"/> exposes the running media session.
+/// <see cref="AddRemoteCandidateAsync"/>. Extra audio m-lines in an offer are answered inactive, and other m-lines
+/// rejected. Sent audio carries the RFC 6464 audio level and the MID header extension when the peer negotiates them, and
+/// is resent on NACK when negotiated. <see cref="PeerConnection"/> and <see cref="RtpAudioCall.Session"/> expose the
+/// running connection and media session.
 /// </para>
 /// </remarks>
 public sealed class WebRtcAudioCall : RtpAudioCall
 {
     private readonly WebRtcAudioCallOptions options;
-    private readonly FullIceDatagramPathFactory ice;
-    private readonly WebRtcSessionState state = new(new WebRtcSessionStateOptions { SdpParser = new SdpParser() });
-    private readonly X509Certificate2 certificate;
-    private readonly bool ownsCertificate;
-    private readonly IReadOnlyList<IceCandidate> localCandidates;
+    private readonly WebRtcPeerConnection connection;
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken ending;
     private readonly SemaphoreSlim negotiation = new(1, 1);
     private readonly ILoggerFactory loggerFactory;
     private readonly ILogger logger;
+    private WebRtcTransceiver? transceiver;
     private RtpAudioMediaMap? map;
-    private string? pendingNegotiationId;
-    private string remoteUfrag = string.Empty;
+    private long? pendingOfferId;
+    private bool answered;
     private Task connectTask = Task.CompletedTask;
 
     private WebRtcAudioCall(
@@ -103,10 +116,7 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         AudioCallDirection direction,
         AudioCallIdentity identity,
         WebRtcAudioCallOptions options,
-        FullIceDatagramPathFactory ice,
-        X509Certificate2 certificate,
-        bool ownsCertificate,
-        IReadOnlyList<IceCandidate> localCandidates,
+        WebRtcPeerConnection connection,
         ILoggerFactory loggerFactory,
         ILogger logger)
         : base(id, direction, identity, options)
@@ -114,16 +124,13 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         this.options = options;
         this.loggerFactory = loggerFactory;
         this.logger = logger;
-        this.ice = ice;
-        this.certificate = certificate;
-        this.ownsCertificate = ownsCertificate;
-        this.localCandidates = localCandidates;
+        this.connection = connection;
 
         // Kept apart from the source, which closing disposes, so late waits still see the end.
         ending = lifetime.Token;
     }
 
-    /// <summary>How long past <see cref="WebRtcAudioCallOptions.GatheringTimeout"/> the call waits for the factory to complete gathering.</summary>
+    /// <summary>How long past <see cref="WebRtcAudioCallOptions.GatheringTimeout"/> the call waits for the connection to complete gathering.</summary>
     private static readonly TimeSpan GatheringGrace = TimeSpan.FromSeconds(1);
 
     /// <summary>The route name of WebRTC calls (<see cref="AudioCall.Route"/>).</summary>
@@ -131,6 +138,12 @@ public sealed class WebRtcAudioCall : RtpAudioCall
 
     /// <summary>Gets the local description to send to the peer: the answer, or the offer.</summary>
     public string LocalDescription { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the call's peer connection: its <see cref="WebRtcPeerConnection.Handshake"/> says what DTLS negotiated (role and
+    /// SRTP profile), and its transceiver's stream counts packets, NACKs and retransmissions.
+    /// </summary>
+    public WebRtcPeerConnection PeerConnection => connection;
 
     /// <summary>
     /// Answers a remote offer. The call starts connecting at once; send <see cref="LocalDescription"/>
@@ -158,12 +171,11 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
-        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Inbound, new AudioCallIdentity(RouteName, from, to), options, IceRole.Controlled, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Inbound, new AudioCallIdentity(RouteName, from, to), options, cancellationToken).ConfigureAwait(false);
         try
         {
-            WebRtcMediaGeneration generation = call.ApplyRemoteOfferAndAnswer(offerSdp, previousMap: null);
-            await call.ApplyRemoteIceAsync(generation, cancellationToken).ConfigureAwait(false);
-            call.StartConnecting(generation);
+            await call.AnswerOfferAsync(offerSdp, cancellationToken).ConfigureAwait(false);
+            call.StartConnecting();
             return call;
         }
         catch
@@ -199,21 +211,22 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         AudioCallParty? to = null,
         CancellationToken cancellationToken = default)
     {
-        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Outbound, new AudioCallIdentity(RouteName, from, to), options, IceRole.Controlling, cancellationToken).ConfigureAwait(false);
+        WebRtcAudioCall call = await CreateAsync(id, AudioCallDirection.Outbound, new AudioCallIdentity(RouteName, from, to), options, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!WebRtcSessionDescriptionBuilder.TryCreateOffer(call.DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription offer, out SdpStatus status))
+            call.transceiver = call.connection.AddTransceiver(new WebRtcTransceiverInit { Direction = SdpMediaDirection.SendRecv });
+            WebRtcLocalOffer offer;
+            try
             {
-                throw new AudioCallException(AudioCallFailure.InvalidState, $"The offer could not be written ({status}).");
+                offer = await call.connection.CreateOfferAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new AudioCallException(AudioCallFailure.InvalidState, "The offer could not be written: " + ex.Message);
             }
 
-            if (call.state.ApplyLocalOffer(offer, out string negotiationId) != WebRtcSessionStatus.Success)
-            {
-                throw new AudioCallException(AudioCallFailure.InvalidState, "The local offer was not accepted.");
-            }
-
-            call.pendingNegotiationId = negotiationId;
-            call.LocalDescription = offer.Sdp;
+            call.pendingOfferId = offer.OfferId;
+            call.LocalDescription = offer.Description.Sdp;
             call.CreateAudioEndpoints(OfferFormat(options), canReceive: true, canSend: true);
             return call;
         }
@@ -232,25 +245,22 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (pendingNegotiationId is not { } negotiationId || Session is not null)
+            if (pendingOfferId is not { } offerId || answered)
             {
                 throw new AudioCallException(AudioCallFailure.InvalidState, "No offer is waiting for an answer.");
             }
 
-            WebRtcSessionStatus status = state.ApplyRemoteAnswer(
-                new WebRtcSessionDescription { Type = WebRtcSessionDescriptionType.Answer, Sdp = answerSdp },
-                negotiationId,
-                out WebRtcMediaGeneration? generation);
-            if (status != WebRtcSessionStatus.Success || generation is null)
+            WebRtcSessionStatus status = await connection.SetRemoteAnswerAsync(answerSdp, offerId, cancellationToken).ConfigureAwait(false);
+            if (status != WebRtcSessionStatus.Success)
             {
                 throw new AudioCallException(AudioCallFailure.AnswerRejected, $"The answer was rejected ({status}).");
             }
 
-            pendingNegotiationId = null;
-            RtpAudioMediaMap negotiated = SetMap(generation, previousMap: null);
+            pendingOfferId = null;
+            answered = true;
+            RtpAudioMediaMap negotiated = SetMap(previousMap: null);
             WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
-            await ApplyRemoteIceAsync(generation, cancellationToken).ConfigureAwait(false);
-            StartConnecting(generation);
+            StartConnecting();
         }
         finally
         {
@@ -267,7 +277,16 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     {
         ArgumentNullException.ThrowIfNull(offerSdp);
         ThrowIfClosing();
-        await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ending);
+        try
+        {
+            await negotiation.WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended.");
+        }
+
         try
         {
             if (Session is not { } running)
@@ -275,74 +294,50 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 throw new AudioCallException(AudioCallFailure.InvalidState, "Renegotiation needs a connected call.");
             }
 
-            if (state.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) != WebRtcSessionStatus.Success)
+            WebRtcRemoteOfferResult result;
+            try
             {
-                throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer was rejected.");
+                result = await connection.SetRemoteOfferAsync(offerSdp, linked.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested))
+            {
+                // The call ended while the offer waited for an ICE restart still running.
+                throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
             }
 
-            IceCredentials remote = offer.MediaDescriptions.Span[0].IceCredentials
-                ?? throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer has no ICE credentials.");
-            if (remote.UsernameFragment != remoteUfrag)
+            if (result.Status != WebRtcSessionStatus.Success)
             {
-                // The answer needs the rotated local credentials, which exist once the restart has begun.
-                // The wait also ends when the session never runs the restart (the call is closing) or
-                // the restart throws before it begins, so a call disposed mid-restart cannot hang here.
-                var rotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                bool started = false;
-                Task<bool> moved = running.ReplacePathAsync(ct =>
-                {
-                    try
-                    {
-                        ValueTask<IDatagramPath> next = ice.RestartAsync(
-                            new IceRestartRequest { RemoteCredentials = remote, RestartId = remote.UsernameFragment }, ct);
-                        started = true;
-                        return next;
-                    }
-                    finally
-                    {
-                        rotated.TrySetResult();
-                    }
-                }, ending).AsTask();
-                _ = moved.ContinueWith(_ => rotated.TrySetResult(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                try
-                {
-                    await rotated.Task.WaitAsync(ending).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ending.IsCancellationRequested)
-                {
-                }
+                throw new AudioCallException(AudioCallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
+            }
 
-                if (!Volatile.Read(ref started) || IsClosing)
-                {
-                    _ = moved.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
-                    throw new AudioCallException(AudioCallFailure.InvalidState, "The call ended or the ICE restart could not begin.");
-                }
-
+            if (result.IceRestart)
+            {
                 WebRtcLog.IceRestartStarted(logger, Id);
-                _ = ReportRestartAsync(moved);
-                remoteUfrag = remote.UsernameFragment;
+                Transition(AudioCallState.Connecting);
             }
 
-            if (!WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus answerStatus))
+            WebRtcSessionDescription answer;
+            try
             {
-                throw new AudioCallException(
-                    answerStatus == SdpStatus.UnsupportedMediaProfile ? AudioCallFailure.NoCommonCodec : AudioCallFailure.OfferRejected,
-                    $"The renegotiated offer could not be answered ({answerStatus}).");
+                answer = await connection.CreateAnswerAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new AudioCallException(AudioCallFailure.NoCommonCodec, "The renegotiated offer could not be answered: " + ex.Message);
             }
 
-            if (state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) != WebRtcSessionStatus.Success || generation is null)
+            if (transceiver!.Negotiation is null)
             {
-                throw new AudioCallException(AudioCallFailure.InvalidState, "The local answer was not accepted.");
+                throw new AudioCallException(AudioCallFailure.NoCommonCodec, "The renegotiated offer has no audio this call can take.");
             }
 
             RtpAudioMediaMap previous = map!;
-            RtpAudioMediaMap next = SetMap(generation, previous);
+            RtpAudioMediaMap next = SetMap(previous);
             if (!running.UpdateMediaMap(next))
             {
                 throw new AudioCallException(AudioCallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
             }
 
-            await AddRemoteCandidatesAsync(generation, cancellationToken).ConfigureAwait(false);
             LocalDescription = answer.Sdp;
             WebRtcLog.Renegotiated(logger, Id, next.CanReceive, next.CanSend);
             return answer.Sdp;
@@ -354,7 +349,8 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     }
 
     /// <summary>
-    /// Adds a trickled remote candidate (the <c>candidate:</c> line from the peer). An empty candidate,
+    /// Adds a trickled remote candidate (the <c>candidate:</c> line from the peer). A candidate of a transport other
+    /// than UDP, or one that does not parse, is ignored and logged at Debug (RFC 8839 section 5.1). An empty candidate,
     /// the browser's end-of-candidates marker, ends the remote candidates: once every candidate pair
     /// has failed, the call fails with <see cref="AudioCallFailure.IceFailed"/> at once.
     /// </summary>
@@ -362,24 +358,10 @@ public sealed class WebRtcAudioCall : RtpAudioCall
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ThrowIfClosing();
-        string value = candidate.StartsWith("candidate:", StringComparison.Ordinal) ? candidate : candidate.Replace("a=", string.Empty, StringComparison.Ordinal);
-        if (string.IsNullOrWhiteSpace(value) || value.Trim().Equals("end-of-candidates", StringComparison.Ordinal))
-        {
-            // An empty candidate is the browser's end-of-candidates marker (RFC 8838): once every
-            // candidate pair has failed, the call fails at once instead of at the ICE failed timeout.
-            await ice.EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        if (!IceCandidateParser.TryParse(value, sdpMid, out IceCandidate parsed, out IceCandidateRejectReason reason))
-        {
-            throw new ArgumentException($"The candidate could not be parsed ({reason}).", nameof(candidate));
-        }
-
-        await ice.AddRemoteCandidateAsync(parsed, cancellationToken).ConfigureAwait(false);
+        await connection.AddRemoteCandidateAsync(new WebRtcIceCandidate { Candidate = candidate, SdpMid = sdpMid }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Stops media, releases the TURN allocation, and closes the socket.</summary>
+    /// <summary>Stops media, closes the peer connection (releasing its TURN allocations), and closes the socket.</summary>
     protected override async ValueTask OnClosingAsync()
     {
         // Closing runs on whichever flow ended the call; the media session's final events still name the call.
@@ -396,22 +378,16 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         if (Session is { } running)
         {
             await running.DisposeAsync().ConfigureAwait(false);
-            await running.Path.DisposeAsync().ConfigureAwait(false);
         }
 
-        await ice.DisposeAsync().ConfigureAwait(false);
-        if (ownsCertificate)
-        {
-            certificate.Dispose();
-        }
-
+        await connection.DisposeAsync().ConfigureAwait(false);
         lifetime.Dispose();
     }
 
     /// <summary>Creates a random call id, such as <c>pc_3f9a0c51d2e87b46</c>.</summary>
     public static string NewId() => "pc_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 
-    private static async Task<WebRtcAudioCall> CreateAsync(string? id, AudioCallDirection direction, AudioCallIdentity identity, WebRtcAudioCallOptions options, IceRole role, CancellationToken cancellationToken)
+    private static async Task<WebRtcAudioCall> CreateAsync(string? id, AudioCallDirection direction, AudioCallIdentity identity, WebRtcAudioCallOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Dtls);
@@ -428,18 +404,22 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         string callId = id ?? NewId();
         ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
         ILogger logger = loggerFactory.CreateLogger(WebRtcLog.CallCategory);
-        FullIceDatagramPathFactory ice;
+        WebRtcPeerConnection connection;
         try
         {
-            ice = new FullIceDatagramPathFactory(new IceDatagramPathOptions
+            connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
             {
-                Mode = IceMode.Full,
-                BindEndPoint = new IPEndPoint(options.BindAddress, 0),
+                Dtls = options.Dtls,
+                Srtp = SrtpProtectors.Instance,
+                Audio = AudioFormats(options),
+                Certificate = options.Certificate,
+                SrtpProfiles = options.SrtpProfiles,
+                BindAddress = options.BindAddress,
                 Ports = options.Ports,
                 AdvertisedAddress = options.AdvertisedAddress,
-                Role = role,
-                GatheringPolicy = options.IcePolicy,
                 IceServers = options.IceServers,
+                IcePolicy = options.IcePolicy,
+                IceTcp = options.IceTcp,
                 GatheringTimeout = options.GatheringTimeout,
                 LoggerFactory = options.LoggerFactory
             });
@@ -450,30 +430,23 @@ public sealed class WebRtcAudioCall : RtpAudioCall
             throw new AudioCallException(AudioCallFailure.IceFailed, ex.Message);
         }
 
-        var candidates = new List<IceCandidate>();
         long gatheringStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            // The factory completes gathering by GatheringTimeout itself; this is only a backstop.
+            // The connection completes gathering by GatheringTimeout itself; this is only a backstop.
             using var gathering = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             gathering.CancelAfter(options.GatheringTimeout + GatheringGrace);
             try
             {
-                while (await ice.ReadCandidateEventAsync(gathering.Token).ConfigureAwait(false) is { } candidateEvent &&
-                    candidateEvent.Kind != IceCandidateEventKind.LocalCandidateGatheringComplete)
-                {
-                    if (candidateEvent.Kind == IceCandidateEventKind.LocalCandidateDiscovered)
-                    {
-                        candidates.Add(candidateEvent.Candidate);
-                    }
-                }
+                await connection.WaitForGatheringCompleteAsync(gathering.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 // Gathering ran long; describe what was found.
-                WebRtcLog.GatheringTimedOut(logger, callId, options.GatheringTimeout + GatheringGrace, candidates.Count);
+                WebRtcLog.GatheringTimedOut(logger, callId, options.GatheringTimeout + GatheringGrace, connection.LocalCandidates.Count);
             }
 
+            IReadOnlyList<IceCandidate> candidates = connection.LocalCandidates;
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 WebRtcLog.CandidatesGathered(
@@ -492,63 +465,58 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
         catch
         {
-            await ice.DisposeAsync().ConfigureAwait(false);
+            await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
 
-        X509Certificate2 certificate = options.Certificate ?? CreateCertificate();
-        return new WebRtcAudioCall(callId, direction, identity, options, ice, certificate, ownsCertificate: options.Certificate is null, candidates, loggerFactory, logger);
+        return new WebRtcAudioCall(callId, direction, identity, options, connection, loggerFactory, logger);
     }
 
-    private static X509Certificate2 CreateCertificate()
+    /// <summary>Applies the peer's offer and answers it with one transceiver: the first audio m-line this call can take.</summary>
+    private async Task AnswerOfferAsync(string offerSdp, CancellationToken cancellationToken)
     {
-        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        return new CertificateRequest("CN=HPD WebRTC", key, HashAlgorithmName.SHA256)
-            .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(30));
-    }
-
-    private static WebRtcSessionDescription Offer(string sdp) => new() { Type = WebRtcSessionDescriptionType.Offer, Sdp = sdp };
-
-    private WebRtcMediaGeneration ApplyRemoteOfferAndAnswer(string offerSdp, RtpAudioMediaMap? previousMap)
-    {
-        if (state.ApplyRemoteOffer(Offer(offerSdp), null, out WebRtcParsedSessionDescription offer) != WebRtcSessionStatus.Success)
+        WebRtcRemoteOfferResult result = await connection.SetRemoteOfferAsync(offerSdp, cancellationToken).ConfigureAwait(false);
+        if (result.Status != WebRtcSessionStatus.Success)
         {
-            throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer was rejected.");
+            throw new AudioCallException(AudioCallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
         }
 
-        if (!WebRtcSessionDescriptionBuilder.TryCreateAnswer(offer, DescriptionOptions(), new SdpWriter(), out WebRtcSessionDescription answer, out SdpStatus status))
+        transceiver = result.Added.FirstOrDefault(candidate => candidate.CanAccept)
+            ?? throw new AudioCallException(AudioCallFailure.NoCommonCodec, "The offer has no audio section with a codec this call accepts.");
+        transceiver.Direction = SdpMediaDirection.SendRecv;
+
+        WebRtcSessionDescription answer;
+        try
         {
-            throw new AudioCallException(
-                status == SdpStatus.UnsupportedMediaProfile ? AudioCallFailure.NoCommonCodec : AudioCallFailure.OfferRejected,
-                status == SdpStatus.UnsupportedMediaProfile
-                    ? "The offer has no audio section with a codec this call accepts."
-                    : $"The offer could not be answered ({status}).");
+            answer = await connection.CreateAnswerAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new AudioCallException(AudioCallFailure.OfferRejected, "The offer could not be answered: " + ex.Message);
         }
 
-        if (state.ApplyLocalAnswer(answer, out WebRtcMediaGeneration? generation) != WebRtcSessionStatus.Success || generation is null)
+        if (transceiver.Negotiation is null)
         {
-            throw new AudioCallException(AudioCallFailure.InvalidState, "The local answer was not accepted.");
+            throw new AudioCallException(AudioCallFailure.NoCommonCodec, "The offer has no audio section with a codec this call accepts.");
         }
 
-        RtpAudioMediaMap negotiated = SetMap(generation, previousMap);
+        answered = true;
+        RtpAudioMediaMap negotiated = SetMap(previousMap: null);
         LocalDescription = answer.Sdp;
         WebRtcLog.Negotiated(logger, Id, negotiated.CanReceive, negotiated.CanSend);
-        return generation;
     }
 
-    private RtpAudioMediaMap SetMap(WebRtcMediaGeneration generation, RtpAudioMediaMap? previousMap)
+    /// <summary>Builds the media map of the transceiver's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
+    private RtpAudioMediaMap SetMap(RtpAudioMediaMap? previousMap)
     {
-        // Both sections take part: receive with the local one, send with the remote one (RFC 3264 section 6.1).
-        bool answerer = generation.LocalRole == WebRtcNegotiationRole.Answerer;
-        if (!TrySelectAudio(generation.Answer.MediaDescriptions.Span, out WebRtcMediaDescription audio, out int index) ||
-            !TryFindSection(generation.Offer.MediaDescriptions.Span, audio.Mid, index, out WebRtcMediaDescription offered) ||
+        if (transceiver?.Negotiation is not { } negotiated ||
             RtpAudioMediaMap.TryCreate(
-                answerer ? audio.SdpMedia : offered.SdpMedia,
-                answerer ? offered.SdpMedia : audio.SdpMedia,
-                answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
-                answerer ? audio.SdpMedia.Direction : Reverse(audio.SdpMedia.Direction),
-                audio.Mid,
-                generation.Generation,
+                negotiated.LocalSection,
+                negotiated.RemoteSection,
+                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                negotiated.Direction,
+                transceiver.Mid,
+                negotiated.Generation,
                 previousMap,
                 out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
             created is null)
@@ -599,129 +567,61 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         CreateAudioEndpoints(pcm, negotiated.CanReceive, negotiated.CanSend);
     }
 
-    private static bool TrySelectAudio(ReadOnlySpan<WebRtcMediaDescription> media, out WebRtcMediaDescription audio, out int index)
-    {
-        for (index = 0; index < media.Length; index++)
-        {
-            WebRtcMediaDescription candidate = media[index];
-            if (candidate.SdpMedia.Kind == SdpMediaKind.Audio && !candidate.IsRejected)
-            {
-                audio = candidate;
-                return true;
-            }
-        }
-
-        audio = default;
-        return false;
-    }
-
-    /// <summary>Finds the offer's section for an answered m-line: by mid, else at the same index (RFC 3264 section 6).</summary>
-    private static bool TryFindSection(ReadOnlySpan<WebRtcMediaDescription> media, string? mid, int index, out WebRtcMediaDescription section)
-    {
-        if (mid is not null)
-        {
-            foreach (WebRtcMediaDescription candidate in media)
-            {
-                if (string.Equals(candidate.Mid, mid, StringComparison.Ordinal))
-                {
-                    section = candidate;
-                    return true;
-                }
-            }
-        }
-
-        if ((uint)index < (uint)media.Length && media[index].SdpMedia.Kind == SdpMediaKind.Audio)
-        {
-            section = media[index];
-            return true;
-        }
-
-        section = default;
-        return false;
-    }
-
-    private static SdpMediaDirection Reverse(SdpMediaDirection direction) => direction switch
-    {
-        SdpMediaDirection.SendOnly => SdpMediaDirection.RecvOnly,
-        SdpMediaDirection.RecvOnly => SdpMediaDirection.SendOnly,
-        _ => direction
-    };
-
-    private async Task ApplyRemoteIceAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
-    {
-        await ice.SetRemoteCredentialsAsync(generation.RemoteIceCredentials, cancellationToken).ConfigureAwait(false);
-        remoteUfrag = generation.RemoteIceCredentials.UsernameFragment;
-
-        // Both sides apply the other's candidates; through a relay nothing is learned peer-reflexively.
-        await AddRemoteCandidatesAsync(generation, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Applies the remote description's candidates, and its <c>a=end-of-candidates</c> (RFC 8840).</summary>
-    private async Task AddRemoteCandidatesAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
-    {
-        WebRtcMediaDescription remote = generation.RemoteDescription.MediaDescriptions.Span[0];
-        foreach (IceCandidate candidate in remote.IceCandidates.ToArray())
-        {
-            await ice.AddRemoteCandidateAsync(candidate, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (remote.SdpMedia.EndOfCandidates)
-        {
-            await ice.EndRemoteCandidatesAsync(cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private void StartConnecting(WebRtcMediaGeneration generation)
+    private void StartConnecting()
     {
         Transition(AudioCallState.Connecting);
-        connectTask = ConnectAsync(generation, lifetime.Token);
+        connectTask = RunAsync(lifetime.Token);
     }
 
-    private async Task ConnectAsync(WebRtcMediaGeneration generation, CancellationToken cancellationToken)
+    /// <summary>
+    /// Follows the peer connection: once it is keyed, starts the media session on the transceiver's stream; then maps
+    /// consent and ICE restarts to the call's states.
+    /// </summary>
+    private async Task RunAsync(CancellationToken cancellationToken)
     {
         // Everything the call and its media session log from here on carries the call id and route, including the
         // session's own loops, which start inside this scope.
         using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
-        IDatagramPath path;
         try
         {
-            path = await ice.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            await connection.WaitForConnectedAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return;
         }
-        catch (Exception ex)
+        catch (WebRtcPeerConnectionException ex) when (ex.Failure == WebRtcPeerConnectionFailure.DtlsFailed)
         {
-            WebRtcLog.IceFailed(logger, Id, ex);
-            Fail(AudioCallFailure.IceFailed, "ICE found no working candidate pair: " + ex.Message);
+            LogIceConnected();
+            WebRtcLog.DtlsFailed(logger, Id, AudioCallFailure.DtlsFailed, ex);
+            Fail(AudioCallFailure.DtlsFailed, ex.Message);
+            return;
+        }
+        catch (WebRtcPeerConnectionException ex)
+        {
+            if (ex.Failure == WebRtcPeerConnectionFailure.ConsentExpired)
+            {
+                WebRtcLog.ConsentExpired(logger, Id);
+                Fail(AudioCallFailure.IceFailed, "ICE consent expired.");
+            }
+            else if (!cancellationToken.IsCancellationRequested)
+            {
+                WebRtcLog.IceFailed(logger, Id, ex);
+                Fail(AudioCallFailure.IceFailed, ex.Message);
+            }
+
             return;
         }
 
-        if (logger.IsEnabled(LogLevel.Debug))
-        {
-            WebRtcLog.IceConnected(logger, Id, path.LocalEndPoint, path.RemoteEndPoint);
-        }
-
-        // The session starts reading the path at once, so the peer's checks are answered.
-        DtlsRole role = ResolveDtlsRole(generation);
+        LogIceConnected();
         RtpAudioSession started;
         try
         {
             started = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
             {
-                Path = path,
-                Keying = new DtlsSrtpKeying
-                {
-                    Handshake = options.Dtls(role),
-                    Certificate = new LocalCertificate { Certificate = certificate },
-                    Options = new SecureHandshakeOptions
-                    {
-                        PreferredLocalRole = role,
-                        SrtpProfiles = options.SrtpProfiles.ToArray()
-                    },
-                    ExpectedPeerIdentity = generation.RemoteDescription.MediaDescriptions.Span[0].ExpectedPeerIdentity!.Value
-                },
+                Path = transceiver!.Stream,
+                Keying = RtpKeying.ProtectedByPath,
+                LocalSsrc = transceiver.LocalSsrc,
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine(options.Codecs),
                 RtcpInterval = options.RtcpInterval,
@@ -736,65 +636,60 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await path.DisposeAsync().ConfigureAwait(false);
-            return;
-        }
-        catch (AudioCallException ex)
-        {
-            await path.DisposeAsync().ConfigureAwait(false);
-            WebRtcLog.DtlsFailed(logger, Id, ex.Reason, ex);
-            Fail(ex.Reason, ex.Message);
-            return;
-        }
-        catch (Exception ex)
-        {
-            await path.DisposeAsync().ConfigureAwait(false);
-            WebRtcLog.DtlsFailed(logger, Id, AudioCallFailure.DtlsFailed, ex);
-            Fail(AudioCallFailure.DtlsFailed, "The DTLS-SRTP handshake failed: " + ex.Message);
             return;
         }
 
+        DtlsRole role = connection.Handshake?.LocalRole ?? connection.LocalDtlsRole ?? DtlsRole.Client;
         WebRtcLog.MediaStarted(logger, Id, role);
         SetSession(started);
         OpenOutbound();
         SetConnected();
-        await WatchPathAsync(started, cancellationToken).ConfigureAwait(false);
+        await WatchAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Maps ICE consent on the current path to Connected, Disconnected, and Failed.</summary>
-    private async Task WatchPathAsync(RtpAudioSession running, CancellationToken cancellationToken)
+    private void LogIceConnected()
+    {
+        if (logger.IsEnabled(LogLevel.Debug) && connection.LocalEndPoint is { } local && connection.RemoteEndPoint is { } remote)
+        {
+            WebRtcLog.IceConnected(logger, Id, local, remote);
+        }
+    }
+
+    /// <summary>Maps the connection's consent and ICE restart events to Connected, Disconnected, Connecting and Failed.</summary>
+    private async Task WatchAsync(CancellationToken cancellationToken)
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            while (await connection.ReadEventAsync(cancellationToken).ConfigureAwait(false) is { } next)
             {
-                IDatagramPath watched = running.Path;
-                PathStateChange? change = await watched.ReadStateChangeAsync(cancellationToken).ConfigureAwait(false);
-                if (!ReferenceEquals(watched, running.Path))
+                switch (next.Kind)
                 {
-                    // An ICE restart replaced the path; watch the new one.
-                    continue;
-                }
-
-                switch (change?.State)
-                {
-                    case PathState.Ready:
-                        if (State == AudioCallState.Disconnected)
+                    case WebRtcPeerConnectionEventKind.Disconnected:
+                        WebRtcLog.PathDegraded(logger, Id);
+                        Transition(AudioCallState.Disconnected);
+                        break;
+                    case WebRtcPeerConnectionEventKind.Reconnected:
+                        WebRtcLog.PathRecovered(logger, Id);
+                        Transition(AudioCallState.Connected);
+                        break;
+                    case WebRtcPeerConnectionEventKind.Failed:
+                        WebRtcLog.ConsentExpired(logger, Id);
+                        Fail(AudioCallFailure.IceFailed, next.Message ?? "ICE consent expired.");
+                        return;
+                    case WebRtcPeerConnectionEventKind.IceRestartCompleted:
+                        WebRtcLog.IceRestartCompleted(logger, Id);
+                        Transition(AudioCallState.Connected);
+                        break;
+                    case WebRtcPeerConnectionEventKind.IceRestartFailed:
+                        // A failed restart leaves the call on its old path, which is still valid while consent holds.
+                        if (!IsClosing)
                         {
-                            WebRtcLog.PathRecovered(logger, Id);
+                            WebRtcLog.IceRestartFailed(logger, Id);
                         }
 
                         Transition(AudioCallState.Connected);
                         break;
-                    case PathState.Degraded:
-                        WebRtcLog.PathDegraded(logger, Id);
-                        Transition(AudioCallState.Disconnected);
-                        break;
-                    case PathState.Failed:
-                        WebRtcLog.ConsentExpired(logger, Id);
-                        Fail(AudioCallFailure.IceFailed, "ICE consent expired.");
-                        return;
-                    case null:
+                    case WebRtcPeerConnectionEventKind.Closed:
                         return;
                 }
             }
@@ -804,53 +699,13 @@ public sealed class WebRtcAudioCall : RtpAudioCall
         }
     }
 
-    private async Task ReportRestartAsync(Task<bool> moved)
-    {
-        Transition(AudioCallState.Connecting);
-        bool ok;
-        try
-        {
-            ok = await moved.ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            ok = false;
-        }
-
-        // A failed restart leaves the call on its old path, which is still valid while consent holds.
-        if (ok)
-        {
-            WebRtcLog.IceRestartCompleted(logger, Id);
-        }
-        else if (!IsClosing)
-        {
-            WebRtcLog.IceRestartFailed(logger, Id);
-        }
-
-        Transition(AudioCallState.Connected);
-    }
-
-    /// <summary>RFC 5763 section 5: active is the DTLS client, passive the server; the offerer's actpass follows the answer.</summary>
-    private static DtlsRole ResolveDtlsRole(WebRtcMediaGeneration generation)
-    {
-        WebRtcDtlsSetup local = generation.LocalDescription.MediaDescriptions.Span[0].Setup;
-        WebRtcDtlsSetup remote = generation.RemoteDescription.MediaDescriptions.Span[0].Setup;
-        return local switch
-        {
-            WebRtcDtlsSetup.Active => DtlsRole.Client,
-            WebRtcDtlsSetup.Passive => DtlsRole.Server,
-            _ => remote == WebRtcDtlsSetup.Passive ? DtlsRole.Client : DtlsRole.Server
-        };
-    }
-
-    private IEnumerable<RtpAudioCodec> AvailableCodecs() => options.Codecs.Where(codec => codec.IsAvailable());
-
-    private WebRtcDescriptionOptions DescriptionOptions()
+    /// <summary>The audio formats the call offers and accepts: its available codecs, then telephone events beside them.</summary>
+    private static SdpAudioOfferOptions AudioFormats(WebRtcAudioCallOptions options)
     {
         var payloadTypes = new List<byte>();
         var rtpMaps = new List<SdpRtpMap>();
         var fmtps = new List<SdpFmtp>();
-        foreach (RtpAudioCodec codec in AvailableCodecs())
+        foreach (RtpAudioCodec codec in options.Codecs.Where(codec => codec.IsAvailable()))
         {
             payloadTypes.Add(codec.RtpMap.PayloadType);
             rtpMaps.Add(codec.RtpMap);
@@ -870,19 +725,21 @@ public sealed class WebRtcAudioCall : RtpAudioCall
                 codec.EncodingName.Equals("PCMU", StringComparison.OrdinalIgnoreCase) || codec.EncodingName.Equals("PCMA", StringComparison.OrdinalIgnoreCase));
         }
 
-        return new WebRtcDescriptionOptions
+        return new SdpAudioOfferOptions
         {
-            Audio = new SdpAudioOfferOptions
-            {
-                PayloadTypes = payloadTypes.ToArray(),
-                RtpMaps = rtpMaps.ToArray(),
-                Fmtps = fmtps.ToArray()
-            },
-            LocalIceCredentials = ice.LocalCredentials,
-            LocalCertificate = new LocalCertificate { Certificate = certificate },
-            LocalCandidates = localCandidates.ToArray(),
-            EndOfCandidates = true
+            PayloadTypes = payloadTypes.ToArray(),
+            RtpMaps = rtpMaps.ToArray(),
+            Fmtps = fmtps.ToArray()
         };
+    }
+
+    /// <summary>SRTP from this library's implementation (RFC 3711, RFC 7714) for the peer connection.</summary>
+    private sealed class SrtpProtectors : IWebRtcPacketProtectorFactoryProvider
+    {
+        public static readonly SrtpProtectors Instance = new();
+
+        public IPacketProtectorFactory Create(SrtpProtectionMaterial material) =>
+            new SrtpPacketProtectorFactoryBuilder().Create(material, new SrtpPacketProtectionOptions());
     }
 
     /// <summary>

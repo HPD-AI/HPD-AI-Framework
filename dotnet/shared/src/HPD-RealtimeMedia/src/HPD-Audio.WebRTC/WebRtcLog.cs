@@ -65,10 +65,6 @@ internal static partial class WebRtcLog
         Message = "WebRTC offer refused: the endpoint is stopped.")]
     public static partial void OfferAfterStop(ILogger logger);
 
-    [LoggerMessage(EventId = 5006, EventName = "WebRtcCandidateIgnored", Level = LogLevel.Debug,
-        Message = "WebRTC call {CallId}: a trickled candidate is ignored ({Reason}).")]
-    public static partial void CandidateIgnored(ILogger logger, string callId, string reason);
-
     [LoggerMessage(EventId = 5007, EventName = "WebRtcHangUpReceived", Level = LogLevel.Debug,
         Message = "WebRTC call {CallId}: the client hung up.")]
     public static partial void HangUpReceived(ILogger logger, string callId);

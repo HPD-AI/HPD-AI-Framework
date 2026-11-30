@@ -90,7 +90,7 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 
         // The browser hangs up through the signaling route.
         rig.StopPhoneAudio();
-        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new { pc_id = rig.Browser.Id }) };
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/offer") { Content = JsonContent.Create(new JsonObject { ["pc_id"] = rig.Browser.Id }, HttpTestJsonContext.Default.JsonObject) };
         using HttpResponseMessage response = await rig.Client.SendAsync(request);
         long hungUp = Stopwatch.GetTimestamp();
 
@@ -236,9 +236,9 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 
         private async Task ConnectBrowserAsync()
         {
-            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new { sdp = client.LocalDescription, type = "offer" });
+            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
             Assert.Equal(HttpStatusCode.OK, offered.StatusCode);
-            JsonObject answer = (await offered.Content.ReadFromJsonAsync<JsonObject>())!;
+            JsonObject answer = (await offered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
             await client.AcceptAnswerAsync((string)answer["sdp"]!);
             await client.WaitForConnectedAsync().WaitAsync(Timeout);
             Browser = await Pairing.Browser.WaitAsync(Timeout);

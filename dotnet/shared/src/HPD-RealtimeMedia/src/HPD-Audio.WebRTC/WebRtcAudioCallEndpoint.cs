@@ -228,18 +228,11 @@ public sealed class WebRtcAudioCallEndpoint : IAsyncDisposable
             throw new AudioCallException(AudioCallFailure.UnknownCall, $"No call '{request.PcId}'.");
         }
 
+        // A candidate this side cannot use (another transport, a line that does not parse, an unresolved mDNS name) is
+        // ignored by the connection and logged there (RFC 8839 section 5.1); the rest of the batch still applies.
         foreach (WebRtcCandidate candidate in request.Candidates)
         {
-            try
-            {
-                await call.AddRemoteCandidateAsync(candidate.Candidate, candidate.SdpMid, cancellationToken).ConfigureAwait(false);
-            }
-            catch (ArgumentException exception)
-            {
-                // A candidate this side cannot use, such as an unresolved mDNS name, is ignored
-                // (RFC 8445 section 5.1.3); the rest of the batch still applies.
-                WebRtcLog.CandidateIgnored(logger, request.PcId, exception.Message);
-            }
+            await call.AddRemoteCandidateAsync(candidate.Candidate, candidate.SdpMid, cancellationToken).ConfigureAwait(false);
         }
     }
 

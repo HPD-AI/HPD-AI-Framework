@@ -1,0 +1,30 @@
+{
+  "type": "livekit.TransferSIPParticipantRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "transfer",
+      "hex": "0a0d7369705f2b3135353530313030120c737570706f72742d726f6f6d1a0d74656c3a2b313535353031313120012a160a08582d526561736f6e120a657363616c6174696f6e320708141080e59a77",
+      "json": {
+        "participantIdentity": "sip_+15550100",
+        "roomName": "support-room",
+        "transferTo": "tel:+15550111",
+        "playDialtone": true,
+        "headers": {
+          "X-Reason": "escalation"
+        },
+        "ringingTimeout": "20.250s"
+      }
+    },
+    {
+      "name": "dialtone",
+      "hex": "0a0d7369705f2b31353535303130301201721a187369703a313030407062782e6578616d706c652e746573743804",
+      "json": {
+        "participantIdentity": "sip_+15550100",
+        "roomName": "r",
+        "transferTo": "sip:100@pbx.example.test",
+        "dialtone": "SIP_DIALTONE_UK"
+      }
+    }
+  ]
+}

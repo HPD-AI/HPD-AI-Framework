@@ -1,0 +1,42 @@
+{
+  "type": "livekit.Room",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "room",
+      "hex": "0a09524d5f616263313233120c737570706f72742d726f6f6d18ac0228a0c4b0c9063a0c0a0a617564696f2f6f7075733a140a09617564696f2f72656412073131312f31313142195261756d2066c3bc72204765737072c3a463686520f09f92ac480258016a09088190d3ddda999103701478e7a195a3ad33",
+      "json": {
+        "sid": "RM_abc123",
+        "name": "support-room",
+        "emptyTimeout": 300,
+        "creationTime": "1764500000",
+        "enabledCodecs": [
+          {
+            "mime": "audio/opus"
+          },
+          {
+            "mime": "audio/red",
+            "fmtpLine": "111/111"
+          }
+        ],
+        "metadata": "Raum für Gespräche 💬",
+        "numParticipants": 2,
+        "numPublishers": 1,
+        "version": {
+          "unixMicro": "1764500000000001"
+        },
+        "departureTimeout": 20,
+        "creationTimeMs": "1764500000999"
+      }
+    },
+    {
+      "name": "limits",
+      "hex": "120466756c6c20ffffffff0f5001",
+      "json": {
+        "name": "full",
+        "maxParticipants": 4294967295,
+        "activeRecording": true
+      }
+    }
+  ]
+}

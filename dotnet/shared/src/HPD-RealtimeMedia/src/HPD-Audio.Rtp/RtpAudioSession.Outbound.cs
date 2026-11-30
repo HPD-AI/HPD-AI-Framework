@@ -748,7 +748,7 @@ public sealed partial class RtpAudioSession
                 queueCount--;
                 queuedUnits -= unit.Units;
                 queuedRealTicks -= unit.RealTicks;
-                RtpAudioOutboundStatus status = pump.WritePayload(unit.Data.AsSpan(0, unit.Length), unit.Units, marker, jump, scratch);
+                RtpAudioOutboundStatus status = pump.WritePayload(unit.Data.AsSpan(0, unit.Length), unit.Units, marker, jump, scratch, unit.Level);
                 if (status == RtpAudioOutboundStatus.Success)
                 {
                     // The packet's RTP timestamp belongs to its slot in the schedule, not to the
@@ -839,6 +839,7 @@ public sealed partial class RtpAudioSession
             frame.Data.CopyTo(unit.Data);
             unit.Length = frame.Data.Length;
             unit.Units = units;
+            unit.Level = pump.MeasuredLevel;
 
             // Written audio the encoder took in goes to the units it produces, in order; idle fill carries none.
             long real = Math.Min(encodeRealTicks, units * TimeSpan.TicksPerSecond / clockRate);
@@ -907,6 +908,9 @@ public sealed partial class RtpAudioSession
             public int Length { get; set; }
 
             public uint Units { get; set; }
+
+            /// <summary>Gets or sets the RFC 6464 level of the audio the unit was encoded from.</summary>
+            public RtpAudioLevel Level { get; set; }
 
             /// <summary>Gets or sets how much of the unit is written audio, in TimeSpan ticks; 0 for idle fill.</summary>
             public long RealTicks { get; set; }

@@ -1,0 +1,1055 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using HPD.Audio.Calls;
+using HPD.Audio.Rtp;
+using HPD.Media.LiveKit;
+using HPD.Media.Rtp.Audio;
+using HPD.Media.WebRTC;
+using Microsoft.Extensions.Logging;
+
+namespace HPD.Audio.LiveKit;
+
+/// <summary>
+/// A conversation with one participant of a LiveKit room (<see cref="Participant"/>), joined by this side
+/// (<see cref="Room"/>). The call's inbound audio is the participant's microphone track; its outbound audio goes out on a
+/// track the call publishes, which only that participant (and recorders) may subscribe to by default
+/// (<see cref="LiveKitTrackVisibility"/>). <see cref="AudioCall.Route"/> is the configured route name (<c>livekit</c>);
+/// <see cref="AudioCall.From"/> is the participant (<see cref="AudioCallParty.UserId"/> the identity, and for a phone
+/// participant bridged by LiveKit SIP <see cref="AudioCallParty.Number"/> the caller's number); <see cref="AudioCall.To"/> is
+/// this side (<c>livekit:{room}</c>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// The call is connected once its track is published and permitted. The participant's audio starts when their microphone
+/// track arrives; before that, and while they are muted or unpublished, <see cref="AudioCall.ReadAudioAsync"/> yields
+/// nothing: no silence is made up. The first microphone track is used; screen-share audio is not received.
+/// </para>
+/// <para>
+/// Outbound audio is Opus at 48 kHz in 20 ms packets, paced in real time; <see cref="AudioCall.Playback"/> reports what was
+/// sent (<see cref="AudioPlaybackAccuracy.Sent"/>) and <see cref="AudioCall.ClearOutboundAudioAsync"/> clears only this call.
+/// Each packet carries its audio level (RFC 6464), measured before encoding, which the server uses for active speakers.
+/// </para>
+/// <para>
+/// Hanging up unpublishes the call's track and unsubscribes the participant's; the participant stays in the room. While the
+/// room recovers a lost session the call is <see cref="AudioCallState.Disconnected"/>, then connected again: after a resume
+/// on the same track, after a full rejoin on the track published again with the same client track id. Outbound audio
+/// written while the room's media is down is dropped, and <see cref="AudioCall.Playback"/> reports it as not played
+/// (cleared); the participant's audio has a gap.
+/// </para>
+/// <para>
+/// <b>Phone participants.</b> A SIP participant is a phone leg LiveKit SIP bridges into the room. When its call ends on this
+/// side (the handler returns, the call is hung up, fails here, or the host stops) while the participant is still in the
+/// room, the participant is removed through the server API, which hangs up the phone leg
+/// (<see cref="LiveKitOptions.RemoveSipOnHangUp"/>, on by default; it needs the API key and secret). A SIP participant's call
+/// can be transferred (<see cref="TransferAsync"/>). A call placed by <see cref="LiveKitDialer"/> is
+/// <see cref="AudioCallDirection.Outbound"/>: it connects when the phone answers (<c>sip.callStatus</c> <c>active</c>), and
+/// fails with <see cref="AudioCallFailure.NoAnswer"/>, <see cref="AudioCallFailure.RemoteBusy"/> or
+/// <see cref="AudioCallFailure.Unreachable"/> when LiveKit SIP reports so.
+/// </para>
+/// </remarks>
+public sealed class LiveKitAudioCall : RtpAudioCall
+{
+    private const int InputCapacity = 256;
+
+    private readonly LiveKitRoom room;
+    private readonly LiveKitAudioCallOptions options;
+    private readonly ILogger logger;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationToken ending;
+    private readonly Channel<CallInput> inputs = Channel.CreateBounded<CallInput>(new BoundedChannelOptions(InputCapacity)
+    {
+        FullMode = BoundedChannelFullMode.Wait,
+        SingleReader = true
+    });
+    private Task setup = Task.CompletedTask;
+    private Task worker = Task.CompletedTask;
+    private volatile LiveKitParticipant participant;
+    private volatile LiveKitLocalAudioTrack? publishedTrack;
+    private volatile bool speaking;
+    private volatile bool recovering;
+    private volatile bool mediaUp = true;
+    private int quality = -1;
+    private int trackRefusal = -1;
+
+    // ---- the SIP leg and transfers: touched under legGate ----
+    private readonly object legGate = new();
+    private bool legPresent;
+    private bool legGone;
+    private bool legRemovalClaimed;
+    private bool closed;
+    private int transferState;
+    private LiveKitCallEnding? pendingEnding;
+    private string? pendingMessage;
+
+    private const int NoTransfer = 0;
+    private const int Transferring = 1;
+    private const int Transferred = 2;
+
+    // ---- an outbound call's answer: answered is set by the worker, sendReady under the outbound gate ----
+    private volatile bool answered;
+    private bool sendReady;
+    private string? dialStatus;
+
+    // ---- outbound state: touched under the outbound gate (setup and the worker) ----
+    private readonly SemaphoreSlim outboundGate = new(1, 1);
+    private LiveKitOutboundGap? gap;
+    private WebRtcTransceiver? sendingOn;
+    private bool awaitingRepublish;
+    private long droppedOutboundTicks;
+
+    // ---- worker state: touched only by the input worker ----
+    private RtpAudioSession? inbound;
+    private LiveKitRemoteAudioTrack? inboundTrack;
+    private long receivedBefore;
+    private long droppedBefore;
+
+    internal LiveKitAudioCall(
+        string id,
+        AudioCallDirection direction,
+        LiveKitRoom room,
+        LiveKitParticipant participant,
+        AudioCallIdentity identity,
+        LiveKitAudioCallOptions options,
+        ILogger logger)
+        : base(id, direction, identity, options)
+    {
+        this.room = room;
+        this.options = options;
+        this.logger = logger;
+        this.participant = participant;
+
+        // An inbound call's participant is in the room; a dialed call's phone leg exists once LiveKit SIP created it.
+        legPresent = direction == AudioCallDirection.Inbound;
+        Cid = LiveKitMedia.TrackCid(id);
+        LogScope = new LiveKitCallScope(id, identity.Route, direction);
+        ending = lifetime.Token;
+        CreateAudioEndpoints(LiveKitMedia.EndpointFormat, canReceive: true, canSend: true);
+    }
+
+    /// <summary>Gets the room the call is in.</summary>
+    public LiveKitRoom Room => room;
+
+    /// <summary>
+    /// Gets the participant as they are now: their name, attributes and metadata follow the room
+    /// (<see cref="ParticipantChanged"/>), and <see cref="LiveKitParticipant.Sid"/> changes when they rejoin.
+    /// </summary>
+    public LiveKitParticipant Participant => participant;
+
+    /// <summary>Gets a value indicating whether the participant is speaking, as the server's active speaker detection says.</summary>
+    public bool Speaking => speaking;
+
+    /// <summary>Gets the participant's connection quality as the server last measured it, or null before the first report.</summary>
+    public LiveKitConnectionQuality? Quality
+    {
+        get
+        {
+            int value = Volatile.Read(ref quality);
+            return value < 0 ? null : (LiveKitConnectionQuality)value;
+        }
+    }
+
+    /// <summary>
+    /// Gets why the participant's microphone track is not received, or null. A track that is end-to-end encrypted
+    /// (<see cref="LiveKitTrackRefusal.Encrypted"/>) cannot be decoded and is never subscribed.
+    /// </summary>
+    public LiveKitTrackRefusal? TrackRefusal
+    {
+        get
+        {
+            int value = Volatile.Read(ref trackRefusal);
+            return value < 0 ? null : (LiveKitTrackRefusal)value;
+        }
+    }
+
+    /// <summary>
+    /// Raised when the participant's name, attributes or metadata change, or they rejoin, with the participant as they are
+    /// now. Handlers run in order on the call's own worker, never on the room's loop; an exception is logged and ignored.
+    /// </summary>
+    public event Action<LiveKitParticipant>? ParticipantChanged;
+
+    /// <summary>Gets a value indicating whether the call can send DTMF: false, LiveKit calls carry no RFC 4733 events.</summary>
+    public override bool CanSendDtmf => false;
+
+    /// <summary>
+    /// Gets a value indicating whether the call can be transferred (<see cref="TransferAsync"/>): the participant is a SIP
+    /// participant (a phone leg of LiveKit SIP) and the route has the server API (the API key and secret).
+    /// </summary>
+    public bool CanTransfer => (participant.Kind == LiveKitParticipantKind.Sip || Direction == AudioCallDirection.Outbound) && room.Server is not null;
+
+    /// <summary>
+    /// Gets the media counters: packets received and dropped from the participant's track (across track changes), and the
+    /// round-trip time to the server from the RTCP of the call's published track.
+    /// </summary>
+    public override AudioCallStatistics Statistics
+    {
+        get
+        {
+            RtpAudioSession? receiving = Volatile.Read(ref inbound);
+            RtpAudioSession? sending = Session;
+            long received = Interlocked.Read(ref receivedBefore) + (receiving?.ReceivedRtpPackets ?? 0);
+            long dropped = Interlocked.Read(ref droppedBefore) + (receiving?.DroppedRtpPackets ?? 0);
+            return new AudioCallStatistics(received, dropped, sending?.RoundTripTime ?? receiving?.RoundTripTime);
+        }
+    }
+
+    /// <summary>
+    /// Transfers a SIP participant's call (a blind SIP transfer: LiveKit SIP sends the phone leg a REFER), and returns once
+    /// the transfer completed and the call ended with <see cref="AudioCallEnd.Transferred"/>: LiveKit reports the
+    /// participant leaving after the transfer target answered (the call ends anyway a few seconds after a completed transfer
+    /// if the leg lingers). On a failure the call goes on, as a SIP call's transfer does. The transfer target may ring for
+    /// <see cref="LiveKitSipOptions.RingingTimeout"/> when the route dials, else LiveKit's default (30 seconds).
+    /// </summary>
+    /// <param name="target">
+    /// Where to transfer the call: a telephone number (<c>+15557654321</c>, sent as <c>tel:+15557654321</c>), or a
+    /// <c>tel:</c>, <c>sip:</c> or <c>sips:</c> URI, used as given.
+    /// </param>
+    /// <param name="cancellationToken">Stops waiting for the transfer; it may still happen.</param>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is neither a number nor a <c>tel:</c>, <c>sip:</c> or <c>sips:</c> URI.</exception>
+    /// <exception cref="InvalidOperationException">The route has no server API (no API key and secret).</exception>
+    /// <exception cref="AudioCallException">
+    /// The call is not a SIP participant's, is not connected, or is already being transferred
+    /// (<see cref="AudioCallFailure.InvalidState"/>); or the transfer failed: the target was busy
+    /// (<see cref="AudioCallFailure.RemoteBusy"/>), did not answer (<see cref="AudioCallFailure.NoAnswer"/>), does not exist
+    /// (<see cref="AudioCallFailure.NotFound"/>), refused it (<see cref="AudioCallFailure.Declined"/>), or LiveKit could not
+    /// place it (<see cref="AudioCallFailure.Unreachable"/>, <see cref="AudioCallFailure.AuthenticationFailed"/>,
+    /// <see cref="AudioCallFailure.InvalidRequest"/>).
+    /// </exception>
+    public async ValueTask TransferAsync(string target, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(target);
+        string referTo = TransferTarget(target.Trim());
+        if (participant.Kind != LiveKitParticipantKind.Sip && Direction != AudioCallDirection.Outbound)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, $"Only a SIP participant's call can be transferred; {participant.Identity} is a {participant.Kind} participant.");
+        }
+
+        LiveKitServerClient server = room.Server ?? throw new InvalidOperationException(
+            "Transferring a SIP participant needs the LiveKit server API: configure the route's API key and secret.");
+        if (IsClosing || State != AudioCallState.Connected)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "A call is transferred once it is connected.");
+        }
+
+        lock (legGate)
+        {
+            if (transferState != NoTransfer)
+            {
+                throw new AudioCallException(AudioCallFailure.InvalidState, "Another transfer of this call is in progress.");
+            }
+
+            transferState = Transferring;
+        }
+
+        string identity = participant.Identity;
+        LiveKitSipTransfer completed;
+        using (logger.BeginScope(LogScope))
+        {
+            LiveKitAudioLog.TransferStarted(logger, Id, identity, referTo);
+            try
+            {
+                completed = await server.TransferSipParticipantAsync(new LiveKitTransferSipParticipant
+                {
+                    Room = room.Name,
+                    Identity = identity,
+                    TransferTo = referTo,
+                    RingingTimeout = room.TransferRingingTimeout
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (LiveKitServerException exception)
+            {
+                AudioCallFailure failure = LiveKitSipFailures.ForTransfer(exception);
+                LiveKitAudioLog.TransferFailed(logger, Id, identity, failure, LiveKitServerException.CodeName(exception.Code), exception.ServerMessage);
+                EndTransferAttempt();
+                throw new AudioCallException(failure, $"The transfer to {referTo} failed ({LiveKitServerException.CodeName(exception.Code)}): {exception.ServerMessage}");
+            }
+            catch
+            {
+                EndTransferAttempt();
+                throw;
+            }
+
+            LiveKitAudioLog.TransferCompleted(logger, Id, identity, completed.Reason);
+        }
+
+        bool leftAlready;
+        lock (legGate)
+        {
+            transferState = Transferred;
+            leftAlready = legGone;
+            pendingEnding = null;
+            pendingMessage = null;
+        }
+
+        if (!leftAlready)
+        {
+            // LiveKit SIP ends the phone leg once the target answered (the peer's BYE, or its own after a second).
+            TimeSpan wait = room.TransferHangUpWait;
+            Task ended = WaitForEndAsync(CancellationToken.None);
+            if (await Task.WhenAny(ended, Task.Delay(wait, room.TimeProvider, CancellationToken.None)).ConfigureAwait(false) != ended)
+            {
+                using (logger.BeginScope(LogScope))
+                {
+                    LiveKitAudioLog.TransferLegLingered(logger, Id, identity, wait.TotalMilliseconds);
+                }
+            }
+        }
+
+        await HangUpAsync(AudioCallEnd.Transferred, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Gets the client track id of the call's published track.</summary>
+    internal string Cid { get; }
+
+    /// <summary>
+    /// Gets the outbound audio dropped because the room's media was down (sessions being recovered), across every gap so
+    /// far; the playback timeline reports it as not played.
+    /// </summary>
+    internal TimeSpan OutboundAudioDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
+
+    /// <summary>Gets the call's published track, or null before the server published it.</summary>
+    internal LiveKitLocalAudioTrack? PublishedTrack => publishedTrack;
+
+    /// <summary>Gets the log scope of the call's lines.</summary>
+    internal LiveKitCallScope LogScope { get; }
+
+    /// <summary>Checks the media options the call shares with every RTP call kind.</summary>
+    internal static void ValidateMedia(LiveKitAudioCallOptions options) => ValidateMediaOptions(options);
+
+    /// <summary>Starts the call: publishes its track, and once the room's media is connected, sends on it.</summary>
+    internal void Start()
+    {
+        Transition(AudioCallState.Connecting);
+        using (logger.BeginScope(LogScope))
+        {
+            setup = SetupAsync(ending);
+            worker = RunWorkerAsync(ending);
+        }
+    }
+
+    // ---- from the room's loop: never block ----
+
+    internal void OnTrackSubscribed(LiveKitRemoteAudioTrack track) => Post(new TrackSubscribedInput(track));
+
+    internal void OnTrackUnsubscribed(LiveKitRemoteAudioTrack track, LiveKitTrackEndReason reason) => Post(new TrackUnsubscribedInput(track, reason));
+
+    internal void OnParticipantChanged(LiveKitParticipant changed)
+    {
+        participant = changed;
+        lock (legGate)
+        {
+            legPresent = true;
+        }
+
+        Post(new ParticipantChangedInput(changed));
+    }
+
+    internal void OnTrackRefused(LiveKitTrackInfo track, LiveKitTrackRefusal refusal)
+    {
+        Volatile.Write(ref trackRefusal, (int)refusal);
+        using (logger.BeginScope(LogScope))
+        {
+            LiveKitAudioLog.CallTrackRefused(logger, Id, track.Sid, track.Encryption);
+        }
+    }
+
+    internal void OnSubscriptionFailed(string trackSid, LiveKitSubscriptionError error)
+    {
+        using (logger.BeginScope(LogScope))
+        {
+            LiveKitAudioLog.CallSubscriptionFailed(logger, Id, trackSid, error);
+        }
+    }
+
+    internal void SetSpeaking(bool active) => speaking = active;
+
+    internal void SetQuality(LiveKitConnectionQuality value) => Volatile.Write(ref quality, (int)value);
+
+    internal void OnRoomRecovering()
+    {
+        recovering = true;
+        if (State == AudioCallState.Connected)
+        {
+            Transition(AudioCallState.Disconnected);
+        }
+    }
+
+    /// <summary>The room's media went down (outbound audio is dropped and counted) or came back (it flows again).</summary>
+    internal void OnMediaStateChanged(bool up)
+    {
+        mediaUp = up;
+        Post(new MediaChangedInput(up));
+    }
+
+    /// <summary>The room rejoined and published the call's track again on a new m-line: sending moves to it.</summary>
+    internal void OnTrackRepublished(LiveKitLocalAudioTrack track) => Post(new TrackRepublishedInput(track));
+
+    internal void OnRoomRecovered()
+    {
+        recovering = false;
+        if (State == AudioCallState.Disconnected)
+        {
+            Transition(AudioCallState.Connected);
+        }
+    }
+
+    /// <summary>
+    /// The participant left the room: the call ends as the ending table says, or as transferred after a completed transfer;
+    /// while a transfer is in progress the ending waits for its outcome.
+    /// </summary>
+    internal void OnParticipantLeft(LiveKitCallEnding ending, string message)
+    {
+        bool transferred;
+        lock (legGate)
+        {
+            legGone = true;
+            switch (transferState)
+            {
+                case Transferred:
+                    transferred = true;
+                    break;
+                case Transferring:
+                    pendingEnding = ending;
+                    pendingMessage = message;
+                    return;
+                default:
+                    transferred = false;
+                    break;
+            }
+        }
+
+        if (transferred)
+        {
+            _ = HangUpAsync(AudioCallEnd.Transferred);
+        }
+        else
+        {
+            EndWith(ending, message);
+        }
+    }
+
+    /// <summary>The room was deleted or closed: the participant is gone with it, so nothing is left to remove.</summary>
+    internal void OnRoomGone()
+    {
+        lock (legGate)
+        {
+            legGone = true;
+        }
+    }
+
+    /// <summary>
+    /// LiveKit SIP created this dialed call's phone leg. When the call already ended on this side, the leg is removed at once
+    /// (the call was hung up while it was being placed).
+    /// </summary>
+    internal void OnLegCreated()
+    {
+        bool remove;
+        lock (legGate)
+        {
+            legPresent = true;
+            remove = closed && ClaimLegRemoval();
+        }
+
+        if (remove)
+        {
+            _ = RemoveLegAsync();
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the call has ended on this side (its closing started).</summary>
+    internal bool HasEnded
+    {
+        get
+        {
+            lock (legGate)
+            {
+                return closed;
+            }
+        }
+    }
+
+    /// <summary>Fails a dialed call that LiveKit could not place, or that was not answered in time.</summary>
+    internal void FailDial(AudioCallFailure failure, string message) => Fail(failure, message);
+
+    /// <summary>Ends the call as the room says: a failure, or a hang-up with the given end.</summary>
+    internal void EndWith(LiveKitCallEnding ending, string message)
+    {
+        if (ending.Failure is { } failure)
+        {
+            Fail(failure, message);
+        }
+        else
+        {
+            _ = HangUpAsync(ending.End);
+        }
+    }
+
+    /// <summary>Stops the call's media, then releases it from the room: its track is unpublished and the participant unsubscribed.</summary>
+    protected override async ValueTask OnClosingAsync()
+    {
+        using IDisposable? scope = logger.BeginScope(LogScope);
+        await lifetime.CancelAsync().ConfigureAwait(false);
+        inputs.Writer.TryComplete();
+        await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (DetachSession() is { } sending)
+        {
+            await sending.DisposeAsync().ConfigureAwait(false);
+        }
+
+        await StopInboundAsync().ConfigureAwait(false);
+        bool remove;
+        lock (legGate)
+        {
+            closed = true;
+            remove = ClaimLegRemoval();
+        }
+
+        if (remove)
+        {
+            await RemoveLegAsync().ConfigureAwait(false);
+        }
+
+        await room.ReleaseAsync(this).ConfigureAwait(false);
+        lifetime.Dispose();
+    }
+
+    /// <summary>
+    /// Claims removing the phone leg when the call ended on this side while the SIP participant is still in the room (caller
+    /// holds the leg gate): not after it left, the room went away, or a transfer took the call.
+    /// </summary>
+    private bool ClaimLegRemoval()
+    {
+        if (legRemovalClaimed || !legPresent || legGone || End == AudioCallEnd.Transferred || transferState == Transferred ||
+            !room.RemovesSipLegs || (participant.Kind != LiveKitParticipantKind.Sip && Direction != AudioCallDirection.Outbound))
+        {
+            return false;
+        }
+
+        legRemovalClaimed = true;
+        return true;
+    }
+
+    /// <summary>Removes the SIP participant through the server API, which hangs up its phone leg. Never throws.</summary>
+    private async Task RemoveLegAsync()
+    {
+        string identity = participant.Identity;
+        using IDisposable? scope = logger.BeginScope(LogScope);
+        try
+        {
+            await room.Server!.RemoveParticipantAsync(room.Name, identity, CancellationToken.None).ConfigureAwait(false);
+            LiveKitAudioLog.SipLegRemoved(logger, Id, identity);
+        }
+        catch (LiveKitServerException exception) when (exception.IsNotFound)
+        {
+            // The participant left on its own meanwhile.
+        }
+        catch (LiveKitServerException exception)
+        {
+            LiveKitAudioLog.SipLegRemoveFailed(logger, Id, identity, LiveKitServerException.CodeName(exception.Code), exception.ServerMessage);
+        }
+        catch (ObjectDisposedException exception)
+        {
+            LiveKitAudioLog.SipLegRemoveFailed(logger, Id, identity, "disposed", exception.Message);
+        }
+    }
+
+    /// <summary>A transfer failed or was abandoned: a leave that arrived meanwhile ends the call now.</summary>
+    private void EndTransferAttempt()
+    {
+        LiveKitCallEnding? ending;
+        string? message;
+        lock (legGate)
+        {
+            transferState = NoTransfer;
+            ending = pendingEnding;
+            message = pendingMessage;
+            pendingEnding = null;
+            pendingMessage = null;
+        }
+
+        if (ending is { } left)
+        {
+            EndWith(left, message ?? "The participant left the room.");
+        }
+    }
+
+    /// <summary>The REFER target of a transfer: a URI as given, or a telephone number as a <c>tel:</c> URI.</summary>
+    internal static string TransferTarget(string target)
+    {
+        if (target.StartsWith("tel:", StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith("sip:", StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith("sips:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (target.Length <= target.IndexOf(':') + 1 || target.Any(char.IsWhiteSpace))
+            {
+                throw new ArgumentException($"'{target}' is not a usable transfer target.", nameof(target));
+            }
+
+            return target;
+        }
+
+        if (LiveKitMedia.E164(target) is { } number)
+        {
+            return "tel:" + number;
+        }
+
+        throw new ArgumentException($"'{target}' is neither a telephone number nor a tel:, sip: or sips: URI.", nameof(target));
+    }
+
+    private void Post(CallInput input)
+    {
+        if (!inputs.Writer.TryWrite(input) && !IsClosing)
+        {
+            // The worker is behind by a full queue; the input waits for room rather than being lost.
+            _ = inputs.Writer.WriteAsync(input).AsTask().ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Publishes the call's track, waits for the room's media, and starts sending: the call is then connected.</summary>
+    private async Task SetupAsync(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        LiveKitParticipant who = participant;
+        try
+        {
+            LiveKitLocalAudioTrack track;
+            using (Activity? activity = StartPublishActivity())
+            {
+                track = await room.Membership.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
+                {
+                    Cid = Cid,
+                    Name = LiveKitMedia.TrackName(who.Identity),
+                    Source = LiveKitTrackSource.Microphone,
+                    Dtx = options.Dtx
+                }, cancellationToken).ConfigureAwait(false);
+                activity?.SetTag("livekit.track.sid", track.Sid);
+            }
+
+            publishedTrack = track;
+            LiveKitAudioLog.CallTrackPublished(logger, Id, track.Cid, track.Sid, track.Mid);
+            await room.Membership.WaitForMediaConnectedAsync(cancellationToken).ConfigureAwait(false);
+            await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // A rejoin may be publishing the track again on a new m-line: it then starts sending once that is negotiated.
+                if (track.Transceiver.Negotiation is null)
+                {
+                    awaitingRepublish = true;
+                    return;
+                }
+
+                await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                outboundGate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (ObjectDisposedException) when (room.Membership.Disconnect is not null)
+        {
+            // The membership ended under the call; the room ends every call as the ending table says.
+        }
+        catch (Exception exception) when (!IsClosing)
+        {
+            AudioCallFailure failure = exception switch
+            {
+                AudioCallException call => call.Reason,
+                LiveKitRequestException => AudioCallFailure.NotAcceptable,
+                TimeoutException => AudioCallFailure.ConnectionLost,
+                _ => AudioCallFailure.InvalidState
+            };
+            LiveKitAudioLog.CallSetupFailed(logger, Id, failure, exception);
+            Fail(failure, "The call's track could not start: " + exception.Message);
+        }
+        catch (Exception)
+        {
+            // The call is closing; its closing releases whatever was published.
+        }
+    }
+
+    /// <summary>Starts the RTP session that sends the call's outbound audio on a send-only m-line of the room.</summary>
+    private async Task<RtpAudioSession> StartSendingAsync(WebRtcTransceiver transceiver, CancellationToken cancellationToken) =>
+        await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+        {
+            Path = transceiver.Stream,
+            Keying = RtpKeying.ProtectedByPath,
+            LocalSsrc = transceiver.LocalSsrc,
+            MediaMap = CreateMap(transceiver),
+            Codecs = room.Codecs,
+            RtcpInterval = options.RtcpInterval,
+            Pacing = options.Pacing,
+            SendPacketTime = LiveKitMedia.PacketTime,
+            Dtmf = options.Dtmf,
+            Alert = SessionAlertHandler,
+            LoggerFactory = room.LoggerFactory
+        }, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Starts sending on the track's current m-line and connects the call: the first time from the setup, or after a rejoin
+    /// published the track again before the setup could send (caller holds the gate).
+    /// </summary>
+    private async Task StartSendingOnAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
+    {
+        WebRtcTransceiver transceiver = track.Transceiver;
+        RtpAudioSession sending = await StartSendingAsync(transceiver, cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            await sending.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        awaitingRepublish = false;
+        SetSession(sending);
+        sendingOn = transceiver;
+        if (!mediaUp)
+        {
+            PauseOutbound();
+        }
+
+        sendReady = true;
+        TryConnect();
+    }
+
+    /// <summary>
+    /// Connects the call once it can send (caller holds the gate): an inbound call at once, a dialed call once the phone
+    /// answered. The application is heard from then on.
+    /// </summary>
+    private void TryConnect()
+    {
+        if (!sendReady || (Direction == AudioCallDirection.Outbound && !answered) || State is not AudioCallState.Connecting)
+        {
+            return;
+        }
+
+        OpenOutbound();
+        SetConnected();
+        LiveKitAudioLog.CallConnected(logger, Id, participant.Identity);
+        if (recovering)
+        {
+            Transition(AudioCallState.Disconnected);
+        }
+    }
+
+    /// <summary>Follows a dialed call's <c>sip.callStatus</c>: <c>dialing</c>, <c>ringing</c> and <c>automation</c> keep it connecting; <c>active</c> connects it.</summary>
+    private async Task OnDialProgressAsync(LiveKitParticipant changed, CancellationToken cancellationToken)
+    {
+        string? status = changed.Attribute(LiveKitSipAttributes.CallStatus);
+        if (status is null || string.Equals(status, dialStatus, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        dialStatus = status;
+        LiveKitAudioLog.DialStatus(logger, Id, status);
+        if (!string.Equals(status, LiveKitSipCallStatus.Active, StringComparison.Ordinal) || answered)
+        {
+            return;
+        }
+
+        answered = true;
+        LiveKitAudioLog.DialAnswered(logger, Id);
+        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            TryConnect();
+        }
+        finally
+        {
+            outboundGate.Release();
+        }
+    }
+
+    /// <summary>Sends the outbound audio nowhere while the room's media is down: it is dropped and counted (caller holds the gate).</summary>
+    private void PauseOutbound()
+    {
+        if (gap is not null)
+        {
+            return;
+        }
+
+        var next = new LiveKitOutboundGap();
+        AttachOutbound(next, next);
+        Volatile.Write(ref gap, next);
+        LiveKitAudioLog.CallOutboundPaused(logger, Id);
+    }
+
+    /// <summary>Ends the gap once a session sends again: its audio is counted as dropped (caller holds the gate).</summary>
+    private void EndGap()
+    {
+        if (Volatile.Read(ref gap) is not { } ended)
+        {
+            return;
+        }
+
+        Volatile.Write(ref gap, null);
+        Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
+        LiveKitAudioLog.CallOutboundResumed(logger, Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
+    }
+
+    private async Task OnMediaChangedAsync(bool up, CancellationToken cancellationToken)
+    {
+        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Session is not { } running)
+            {
+                return;
+            }
+
+            if (!up)
+            {
+                PauseOutbound();
+            }
+            else if (gap is not null && publishedTrack is { } track && ReferenceEquals(sendingOn, track.Transceiver))
+            {
+                // The same m-line (a resume): the running session sends again.
+                SetSession(running);
+                EndGap();
+            }
+        }
+        finally
+        {
+            outboundGate.Release();
+        }
+    }
+
+    private async Task OnTrackRepublishedAsync(LiveKitLocalAudioTrack track, CancellationToken cancellationToken)
+    {
+        await outboundGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            publishedTrack = track;
+            if (awaitingRepublish)
+            {
+                await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (Session is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
+            {
+                // Not sending yet: the setup sends on the track's current m-line.
+                return;
+            }
+
+            RtpAudioSession sending = await StartSendingAsync(track.Transceiver, cancellationToken).ConfigureAwait(false);
+            SetSession(sending);
+            sendingOn = track.Transceiver;
+            EndGap();
+            LiveKitAudioLog.CallTrackRepublished(logger, Id, track.Cid, track.Sid, track.Mid);
+            await old.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (AudioCallException exception)
+        {
+            LiveKitAudioLog.CallSetupFailed(logger, Id, exception.Reason, exception);
+            Fail(exception.Reason, "The call's track could not be sent again after the room rejoined: " + exception.Message);
+        }
+        finally
+        {
+            outboundGate.Release();
+        }
+    }
+
+    private Activity? StartPublishActivity()
+    {
+        ActivityContext setupContext = SetupActivityContext;
+        Activity? activity = AudioCallDiagnostics.ActivitySource.StartActivity(
+            "livekit.publish",
+            ActivityKind.Client,
+            parentContext: default,
+            links: setupContext == default ? null : [new ActivityLink(setupContext)]);
+        if (activity is not null)
+        {
+            activity.SetTag("hpd.call.id", Id);
+            activity.SetTag("hpd.call.route", Route);
+            activity.SetTag("livekit.room", room.Name);
+            activity.SetTag("livekit.track.cid", Cid);
+        }
+
+        return activity;
+    }
+
+    /// <summary>Processes the room's inputs in order: the participant's tracks and changes.</summary>
+    private async Task RunWorkerAsync(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        try
+        {
+            await foreach (CallInput input in inputs.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                switch (input)
+                {
+                    case TrackSubscribedInput subscribed:
+                        await AttachAsync(subscribed.Track, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case TrackUnsubscribedInput unsubscribed:
+                        await DetachAsync(unsubscribed.Track, unsubscribed.Reason, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case ParticipantChangedInput changed:
+                        if (Direction == AudioCallDirection.Outbound)
+                        {
+                            await OnDialProgressAsync(changed.Participant, cancellationToken).ConfigureAwait(false);
+                        }
+
+                        RaiseParticipantChanged(changed.Participant);
+                        break;
+                    case MediaChangedInput media:
+                        await OnMediaChangedAsync(media.Up, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case TrackRepublishedInput republished:
+                        await OnTrackRepublishedAsync(republished.Track, cancellationToken).ConfigureAwait(false);
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>Starts receiving the participant's microphone track, unless one is already received (the first one is used).</summary>
+    private async Task AttachAsync(LiveKitRemoteAudioTrack track, CancellationToken cancellationToken)
+    {
+        if (inboundTrack is not null || track.Info.Source != LiveKitTrackSource.Microphone || track.Transceiver.IsStopped)
+        {
+            return;
+        }
+
+        RtpAudioMediaMap map;
+        try
+        {
+            map = CreateMap(track.Transceiver);
+        }
+        catch (AudioCallException exception)
+        {
+            LiveKitAudioLog.CallSetupFailed(logger, Id, exception.Reason, exception);
+            return;
+        }
+
+        RtpAudioSession receiving;
+        try
+        {
+            receiving = await RtpAudioSession.StartAsync(new RtpAudioSessionOptions
+            {
+                Path = track.Stream,
+                Keying = RtpKeying.ProtectedByPath,
+                LocalSsrc = track.Transceiver.LocalSsrc,
+                MediaMap = map,
+                Codecs = room.Codecs,
+                RtcpInterval = options.RtcpInterval,
+                InboundAudioSink = SessionInboundAudioSink,
+                JitterBuffer = options.JitterBuffer,
+                Dtmf = options.Dtmf,
+                LoggerFactory = room.LoggerFactory
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            await receiving.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        Volatile.Write(ref inbound, receiving);
+        inboundTrack = track;
+        LiveKitAudioLog.CallAudioStarted(logger, Id, track.TrackSid, track.Mid);
+    }
+
+    /// <summary>Stops receiving a track that stopped arriving, and receives another microphone track of the participant if one arrives.</summary>
+    private async Task DetachAsync(LiveKitRemoteAudioTrack track, LiveKitTrackEndReason reason, CancellationToken cancellationToken)
+    {
+        if (inboundTrack is not { } current ||
+            !string.Equals(current.TrackSid, track.TrackSid, StringComparison.Ordinal) ||
+            !string.Equals(current.Mid, track.Mid, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        LiveKitAudioLog.CallAudioStopped(logger, Id, track.TrackSid, reason);
+        await StopInboundAsync().ConfigureAwait(false);
+        foreach (LiveKitRemoteAudioTrack other in room.RemoteTracksOf(participant.Identity))
+        {
+            if (!string.Equals(other.TrackSid, track.TrackSid, StringComparison.Ordinal) || !string.Equals(other.Mid, track.Mid, StringComparison.Ordinal))
+            {
+                await AttachAsync(other, cancellationToken).ConfigureAwait(false);
+                if (inboundTrack is not null)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private async Task StopInboundAsync()
+    {
+        RtpAudioSession? receiving = Interlocked.Exchange(ref inbound, null);
+        inboundTrack = null;
+        if (receiving is null)
+        {
+            return;
+        }
+
+        Interlocked.Add(ref receivedBefore, receiving.ReceivedRtpPackets);
+        Interlocked.Add(ref droppedBefore, receiving.DroppedRtpPackets);
+        await receiving.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private void RaiseParticipantChanged(LiveKitParticipant changed)
+    {
+        if (ParticipantChanged is not { } handlers)
+        {
+            return;
+        }
+
+        foreach (Action<LiveKitParticipant> handler in handlers.GetInvocationList().Cast<Action<LiveKitParticipant>>())
+        {
+            try
+            {
+                handler(changed);
+            }
+            catch (Exception exception)
+            {
+                LiveKitAudioLog.ParticipantChangedHandlerFailed(logger, Id, exception);
+            }
+        }
+    }
+
+    /// <summary>The media map of a transceiver's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
+    private static RtpAudioMediaMap CreateMap(WebRtcTransceiver transceiver)
+    {
+        if (transceiver.Negotiation is not { } negotiated ||
+            RtpAudioMediaMap.TryCreate(
+                negotiated.LocalSection,
+                negotiated.RemoteSection,
+                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                negotiated.Direction,
+                transceiver.Mid,
+                negotiated.Generation,
+                null,
+                out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
+            created is null)
+        {
+            throw new AudioCallException(AudioCallFailure.NoCommonCodec, $"The negotiated audio of m-line {transceiver.Mid} has no usable codec.");
+        }
+
+        return created;
+    }
+
+    private abstract record CallInput;
+
+    private sealed record TrackSubscribedInput(LiveKitRemoteAudioTrack Track) : CallInput;
+
+    private sealed record TrackUnsubscribedInput(LiveKitRemoteAudioTrack Track, LiveKitTrackEndReason Reason) : CallInput;
+
+    private sealed record ParticipantChangedInput(LiveKitParticipant Participant) : CallInput;
+
+    private sealed record MediaChangedInput(bool Up) : CallInput;
+
+    private sealed record TrackRepublishedInput(LiveKitLocalAudioTrack Track) : CallInput;
+}

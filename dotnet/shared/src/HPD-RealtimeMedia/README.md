@@ -282,7 +282,7 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia.Hosting     AddAudioCalls, AddSip, IAudioCallDialer, health checks, on the generic host
   HPD.RealtimeMedia.AspNetCore  AddWebRtc, AddTwilio, AddCarriers, MapAudioCalls, AudioCallProblem, the OpenAPI contract
   HPD.Audio.Calls               AudioCall, AudioCallHost, IAudioCallHandler, IAudioCallDialer, PlayAsync, DTMF
-  HPD.Audio.WebRTC              WebRtcAudioCall, WebRtcAudioCallEndpoint, DTLS-SRTP keying
+  HPD.Audio.WebRTC              WebRtcAudioCall (on a WebRtcPeerConnection), WebRtcAudioCallEndpoint
   HPD.Audio.Sip                 SipEndpoint, SipAudioCall, trunks and presets, the SIP SDP profile and media
   HPD.Audio.Carriers            CarrierAudioCall, CarrierCallEndpoint, the Carrier base for providers
   HPD.Audio.Carriers.Twilio     TwilioCarrier and Twilio Media Streams
@@ -296,7 +296,7 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Audio.Codecs.Opus.Native  libopus 1.5.2 built from pinned upstream source, per RID
   HPD.Media.Sip                 SIP signaling: messages, transports, DNS, transactions, dialogs, digest
   HPD.Media.Dtls.BouncyCastle   DTLS-SRTP handshake
-  HPD.Media.WebRTC              SDP negotiation, ICE, STUN, TURN
+  HPD.Media.WebRTC              WebRtcPeerConnection (bundled transceivers, DTLS, SRTP per SSRC), SDP negotiation, ICE, STUN, TURN
   HPD.Media.Stun                the STUN message codec
   HPD.Media.Sdp
   HPD.Media.Sdes                a=crypto lines (SDES, RFC 4568): parse, format, and SRTP material
@@ -357,9 +357,11 @@ the AOT-sensitive surfaces without xUnit or reflection-based test infrastructure
 It covers WebRTC signaling JSON, SDP parse/write and typed negotiation,
 SDP-to-RTP-audio payload mapping, STUN and TURN messages, RTP/RTCP parse/write,
 SRTP protect/unprotect, the DTLS-SRTP handshake and key schedule, WebRTC audio
-SDP/ICE setup, the RTP-audio pumps, `RtpAudioSession` pairs keyed with
-`DtlsSrtpKeying` (including a refused fingerprint) and with `RtpKeying.None`, L16
-session pairs, a session pair with the jitter buffer and pacing on, `RtpKeying.Sdes` session
+SDP/ICE setup, the RTP-audio pumps, two bundled `WebRtcPeerConnection`s with two audio
+transceivers each and an `RtpAudioSession` on every stream with `RtpKeying.ProtectedByPath`
+(audio both ways on both m-lines), a peer connection refusing a mismatched fingerprint,
+relay-only peer connections through TURN over TCP and TLS, `RtpAudioSession` pairs with
+`RtpKeying.None`, L16 session pairs, a session pair with the jitter buffer and pacing on, `RtpKeying.Sdes` session
 pairs for all eight SDES suites, a latching session behind a UDP relay, two `SipRtpMedia`
 bindings negotiated by `SipSdpNegotiator` (with an RFC 4733 digit, hold, and resume), the DTMF
 tone generator into the detector for all 16 keys, RFC 3389 comfort noise, the resampler, a

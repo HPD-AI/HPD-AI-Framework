@@ -1,0 +1,39 @@
+{
+  "type": "livekit.LeaveRequest",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "client disconnect",
+      "hex": "1001",
+      "json": {
+        "reason": "CLIENT_INITIATED"
+      }
+    },
+    {
+      "name": "server reconnect",
+      "hex": "08011003180222280a260a0a65752d63656e7472616c12157773733a2f2f65752e6578616d706c652e7465737418b009",
+      "json": {
+        "canReconnect": true,
+        "reason": "SERVER_SHUTDOWN",
+        "action": "RECONNECT",
+        "regions": {
+          "regions": [
+            {
+              "region": "eu-central",
+              "url": "wss://eu.example.test",
+              "distance": "1200"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "resume",
+      "hex": "10061801",
+      "json": {
+        "reason": "STATE_MISMATCH",
+        "action": "RESUME"
+      }
+    }
+  ]
+}

@@ -24,10 +24,12 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Audio.Carriers.Twilio"] = ["HPD.Audio.Carriers"],
             ["HPD.Audio.Rtp"] = ["HPD.Audio.Calls", "HPD.Audio.Codecs", "HPD.Audio.Codecs.G711", "HPD.Audio.Primitives", "HPD.Audio.Resampling", "HPD.Media.Rtcp", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport"],
             ["HPD.Audio.Sip"] = ["HPD.Audio.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdes", "HPD.Media.Sdp", "HPD.Media.Sip", "HPD.Media.Srtp", "HPD.Media.Transport"],
+            // LiveKit calls: rooms and calls on the room client, RTP sessions on its streams; codecs and DTLS come through options.
+            ["HPD.Audio.LiveKit"] = ["HPD.Audio.Calls", "HPD.Audio.Codecs", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.LiveKit", "HPD.Media.Rtp.Audio", "HPD.Media.Rtp.Audio.Sdp", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.Audio.WebRTC"] = ["HPD.Audio.Calls", "HPD.Audio.Primitives", "HPD.Audio.Rtp", "HPD.Media.Rtp.Audio", "HPD.Media.Sdp", "HPD.Media.Srtp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
-            ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Audio.Carriers", "HPD.Audio.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Audio.Sip", "HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
+            ["HPD.RealtimeMedia"] = ["HPD.Audio.Bridging", "HPD.Audio.Carriers", "HPD.Audio.Carriers.Twilio", "HPD.Audio.Codecs.Opus", "HPD.Audio.Codecs.Opus.Native", "HPD.Audio.LiveKit", "HPD.Audio.Sip", "HPD.Audio.WebRTC", "HPD.Media.Dtls.BouncyCastle"],
             ["HPD.Audio.Codecs.Opus.Native"] = [],
-            ["HPD.RealtimeMedia.Hosting"] = ["HPD.Audio.Calls", "HPD.Audio.Sip", "HPD.RealtimeMedia"],
+            ["HPD.RealtimeMedia.Hosting"] = ["HPD.Audio.Calls", "HPD.Audio.LiveKit", "HPD.Audio.Sip", "HPD.RealtimeMedia"],
             ["HPD.RealtimeMedia.AspNetCore"] = ["HPD.Audio.Calls", "HPD.Audio.Carriers", "HPD.Audio.Sip", "HPD.Audio.WebRTC", "HPD.RealtimeMedia", "HPD.RealtimeMedia.Hosting"],
             ["HPD.Media.Transport"] = ["HPD.Buffers"],
             ["HPD.Media.Rtp"] = ["HPD.Buffers", "HPD.Media.Diagnostics"],
@@ -40,7 +42,13 @@ public sealed class RealtimeMediaDependencyDagTests
             ["HPD.Media.Sdp"] = [],
             ["HPD.Media.Sdes"] = ["HPD.Media.Sdp", "HPD.Media.Transport"],
             ["HPD.Media.Srtp"] = ["HPD.Media.Diagnostics", "HPD.Media.Transport"],
-            ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
+            // The bundled peer connection resends NACKed packets with the feedback parser and repair requests, and runs data
+            // channels on the SCTP association (T-S9 N2).
+            ["HPD.Media.WebRTC"] = ["HPD.Media.Rtcp", "HPD.Media.Rtcp.Feedback", "HPD.Media.Rtp", "HPD.Media.Rtp.Repair", "HPD.Media.Sctp", "HPD.Media.Sdp", "HPD.Media.Stun", "HPD.Media.Transport"],
+            // SCTP over DTLS application data: it knows only the secure transport contract.
+            ["HPD.Media.Sctp"] = ["HPD.Media.Transport"],
+            // The LiveKit room client: the signal connection and room engine drive the bundled peer connection; no audio types.
+            ["HPD.Media.LiveKit"] = ["HPD.Media.Sdp", "HPD.Media.Transport", "HPD.Media.WebRTC"],
             ["HPD.Media.Stun"] = [],
             ["HPD.Media.Sip"] = ["HPD.Buffers", "HPD.Media.Diagnostics", "HPD.Media.Stun"],
             ["HPD.Media.Dtls.BouncyCastle"] = ["HPD.Media.Transport"],
@@ -97,6 +105,34 @@ public sealed class RealtimeMediaDependencyDagTests
         AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Audio.Codecs.Opus" or "HPD.Events");
         AssertNoTransitiveReference(projects, "HPD.Audio.WebRTC", name => name is "HPD.Media.Dtls.BouncyCastle");
         AssertNoTransitiveReference(projects, "HPD.Media.Dtls.BouncyCastle", name => name != "HPD.Media.Transport" && name != "HPD.Buffers");
+        // SCTP carries data channels only: no RTP, RTCP, SDP, SRTP, WebRTC or audio project, and no DTLS implementation.
+        AssertNoTransitiveReference(projects, "HPD.Media.Sctp", name =>
+            name.StartsWith("HPD.Media.Rtp", StringComparison.Ordinal) || name.StartsWith("HPD.Media.Rtcp", StringComparison.Ordinal) ||
+            name.StartsWith("HPD.Audio.", StringComparison.Ordinal) ||
+            name is "HPD.Media.Sdp" or "HPD.Media.Sdes" or "HPD.Media.Srtp" or "HPD.Media.WebRTC" or "HPD.Media.Dtls.BouncyCastle" or "HPD.Media.Stun");
+        // LiveKit protocol support has no audio types; codecs come from the audio layer above it.
+        AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => name.StartsWith("HPD.Audio.", StringComparison.Ordinal) || name.Contains("Opus", StringComparison.Ordinal));
+        // DTLS and SRTP come through the peer connection's options, so the room client carries no TLS or SRTP implementation.
+        AssertNoTransitiveReference(projects, "HPD.Media.LiveKit", name => name is "HPD.Media.Dtls.BouncyCastle" or "HPD.Media.Srtp");
+        // LiveKit calls get Opus and DTLS through their options, as WebRTC calls do, and need no web server: a LiveKit client is
+        // outbound only, so it runs in a worker service.
+        AssertNoTransitiveReference(projects, "HPD.Audio.LiveKit", name =>
+            name.Contains("Opus", StringComparison.Ordinal) ||
+            name is "HPD.Media.Dtls.BouncyCastle" or "HPD.RealtimeMedia" or "HPD.RealtimeMedia.Hosting" or "HPD.RealtimeMedia.AspNetCore" or "HPD.Audio.WebRTC" or "HPD.Audio.Sip");
+    }
+
+    [Fact]
+    public void LiveKitProjects_DoNotReferenceAspNetCore()
+    {
+        DirectoryInfo sourceRoot = FindSourceRoot();
+        foreach (string project in new[] { "HPD-Media.LiveKit", "HPD-Audio.LiveKit", "HPD-RealtimeMedia.Hosting" })
+        {
+            XDocument document = XDocument.Load(Path.Combine(sourceRoot.FullName, project, project + ".csproj"));
+            Assert.DoesNotContain(document.Descendants("FrameworkReference"), reference =>
+                ((string?)reference.Attribute("Include"))?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(document.Descendants("PackageReference"), reference =>
+                ((string?)reference.Attribute("Include"))?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
+        }
     }
 
     [Fact]
@@ -213,6 +249,7 @@ public sealed class RealtimeMediaDependencyDagTests
         string[] directReferences = document
             .Descendants("ProjectReference")
             .Select(element => element.Attribute("Include")?.Value)
+            .OfType<string>()
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(GetProjectReferenceName)
             .ToArray();

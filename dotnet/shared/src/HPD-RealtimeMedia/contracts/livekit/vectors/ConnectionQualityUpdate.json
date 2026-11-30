@@ -1,0 +1,23 @@
+{
+  "type": "livekit.ConnectionQualityUpdate",
+  "generator": "@livekit/protocol 1.54.2, @bufbuild/protobuf 1.10.1",
+  "vectors": [
+    {
+      "name": "qualities",
+      "hex": "0a130a0a50415f7369703030303110021d000090400a0e0a0a50415f6167656e7430311003",
+      "json": {
+        "updates": [
+          {
+            "participantSid": "PA_sip0001",
+            "quality": "EXCELLENT",
+            "score": 4.5
+          },
+          {
+            "participantSid": "PA_agent01",
+            "quality": "LOST"
+          }
+        ]
+      }
+    }
+  ]
+}
