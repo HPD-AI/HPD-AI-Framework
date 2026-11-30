@@ -471,8 +471,11 @@ public sealed class AgentContext
                 request);
         }
 
+        // The route is what thread-scoped pending request lookups match on.
+        var route = AgentEventRoutes.Create(_events, request);
         var handle = _events.RegisterRequest<TRequest, TResponse>(
             request,
+            route,
             new HPD.Events.RequestOptions
             {
                 Timeout = timeout,
@@ -492,7 +495,7 @@ public sealed class AgentContext
             }
             else
             {
-                await _events.EmitAsync(request, _cancellationToken).ConfigureAwait(false);
+                await _events.EmitAsync(request, route, _cancellationToken).ConfigureAwait(false);
             }
 
             return (TResponse)await handle.Response.ConfigureAwait(false);
