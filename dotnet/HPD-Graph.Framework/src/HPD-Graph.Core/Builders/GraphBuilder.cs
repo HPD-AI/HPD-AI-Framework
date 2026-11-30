@@ -751,6 +751,7 @@ public class NodeBuilder
     private int? _maxInputBufferSize;
     private ErrorPropagationPolicy? _errorPolicy;
     private SuspensionOpts? _suspensionOptions;
+    private Abstractions.Execution.NodeApproval? _approval;
     private int _outputPortCount = 1;
     private Dictionary<string, Abstractions.Validation.InputSchema>? _inputSchemas;
     private Abstractions.Caching.CacheOptions? _cache;
@@ -866,6 +867,34 @@ public class NodeBuilder
     public NodeBuilder WithErrorPolicy(ErrorPropagationPolicy policy)
     {
         _errorPolicy = policy;
+        return this;
+    }
+
+    /// <summary>
+    /// Needs an approval before the graph uses this node's outputs.
+    /// </summary>
+    public NodeBuilder RequiresApproval(
+        string message = Abstractions.Execution.NodeApproval.DefaultMessage,
+        TimeSpan? timeout = null,
+        Abstractions.Execution.ApprovalTimeoutAction onTimeout = Abstractions.Execution.ApprovalTimeoutAction.Fail,
+        EdgeCondition? when = null,
+        string? description = null) =>
+        RequiresApproval(new Abstractions.Execution.NodeApproval
+        {
+            Message = message,
+            Timeout = timeout,
+            OnTimeout = onTimeout,
+            When = when,
+            Description = description
+        });
+
+    /// <summary>
+    /// Needs an approval before the graph uses this node's outputs.
+    /// </summary>
+    public NodeBuilder RequiresApproval(Abstractions.Execution.NodeApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        _approval = approval;
         return this;
     }
 
@@ -1001,6 +1030,7 @@ public class NodeBuilder
             MaxParallelExecutions = _maxInputBufferSize,
             ErrorPolicy = _errorPolicy,
             SuspensionOptions = _suspensionOptions,
+            Approval = _approval,
             OutputPortCount = _outputPortCount,
             InputSchemas = _inputSchemas,
             Cache = _cache,

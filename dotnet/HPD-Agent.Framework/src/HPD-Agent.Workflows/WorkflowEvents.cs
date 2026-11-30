@@ -196,21 +196,68 @@ public sealed record WorkflowAgentSkippedEvent : AgentEvent
     public new EventKind Kind { get; init; } = EventKind.Diagnostic;
 }
 
-/// <summary>Event emitted when a workflow node requires application approval.</summary>
+/// <summary>
+/// A workflow node waits for approval of its output. Answer it with <see cref="Approve"/> or <see cref="Reject"/>,
+/// passed to <c>runtime.RunAsync</c>.
+/// </summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_REQUESTED")]
-public sealed record WorkflowApprovalRequestedEvent : AgentEvent
+public sealed record WorkflowApprovalRequestedEvent : AgentEvent, IAgentRequestEvent<WorkflowApprovalResponseEvent>
 {
     public required string WorkflowName { get; init; }
+
     public required string RequestId { get; init; }
+
     public required string SourceName { get; init; }
+
+    /// <summary>The node that waits.</summary>
     public required string AgentId { get; init; }
+
     public required string Message { get; init; }
+
     public string? Description { get; init; }
-    public IReadOnlyDictionary<string, object?>? Details { get; init; }
+
+    /// <summary>The node's output that is being approved.</summary>
+    public string? Output { get; init; }
+
+    public new EventKind Kind { get; init; } = EventKind.Control;
+
+    /// <summary>The input that approves this request.</summary>
+    public RespondInputEvent Approve(string? reason = null) => Respond(true, reason);
+
+    /// <summary>The input that rejects this request. What depends on the node does not run.</summary>
+    public RespondInputEvent Reject(string? reason = null) => Respond(false, reason);
+
+    private RespondInputEvent Respond(bool approved, string? reason) => new()
+    {
+        Response = new WorkflowApprovalResponseEvent
+        {
+            RequestId = RequestId,
+            SourceName = SourceName,
+            Approved = approved,
+            Reason = reason
+        }
+    };
+}
+
+/// <summary>The answer to a <see cref="WorkflowApprovalRequestedEvent"/>.</summary>
+[DurableEvent(Required = true)]
+[EventType("WORKFLOW_APPROVAL_RESPONSE")]
+public sealed record WorkflowApprovalResponseEvent : AgentEvent, IAgentResponseEvent
+{
+    public required string RequestId { get; init; }
+
+    public required string SourceName { get; init; }
+
+    public required bool Approved { get; init; }
+
+    public string? Reason { get; init; }
+
     public new EventKind Kind { get; init; } = EventKind.Control;
 }
 
 /// <summary>Event emitted when a workflow approval request times out.</summary>
+[DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_TIMED_OUT")]
 public sealed record WorkflowApprovalTimedOutEvent : AgentEvent
 {

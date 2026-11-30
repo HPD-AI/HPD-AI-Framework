@@ -56,6 +56,16 @@ public sealed class GraphConfigExporter
             RetryPolicy = ExportRetryPolicy(node.RetryPolicy),
             ErrorPolicy = ExportErrorPolicy(node.ErrorPolicy),
             SuspensionOptions = ExportSuspensionOptions(node.SuspensionOptions),
+            Approval = node.Approval is { } approval
+                ? new NodeApprovalConfig
+                {
+                    Message = approval.Message,
+                    Description = approval.Description,
+                    When = ExportCondition(approval.When),
+                    Timeout = approval.Timeout,
+                    OnTimeout = approval.OnTimeout
+                }
+                : null,
             EnableCheckpointing = node.EnableCheckpointing,
             MaxExecutions = node.MaxExecutions,
             MaxParallelExecutions = node.MaxParallelExecutions,

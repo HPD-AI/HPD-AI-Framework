@@ -45,6 +45,7 @@ public sealed record NodeConfig
     public RetryPolicyConfig? RetryPolicy { get; init; }
     public ErrorPropagationPolicyConfig? ErrorPolicy { get; init; }
     public SuspensionOptionsConfig? SuspensionOptions { get; init; }
+    public NodeApprovalConfig? Approval { get; init; }
     public bool EnableCheckpointing { get; init; } = true;
     public int? MaxExecutions { get; init; }
     public int? MaxParallelExecutions { get; init; }
@@ -165,4 +166,14 @@ public enum ConditionKindConfig
     IsTrue,
     IsFalse,
     Custom
+}
+
+/// <summary>The saved form of a <see cref="HPD.Graph.Abstractions.Execution.NodeApproval"/>.</summary>
+public sealed record NodeApprovalConfig
+{
+    public string? Message { get; init; }
+    public string? Description { get; init; }
+    public ConditionConfig? When { get; init; }
+    public TimeSpan? Timeout { get; init; }
+    public HPD.Graph.Abstractions.Execution.ApprovalTimeoutAction OnTimeout { get; init; }
 }

@@ -123,6 +123,16 @@ public sealed class GraphConfigCompiler
             RetryPolicy = CompileRetryPolicy(config.RetryPolicy),
             ErrorPolicy = CompileErrorPolicy(config.ErrorPolicy),
             SuspensionOptions = CompileSuspensionOptions(config.SuspensionOptions),
+            Approval = config.Approval is { } approval
+                ? new NodeApproval
+                {
+                    Message = approval.Message ?? NodeApproval.DefaultMessage,
+                    Description = approval.Description,
+                    When = CompileCondition(approval.When),
+                    Timeout = approval.Timeout,
+                    OnTimeout = approval.OnTimeout
+                }
+                : null,
             EnableCheckpointing = config.EnableCheckpointing,
             MaxExecutions = config.MaxExecutions,
             MaxParallelExecutions = config.MaxParallelExecutions,

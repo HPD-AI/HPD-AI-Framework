@@ -36,6 +36,7 @@ public static class GraphValidator
         ValidateDefaultEdges(graph, errors);
         ValidateEdgeRouting(graph, errors);
         ValidateNamedNodes(graph, errors);
+        ValidateApprovals(graph, errors);
 
         // Check map nodes
         ValidateMapNodes(graph, errors, warnings);
@@ -304,6 +305,31 @@ public static class GraphValidator
                 Code = code,
                 Message = $"Edge '{edge.From}' -> '{edge.To}': {message}",
                 NodeId = edge.From
+            });
+        }
+    }
+
+    private static void ValidateApprovals(GraphDefinition graph, List<GraphValidationError> errors)
+    {
+        foreach (var node in graph.Nodes.Where(node => node.Approval is not null))
+        {
+            var approval = node.Approval!;
+            if (node.Type is not (NodeType.Handler or NodeType.Router) || node.Partitions is not null)
+                Report("APPROVAL_NODE_TYPE", "only a handler node can need approval.");
+            if (node.RecoveryOnly || node.ErrorPolicy?.FallbackNodeId is not null)
+                Report("APPROVAL_WITH_FALLBACK", "approval cannot be combined with a fallback node.");
+            if (approval.Timeout is { } timeout && timeout <= TimeSpan.Zero)
+                Report("APPROVAL_TIMEOUT", "the approval timeout must be positive; leave it out to wait.");
+            if (approval.When is { Type: ConditionType.Default })
+                Report("APPROVAL_CONDITION", "an approval cannot use the default condition.");
+            if (approval.When is { Type: ConditionType.Custom, Name: null or "" })
+                Report("CONDITION_NAME_REQUIRED", "a custom condition needs a name.");
+
+            void Report(string code, string message) => errors.Add(new GraphValidationError
+            {
+                Code = code,
+                Message = $"Node '{node.Id}': {message}",
+                NodeId = node.Id
             });
         }
     }

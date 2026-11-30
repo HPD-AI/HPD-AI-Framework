@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Core.Builders;
 
@@ -27,6 +29,8 @@ public sealed class AgentNodeSettings
 
     internal ThreadRetention? Retention { get; private set; }
 
+    internal NodeApproval? Approval { get; private set; }
+
     /// <summary>Runs the node on a thread declared with <c>AddThread</c>, which other nodes may share.</summary>
     public AgentNodeSettings UseThread(string name)
     {
@@ -39,6 +43,28 @@ public sealed class AgentNodeSettings
     public AgentNodeSettings UseOwnThread(ThreadRetention retention)
     {
         Retention = retention;
+        return this;
+    }
+
+    /// <summary>
+    /// Needs an approval before the workflow uses the agent's answer. The same as HPD-Graph's
+    /// <see cref="NodeBuilder.RequiresApproval(NodeApproval)"/>.
+    /// </summary>
+    public AgentNodeSettings RequiresApproval(
+        string message = NodeApproval.DefaultMessage,
+        TimeSpan? timeout = null,
+        ApprovalTimeoutAction onTimeout = ApprovalTimeoutAction.Fail,
+        EdgeCondition? when = null,
+        string? description = null)
+    {
+        Approval = new NodeApproval
+        {
+            Message = message,
+            Timeout = timeout,
+            OnTimeout = onTimeout,
+            When = when,
+            Description = description
+        };
         return this;
     }
 }
@@ -115,6 +141,8 @@ public static class AgentGraphBuilderExtensions
         {
             node?.Invoke(built);
             built.WithConfig(element);
+            if (settings.Approval is { } approval)
+                built.RequiresApproval(approval);
         });
     }
 }

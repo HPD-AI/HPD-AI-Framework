@@ -29,6 +29,8 @@ internal sealed class WorkflowExecution(
     private readonly ConcurrentDictionary<string, WorkflowNodeThread> _used = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _attempts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string Consumer, string Source), NodeExecutionResult> _delivered = new();
+    private readonly ConcurrentQueue<string> _rejections = new();
+    private volatile bool _runtimeStopping;
     private string _request = string.Empty;
     private ThreadKey _root;
 
@@ -71,7 +73,8 @@ internal sealed class WorkflowExecution(
             }, cancellationToken).ConfigureAwait(false);
 
             var services = new RunServices(
-                [new AgentNodeHandlerOfRun(this), .. handlers], [.. conditions], context.Services);
+                [new AgentNodeHandlerOfRun(this), .. handlers], [.. conditions], new ApproverOfRun(this),
+                context.Services);
             graphContext = new GraphContext(_runId, workflow.Graph, services);
             graphContext.Channels["input:request"].Set(input);
             await new GraphOrchestrator<GraphContext>(services)
@@ -84,11 +87,13 @@ internal sealed class WorkflowExecution(
             if (graphContext.InternalFailedNodes.Count > 0)
                 error = Describe(graphContext);
             else if (output is null)
-                error = $"No output node ran ({string.Join(", ", workflow.OutputNodes)}).";
+                error = _rejections.IsEmpty
+                    ? $"No output node ran ({string.Join(", ", workflow.OutputNodes)})."
+                    : string.Join("; ", _rejections);
             else
                 outcome = WorkflowOutcome.Succeeded;
         }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested || _runtimeStopping)
         {
             outcome = WorkflowOutcome.Cancelled;
             throw new OperationCanceledException(cancellationToken);
@@ -140,13 +145,7 @@ internal sealed class WorkflowExecution(
         var stopwatch = Stopwatch.StartNew();
         var plan = workflow.Agents[graph.CurrentNodeId!];
         var attempt = _attempts.AddOrUpdate(plan.NodeId, 1, (_, count) => count + 1);
-        var labels = new Dictionary<string, string>
-        {
-            ["workflow.id"] = workflow.Id,
-            ["workflow.run"] = _runId,
-            ["workflow.node"] = plan.NodeId,
-            ["workflow.attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        };
+        var labels = Labels(plan.NodeId, attempt);
         var success = false;
         string? errorMessage = null;
         try
@@ -222,6 +221,71 @@ internal sealed class WorkflowExecution(
                 CancellationToken.None).ConfigureAwait(false);
         }
     }
+
+    // An approval is a request of the runtime on the run's root thread, answered like any other.
+    private async Task<NodeApprovalDecision> ApproveAsync(
+        NodeApprovalRequest request,
+        CancellationToken cancellationToken)
+    {
+        var node = request.Node.Id;
+        var source = $"workflow:{workflow.Id}";
+        var labels = Labels(node, _attempts.GetValueOrDefault(node, 1));
+        try
+        {
+            var response = await context.RequestAsync<WorkflowApprovalRequestedEvent, WorkflowApprovalResponseEvent>(
+                _root,
+                new WorkflowApprovalRequestedEvent
+                {
+                    WorkflowName = workflow.Id,
+                    RequestId = request.RequestId,
+                    SourceName = source,
+                    AgentId = node,
+                    Message = request.Approval.Message,
+                    Description = request.Approval.Description,
+                    Output = Text(request.Outputs),
+                    Labels = labels
+                },
+                request.Approval.Timeout,
+                cancellationToken).ConfigureAwait(false);
+            if (!response.Approved)
+            {
+                _rejections.Enqueue(string.IsNullOrWhiteSpace(response.Reason)
+                    ? $"The output of '{node}' was rejected."
+                    : $"The output of '{node}' was rejected: {response.Reason}");
+            }
+
+            return new NodeApprovalDecision(response.Approved, response.Reason);
+        }
+        catch (TimeoutException)
+        {
+            await PublishAsync(
+                new WorkflowApprovalTimedOutEvent
+                {
+                    WorkflowName = workflow.Id,
+                    RequestId = request.RequestId,
+                    SourceName = source,
+                    AgentId = node,
+                    WaitedFor = request.Approval.Timeout!.Value,
+                    Labels = labels
+                },
+                CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The runtime withdraws its pending requests as it is disposed.
+            _runtimeStopping = true;
+            throw;
+        }
+    }
+
+    private Dictionary<string, string> Labels(string nodeId, int attempt) => new()
+    {
+        ["workflow.id"] = workflow.Id,
+        ["workflow.run"] = _runId,
+        ["workflow.node"] = nodeId,
+        ["workflow.attempt"] = attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)
+    };
 
     // The first turn gets the request and the answers just before the node. Later turns of a loop get only what is
     // new, because the thread already holds the rest.
@@ -383,10 +447,19 @@ internal sealed class WorkflowExecution(
             run.RunAgentAsync(context, inputs, cancellationToken);
     }
 
-    // The orchestrator finds handlers and conditions through its services. Each run supplies its own.
+    private sealed class ApproverOfRun(WorkflowExecution run) : INodeApprover
+    {
+        public Task<NodeApprovalDecision> RequestAsync(
+            NodeApprovalRequest request,
+            CancellationToken cancellationToken) =>
+            run.ApproveAsync(request, cancellationToken);
+    }
+
+    // The orchestrator finds handlers, conditions, and the approver through its services. Each run supplies its own.
     private sealed class RunServices(
         IGraphNodeHandler<GraphContext>[] handlers,
         IGraphCondition[] conditions,
+        INodeApprover approver,
         IServiceProvider? application) : IServiceProvider
     {
         public object? GetService(Type serviceType)
@@ -395,6 +468,8 @@ internal sealed class WorkflowExecution(
                 return handlers;
             if (serviceType == typeof(IEnumerable<IGraphCondition>))
                 return conditions;
+            if (serviceType == typeof(INodeApprover))
+                return approver;
             return application?.GetService(serviceType) ??
                 (serviceType == typeof(IEnumerable<IMapRouter>) ? Array.Empty<IMapRouter>() : null);
         }

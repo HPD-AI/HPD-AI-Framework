@@ -91,7 +91,7 @@ public class WorkflowEventWrappingTests
                 AgentId = n.NodeId,
                 Message = n.Message,
                 Description = n.Description,
-                Details = n.Metadata,
+                Output = n.Metadata?.GetValueOrDefault("answer") as string,
                 Metadata = context
             },
 

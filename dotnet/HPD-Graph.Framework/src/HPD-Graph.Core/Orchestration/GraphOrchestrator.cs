@@ -1799,7 +1799,8 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 // Store for downstream nodes and artifact versioning
                 context.InternalCurrentFingerprints[node.Id] = fingerprint;
                 // Try to get from cache if cache store is available
-                if (_cacheStore != null)
+                // A node that needs approval runs again rather than reusing outputs nobody has approved.
+                if (_cacheStore != null && node.Approval is null)
                 {
                     var cached = await _cacheStore.GetAsync(fingerprint, cancellationToken);
                     if (cached != null)
@@ -1833,6 +1834,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
             var result = await InvokeAttemptAsync(context, node, inputs, cancellationToken, attempt);
             RecordAttempt(context, node.Id, node.Id, attempt, false, result);
+            result = await ApproveAsync(context, node, result, cancellationToken);
 
             // Handle result using pattern matching
             switch (result)
@@ -1881,6 +1883,84 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         finally
         {
             context.SetCurrentNode(null);
+        }
+    }
+
+    private const string ApprovalTimedOut = "APPROVAL_TIMEOUT";
+
+    // Turns a node's success into what its approval allows: the success itself, a skip when it is rejected, or a
+    // failure when nobody answers in time.
+    private async Task<NodeExecutionResult> ApproveAsync(
+        TContext context,
+        Node node,
+        NodeExecutionResult result,
+        CancellationToken cancellationToken)
+    {
+        if (node.Approval is not { } approval || result is not NodeExecutionResult.Success success)
+            return result;
+
+        var outputs = success.PortOutputs.TryGetValue(0, out var port) ? port : new Dictionary<string, object>();
+        if (approval.When is { } when &&
+            !ConditionEvaluator.Evaluate(when, outputs, context, new Edge { From = node.Id, To = node.Id }))
+            return result;
+
+        var approver = _serviceProvider.GetService(typeof(INodeApprover)) as INodeApprover
+            ?? new EventCoordinatorApprover();
+        NodeApprovalDecision decision;
+        try
+        {
+            decision = await approver.RequestAsync(
+                new NodeApprovalRequest(Guid.NewGuid().ToString("N"), context, node, approval, outputs),
+                cancellationToken);
+        }
+        catch (TimeoutException exception) when (approval.Timeout is { } waited)
+        {
+            if (approval.OnTimeout == ApprovalTimeoutAction.Approve)
+                return result;
+            return new NodeExecutionResult.Failure(
+                new TimeoutException($"Approval of node '{node.Id}' was not answered within {waited}.", exception),
+                ErrorSeverity.Fatal, false, success.Duration, ApprovalTimedOut);
+        }
+
+        if (!decision.Approved)
+            return new NodeExecutionResult.Skipped(SkipReason.ManualSkip, decision.Reason ?? "Approval denied");
+        if (decision.Outputs is not { Count: > 0 } changes)
+            return result;
+
+        var changed = new Dictionary<string, object>(outputs);
+        foreach (var (key, value) in changes)
+            changed[key] = value;
+        return success with
+        {
+            PortOutputs = success.PortOutputs.ToDictionary(pair => pair.Key, pair => pair.Key == 0 ? changed : pair.Value)
+        };
+    }
+
+    // Without an approver of its own, a graph asks through its event coordinator.
+    private sealed class EventCoordinatorApprover : INodeApprover
+    {
+        public async Task<NodeApprovalDecision> RequestAsync(
+            NodeApprovalRequest request,
+            CancellationToken cancellationToken)
+        {
+            var coordinator = request.Graph.EventCoordinator ?? throw new InvalidOperationException(
+                $"Node '{request.Node.Id}' needs approval, but the graph has no event coordinator and no INodeApprover.");
+            var response = await coordinator.RequestAsync<
+                Abstractions.Events.NodeApprovalRequestEvent,
+                Abstractions.Events.NodeApprovalResponseEvent>(
+                new Abstractions.Events.NodeApprovalRequestEvent
+                {
+                    RequestId = request.RequestId,
+                    SourceName = $"GraphOrchestrator:{request.Graph.ExecutionId}",
+                    NodeId = request.Node.Id,
+                    Message = request.Approval.Message,
+                    Description = request.Approval.Description,
+                    Metadata = request.Outputs.ToDictionary(pair => pair.Key, pair => (object?)pair.Value)
+                },
+                request.Approval.Timeout ?? System.Threading.Timeout.InfiniteTimeSpan,
+                cancellationToken);
+            return new NodeApprovalDecision(
+                response.Approved, response.Reason, response.ResumeData as IReadOnlyDictionary<string, object>);
         }
     }
 
@@ -2548,7 +2628,8 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             LogLevel.Error, nodeId: node.Id, exception: failure.Exception);
 
         // Check if we should retry
-        if (node.RetryPolicy != null && node.RetryPolicy.ShouldRetry(failure, attempt))
+        // Nobody answering an approval is no reason to run the node again.
+        if (node.RetryPolicy != null && failure.ErrorCode != ApprovalTimedOut && node.RetryPolicy.ShouldRetry(failure, attempt))
         {
             var executionCount = attempt;
             if (executionCount < node.RetryPolicy.MaxAttempts)
@@ -3205,6 +3286,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         NodeExecutionResult result,
         CancellationToken ct)
     {
+        result = await ApproveAsync(context, node, result, ct);
         switch (result)
         {
             case NodeExecutionResult.Success success:
@@ -3457,9 +3539,10 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                     LogLevel.Debug, nodeId: node.Id);
             }
 
-            // Get source node outputs
+            // Get source node outputs. A loop clears the channel of a node it runs again, which leaves it empty.
             var channelName = NodeOutputChannelName(edge.From, edge.FromPort ?? 0);
-            if (!context.Channels.Contains(channelName))
+            if (!context.Channels.Contains(channelName) ||
+                context.Channels[channelName].Get<Dictionary<string, object>>() is null)
             {
                 var sourcePolicy = context.ExecutionLedger.TerminalPolicies.TryGetValue(edge.From, out var terminalPolicy)
                     ? terminalPolicy : context.Graph.GetNode(edge.From)?.ErrorPolicy;

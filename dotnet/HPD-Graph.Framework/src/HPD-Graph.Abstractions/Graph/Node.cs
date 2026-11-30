@@ -318,6 +318,9 @@ public sealed record Node
     /// </summary>
     public SuspensionOptions? SuspensionOptions { get; init; }
 
+    /// <summary>An approval the node's outputs need before the graph uses them.</summary>
+    public NodeApproval? Approval { get; init; }
+
     // ===== PHASE 5: HIERARCHICAL NAMESPACES =====
 
     /// <summary>

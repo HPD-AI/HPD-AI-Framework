@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using HPD.Agent;
 using HPD.Agent.Workflows;
 using HPD.Graph.Abstractions.Execution;
+using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Serialization;
@@ -306,6 +307,151 @@ public sealed class WorkflowRuntimeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => abandoned.Completion.WaitAsync(Wait));
         while (finals.Count < 2)
             await Task.Delay(10).WaitAsync(Wait);
+    }
+
+    private static GraphBuilder Approved(
+        TimeSpan? timeout = null,
+        ApprovalTimeoutAction onTimeout = ApprovalTimeoutAction.Fail,
+        string name = "publish") => AgentWorkflow.Create(name)
+        .AddAgent("write", "writer", node => node.RequiresApproval("Publish this?", timeout, onTimeout))
+        .AddAgent("send", "sender")
+        .Start("write")
+        .From("write").To("send").Done();
+
+    private static async Task<(AgentRuntime Runtime, ScriptedClient Sender)> Publisher(GraphBuilder workflow)
+    {
+        var sender = Says("sent");
+        var runtime = await Builder()
+            .AddAgent("writer", Agent("writer", Says("the draft")), isDefault: true)
+            .AddAgent("sender", Agent("sender", sender))
+            .AddWorkflow("publish", workflow)
+            .BuildAsync();
+        return (runtime, sender);
+    }
+
+    private static Task<WorkflowApprovalRequestedEvent> NextApproval(AgentRuntime runtime)
+    {
+        var asked = new TaskCompletionSource<WorkflowApprovalRequestedEvent>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.Subscribe<WorkflowApprovalRequestedEvent>(evt => asked.TrySetResult(evt));
+        return asked.Task.WaitAsync(Wait);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnApprovalIsAskedOnTheRootThread_AndAnswered(bool approve)
+    {
+        var (runtime, sender) = await Publisher(Approved());
+        await using var disposal = runtime;
+        var asked = NextApproval(runtime);
+
+        var run = runtime.RunWorkflowAsync("publish", "go");
+        var start = await run.Started.WaitAsync(Wait);
+        var request = await asked;
+
+        Assert.Equal("Publish this?", request.Message);
+        Assert.Equal("the draft", request.Output);
+        Assert.Equal("write", request.AgentId);
+        Assert.Equal(start.RootThreadId, request.ThreadId);
+        var pending = runtime.GetPendingRequests(new ThreadKey(start.SessionId, start.RootThreadId));
+        Assert.Equal(request.RequestId, Assert.IsType<WorkflowApprovalRequestedEvent>(Assert.Single(pending).Request).RequestId);
+        Assert.Empty(sender.Calls);
+        Assert.False(run.Completion.IsCompleted);
+
+        var answered = await runtime.RunAsync(approve ? request.Approve() : request.Reject("too long"));
+        var result = await run.Completion.WaitAsync(Wait);
+
+        Assert.Equal(
+            AgentRespondStatus.Accepted, Assert.IsType<AgentInputResult.Responded>(answered).Result.Status);
+        if (approve)
+        {
+            Assert.True(result.Success, result.Error);
+            Assert.Equal("sent", result.Output);
+        }
+        else
+        {
+            Assert.Equal(WorkflowOutcome.Failed, result.Outcome);
+            Assert.Equal("The output of 'write' was rejected: too long", result.Error);
+            Assert.Empty(sender.Calls);
+        }
+    }
+
+    [Fact]
+    public async Task AnUnansweredApproval_FailsOrApprovesAsChosen()
+    {
+        var (failing, sender) = await Publisher(Approved(TimeSpan.FromMilliseconds(200)));
+        await using var first = failing;
+        var timedOut = new TaskCompletionSource<WorkflowApprovalTimedOutEvent>();
+        using var subscription = failing.Subscribe<WorkflowApprovalTimedOutEvent>(evt => timedOut.TrySetResult(evt));
+
+        var result = await failing.RunWorkflowAsync("publish", "go").Completion.WaitAsync(Wait);
+
+        Assert.Equal(WorkflowOutcome.Failed, result.Outcome);
+        Assert.Contains("not answered", result.Error);
+        Assert.Empty(sender.Calls);
+        await timedOut.Task.WaitAsync(Wait);
+
+        var (approving, _) = await Publisher(
+            Approved(TimeSpan.FromMilliseconds(200), ApprovalTimeoutAction.Approve));
+        await using var second = approving;
+        var approved = await approving.RunWorkflowAsync("publish", "go").Completion.WaitAsync(Wait);
+        Assert.True(approved.Success, approved.Error);
+        Assert.Equal("sent", approved.Output);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WaitingForApproval_EndsAsCancelled(bool dispose)
+    {
+        var (runtime, sender) = await Publisher(Approved());
+        await using var disposal = runtime;
+        var asked = NextApproval(runtime);
+        var final = new TaskCompletionSource<WorkflowCompletedEvent>();
+        using var subscription = runtime.Subscribe<WorkflowCompletedEvent>(evt => final.TrySetResult(evt));
+        using var cancel = new CancellationTokenSource();
+
+        var run = runtime.RunWorkflowAsync("publish", "go", cancellationToken: cancel.Token);
+        await asked;
+        if (dispose)
+            await runtime.DisposeAsync().AsTask().WaitAsync(Wait);
+        else
+            cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Completion.WaitAsync(Wait));
+        Assert.Equal(WorkflowOutcome.Cancelled, (await final.Task.WaitAsync(Wait)).Outcome);
+        Assert.Empty(sender.Calls);
+    }
+
+    [Fact]
+    public async Task ALoopAsksAgainForEachNewOutput()
+    {
+        var writer = new ScriptedClient(call => $"draft {call + 1}");
+        var reviewer = new ScriptedClient(call => call == 0 ? "revise" : "approved");
+        await using var runtime = await Builder()
+            .AddAgent("writer", Agent("writer", writer), isDefault: true)
+            .AddAgent("reviewer", Agent("reviewer", reviewer))
+            .AddWorkflow("loop", AgentWorkflow.Create("loop")
+                .AddAgent("write", "writer", node => node.RequiresApproval())
+                .AddAgent("review", "reviewer")
+                .Start("write")
+                .Output("write")
+                .From("write").To("review").Done()
+                .From("review").To("write").WhenContains("answer", "revise").Done())
+            .BuildAsync();
+        var asked = new ConcurrentQueue<string?>();
+        using var subscription = runtime.Subscribe<WorkflowApprovalRequestedEvent>(async request =>
+        {
+            asked.Enqueue(request.Output);
+            await runtime.RunAsync(request.Approve());
+        });
+
+        var result = await runtime.RunWorkflowAsync("loop", "go").Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("draft 2", result.Output);
+        Assert.Equal(["draft 1", "draft 2"], asked);
     }
 
     [Fact]
