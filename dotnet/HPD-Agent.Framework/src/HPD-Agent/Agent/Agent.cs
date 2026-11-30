@@ -4631,19 +4631,31 @@ internal sealed partial class Agent : IAsyncDisposable
                         // ═══════════════════════════════════════════════════════════════
                         if (executionResult.OutputToolCalled)
                         {
-                            // Emit ToolCallEndEvent for output tools so RunStructuredStreamAsync knows args are complete
-                            foreach (var toolRequest in toolRequests)
+                            // The call message is already durable. Every call gets a result before the turn ends, so a
+                            // later turn on this thread never sends a provider a call nothing answered.
+                            var finished = toolResultMessage.Contents.OfType<FunctionResultContent>().ToList();
+                            var outputResults = new ChatMessage(ChatRole.Tool, toolRequests.Select(call =>
+                                (AIContent)(functionCallProcessor.IsOutputToolByName(call.Name, effectiveOptionsForTools?.Tools)
+                                    ? new FunctionResultContent(call.CallId, "Output received.")
+                                    : finished.FirstOrDefault(result => result.CallId == call.CallId)
+                                        ?? new FunctionResultContent(call.CallId, "Not run: the turn ended with its output.")))
+                                .ToList())
+                            { MessageId = Guid.NewGuid().ToString("N") };
+                            sharedMessages.Add(outputResults);
+                            turnHistory.Add(outputResults);
+                            foreach (var call in toolRequests)
                             {
-                                if (functionCallProcessor.IsOutputToolByName(toolRequest.Name, effectiveOptionsForTools?.Tools))
-                                {
-                                    yield return new ToolCallEndEvent(
-                                        toolRequest.CallId,
-                                        assistantMessageId,
-                                        toolRequest.Name,
-                                        FunctionCallArgumentSerializer.Serialize(toolRequest))
-                                    { TraceId = traceId };
-                                }
+                                // ToolCallEndEvent also tells RunStructuredStreamAsync an output's arguments are complete.
+                                yield return new ToolCallEndEvent(call.CallId, assistantMessageId, call.Name,
+                                    FunctionCallArgumentSerializer.Serialize(call)) { TraceId = traceId };
+                                var result = outputResults.Contents.OfType<FunctionResultContent>()
+                                    .First(candidate => candidate.CallId == call.CallId);
+                                yield return new ToolCallResultEvent(call.CallId,
+                                    new ToolResultPayload(Text: result.Result?.ToString()),
+                                    LookupToolHarness(call.Name), LookupCallType(call.Name), call.Name)
+                                { TraceId = traceId, MessageId = outputResults.MessageId };
                             }
+
                             state = state.Terminate("Output tool called - structured output complete");
                             break;
                         }
