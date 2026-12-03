@@ -4,9 +4,9 @@ The website is a static directory: no Node packages, server-side API, or build p
 
 ## GitHub Pages
 
-1. Add the files to the publishing branch under the repository root, or place them in `docs/` and select that folder in the repository's Pages settings.
-2. Enable **Deploy from a branch** in Settings → Pages and choose the branch/folder.
-3. Wait for GitHub Pages to publish and open the generated URL.
+1. In repository Settings → Pages, set the source to **GitHub Actions**.
+2. The `Deploy Website` workflow publishes the `website/` folder whenever changes are pushed to `main`. It can also be started manually from the Actions tab.
+3. Open the published URL shown in the workflow's deployment summary.
 4. Verify the homepage, `frameworks.html`, `docs.html`, and deep links such as `frameworks/rag.html`.
 
 ## Cloudflare Pages / Netlify
