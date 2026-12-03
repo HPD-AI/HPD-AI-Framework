@@ -37,6 +37,7 @@ below 16px; at 16px use the favicon file, which sits on a tile.
 | `hpd-ai-mono.svg`       | `#1D1D1F` | `#8F939C` | One-color contexts on light           |
 | `hpd-ai-mono-white.svg` | `#FFFFFF` | `#9AA0AA` | One-color contexts on dark or photos  |
 | `favicon.svg`           | `#1D1D1F` | `#1766D7` | Browser tab, on a `#F8F9FB` tile      |
+| `hpd-ai-avatar.png`      | `#1D1D1F` | `#1766D7` | 1024x1024 avatar export with clear space and background |
 
 ## Product accents
 
@@ -76,4 +77,5 @@ line-drawn icons in `assets/marks/` stay as the illustrative product icons on pa
 - [x] hpd-ai-complete: replace `favicon.svg` and its base64 copies in each page
 - [x] HPD-Agent docs: `public/logo.svg`, `public/favicon.svg`, `public/favicon.ico`,
       plus the dark-mode logo
-- [ ] Delete `hpd-ai-logo.jpg` from the site root before publishing
+- [x] Export `hpd-ai-avatar.png` for GitHub organization avatar uploads
+- [x] Remove the obsolete `hpd-ai-logo.jpg` from the site root
