@@ -20,8 +20,8 @@
   <ItemGroup>
     <ProjectReference Include="../HPD.Gateway/HPD.Gateway.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
-    <PackageReference Include="Microsoft.OpenApi" Version="2.11.0" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(UsePublishedHpdDependencies)' != 'true'">
     <ProjectReference Include="..\..\..\HPD-AI.Platform\HPD-AI.Platform.csproj" />

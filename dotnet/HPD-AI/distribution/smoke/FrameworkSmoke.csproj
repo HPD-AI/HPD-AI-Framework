@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <Target Name="RequireHpdFramework" BeforeTargets="PrepareForBuild" Condition="'$(HpdFrameworkRoot)' == '' Or !Exists('$(HpdFrameworkRoot)/HPD-AI.Framework.targets')">
+    <Error Text="Set HpdFrameworkRoot to an experimental HPD framework installation." />
+  </Target>
+  <Import Project="$(HpdFrameworkRoot)/HPD-AI.Framework.targets" Condition="Exists('$(HpdFrameworkRoot)/HPD-AI.Framework.targets')" />
+</Project>

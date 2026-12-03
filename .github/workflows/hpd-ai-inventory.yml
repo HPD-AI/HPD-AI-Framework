@@ -1,0 +1,19 @@
+name: Validate HPD AI framework inventory
+
+on:
+  pull_request:
+    paths:
+      - 'dotnet/**'
+      - '.github/workflows/hpd-ai-inventory.yml'
+  push:
+    paths:
+      - 'dotnet/**'
+      - '.github/workflows/hpd-ai-inventory.yml'
+
+jobs:
+  validate-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate project inventory and generated build input
+        run: python3 dotnet/HPD-AI/manifest/sync_manifest.py

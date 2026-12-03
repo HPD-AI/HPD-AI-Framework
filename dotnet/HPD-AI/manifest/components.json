@@ -1,0 +1,1152 @@
+{
+  "schema_version": 1,
+  "description": "Baseline of the current umbrella project graph; roles are candidates and are not release decisions.",
+  "projects": [
+    {
+      "project": "../HPD-AI.Platform/HPD-AI.Platform.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/eng/HPD-Agent.DebugProtocol.CodeGen/HPD-Agent.DebugProtocol.CodeGen.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/eng/HPD-Agent.LanguageProtocol.CodeGen/HPD-Agent.LanguageProtocol.CodeGen.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent/HPD-Agent.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.AspNetCore/HPD-Agent.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.AspNetCore.Evaluations/HPD-Agent.AspNetCore.Evaluations.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.AspNetCore.OpenApi/HPD-Agent.AspNetCore.OpenApi.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.NativeAssets/HPD-Agent.Audio.LiveKit.NativeAssets.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Audio/HPD-Agent.Audio.LiveKit/HPD-Agent.Audio.LiveKit.SourceGenerator/HPD-Agent.Audio.LiveKit.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Abstractions/HPD-Agent.Bots.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.AspNetCore/HPD-Agent.Bots.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Discord/HPD-Agent.Bots.Discord.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Slack/HPD-Agent.Bots.Slack.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.SourceGenerator/HPD-Agent.Bots.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Teams/HPD-Agent.Bots.Teams.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.Telegram/HPD-Agent.Bots.Telegram.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Bots/HPD-Agent.Bots.WhatsApp/HPD-Agent.Bots.WhatsApp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Client/HPD-Agent.Client.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.ClientGenerator/HPD-Agent.ClientGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Evaluations/HPD-Agent.Evaluations.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Evaluations.HpdBase/HPD-Agent.Evaluations.HpdBase.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.EventPrecompiler/HPD-Agent.EventPrecompiler.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.FFI/HPD-Agent.FFI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.GoGenerator/HPD-Agent.GoGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.FileSystem/HPD-Agent.Harness.FileSystem.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.WebSearch/HPD-Agent.Harness.WebSearch.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Hosting/HPD-Agent.Hosting.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.MCP/HPD-Agent.MCP.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.ModelsDev/HPD-Agent.ModelsDev.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.OpenApi/HPD-Agent.OpenApi.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Anthropic/HPD-Agent.Providers.Anthropic.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.AzureAI/HPD-Agent.Providers.AzureAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Bedrock/HPD-Agent.Providers.Bedrock.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Cerebras/HPD-Agent.Providers.Cerebras.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Cohere/HPD-Agent.Providers.Cohere.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.DashScope/HPD-Agent.Providers.DashScope.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.DeepInfra/HPD-Agent.Providers.DeepInfra.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.DeepSeek/HPD-Agent.Providers.DeepSeek.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Fireworks/HPD-Agent.Providers.Fireworks.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.GoogleAI/HPD-Agent.Providers.GoogleAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Groq/HPD-Agent.Providers.Groq.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.HuggingFace/HPD-Agent.Providers.HuggingFace.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Hyperbolic/HPD-Agent.Providers.Hyperbolic.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.LMStudio/HPD-Agent.Providers.LMStudio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.MiniMax/HPD-Agent.Providers.MiniMax.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Mistral/HPD-Agent.Providers.Mistral.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Moonshot/HPD-Agent.Providers.Moonshot.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Nebius/HPD-Agent.Providers.Nebius.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Nscale/HPD-Agent.Providers.Nscale.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.NvidiaNim/HPD-Agent.Providers.NvidiaNim.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.OVHcloud/HPD-Agent.Providers.OVHcloud.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Ollama/HPD-Agent.Providers.Ollama.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.OnnxRuntime/HPD-Agent.Providers.OnnxRuntime.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.OpenAI/HPD-Agent.Providers.OpenAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.OpenAICompatible/HPD-Agent.Providers.OpenAICompatible.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.OpenRouter/HPD-Agent.Providers.OpenRouter.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Perplexity/HPD-Agent.Providers.Perplexity.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Replicate/HPD-Agent.Providers.Replicate.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.SambaNova/HPD-Agent.Providers.SambaNova.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Scaleway/HPD-Agent.Providers.Scaleway.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.SiliconFlow/HPD-Agent.Providers.SiliconFlow.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Together/HPD-Agent.Providers.Together.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Venice/HPD-Agent.Providers.Venice.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Xai/HPD-Agent.Providers.Xai.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers/HPD-Agent.Providers.Zai/HPD-Agent.Providers.Zai.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.ElevenLabs/HPD-Agent.Providers.Audio.ElevenLabs.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.OpenAI/HPD-Agent.Providers.Audio.OpenAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Providers.Audio/HPD-Agent.Providers.Audio.Silero/HPD-Agent.Providers.Audio.Silero.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.PythonGenerator/HPD-Agent.PythonGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.SDK.Contract/HPD-Agent.SDK.Contract.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.SDK.Generator/HPD-Agent.SDK.Generator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Stores.HpdBase/HPD-Agent.Stores.HpdBase.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Studio/HPD-Agent.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.TUI/HPD-Agent.TUI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.TypeScriptGenerator/HPD-Agent.TypeScriptGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Workflows/HPD-Agent.Workflows.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Workflows.AspNetCore/HPD-Agent.Workflows.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Agent.Framework/src/HPD-Agent.Workflows.HpdBase/HPD-Agent.Workflows.HpdBase.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth/HPD.Auth.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Admin/HPD.Auth.Admin.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Audit/HPD.Auth.Audit.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Authentication/HPD.Auth.Authentication.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Authorization/HPD.Auth.Authorization.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Base/HPD.Auth.Base.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.ControlPlane.AspNetCore/HPD.Auth.ControlPlane.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Core/HPD.Auth.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Infrastructure/HPD.Auth.Infrastructure.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.OAuth/HPD.Auth.OAuth.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.Studio/HPD.Auth.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/src/HPD.Auth.TwoFactor/HPD.Auth.TwoFactor.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Auth.Framework/tool/HPD.Auth.Base.GraphGenerator/HPD.Auth.Base.GraphGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base/HPD.Base.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.AspNetCore/HPD.Base.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.Auth/HPD.Base.Auth.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.Generators/HPD.Base.Generators.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.Sqlite/HPD.Base.Sqlite.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.Studio/HPD.Base.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Base.Framework/src/HPD.Base.Testing/HPD.Base.Testing.csproj",
+      "candidate_role": "testing-support-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.HostContainers/HPD-Environment.HostContainers.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.HostProcess/HPD-Environment.HostProcess.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Runtime/HPD-Environment.Runtime.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/HPD-Environment.Virtualization.Apple.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Contracts/HPD-Environment.Virtualization.Contracts.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.GuestAgent/HPD-Environment.Virtualization.GuestAgent.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract/HPD-Extract.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract.Abstractions/HPD-Extract.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract.Images/HPD-Extract.Images.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract.Office/HPD-Extract.Office.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract.Pdf/HPD-Extract.Pdf.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Extract.Framework/src/HPD-Extract.Web/HPD-Extract.Web.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway/HPD.Gateway.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.Admission.Redis/HPD.Gateway.Admission.Redis.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.ControlPlane/HPD.Gateway.ControlPlane.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.ControlPlane.HPDAuth/HPD.Gateway.ControlPlane.HPDAuth.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.ControlPlane.Sqlite/HPD.Gateway.ControlPlane.Sqlite.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.Discovery.Microsoft/HPD.Gateway.Discovery.Microsoft.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/src/HPD.Gateway.Standalone/HPD.Gateway.Standalone.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Gateway.Framework/tools/HPD.Gateway.PublicApiLedger/HPD.Gateway.PublicApiLedger.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Abstractions/HPD-Graph.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Base/HPD-Graph.Base.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Connectors/HPD-Graph.Connectors.Abstractions/HPD-Graph.Connectors.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Connectors/HPD-Graph.Connectors.AspNetCore/HPD-Graph.Connectors.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Connectors/HPD-Graph.Connectors.Core/HPD-Graph.Connectors.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Connectors/HPD-Graph.Connectors.OpenApi/HPD-Graph.Connectors.OpenApi.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Connectors/HPD-Graph.Connectors.SourceGenerator/HPD-Graph.Connectors.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Core/HPD-Graph.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.SourceGenerator/HPD-Graph.SourceGenerator.csproj",
+      "candidate_role": "source-generator-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Graph.Framework/src/HPD-Graph.Studio/HPD-Graph.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Abstractions/HPD.ML.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Backends/HPD.ML.Backends.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Backends.Abstractions/HPD.ML.Backends.Abstractions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.BinaryClassification/HPD.ML.BinaryClassification.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Clustering/HPD.ML.Clustering.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Core/HPD.ML.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.DataSources/HPD.ML.DataSources.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.DeepLearning/HPD.ML.DeepLearning.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Evaluation/HPD.ML.Evaluation.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.LightGBM/HPD.ML.LightGBM.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Regression/HPD.ML.Regression.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Serialization.Zip/HPD.ML.Serialization.Zip.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Studio/HPD.ML.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.TimeSeries/HPD.ML.TimeSeries.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-ML.Framework/src/HPD.ML.Transforms/HPD.ML.Transforms.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Core/HPD-RAG.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.AzureAI/HPD-RAG.EmbeddingProviders.AzureAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.Bedrock/HPD-RAG.EmbeddingProviders.Bedrock.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.HuggingFace/HPD-RAG.EmbeddingProviders.HuggingFace.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.Ollama/HPD-RAG.EmbeddingProviders.Ollama.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.OnnxRuntime/HPD-RAG.EmbeddingProviders.OnnxRuntime.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.EmbeddingProviders/HPD-RAG.EmbeddingProviders.OpenAI/HPD-RAG.EmbeddingProviders.OpenAI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Evaluation/HPD-RAG.Evaluation.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Extensions/HPD-RAG.Extensions.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.GraphStoreProviders/HPD-RAG.GraphStoreProviders.Memgraph/HPD-RAG.GraphStoreProviders.Memgraph.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.GraphStoreProviders/HPD-RAG.GraphStoreProviders.Neo4j/HPD-RAG.GraphStoreProviders.Neo4j.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Ingestion/HPD-RAG.Ingestion.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Pipeline/HPD-RAG.Pipeline.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.RerankerProviders/HPD-RAG.RerankerProviders.Cohere/HPD-RAG.RerankerProviders.Cohere.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.RerankerProviders/HPD-RAG.RerankerProviders.HuggingFace/HPD-RAG.RerankerProviders.HuggingFace.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.RerankerProviders/HPD-RAG.RerankerProviders.Jina/HPD-RAG.RerankerProviders.Jina.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.RerankerProviders/HPD-RAG.RerankerProviders.OnnxRuntime/HPD-RAG.RerankerProviders.OnnxRuntime.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Retrieval/HPD-RAG.Retrieval.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.Studio/HPD-RAG.Studio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.AzureAISearch/HPD-RAG.VectorStores.AzureAISearch.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.CosmosMongo/HPD-RAG.VectorStores.CosmosMongo.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.CosmosNoSql/HPD-RAG.VectorStores.CosmosNoSql.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.InMemory/HPD-RAG.VectorStores.InMemory.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Milvus/HPD-RAG.VectorStores.Milvus.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Mongo/HPD-RAG.VectorStores.Mongo.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Pinecone/HPD-RAG.VectorStores.Pinecone.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Postgres/HPD-RAG.VectorStores.Postgres.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Qdrant/HPD-RAG.VectorStores.Qdrant.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Redis/HPD-RAG.VectorStores.Redis.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.SqlServer/HPD-RAG.VectorStores.SqlServer.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Sqlite/HPD-RAG.VectorStores.Sqlite.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-RAG.Framework/src/HPD-RAG.VectorStores/HPD-RAG.VectorStores.Weaviate/HPD-RAG.VectorStores.Weaviate.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-TUI.Framework/src/HPD-TUI.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-Events/HPD-Events.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-OpenApi.Core/HPD-OpenApi.Core.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Calls/HPD-Audio.Calls.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers/HPD-Audio.Carriers.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Carriers.Twilio/HPD-Audio.Carriers.Twilio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs/HPD-Audio.Codecs.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus/HPD-Audio.Codecs.Opus.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native/HPD-Audio.Codecs.Opus.Native.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.LiveKit/HPD-Audio.LiveKit.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Primitives/HPD-Audio.Primitives.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Resampling/HPD-Audio.Resampling.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Rtp/HPD-Audio.Rtp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Sip/HPD-Audio.Sip.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Audio.WebRTC/HPD-Audio.WebRTC.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Diagnostics/HPD-Media.Diagnostics.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Dtls.BouncyCastle/HPD-Media.Dtls.BouncyCastle.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.LiveKit/HPD-Media.LiveKit.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp/HPD-Media.Rtcp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Feedback/HPD-Media.Rtcp.Feedback.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtcp.Twcc/HPD-Media.Rtcp.Twcc.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp/HPD-Media.Rtp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio/HPD-Media.Rtp.Audio.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Audio.Sdp/HPD-Media.Rtp.Audio.Sdp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Rtp.Repair/HPD-Media.Rtp.Repair.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Sctp/HPD-Media.Sctp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdes/HPD-Media.Sdes.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Sdp/HPD-Media.Sdp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Sip/HPD-Media.Sip.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Srtp/HPD-Media.Srtp.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Stun/HPD-Media.Stun.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.Transport/HPD-Media.Transport.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-Media.WebRTC/HPD-Media.WebRTC.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/src/HPD-RealtimeMedia.Hosting/HPD-RealtimeMedia.Hosting.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.ProtobufGenerator/HPD-RealtimeMedia.ProtobufGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Contract/HPD-RealtimeMedia.SDK.Contract.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.SDK.Generator/HPD-RealtimeMedia.SDK.Generator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia.TypeScriptGenerator/HPD-RealtimeMedia.TypeScriptGenerator.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/src/HPD-Serialization/HPD-Serialization.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../shared/tools/extract-pdf-sections-runner/ExtractPdfSections.Runner.csproj",
+      "candidate_role": "build-tool-candidate",
+      "review_status": "unreviewed"
+    }
+  ],
+  "exclusions": [
+    "Tests, examples, samples, benchmarks and performance projects",
+    "HPD-VCS",
+    "HPD-Payments.Framework (temporarily)",
+    "HPD-AI.Platform.Tests"
+  ]
+}

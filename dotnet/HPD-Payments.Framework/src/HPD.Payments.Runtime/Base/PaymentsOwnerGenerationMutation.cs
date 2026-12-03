@@ -97,6 +97,7 @@ public static partial class PaymentsOwnerGenerationMutation
 
         return new BaseModuleMutationTemplate
         {
+            Preconditions = [],
             Captures =
             [
                 new BaseModuleGenerationCapture { Id = "ledger-generation", CellId = LedgerCellId, Key = OwnerId("capture.ledger-generation"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither },

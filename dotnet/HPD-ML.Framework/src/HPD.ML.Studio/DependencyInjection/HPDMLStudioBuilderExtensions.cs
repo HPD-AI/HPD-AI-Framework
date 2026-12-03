@@ -6,14 +6,6 @@ public static class HPDMLStudioBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        return builder.AddModule(
-            "ml",
-            "ML",
-            "HPD ML Studio",
-            "active",
-            "ml",
-            "models",
-            "training",
-            "evaluations");
+        throw new NotImplementedException("HPD ML Studio registration has not been migrated to the current platform API.");
     }
 }

@@ -12,8 +12,8 @@ public sealed class PjrtDeepLearningBackendProvider : IDeepLearningBackendProvid
         => new()
         {
             Name = "pjrt",
-            SupportsTraining = true,
-            SupportsAutodiff = true,
+            SupportsTraining = false,
+            SupportsAutodiff = false,
             SupportsCpu = true,
             SupportsGpu = true,
             SupportsFloat32 = true,
@@ -26,5 +26,5 @@ public sealed class PjrtDeepLearningBackendProvider : IDeepLearningBackendProvid
 
     public IDeepLearningTrainer CreateTrainer(DeepLearningBackendContext context)
         => throw new NotSupportedException(
-            "PJRT backend is being migrated to Helium. Use the managed backend or await Helium.PJRT.");
+            "PJRT deep-learning training is not implemented.");
 }

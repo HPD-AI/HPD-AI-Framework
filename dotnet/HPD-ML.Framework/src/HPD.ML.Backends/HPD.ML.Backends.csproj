@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <PackageId>HPD-ML-Backends</PackageId>
-    <TargetFramework>net11.0</TargetFramework>
-    <TargetFrameworks></TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>preview</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -22,9 +21,6 @@
     <ProjectReference Include="..\HPD.ML.Backends.Abstractions\HPD.ML.Backends.Abstractions.csproj" />
     <ProjectReference Include="..\HPD.ML.Abstractions\HPD.ML.Abstractions.csproj" />
     <ProjectReference Include="..\HPD.ML.DeepLearning\HPD.ML.DeepLearning.csproj" />
-    <ProjectReference Include="../../../../../../../../HPD-Math-Framework/Helium/src/Helium.Hardware/Helium.Hardware.csproj" />
-    <ProjectReference Include="../../../../../../../../HPD-Math-Framework/Helium/src/Helium.MLX/Helium.MLX.csproj" />
-    <ProjectReference Include="../../../../../../../../HPD-Math-Framework/Helium/src/Helium.PJRT/Helium.PJRT.csproj" />
   </ItemGroup>
 
 </Project>

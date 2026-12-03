@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <PackageId>HPD-ML-Core</PackageId>
-    <TargetFramework>net11.0</TargetFramework>
-    <TargetFrameworks></TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>preview</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,7 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../HPD.ML.Abstractions/HPD.ML.Abstractions.csproj" />
     <ProjectReference Include="../../../shared/src/HPD-Events/HPD-Events.csproj" />
-    <ProjectReference Include="../../../../../../../../HPD-Math-Framework/Helium/src/Helium.Algebra/Helium.Algebra.csproj" />
   </ItemGroup>
 
 </Project>

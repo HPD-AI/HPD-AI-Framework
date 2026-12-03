@@ -1,0 +1,458 @@
+[
+  {
+    "id": "agent",
+    "name": "HPD-Agent",
+    "category": "Intelligence",
+    "tag": "Agent execution",
+    "title": "Make intelligence work.",
+    "lead": "A runtime for agents that use models, invoke tools, keep state, and coordinate work across an application.",
+    "statement": "A model call is only one moment in an agent’s work.",
+    "point": "HPD-Agent puts the runtime around it: events, tools, sessions, hosting, and explicit control.",
+    "cap": [
+      [
+        "Model and tool execution",
+        "Connect providers and expose native, external, and harness-based capabilities to agents."
+      ],
+      [
+        "Sessions and event streams",
+        "Keep conversation state across threads and project tool calls, permissions, and progress into the host."
+      ],
+      [
+        "Extensible runtime",
+        "Add middleware, permissions, subagents, and hosted interfaces where your application needs them."
+      ]
+    ],
+    "focus": [
+      "Model interaction",
+      "Tool harnesses",
+      "Typed events",
+      "Sessions and threads",
+      "Middleware",
+      "Subagents"
+    ],
+    "related": [
+      "rag",
+      "graph",
+      "environment"
+    ],
+    "docs": "https://hpd-ai.github.io/HPD-Agent/",
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-agent"
+  },
+  {
+    "id": "rag",
+    "name": "HPD-RAG",
+    "category": "Intelligence",
+    "tag": "Retrieval infrastructure",
+    "title": "Give knowledge a way in.",
+    "lead": "Composable retrieval infrastructure for ingesting information, finding what matters, and delivering context to applications.",
+    "statement": "Your knowledge sources should not determine your retrieval architecture.",
+    "point": "Replace ingestion, storage, search, reranking, and response formatting as independent parts of the pipeline.",
+    "cap": [
+      [
+        "Ingest and organize",
+        "Bring content into retrieval workflows without locking the rest of the system to one source."
+      ],
+      [
+        "Search and rank",
+        "Combine retrieval strategies and rerank results around the question being asked."
+      ],
+      [
+        "Assemble useful context",
+        "Control formatting and evaluation before retrieved material reaches the application."
+      ]
+    ],
+    "focus": [
+      "Ingestion",
+      "Storage",
+      "Search",
+      "Reranking",
+      "Formatting",
+      "Evaluation"
+    ],
+    "related": [
+      "extract",
+      "agent",
+      "base"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-rag"
+  },
+  {
+    "id": "graph",
+    "name": "HPD-Graph",
+    "category": "Execution",
+    "tag": "Workflow orchestration",
+    "title": "Every step has its place.",
+    "lead": "Typed workflow graphs for routing, parallel execution, checkpoints, and resumable multi-step work.",
+    "statement": "Work rarely follows one straight line.",
+    "point": "Model branching, parallel stages, external waits, and recovery as part of the workflow itself—not as scattered glue code.",
+    "cap": [
+      [
+        "Define typed flows",
+        "Connect steps with explicit routing and well-defined inputs and outputs."
+      ],
+      [
+        "Run work in parallel",
+        "Coordinate independent branches and move artifacts between stages."
+      ],
+      [
+        "Pause and resume",
+        "Use checkpoints and human or external waits for long-running processes."
+      ]
+    ],
+    "focus": [
+      "Typed workflows",
+      "Routing",
+      "Parallel layers",
+      "Checkpoints",
+      "Human waits",
+      "Artifacts"
+    ],
+    "related": [
+      "agent",
+      "environment",
+      "base"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-graph"
+  },
+  {
+    "id": "ml",
+    "name": "HPD-ML",
+    "category": "Intelligence",
+    "tag": "Machine learning",
+    "title": "From data to decisions.",
+    "lead": "A machine-learning foundation built around shared data abstractions, composable transformations, learners, and evaluation.",
+    "statement": "Machine-learning pipelines should be easier to rearrange than to rewrite.",
+    "point": "Use reusable transformations, interchangeable learners, evaluation, and model serialization as distinct building blocks.",
+    "cap": [
+      [
+        "Work with data",
+        "Move through a common data abstraction instead of rebuilding the pipeline for every learner."
+      ],
+      [
+        "Compose transformations",
+        "Prepare features with interchangeable pipeline stages."
+      ],
+      [
+        "Train and evaluate",
+        "Bring in pluggable learners, inspect results, and serialize models for later use."
+      ]
+    ],
+    "focus": [
+      "Data abstractions",
+      "Transforms",
+      "Learners",
+      "Evaluation",
+      "Pipelines",
+      "Serialization"
+    ],
+    "related": [
+      "base",
+      "graph",
+      "agent"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-ml"
+  },
+  {
+    "id": "extract",
+    "name": "HPD-Extract",
+    "category": "Intelligence",
+    "tag": "Content extraction",
+    "title": "Make more information usable.",
+    "lead": "Extract text and content from documents, images, and websites as inputs to the rest of your application.",
+    "statement": "Useful information rarely arrives in the format you need.",
+    "point": "Turn diverse input types into content that downstream retrieval, analysis, or workflow systems can work with.",
+    "cap": [
+      [
+        "Documents",
+        "Build content-ingestion flows around document extraction."
+      ],
+      [
+        "Images",
+        "Include image-based content in information-processing pipelines."
+      ],
+      [
+        "Websites",
+        "Collect usable text from web content as part of broader applications."
+      ]
+    ],
+    "focus": [
+      "Documents",
+      "Images",
+      "Web content",
+      "Text extraction",
+      "Multimodal inputs"
+    ],
+    "related": [
+      "rag",
+      "ml",
+      "graph"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-extract"
+  },
+  {
+    "id": "realtimemedia",
+    "name": "HPD-RealtimeMedia",
+    "category": "Execution",
+    "tag": "Realtime transport",
+    "title": "Keep every moment connected.",
+    "lead": "Low-level media infrastructure for realtime communications, audio transport, and WebRTC connections.",
+    "statement": "Live experiences depend on the details beneath the conversation.",
+    "point": "Work with signaling, transport, encryption, packetization, and audio pipelines as infrastructure you can compose.",
+    "cap": [
+      [
+        "Establish connections",
+        "Handle WebRTC signaling, ICE candidate gathering, and STUN/TURN interactions."
+      ],
+      [
+        "Move realtime media",
+        "Work with RTP/RTCP transport, packetization, repair, and SRTP encryption."
+      ],
+      [
+        "Support audio pipelines",
+        "Build around media transport and Opus/G.711 codec paths."
+      ]
+    ],
+    "focus": [
+      "WebRTC",
+      "ICE / STUN / TURN",
+      "RTP / RTCP",
+      "SRTP",
+      "Audio transport",
+      "Codecs"
+    ],
+    "related": [
+      "agent",
+      "gateway",
+      "environment"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-realtimemedia"
+  },
+  {
+    "id": "environment",
+    "name": "HPD-Environment",
+    "category": "Execution",
+    "tag": "Isolated compute",
+    "title": "Give work its own space.",
+    "lead": "Sandboxed compute environments for tasks that need execution boundaries, runtime isolation, and resource control.",
+    "statement": "Running work is different from trusting it.",
+    "point": "Create explicit execution boundaries around compute, networking, storage, and teardown.",
+    "cap": [
+      [
+        "Isolate workloads",
+        "Orchestrate environments using containers, virtual machines, and function sandboxes."
+      ],
+      [
+        "Control resources",
+        "Coordinate storage volumes and software-defined networking around runtime needs."
+      ],
+      [
+        "Teardown deliberately",
+        "Treat authority and security cleanup as part of the environment lifecycle."
+      ]
+    ],
+    "focus": [
+      "Sandboxes",
+      "Containers",
+      "Virtual machines",
+      "Wasm and native",
+      "Networking",
+      "Storage"
+    ],
+    "related": [
+      "agent",
+      "graph",
+      "base"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-environment"
+  },
+  {
+    "id": "base",
+    "name": "HPD-Base",
+    "category": "Foundation",
+    "tag": "Application data",
+    "title": "Give your application a foundation.",
+    "lead": "An application data runtime combining collections, policy enforcement, transactional work, live queries, and vector search.",
+    "statement": "Data should be part of the application architecture, not an afterthought.",
+    "point": "Keep collections, policy decisions, transactional batches, and query updates in one coherent data surface.",
+    "cap": [
+      [
+        "Store with policy",
+        "Use collections with fail-closed policy enforcement."
+      ],
+      [
+        "Commit related changes",
+        "Coordinate atomic multi-collection batches and transactional receipts."
+      ],
+      [
+        "Query changing data",
+        "Support live-query recomputation and co-located vector search."
+      ]
+    ],
+    "focus": [
+      "Collections",
+      "Policies",
+      "Atomic batches",
+      "Transactional receipts",
+      "Live queries",
+      "Vector search"
+    ],
+    "related": [
+      "auth",
+      "rag",
+      "graph"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-base"
+  },
+  {
+    "id": "auth",
+    "name": "HPD-Auth",
+    "category": "Foundation",
+    "tag": "Identity and access",
+    "title": "Make access part of the app.",
+    "lead": "Authentication and identity features embedded in your ASP.NET application, rather than depending on a separate hosted identity service.",
+    "statement": "Identity belongs wherever your users enter the system.",
+    "point": "Bring accounts, sessions, authentication methods, administration, and audit events into your application boundary.",
+    "cap": [
+      [
+        "Identify users",
+        "Support identity, sessions, JWT and cookie authentication."
+      ],
+      [
+        "Support modern sign-in",
+        "Build around two-factor authentication, passkeys, and OAuth."
+      ],
+      [
+        "Manage access",
+        "Use administration interfaces and audit events for identity workflows."
+      ]
+    ],
+    "focus": [
+      "Identity",
+      "Sessions",
+      "JWT and cookies",
+      "Two-factor auth",
+      "Passkeys",
+      "OAuth"
+    ],
+    "related": [
+      "base",
+      "gateway",
+      "payments"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-auth"
+  },
+  {
+    "id": "gateway",
+    "name": "HPD-Gateway",
+    "category": "Foundation",
+    "tag": "API infrastructure",
+    "title": "Keep services within reach.",
+    "lead": "Application-native API gateway capabilities for routing, service discovery, configuration validation, and traffic control.",
+    "statement": "A collection of services still needs a clear entrance.",
+    "point": "Bring routing and admission control close to the application instead of treating them as unrelated infrastructure.",
+    "cap": [
+      [
+        "Route requests",
+        "Build on ASP.NET Core and YARP-backed gateway capabilities."
+      ],
+      [
+        "Discover services",
+        "Work with Microsoft Service Discovery integration and candidate configuration validation."
+      ],
+      [
+        "Control traffic",
+        "Use distributed token-bucket admission and deployment options."
+      ]
+    ],
+    "focus": [
+      "API routing",
+      "YARP",
+      "Service discovery",
+      "Validation",
+      "Rate limiting",
+      "Native AOT"
+    ],
+    "related": [
+      "auth",
+      "base",
+      "realtimemedia"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-gateway"
+  },
+  {
+    "id": "payments",
+    "name": "HPD-Payments",
+    "category": "Foundation",
+    "tag": "Financial infrastructure",
+    "title": "Keep every entry accounted for.",
+    "lead": "Financial ledger and billing infrastructure built around formal double-entry records and controlled financial lifecycles.",
+    "statement": "Financial records need more than a running total.",
+    "point": "Ground billing and ledger operations in paired entries, guarded state changes, and deterministic simulation.",
+    "cap": [
+      [
+        "Model double entries",
+        "Record financial movement with balancing accounting entries."
+      ],
+      [
+        "Guard state changes",
+        "Apply generation guards and controlled boundaries around financial authority."
+      ],
+      [
+        "Test lifecycles",
+        "Use deterministic virtual-time simulation for billing and ledger behavior."
+      ]
+    ],
+    "focus": [
+      "Double-entry ledgers",
+      "Billing lifecycles",
+      "Authority domains",
+      "Generation guards",
+      "Extension hosts",
+      "Simulation"
+    ],
+    "related": [
+      "auth",
+      "base",
+      "gateway"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-payments"
+  },
+  {
+    "id": "tui",
+    "name": "HPD-TUI",
+    "category": "Interfaces",
+    "tag": "Terminal interfaces",
+    "title": "Make the terminal feel native.",
+    "lead": "Terminal interface building blocks for retained views, interactive prompts, structured output, and streaming experiences.",
+    "statement": "A terminal interface can be expressive without becoming heavy.",
+    "point": "Render useful text-based interfaces while keeping allocation and Native AOT concerns in view.",
+    "cap": [
+      [
+        "Build interactive views",
+        "Compose terminal screens with retained views and dynamic content."
+      ],
+      [
+        "Express complex information",
+        "Render prompts, trees, tables, and Markdown."
+      ],
+      [
+        "Stream output",
+        "Support interactive experiences that update as work happens."
+      ]
+    ],
+    "focus": [
+      "Retained views",
+      "Prompts",
+      "Trees and tables",
+      "Markdown",
+      "Streaming",
+      "Native AOT"
+    ],
+    "related": [
+      "agent",
+      "graph",
+      "environment"
+    ],
+    "link": "https://github.com/HPD-AI/HPD-AI-Framework#hpd-tui"
+  }
+]

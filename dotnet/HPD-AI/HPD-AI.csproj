@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-AI</PackageId>
+    <Description>Experimental umbrella project for the HPD AI ecosystem.</Description>
+  </PropertyGroup>
+
+  <!-- The standalone distribution smoke app is not umbrella source. -->
+  <ItemGroup>
+    <Compile Remove="distribution/**/*.cs" />
+  </ItemGroup>
+
+  <!-- Generated references preserve the original experimental project graph. -->
+  <Import Project="HPD-AI.Components.props" />
+
+  <!-- Keep the temporarily excluded Payments projects visible. -->
+  <ItemGroup>
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Adapters.InMemory/HPD.Payments.Adapters.InMemory.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Adapters.Postgres/HPD.Payments.Adapters.Postgres.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Adapters.Sqlite/HPD.Payments.Adapters.Sqlite.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Analyzers/HPD.Payments.Analyzers.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Connectors.Simulator/HPD.Payments.Connectors.Simulator.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Connectors.Stripe/HPD.Payments.Connectors.Stripe.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Contracts/HPD.Payments.Contracts.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Extensions.Dynamic/HPD.Payments.Extensions.Dynamic.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Extensions.OutOfProcess/HPD.Payments.Extensions.OutOfProcess.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Extensions.OutOfProcess.Host/HPD.Payments.Extensions.OutOfProcess.Host.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Generators/HPD.Payments.Generators.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Host.Api/HPD.Payments.Host.Api.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Persistence/HPD.Payments.Persistence.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Primitives/HPD.Payments.Primitives.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Profiles.Distributed/HPD.Payments.Profiles.Distributed.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Profiles.Embedded/HPD.Payments.Profiles.Embedded.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Runtime/HPD.Payments.Runtime.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Serialization/HPD.Payments.Serialization.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Supporting/HPD.Payments.Supporting.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Tools.Conformance/HPD.Payments.Tools.Conformance.csproj" /> -->
+    <!-- Temporarily excluded: <ProjectReference Include="../HPD-Payments.Framework/src/HPD.Payments.Worker/HPD.Payments.Worker.csproj" /> -->
+  </ItemGroup>
+</Project>

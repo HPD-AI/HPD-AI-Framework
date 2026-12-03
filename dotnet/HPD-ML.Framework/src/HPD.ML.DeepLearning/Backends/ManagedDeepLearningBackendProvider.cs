@@ -2,7 +2,6 @@ namespace HPD.ML.DeepLearning.Backends;
 
 using HPD.ML.Abstractions;
 using HPD.ML.DeepLearning;
-using Helium.Train;
 
 public sealed class ManagedDeepLearningBackendProvider : IDeepLearningBackendProvider
 {
@@ -12,7 +11,7 @@ public sealed class ManagedDeepLearningBackendProvider : IDeepLearningBackendPro
            || string.Equals(backend.Kind, "managed", StringComparison.OrdinalIgnoreCase);
 
     public DeepLearningBackendCapabilities GetCapabilities(BackendSpec backend)
-        => DeepLearningBackendCapabilities.ManagedCpu;
+        => DeepLearningBackendCapabilities.ManagedCpu with { SupportsTraining = false, SupportsAutodiff = false };
 
     public IDeepLearningTrainer CreateTrainer(DeepLearningBackendContext context)
         => new ManagedDeepLearningTrainer();
@@ -27,12 +26,6 @@ internal sealed class ManagedDeepLearningTrainer : IDeepLearningTrainer
         TrainingOptions options,
         int seed)
     {
-        var layerSizes = definition.Layers.Select(l => l.OutputSize).ToArray();
-        using var backend = new ManagedTensorBackend();
-        var trainer = new Trainer(backend);
-        var (weights, biases) = trainer.Train(
-            layerSizes, features, labels,
-            options.LearningRate, options.Epochs, options.BatchSize, seed);
-        return new NeuralNetworkParameters(definition, weights, biases);
+        throw new NotImplementedException("Managed deep-learning training is not implemented without Helium.");
     }
 }

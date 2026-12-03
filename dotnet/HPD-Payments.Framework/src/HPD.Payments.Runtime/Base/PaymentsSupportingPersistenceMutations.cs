@@ -175,6 +175,7 @@ public static class PaymentsSupportingPersistenceMutations
     {
         return new()
         {
+            Preconditions = [],
             Captures =
             [
                 new BaseModuleRecordCapture { Id = "relation", CollectionId = PaymentsRelationRecord.Collection.Id, RecordId = Request("relation.capture-record-id", "hpd.payments.relation.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },
@@ -194,6 +195,7 @@ public static class PaymentsSupportingPersistenceMutations
     {
         return new()
         {
+            Preconditions = [],
             Captures = [new BaseModuleRecordCapture { Id = "continuation", CollectionId = PaymentsContinuationRecord.Collection.Id, RecordId = Request("continuation.capture-record-id", "hpd.payments.continuation.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing }, Generation("owner", "hpd.payments.continuation.persist.owner-key")],
             Guards = [Equal("owner-equal", "owner", "hpd.payments.continuation.persist.owner-generation")],
             Body = new() { Statements = [Require("owner", "owner-equal"), CreateContinuation(Request("continuation.write-record-id", "hpd.payments.continuation.persist.record-id", "string"))] }, Result = Result(Request("continuation.result-record-id", "hpd.payments.continuation.persist.record-id", "string")),
@@ -204,6 +206,7 @@ public static class PaymentsSupportingPersistenceMutations
     {
         return new()
         {
+            Preconditions = [],
             Captures =
             [
                 new BaseModuleRecordCapture { Id = "custody", CollectionId = PaymentsCustodyRecord.Collection.Id, RecordId = Request("custody.capture-record-id", "hpd.payments.custody.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },

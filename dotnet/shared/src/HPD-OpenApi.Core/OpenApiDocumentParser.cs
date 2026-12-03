@@ -423,7 +423,7 @@ public sealed class OpenApiDocumentParser
         return s.TryGetProperty(key, out var nested) ? nested : null;
     }
 
-    private static string? GetSupportedMediaType(IDictionary<string, IOpenApiMediaType> content)
+    private static string? GetSupportedMediaType<TMediaType>(IDictionary<string, TMediaType> content)
     {
         foreach (var supported in s_supportedMediaTypes)
             foreach (var key in content.Keys)

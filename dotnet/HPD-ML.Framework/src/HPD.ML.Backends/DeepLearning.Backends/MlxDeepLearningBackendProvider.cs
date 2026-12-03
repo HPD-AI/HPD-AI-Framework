@@ -12,8 +12,8 @@ public sealed class MlxDeepLearningBackendProvider : IDeepLearningBackendProvide
         => new()
         {
             Name = "mlx",
-            SupportsTraining = true,
-            SupportsAutodiff = true,
+            SupportsTraining = false,
+            SupportsAutodiff = false,
             SupportsCpu = true,
             SupportsGpu = true,
             SupportsFloat32 = true,
@@ -26,5 +26,5 @@ public sealed class MlxDeepLearningBackendProvider : IDeepLearningBackendProvide
 
     public IDeepLearningTrainer CreateTrainer(DeepLearningBackendContext context)
         => throw new NotSupportedException(
-            "MLX backend is being migrated to Helium. Use the managed backend or await Helium.MLX.");
+            "MLX deep-learning training is not implemented.");
 }

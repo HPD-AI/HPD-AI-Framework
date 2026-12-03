@@ -107,6 +107,7 @@ public static partial class PaymentsOwnerFactMutation
         };
         return new BaseModuleMutationTemplate
         {
+            Preconditions = [],
             Captures =
             [
                 new BaseModuleRecordCapture { Id = "event", CollectionId = PaymentsOwnerFactEvent.Collection.Id, RecordId = Request("capture-event-id", "hpd.payments.owner-fact.append.event-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },

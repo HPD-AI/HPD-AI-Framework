@@ -1,0 +1,18 @@
+<Project>
+  <!-- Experimental local installation: explicit assembly references, not a .NET shared framework. -->
+  <Target Name="ValidateHpdFrameworkTarget" BeforeTargets="ResolveReferences"
+          Condition="'$(TargetFramework)' != 'net10.0'">
+    <Error Text="This experimental HPD framework distribution only supports net10.0." />
+  </Target>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="$(MSBuildThisFileDirectory)lib/*.dll"
+               Exclude="$(MSBuildThisFileDirectory)lib/vcruntime140.dll;$(MSBuildThisFileDirectory)lib/vcruntime140_1.dll;$(MSBuildThisFileDirectory)lib/msvcp140.dll;$(MSBuildThisFileDirectory)lib/Microsoft.Azure.Cosmos.ServiceInterop.dll;$(MSBuildThisFileDirectory)lib/Cosmos.CRTCompat.dll" />
+    <None Include="$(MSBuildThisFileDirectory)lib/vcruntime140*.dll;$(MSBuildThisFileDirectory)lib/msvcp140.dll;$(MSBuildThisFileDirectory)lib/Microsoft.Azure.Cosmos.ServiceInterop.dll;$(MSBuildThisFileDirectory)lib/Cosmos.CRTCompat.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)lib/runtimes/**/*"
+          Link="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
