@@ -38,6 +38,7 @@ below 16px; at 16px use the favicon file, which sits on a tile.
 | `hpd-ai-mono-white.svg` | `#FFFFFF` | `#9AA0AA` | One-color contexts on dark or photos  |
 | `favicon.svg`           | `#1D1D1F` | `#1766D7` | Browser tab, on a `#F8F9FB` tile      |
 | `hpd-ai-avatar.png`      | `#1D1D1F` | `#1766D7` | 1024x1024 avatar export with clear space and background |
+| `hpd-ai-avatar-square.png` | `#1D1D1F` | `#1766D7` | 1024x1024 PNG with a white, square-cornered background |
 
 ## Product accents
 
