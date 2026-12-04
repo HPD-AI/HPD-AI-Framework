@@ -16,13 +16,16 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 /// <remarks>
 /// <para>
 /// <b>The network.</b> Docker Desktop on macOS has no host networking, and the SIP bridge is both a SIP endpoint (for
-/// Asterisk) and a WebRTC client of the LiveKit server. What works: all four containers on one user network with fixed
-/// addresses; the SIP bridge runs in the LiveKit server container's network namespace (<c>--network container:</c>), so it
-/// reaches the server's signal port and its loopback ICE candidates on 127.0.0.1 exactly as the test process does through
-/// the published ports (<c>rtc.ips.includes: 127.0.0.0/8</c>, <c>node_ip: 127.0.0.1</c>), and Asterisk reaches the bridge's
-/// SIP and RTP ports at the server container's network address, which the bridge detects and advertises by itself. SIP and
-/// RTP between the bridge and Asterisk never cross the Docker Desktop NAT; only the server's signal port and RTC UDP range
-/// are published (on 127.0.0.1).
+/// Asterisk) and a WebRTC client of the LiveKit server. All four containers share one user network with fixed addresses
+/// (the server <c>.10</c>, the bridge <c>.11</c>, Asterisk <c>.20</c>, Redis <c>.30</c>). The server and the bridge use that
+/// Redis (the server's SIP API and the bridge meet through it). The server has no <c>node_ip</c>; its candidates come from
+/// <c>rtc.ips.includes</c>, loopback (for the test process, through the published RTC UDP range) and the fixture's subnet
+/// (for the bridge, which connects to <c>ws://</c> the server's address and reaches its candidates there directly). Asterisk
+/// is given the bridge's address (<c>LIVEKIT_SIP_IP</c>) and reaches its SIP and RTP ports there, the address the bridge
+/// detects and advertises by itself (<c>use_external_ip: false</c>). SIP and RTP between the bridge and Asterisk never cross the Docker Desktop NAT;
+/// only the server's signal port, its RTC UDP range and its TURN port are published (on 127.0.0.1). The built-in TURN is
+/// on for the test process as in <see cref="LiveKitServerFixture"/>: Docker Desktop's UDP port forwarding does not carry
+/// ICE to the server's host candidates, so the room clients' media goes through it.
 /// </para>
 /// <para>
 /// Trunks and the dispatch rule are created through the SIP admin API with Twirp JSON (this client implements only the SIP
@@ -89,6 +92,7 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
 
         int signal = LiveKitServerFixture.FreeTcpPort();
         int rtcStart = LiveKitServerFixture.FreeUdpRange(RtcPorts);
+        int turn = LiveKitServerFixture.FreeUdpRange(1, avoid: (rtcStart, RtcPorts));
         string serverConfig = $"""
             port: 7880
             redis:
@@ -96,11 +100,14 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
             rtc:
               udp_port: {rtcStart}-{rtcStart + RtcPorts - 1}
               use_external_ip: false
-              node_ip: 127.0.0.1
               enable_loopback_candidate: true
               ips:
                 includes:
                   - 127.0.0.0/8
+                  - {subnet}.0/24
+            turn:
+              enabled: true
+              udp_port: {turn}
             logging:
               level: debug
               pion_level: warn
@@ -109,6 +116,7 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
             "run", "-d", "--rm", "--name", prefix + "-server", "--network", network!, "--ip", serverIp,
             "-p", $"127.0.0.1:{signal}:7880/tcp",
             "-p", $"127.0.0.1:{rtcStart}-{rtcStart + RtcPorts - 1}:{rtcStart}-{rtcStart + RtcPorts - 1}/udp",
+            "-p", $"127.0.0.1:{turn}:{turn}/udp",
             "-e", "LIVEKIT_CONFIG=" + serverConfig,
             ServerImage, "--dev", "--bind", "0.0.0.0"
         ]);
@@ -118,7 +126,7 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
         string sipConfig = $"""
             api_key: {LiveKitServerFixture.ApiKey}
             api_secret: {LiveKitServerFixture.ApiSecret}
-            ws_url: ws://127.0.0.1:7880
+            ws_url: ws://{serverIp}:7880
             redis:
               address: {redisIp}:6379
             sip_port: 5060
@@ -127,12 +135,12 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
             logging:
               level: debug
             """;
-        await RunAsync(["run", "-d", "--rm", "--name", prefix + "-sip", "--network", "container:" + prefix + "-server", "-e", "SIP_CONFIG_BODY=" + sipConfig, SipImage]);
+        await RunAsync(["run", "-d", "--rm", "--name", prefix + "-sip", "--network", network!, "--ip", subnet + ".11", "-e", "SIP_CONFIG_BODY=" + sipConfig, SipImage]);
 
         string config = Path.Combine(AppContext.BaseDirectory, "sip", "asterisk");
         await RunAsync([
             "run", "-d", "--rm", "--name", Asterisk, "--network", network!, "--ip", asteriskIp,
-            "-e", "LIVEKIT_SIP_IP=" + serverIp,
+            "-e", "LIVEKIT_SIP_IP=" + subnet + ".11",
             "-v", config + ":/etc/hpd-asterisk:ro",
             "--entrypoint", "/bin/bash",
             AsteriskImage, "/etc/hpd-asterisk/start.sh"
@@ -142,10 +150,10 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
         await WaitForLogAsync(Asterisk, "hpd: pjsip logger on", TimeSpan.FromSeconds(90));
 
         using JsonDocument outbound = await SipAdminAsync("CreateSIPOutboundTrunk",
-            $$"""{"trunk":{"name":"asterisk","address":"{{asteriskIp}}:5060","numbers":["{{TrunkNumber}}"]}}""");
+            "{\"trunk\":{\"name\":\"asterisk\",\"address\":\"" + asteriskIp + ":5060\",\"numbers\":[\"" + TrunkNumber + "\"]}}");
         OutboundTrunkId = outbound.RootElement.GetProperty("sip_trunk_id").GetString()!;
         using JsonDocument inbound = await SipAdminAsync("CreateSIPInboundTrunk",
-            $$"""{"trunk":{"name":"asterisk-in","numbers":["{{TrunkNumber}}"],"allowed_addresses":["{{asteriskIp}}/32"]}}""");
+            "{\"trunk\":{\"name\":\"asterisk-in\",\"numbers\":[\"" + TrunkNumber + "\"],\"allowed_addresses\":[\"" + asteriskIp + "/32\"]}}");
         InboundTrunkId = inbound.RootElement.GetProperty("sip_trunk_id").GetString()!;
     }
 
@@ -175,7 +183,7 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
     public async Task<string> DispatchToRoomAsync(string room)
     {
         using JsonDocument rule = await SipAdminAsync("CreateSIPDispatchRule",
-            $$"""{"dispatch_rule":{"name":"{{room}}","trunk_ids":["{{InboundTrunkId}}"],"rule":{"dispatch_rule_direct":{"room_name":"{{room}}"}}}}""");
+            "{\"dispatch_rule\":{\"name\":\"" + room + "\",\"trunk_ids\":[\"" + InboundTrunkId + "\"],\"rule\":{\"dispatch_rule_direct\":{\"room_name\":\"" + room + "\"}}}}");
         return rule.RootElement.GetProperty("sip_dispatch_rule_id").GetString()!;
     }
 
@@ -191,6 +199,18 @@ public sealed class LiveKitSipFixture : IAsyncLifetime
         (int exit, string output) = await Docker.RunAsync(["exec", Asterisk, "asterisk", "-rx", command], TimeSpan.FromSeconds(30));
         Assert.True(exit == 0, $"asterisk -rx '{command}' failed: {output}");
         return output;
+    }
+
+    /// <summary>Hangs up every Asterisk channel (a test's leftovers, such as a transferred echo) and waits until none is left.</summary>
+    public async Task ResetAsteriskAsync()
+    {
+        await AsteriskCommandAsync("channel request hangup all");
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!(await AsteriskCommandAsync("core show channels count")).Contains("0 active channels", StringComparison.Ordinal))
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Asterisk keeps channels after hanging them all up.");
+            await Task.Delay(250);
+        }
     }
 
     /// <summary>Gets Asterisk's log so far (its console, with every SIP message).</summary>

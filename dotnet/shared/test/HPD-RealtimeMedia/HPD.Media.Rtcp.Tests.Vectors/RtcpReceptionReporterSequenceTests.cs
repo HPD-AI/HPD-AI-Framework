@@ -190,6 +190,77 @@ public sealed class RtcpReceptionReporterSequenceTests
         Assert.Equal(0u, block.InterarrivalJitter);
     }
 
+    [Fact]
+    public void PacketsThatAreNotJitterSamples_CountForLoss_ButLeaveTheJitterAndItsReferenceAlone()
+    {
+        var reporter = new RtcpReceptionReporter();
+        for (int i = 0; i < 20; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)(200 + i), (uint)(i * 160), (uint)(i * 160), updatesJitter: true);
+        }
+
+        // Event packets repeat one timestamp while time passes; then audio continues on time.
+        for (int i = 0; i < 10; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)(220 + i), 20 * 160, (uint)((20 + i) * 160), updatesJitter: false);
+        }
+
+        for (int i = 30; i < 60; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)(200 + i), (uint)(i * 160), (uint)(i * 160), updatesJitter: true);
+        }
+
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock block));
+        Assert.Equal(0u, block.InterarrivalJitter);
+        Assert.Equal(259u, block.ExtendedHighestSequenceNumberReceived);
+        Assert.Equal(0, block.CumulativePacketsLost);
+    }
+
+    [Fact]
+    public void ARestartWhoseFirstPacketIsNotAJitterSample_TakesTheNextSampleAsTheReference()
+    {
+        var reporter = new RtcpReceptionReporter();
+        for (int i = 0; i < 20; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)(1_000 + i), (uint)(i * 160), (uint)(i * 160));
+        }
+
+        reporter.OnRtpPacket(Ssrc, 40_000, 9_000_000, 20 * 160, updatesJitter: false);
+        for (int i = 1; i < 20; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)(40_000 + i), 5_000_000u + (uint)(i * 160), (uint)((20 + i) * 160));
+        }
+
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock block));
+        Assert.Equal(0u, block.InterarrivalJitter);
+    }
+
+    [Fact]
+    public void ResetJitter_StartsTheEstimateAfresh_AndKeepsTheLossStatistics()
+    {
+        var reporter = new RtcpReceptionReporter();
+        for (int i = 0; i < 40; i++)
+        {
+            // Alternate packets 80 units late: jitter builds up.
+            reporter.OnRtpPacket(Ssrc, (ushort)i, (uint)(i * 160), (uint)(i * 160 + (i % 2) * 80));
+        }
+
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock before));
+        Assert.True(before.InterarrivalJitter > 50);
+
+        // A clock change: transits in the new clock are not comparable with the old ones.
+        reporter.ResetJitter();
+        for (int i = 40; i < 60; i++)
+        {
+            reporter.OnRtpPacket(Ssrc, (ushort)i, 1_000_000u + (uint)(i * 960), 7_777_777u + (uint)(i * 960));
+        }
+
+        Assert.True(TryReport(reporter, out RtcpReceptionReportBlock after));
+        Assert.Equal(0u, after.InterarrivalJitter);
+        Assert.Equal(59u, after.ExtendedHighestSequenceNumberReceived);
+        Assert.Equal(0, after.CumulativePacketsLost);
+    }
+
     [Theory]
     [InlineData(20261130)]
     [InlineData(1)]

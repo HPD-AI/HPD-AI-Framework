@@ -30,6 +30,13 @@ namespace HPD.Audio.LiveKit;
 /// <see cref="AudioCallEnd.HungUp"/>, a host stop with <see cref="AudioCallEnd.HostStopped"/>.
 /// </para>
 /// <para>
+/// <b>Data.</b> With <see cref="LiveKitOptions.Data"/> (the default) the room carries LiveKit data: a call's participant's
+/// messages go to its <see cref="LiveKitAudioCall.ReadDataAsync"/> and their phone keys (LiveKit SIP's <c>sip_dtmf</c>) to
+/// its <see cref="AudioCall.ReadDtmfAsync"/>; messages from anyone else, and those without a sender (the server API), are
+/// <see cref="LiveKitDataReceivedEvent"/>s of <see cref="ReadEventsAsync"/>, as are chat messages and transcriptions.
+/// <see cref="SendDataAsync"/> sends to the room or to named participants.
+/// </para>
+/// <para>
 /// <b>Model.</b> One ordered event loop per room processes the room client's events and the calls' requests; no application
 /// code runs on it except the selection predicate. Events reach the application through <see cref="ReadEventsAsync"/>
 /// (bounded, per reader) and the calls' own events.
@@ -47,6 +54,7 @@ public sealed class LiveKitRoom : IAsyncDisposable
     private readonly LiveKitParticipantSelection selection;
     private readonly LiveKitTrackVisibility visibility;
     private readonly bool leaveWhenEmpty;
+    private readonly bool data;
     private readonly LiveKitAdmittedParticipants admitted;
     private readonly ILogger logger;
     private readonly LiveKitRoomScope roomScope;
@@ -91,9 +99,11 @@ public sealed class LiveKitRoom : IAsyncDisposable
         LiveKitParticipantSelection selection,
         LiveKitTrackVisibility visibility,
         bool leaveWhenEmpty,
+        bool data,
         LiveKitAdmittedParticipants admitted,
         ILogger logger)
     {
+        this.data = data;
         this.owner = owner;
         this.host = host;
         this.options = options;
@@ -130,6 +140,12 @@ public sealed class LiveKitRoom : IAsyncDisposable
 
     /// <summary>Gets the room's state.</summary>
     public LiveKitRoomState State => state;
+
+    /// <summary>
+    /// Gets a value indicating whether the room carries LiveKit data (<see cref="LiveKitOptions.Data"/>,
+    /// <see cref="LiveKitJoinOptions.Data"/>): data messages, chat, transcriptions, and DTMF with phone participants.
+    /// </summary>
+    public bool DataEnabled => data;
 
     /// <summary>Gets how the membership ended, or null while it lasts.</summary>
     public LiveKitRoomDisconnect? Disconnect => completion.Task.IsCompletedSuccessfully ? completion.Task.Result : null;
@@ -180,7 +196,11 @@ public sealed class LiveKitRoom : IAsyncDisposable
     /// <summary>
     /// Reads what happens in the room: participants joining, changing and leaving, active speakers
     /// (<see cref="LiveKitActiveSpeakersChangedEvent"/>), connection quality (<see cref="LiveKitConnectionQualityChangedEvent"/>),
-    /// and state changes; the sequence ends after <see cref="LiveKitRoomState.Left"/>. Any number of readers may read at once;
+    /// data messages that are not a call's (<see cref="LiveKitDataReceivedEvent"/>: from participants that are not calls,
+    /// and without a sender when they came through the server API), DTMF packets that are not a phone call's
+    /// (<see cref="LiveKitSipDtmfReceivedEvent"/>), chat messages (<see cref="LiveKitChatMessageReceivedEvent"/>),
+    /// transcriptions (<see cref="LiveKitTranscriptionReceivedEvent"/>), and state changes; the sequence ends after
+    /// <see cref="LiveKitRoomState.Left"/>. Any number of readers may read at once;
     /// each starts with the events after it started, and when a reader falls 256 events behind its oldest events are dropped.
     /// </summary>
     /// <param name="cancellationToken">Stops reading.</param>
@@ -245,6 +265,37 @@ public sealed class LiveKitRoom : IAsyncDisposable
         {
             LiveKitAudioLog.AttributesUpdated(logger, Name, attributes.Count);
         }
+    }
+
+    /// <summary>
+    /// Sends a data message into the room (LiveKit <c>UserPacket</c>): to everyone, or to the participants named in
+    /// <paramref name="to"/>. Receivers see this side as the sender. Reliable messages (the default) are ordered and
+    /// retransmitted, and the call returns once the message is in the send buffer (waiting while the data channels open, and
+    /// while the room recovers a lost session after many messages were queued); lossy ones are sent once and may be dropped.
+    /// <see cref="LiveKitAudioCall.SendDataAsync"/> sends to one call's participant.
+    /// </summary>
+    /// <param name="payload">The message bytes, copied before the call returns.</param>
+    /// <param name="topic">A topic receivers can filter on, or null.</param>
+    /// <param name="to">The identities to deliver to, or null (or empty) for everyone in the room.</param>
+    /// <param name="reliable">Whether to send reliably (true) or lossily.</param>
+    /// <param name="cancellationToken">Stops waiting; a reliable message not yet in the send buffer is not sent.</param>
+    /// <exception cref="ArgumentException">The message is larger than the server accepts, or an identity is empty.</exception>
+    /// <exception cref="InvalidOperationException">The room carries no data (<see cref="DataEnabled"/>), or its data channels could not be opened.</exception>
+    /// <exception cref="ObjectDisposedException">The room was left.</exception>
+    public async ValueTask SendDataAsync(
+        ReadOnlyMemory<byte> payload,
+        string? topic = null,
+        IReadOnlyList<string>? to = null,
+        bool reliable = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (!data)
+        {
+            throw new InvalidOperationException($"The room {Name} carries no data (LiveKitOptions.Data or LiveKitJoinOptions.Data is off).");
+        }
+
+        ObjectDisposedException.ThrowIf(state == LiveKitRoomState.Left, this);
+        await membership.SendDataAsync(payload, topic, to, reliable, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Leaves the room: every call ends with <see cref="AudioCallEnd.HungUp"/>, then the membership ends. Idempotent.</summary>
@@ -574,6 +625,23 @@ public sealed class LiveKitRoom : IAsyncDisposable
                 }
 
                 break;
+            case LiveKitDataReceivedEvent received:
+                if (received.Message.SenderIdentity is { } sender && calls.TryGetValue(sender, out LiveKitAudioCall? messaged))
+                {
+                    messaged.OnData(received.Message);
+                }
+                else
+                {
+                    Emit(received);
+                }
+
+                break;
+            case LiveKitSipDtmfReceivedEvent dtmf:
+                OnSipDtmf(dtmf);
+                break;
+            case LiveKitChatMessageReceivedEvent or LiveKitTranscriptionReceivedEvent:
+                Emit(next);
+                break;
             case LiveKitMembershipRecoveringEvent:
                 OnRecovering();
                 break;
@@ -584,6 +652,23 @@ public sealed class LiveKitRoom : IAsyncDisposable
                 await OnMembershipEndedAsync(disconnect).ConfigureAwait(false);
                 break;
         }
+    }
+
+    /// <summary>A phone participant's key goes to their call; any other <c>sip_dtmf</c> packet is a room event.</summary>
+    private void OnSipDtmf(LiveKitSipDtmfReceivedEvent dtmf)
+    {
+        if (dtmf.SenderIdentity is { } sender && calls.TryGetValue(sender, out LiveKitAudioCall? call))
+        {
+            if (call.IsPhoneCall)
+            {
+                call.OnSipDtmf(dtmf.Code, dtmf.Digit);
+                return;
+            }
+
+            LiveKitAudioLog.CallDtmfIgnored(logger, sender, $"{call.Participant.Kind} participants have no phone keys; reported as a room event.");
+        }
+
+        Emit(dtmf);
     }
 
     private async ValueTask OnParticipantAsync(LiveKitParticipantInfo info, bool joined, bool alreadyPresent)

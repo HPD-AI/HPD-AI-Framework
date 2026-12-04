@@ -1156,9 +1156,9 @@ public interface IRtcpReceptionReporter
 /// the reported loss; RFC 3550's reference algorithm counts them.
 /// </para>
 /// <para>
-/// The interarrival jitter (RFC 3550 section 6.4.1) is updated for every counted packet. Its transit difference is
-/// never taken across a restart: the first packet of a restarted space is the reference for the next one, and the
-/// accumulated jitter carries on.
+/// The interarrival jitter (RFC 3550 section 6.4.1) is updated for every counted packet that is a jitter sample (all of
+/// them, unless the overload with <c>updatesJitter</c> says otherwise). Its transit difference is never taken across a
+/// restart: the first packet of a restarted space is the reference for the next one, and the accumulated jitter carries on.
 /// </para>
 /// </remarks>
 public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
@@ -1180,6 +1180,7 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     private int probation;
     private int badSequence = NoBadSequence;
     private long badSequenceTransit;
+    private bool badSequenceSamplesJitter;
     private ushort baseSequenceNumber;
     private ushort maxSequenceNumber;
     private uint sequenceCycles;
@@ -1292,7 +1293,21 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
     }
 
     /// <inheritdoc />
-    public void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock)
+    public void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock) =>
+        OnRtpPacket(ssrc, sequenceNumber, rtpTimestamp, arrivalTimestampInRtpClock, updatesJitter: true);
+
+    /// <summary>
+    /// Observes a received, authenticated RTP packet that may not be a jitter sample: with <paramref name="updatesJitter"/>
+    /// false (an RFC 4733 event, which repeats one timestamp for the whole event, or comfort noise, which is sparse) the
+    /// packet counts for the sequence, loss, and restart statistics only, and the jitter's transit reference stays the
+    /// latest sample's. A restart detected on any packet still ends the old space's reference.
+    /// </summary>
+    /// <param name="ssrc">The packet's SSRC.</param>
+    /// <param name="sequenceNumber">The packet's sequence number.</param>
+    /// <param name="rtpTimestamp">The packet's RTP timestamp.</param>
+    /// <param name="arrivalTimestampInRtpClock">The arrival time in units of the packet's RTP clock.</param>
+    /// <param name="updatesJitter">True when the packet's timestamp advances with the media and its transit is a jitter sample.</param>
+    public void OnRtpPacket(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, uint arrivalTimestampInRtpClock, bool updatesJitter)
     {
         long transit = (long)arrivalTimestampInRtpClock - rtpTimestamp;
         if (!hasSource)
@@ -1321,7 +1336,7 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
                 if (probation == 0)
                 {
                     InitSequence(sequenceNumber);
-                    Count(transit);
+                    Count(transit, updatesJitter);
                     return;
                 }
             }
@@ -1329,10 +1344,15 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
             {
                 probation = MinSequential - 1;
                 maxSequenceNumber = sequenceNumber;
+                hasTransit = false;
             }
 
-            previousTransit = transit;
-            hasTransit = true;
+            if (updatesJitter)
+            {
+                previousTransit = transit;
+                hasTransit = true;
+            }
+
             return;
         }
 
@@ -1360,14 +1380,18 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
             // telling us; otherwise it is a stray packet.
             if (sequenceNumber == badSequence)
             {
+                // The old space's transit is not comparable with the new one's: the held packet's is the reference,
+                // or none when it was not a jitter sample.
+                bool heldSample = badSequenceSamplesJitter;
                 InitSequence(sequenceNumber);
                 previousTransit = badSequenceTransit;
-                hasTransit = true;
+                hasTransit = heldSample;
             }
             else
             {
                 badSequence = (sequenceNumber + 1) & (SequenceModulus - 1);
                 badSequenceTransit = transit;
+                badSequenceSamplesJitter = updatesJitter;
                 return;
             }
         }
@@ -1387,7 +1411,18 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
             }
         }
 
-        Count(transit);
+        Count(transit, updatesJitter);
+    }
+
+    /// <summary>
+    /// Starts the interarrival jitter afresh: the estimate returns to zero and the next jitter sample is the transit
+    /// reference, as when the sender's media clock rate changes (transits in different clocks are not comparable). The
+    /// sequence and loss statistics are unchanged.
+    /// </summary>
+    public void ResetJitter()
+    {
+        hasTransit = false;
+        jitter = 0;
     }
 
     /// <summary>RFC 3550 appendix A.1 <c>init_seq</c>: the statistics start afresh at <paramref name="sequenceNumber"/>.</summary>
@@ -1403,10 +1438,15 @@ public sealed class RtcpReceptionReporter : IRtcpReceptionReporter
         receivedSequenceBitmap = 1;
     }
 
-    /// <summary>Counts a valid packet and updates the interarrival jitter (RFC 3550 section 6.4.1).</summary>
-    private void Count(long transit)
+    /// <summary>Counts a valid packet and, for a jitter sample, updates the interarrival jitter (RFC 3550 section 6.4.1).</summary>
+    private void Count(long transit, bool updatesJitter)
     {
         packetsReceived++;
+        if (!updatesJitter)
+        {
+            return;
+        }
+
         if (hasTransit)
         {
             long difference = Math.Abs(transit - previousTransit);

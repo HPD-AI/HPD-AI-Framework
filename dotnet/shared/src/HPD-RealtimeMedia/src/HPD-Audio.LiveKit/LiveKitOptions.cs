@@ -88,7 +88,8 @@ public sealed record LiveKitParticipantSelection
 /// <para>
 /// <see cref="RtpAudioCallOptions.BindAddress"/>, <see cref="RtpAudioCallOptions.Ports"/> and
 /// <see cref="RtpAudioCallOptions.AdvertisedAddress"/> configure the room's peer connection, which carries every call of the
-/// room. <see cref="RtpAudioCallOptions.TelephoneEvents"/> is not used: LiveKit carries no RFC 4733 events.
+/// room. <see cref="RtpAudioCallOptions.TelephoneEvents"/> is not used: LiveKit forwards no RFC 4733 events; DTMF with
+/// phone participants travels as data packets (<see cref="LiveKitOptions.Data"/>).
 /// </para>
 /// </remarks>
 public sealed record LiveKitAudioCallOptions : RtpAudioCallOptions
@@ -122,6 +123,13 @@ public sealed record LiveKitAudioCallOptions : RtpAudioCallOptions
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets whether a room's peer connection also runs ICE over TCP (RFC 6544, active side). A LiveKit server listens for
+    /// ICE over TCP on <c>rtc.tcp_port</c> (7881) and offers <c>tcp passive</c> candidates, so where outgoing UDP is blocked
+    /// TCP still reaches it; UDP pairs win wherever UDP works. <see cref="IceTcpPolicy.Enabled"/> by default.
+    /// </summary>
+    public IceTcpPolicy IceTcp { get; init; } = IceTcpPolicy.Enabled;
+
+    /// <summary>
     /// Gets a value indicating whether a call's published track lets its subscribers use Opus DTX (discontinuous
     /// transmission: almost nothing is sent during silence). True by default; false declares <c>TF_NO_DTX</c>, and the
     /// encoder uses DTX only when the server's answer says <c>usedtx=1</c>.
@@ -152,6 +160,11 @@ public sealed record LiveKitAudioCallOptions : RtpAudioCallOptions
         if (!Enum.IsDefined(IcePolicy))
         {
             throw new ArgumentOutOfRangeException(name + ".IcePolicy", IcePolicy, "The ICE policy is not defined.");
+        }
+
+        if (!Enum.IsDefined(IceTcp))
+        {
+            throw new ArgumentOutOfRangeException(name + ".IceTcp", IceTcp, "The ICE-TCP policy must be Enabled or Disabled.");
         }
 
         LiveKitAudioCall.ValidateMedia(this);
@@ -229,6 +242,15 @@ public sealed record LiveKitOptions
     /// default; rooms joined on demand default to true (<see cref="LiveKitJoinOptions.LeaveWhenEmpty"/>).
     /// </summary>
     public bool LeaveWhenEmpty { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether rooms carry LiveKit data (SCTP data channels): data messages
+    /// (<see cref="LiveKitAudioCall.SendDataAsync"/>, <see cref="LiveKitRoom.SendDataAsync"/>), chat messages and
+    /// transcriptions, and DTMF with phone participants, which LiveKit SIP carries only as data packets. True by default;
+    /// <see cref="LiveKitJoinOptions.Data"/> overrides it per room. Off, phone participants' calls cannot send or receive
+    /// DTMF, and the rooms log a warning when they start while dialing is configured (<see cref="Sip"/>).
+    /// </summary>
+    public bool Data { get; init; } = true;
 
     /// <summary>
     /// Gets how long a room may take to recover a lost session (resume and rejoin attempts) before its membership ends and
@@ -373,6 +395,7 @@ public sealed record LiveKitOptions
             .Append(", Kind = ").Append(Kind)
             .Append(", Rooms = [").Append(string.Join(", ", Rooms)).Append(']')
             .Append(", TrackVisibility = ").Append(TrackVisibility)
+            .Append(", Data = ").Append(Data)
             .Append(", RemoveSipOnHangUp = ").Append(RemoveSipOnHangUp)
             .Append(", Sip = ").Append(Sip);
         return true;
@@ -470,12 +493,16 @@ public sealed record LiveKitJoinOptions
     /// <summary>Gets a value indicating whether the room is left when its last call ends, or null for true (the default for rooms joined on demand).</summary>
     public bool? LeaveWhenEmpty { get; init; }
 
+    /// <summary>Gets a value indicating whether the room carries LiveKit data (and DTMF with phone participants), or null for <see cref="LiveKitOptions.Data"/>.</summary>
+    public bool? Data { get; init; }
+
     private bool PrintMembers(StringBuilder builder)
     {
         builder.Append("Token = ").Append(Token is null ? "(minted)" : "(hidden)")
             .Append(", Identity = ").Append(Identity)
             .Append(", TrackVisibility = ").Append(TrackVisibility)
-            .Append(", LeaveWhenEmpty = ").Append(LeaveWhenEmpty);
+            .Append(", LeaveWhenEmpty = ").Append(LeaveWhenEmpty)
+            .Append(", Data = ").Append(Data);
         return true;
     }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using HPD.Audio.Calls;
 using HPD.Audio.Rtp;
@@ -46,10 +47,22 @@ namespace HPD.Audio.LiveKit;
 /// fails with <see cref="AudioCallFailure.NoAnswer"/>, <see cref="AudioCallFailure.RemoteBusy"/> or
 /// <see cref="AudioCallFailure.Unreachable"/> when LiveKit SIP reports so.
 /// </para>
+/// <para>
+/// <b>Data and DTMF.</b> When the room carries data (<see cref="LiveKitRoom.DataEnabled"/>), <see cref="SendDataAsync"/> sends
+/// messages to the participant and <see cref="ReadDataAsync"/> reads theirs. A phone participant's key presses arrive as
+/// LiveKit SIP <c>sip_dtmf</c> packets and are read with <see cref="AudioCall.ReadDtmfAsync"/>
+/// (<see cref="DtmfSource.DataChannel"/>, each packet once, and once with the same key found in the audio when
+/// <see cref="AudioCallOptions.DetectInBandDtmf"/> is on); <see cref="AudioCall.SendDtmfAsync"/> sends one <c>sip_dtmf</c>
+/// packet per digit to the participant, which LiveKit SIP plays to the phone as RFC 4733 events.
+/// </para>
 /// </remarks>
 public sealed class LiveKitAudioCall : RtpAudioCall
 {
     private const int InputCapacity = 256;
+    private const int DataReaderCapacity = 256;
+
+    /// <summary>The pause after each digit's tone before the next <c>sip_dtmf</c> packet, so LiveKit SIP plays them apart.</summary>
+    private static readonly TimeSpan DtmfPause = TimeSpan.FromMilliseconds(50);
 
     private readonly LiveKitRoom room;
     private readonly LiveKitAudioCallOptions options;
@@ -70,6 +83,12 @@ public sealed class LiveKitAudioCall : RtpAudioCall
     private volatile bool mediaUp = true;
     private int quality = -1;
     private int trackRefusal = -1;
+
+    // ---- data readers: touched under dataGate ----
+    private readonly object dataGate = new();
+    private readonly List<Channel<LiveKitDataMessage>> dataReaders = [];
+    private bool dataEnded;
+    private long droppedData;
 
     // ---- the SIP leg and transfers: touched under legGate ----
     private readonly object legGate = new();
@@ -167,8 +186,198 @@ public sealed class LiveKitAudioCall : RtpAudioCall
     /// </summary>
     public event Action<LiveKitParticipant>? ParticipantChanged;
 
-    /// <summary>Gets a value indicating whether the call can send DTMF: false, LiveKit calls carry no RFC 4733 events.</summary>
-    public override bool CanSendDtmf => false;
+    /// <summary>
+    /// Gets a value indicating whether the call can send DTMF: the participant is a phone participant (a SIP participant, or
+    /// the phone leg of a dialed call) and the room carries data, on which LiveKit SIP takes DTMF (<c>sip_dtmf</c> packets).
+    /// </summary>
+    public override bool CanSendDtmf => room.DataEnabled && IsPhoneCall;
+
+    /// <summary>Gets the data messages from the participant dropped so far because a <see cref="ReadDataAsync"/> reader fell behind.</summary>
+    public long DroppedDataMessages => Interlocked.Read(ref droppedData);
+
+    /// <summary>
+    /// Sends a data message to the participant only (LiveKit <c>UserPacket</c> addressed to their identity).
+    /// <see cref="LiveKitRoom.SendDataAsync"/> sends to the whole room.
+    /// </summary>
+    /// <param name="payload">The message bytes, copied before the call returns.</param>
+    /// <param name="topic">A topic the participant can filter on, or null.</param>
+    /// <param name="reliable">
+    /// Whether to send reliably (the default: ordered, retransmitted, and replayed after the room resumes a lost session;
+    /// the call returns once the message is in the send buffer) or lossily (sent once, and dropped when it cannot be sent).
+    /// </param>
+    /// <param name="cancellationToken">Stops waiting; a reliable message not yet in the send buffer is not sent.</param>
+    /// <exception cref="ArgumentException">The message is larger than the server accepts.</exception>
+    /// <exception cref="InvalidOperationException">The room carries no data (<see cref="LiveKitRoom.DataEnabled"/>), or its data channels could not be opened.</exception>
+    /// <exception cref="AudioCallException">The call has ended (<see cref="AudioCallFailure.InvalidState"/>).</exception>
+    public async ValueTask SendDataAsync(ReadOnlyMemory<byte> payload, string? topic = null, bool reliable = true, CancellationToken cancellationToken = default)
+    {
+        if (IsClosing)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "Data can be sent only while the call lasts.");
+        }
+
+        try
+        {
+            await room.SendDataAsync(payload, topic, [participant.Identity], reliable, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "The room was left while the data was being sent.");
+        }
+    }
+
+    /// <summary>
+    /// Reads the data messages the participant sends (to this side or to the whole room), from the moment of the call on,
+    /// until the call ends. Any number of readers may read at once; each sees every message received while it reads, with
+    /// its topic and channel. Messages arrive in order on the reliable channel.
+    /// </summary>
+    /// <remarks>
+    /// Messages received before the call are not replayed. Each reader holds up to 256 unread messages; beyond that its
+    /// oldest unread message is dropped and counted (<see cref="DroppedDataMessages"/>). A reader that starts after the call
+    /// ended ends at once. Without data in the room (<see cref="LiveKitRoom.DataEnabled"/>) nothing arrives.
+    /// </remarks>
+    /// <param name="cancellationToken">Stops reading.</param>
+    public async IAsyncEnumerable<LiveKitDataMessage> ReadDataAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        Channel<LiveKitDataMessage> reader = Channel.CreateBounded<LiveKitDataMessage>(new BoundedChannelOptions(DataReaderCapacity)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true
+        });
+        lock (dataGate)
+        {
+            if (dataEnded)
+            {
+                reader.Writer.TryComplete();
+            }
+            else
+            {
+                dataReaders.Add(reader);
+            }
+        }
+
+        try
+        {
+            await foreach (LiveKitDataMessage message in reader.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                yield return message;
+            }
+        }
+        finally
+        {
+            lock (dataGate)
+            {
+                dataReaders.Remove(reader);
+            }
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the participant is a phone (a SIP participant, or a dialed call's phone leg).</summary>
+    internal bool IsPhoneCall => participant.Kind == LiveKitParticipantKind.Sip || Direction == AudioCallDirection.Outbound;
+
+    /// <summary>A data message from the participant (from the room's loop: never blocks).</summary>
+    internal void OnData(LiveKitDataMessage message)
+    {
+        long dropped = 0;
+        lock (dataGate)
+        {
+            foreach (Channel<LiveKitDataMessage> reader in dataReaders)
+            {
+                if (!reader.Writer.TryWrite(message))
+                {
+                    // The reader is behind by a full queue: its oldest unread message makes room.
+                    reader.Reader.TryRead(out _);
+                    reader.Writer.TryWrite(message);
+                    dropped++;
+                }
+            }
+        }
+
+        if (dropped > 0)
+        {
+            long total = Interlocked.Add(ref droppedData, dropped);
+            if (total == dropped || total / 256 != (total - dropped) / 256)
+            {
+                using (logger.BeginScope(LogScope))
+                {
+                    LiveKitAudioLog.CallDataDropped(logger, Id, participant.Identity, total);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A <c>sip_dtmf</c> packet from the phone participant (from the room's loop): the digit is read with
+    /// <see cref="AudioCall.ReadDtmfAsync"/>. LiveKit SIP names the key in <paramref name="digit"/>; the event code is the
+    /// fallback.
+    /// </summary>
+    internal void OnSipDtmf(int code, string digit)
+    {
+        DtmfDigit key;
+        if (digit.Length == 1 && DtmfDigits.TryParse(digit[0], out DtmfDigit named))
+        {
+            key = named;
+        }
+        else if (digit.Length == 0 && code is >= 0 and <= (int)DtmfDigit.D)
+        {
+            key = (DtmfDigit)code;
+        }
+        else
+        {
+            LiveKitAudioLog.CallDtmfIgnored(logger, participant.Identity, "the packet names no DTMF key.");
+            return;
+        }
+
+        using (logger.BeginScope(LogScope))
+        {
+            LiveKitAudioLog.CallDtmfReceived(logger, Id, participant.Identity);
+        }
+
+        PublishOutOfBandDtmf(new DtmfEvent(key, DtmfSource.DataChannel, DateTimeOffset.UtcNow, null));
+    }
+
+    /// <summary>
+    /// Sends the digits to the phone participant as <c>sip_dtmf</c> packets on the reliable data channel, one per digit with
+    /// its RFC 4733 code and key, each followed by the tone duration plus 50 ms, so LiveKit SIP plays them as separate key
+    /// presses (it plays each as an RFC 4733 event).
+    /// </summary>
+    protected override async ValueTask SendDtmfCoreAsync(ReadOnlyMemory<DtmfDigit> digits, TimeSpan toneDuration, CancellationToken cancellationToken)
+    {
+        string identity = participant.Identity;
+        string[] to = [identity];
+        TimeSpan spacing = toneDuration + DtmfPause;
+        try
+        {
+            for (int i = 0; i < digits.Length; i++)
+            {
+                DtmfDigit key = digits.Span[i];
+                await room.Membership.SendSipDtmfAsync((int)key, DtmfDigits.ToChar(key).ToString(), to, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(spacing, room.TimeProvider, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
+        {
+            throw new AudioCallException(AudioCallFailure.InvalidState, "DTMF could not be sent: " + exception.Message);
+        }
+
+        using (logger.BeginScope(LogScope))
+        {
+            LiveKitAudioLog.CallDtmfSent(logger, Id, digits.Length, identity);
+        }
+    }
+
+    /// <summary>Ends every data reader (the call is closing).</summary>
+    private void EndDataReaders()
+    {
+        lock (dataGate)
+        {
+            dataEnded = true;
+            foreach (Channel<LiveKitDataMessage> reader in dataReaders)
+            {
+                reader.Writer.TryComplete();
+            }
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether the call can be transferred (<see cref="TransferAsync"/>): the participant is a SIP
@@ -383,7 +592,14 @@ public sealed class LiveKitAudioCall : RtpAudioCall
     /// <summary>The room rejoined and published the call's track again on a new m-line: sending moves to it.</summary>
     internal void OnTrackRepublished(LiveKitLocalAudioTrack track) => Post(new TrackRepublishedInput(track));
 
-    internal void OnRoomRecovered()
+    /// <summary>
+    /// The room recovered its session. The call is connected again on its worker, after the inputs posted before this one:
+    /// after a full rejoin the room reports the call's track published again first, so the call already sends on the new
+    /// m-line when it says it is connected.
+    /// </summary>
+    internal void OnRoomRecovered() => Post(new RecoveredInput());
+
+    private void ConnectAfterRecovery()
     {
         recovering = false;
         if (State == AudioCallState.Disconnected)
@@ -487,6 +703,7 @@ public sealed class LiveKitAudioCall : RtpAudioCall
     protected override async ValueTask OnClosingAsync()
     {
         using IDisposable? scope = logger.BeginScope(LogScope);
+        EndDataReaders();
         await lifetime.CancelAsync().ConfigureAwait(false);
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -901,6 +1118,9 @@ public sealed class LiveKitAudioCall : RtpAudioCall
                     case TrackRepublishedInput republished:
                         await OnTrackRepublishedAsync(republished.Track, cancellationToken).ConfigureAwait(false);
                         break;
+                    case RecoveredInput:
+                        ConnectAfterRecovery();
+                        break;
                 }
             }
         }
@@ -1052,4 +1272,6 @@ public sealed class LiveKitAudioCall : RtpAudioCall
     private sealed record MediaChangedInput(bool Up) : CallInput;
 
     private sealed record TrackRepublishedInput(LiveKitLocalAudioTrack Track) : CallInput;
+
+    private sealed record RecoveredInput : CallInput;
 }

@@ -82,7 +82,8 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         this.logger = logger;
         metrics = LiveKitMetrics.Get(options.MeterFactory);
         selector = options.SubscribeAudio;
-        events = Channel.CreateBounded<LiveKitRoomEvent>(new BoundedChannelOptions(options.EventCapacity)
+        // Data events have room of their own (DataReceiveCapacity), held by credits the pumps take before reading.
+        events = Channel.CreateBounded<LiveKitRoomEvent>(new BoundedChannelOptions(options.EventCapacity + (options.Data ? options.DataReceiveCapacity : 0))
         {
             FullMode = BoundedChannelFullMode.Wait,
             SingleReader = true,
@@ -104,13 +105,8 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     /// <summary>Gets the connection state.</summary>
     public LiveKitRoomConnectionState State => publishedState;
 
-    /// <summary>
-    /// Gets the media state as the room sees it: the current peer connection's, except that a connection whose ICE restart
-    /// selected a new pair after consent failed counts as connected again.
-    /// </summary>
-    public WebRtcPeerConnectionState MediaState => peer.State is var current && current == WebRtcPeerConnectionState.Disconnected && restartRecovered
-        ? WebRtcPeerConnectionState.Connected
-        : current;
+    /// <summary>Gets the current peer connection's state (a full rejoin replaces the connection).</summary>
+    public WebRtcPeerConnectionState MediaState => peer.State;
 
     /// <summary>Gets how the membership ended, or null while it lasts.</summary>
     public LiveKitRoomDisconnect? Disconnect => publishedDisconnect;
@@ -200,6 +196,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         {
             while (reader.TryRead(out LiveKitRoomEvent? next))
             {
+                OnEventRead(next);
                 yield return next;
             }
         }
@@ -439,6 +436,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         CommandInput { WhenConnected: true } command when state == LiveKitRoomConnectionState.Reconnecting => Defer(command),
         CommandInput command => command.RunAsync(),
         RecoveryInput recoveryInput => OnRecoveryInputAsync(recoveryInput),
+        DataInputBase data => OnDataInputAsync(data),
         _ => ValueTask.CompletedTask
     };
 
@@ -481,6 +479,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         LiveKitLog.Disconnected(logger, disconnect.Kind, disconnect.Reason, disconnect.Message);
         metrics.MoveRoom(StateTag(previous), null);
         await StopRecoveryAsync().ConfigureAwait(false);
+        EndData();
 
         foreach (LocalTrackState track in localTracks.Values)
         {
@@ -541,7 +540,8 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
             IceServers = IceServersOf(options, iceServers, logger),
             IcePolicy = forceRelay ? IceGatheringPolicy.RelayOnly : options.PeerConnection.IcePolicy,
             IceTcp = options.IceTcp,
-            EnableDataChannelSection = options.DataChannelSection
+            EnableDataChannelSection = options.Data,
+            Sctp = options.Sctp
         });
     }
 

@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using HPD.Media.Rtcp;
@@ -29,14 +28,17 @@ internal enum RtcpReceiveStatus
 /// </summary>
 /// <remarks>
 /// <para>
-/// NTP timestamps come from a monotonic clock anchored to wall time at construction. They need
+/// NTP timestamps and arrival times come from the session's <see cref="TimeProvider"/>: its monotonic timestamp,
+/// anchored to its wall time at construction. They need
 /// to be consistent only with themselves: the peer echoes them back as LSR, and the round trip is
 /// measured against the same clock.
 /// </para>
 /// <para>
 /// Sequence and loss statistics count every authenticated RTP packet of the remote SSRC, whatever its
 /// payload; interarrival jitter (RFC 3550 appendix A.8) is computed from audio packets only, because
-/// RFC 4733 events repeat one timestamp for the whole event and comfort noise is sparse.
+/// RFC 4733 events repeat one timestamp for the whole event and comfort noise is sparse. Both come from one
+/// <see cref="RtcpReceptionReporter"/>, so the jitter follows its sequence validation (appendix A.1): a sender that
+/// restarts its sequence numbers and timestamps on the same SSRC starts a new transit reference instead of a spike.
 /// </para>
 /// <para>
 /// After <see cref="Rekey"/>, outbound reports use the new keys at once; inbound reports try the new keys
@@ -52,8 +54,8 @@ internal sealed class RtpAudioRtcp
     private const byte ByePacketType = 203;
 
     private readonly object gate = new();
-    private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly DateTimeOffset anchor = DateTimeOffset.UtcNow;
+    private readonly DateTimeOffset anchor;
+    private readonly long started;
     private readonly TimeProvider timeProvider;
     private readonly RtcpSourceDescription sourceDescription;
     private readonly RtcpReceptionReportBlock[] blocks = new RtcpReceptionReportBlock[MaxReportBlocks];
@@ -65,10 +67,7 @@ internal sealed class RtpAudioRtcp
     private long previousDeadline;
     private RtcpReceptionReporter? reporter;
     private uint remoteSsrc;
-    private bool hasAudioTransit;
-    private long audioTransit;
     private int audioClockRate;
-    private double audioJitter;
     private long roundTripTicks = -1;
     private RtcpReceptionReportBlock? remoteReport;
     private long authenticatedPackets;
@@ -78,6 +77,8 @@ internal sealed class RtpAudioRtcp
     {
         this.protectors = protectors;
         this.timeProvider = timeProvider;
+        anchor = timeProvider.GetUtcNow();
+        started = timeProvider.GetTimestamp();
         LocalSsrc = localSsrc;
         outboundProtector = protectors.Create(PacketProtectionPurpose.Rtcp, PacketDirection.Outbound, localSsrc);
 
@@ -132,7 +133,7 @@ internal sealed class RtpAudioRtcp
     /// <param name="updateJitter">True for audio packets, whose timestamps advance with the media; false for events, comfort noise, and unknown payloads.</param>
     public void OnRtpReceived(uint ssrc, ushort sequenceNumber, uint rtpTimestamp, int clockRate, bool updateJitter)
     {
-        double elapsed = clock.Elapsed.TotalSeconds;
+        double elapsed = timeProvider.GetElapsedTime(started).TotalSeconds;
         uint arrival = (uint)(long)(elapsed * clockRate);
         lock (gate)
         {
@@ -141,34 +142,23 @@ internal sealed class RtpAudioRtcp
                 // A new remote stream starts its statistics afresh.
                 reporter = new RtcpReceptionReporter();
                 remoteSsrc = ssrc;
-                hasAudioTransit = false;
-                audioJitter = 0;
+                audioClockRate = 0;
             }
 
-            reporter.OnRtpPacket(ssrc, sequenceNumber, rtpTimestamp, arrival);
-            if (!updateJitter)
-            {
-                return;
-            }
-
-            if (clockRate != audioClockRate)
+            if (updateJitter && clockRate != audioClockRate)
             {
                 // A codec switch to another clock: the transit of the new clock is not comparable.
-                hasAudioTransit = false;
-                audioJitter = 0;
+                if (audioClockRate != 0)
+                {
+                    reporter.ResetJitter();
+                }
+
                 audioClockRate = clockRate;
             }
 
-            // RFC 3550 appendix A.8.
-            long transit = (long)arrival - rtpTimestamp;
-            if (hasAudioTransit)
-            {
-                long delta = Math.Abs(transit - audioTransit);
-                audioJitter += (delta - audioJitter) / 16.0;
-            }
-
-            audioTransit = transit;
-            hasAudioTransit = true;
+            // The reporter validates the sequence (RFC 3550 appendix A.1) and keeps the jitter (appendix A.8) from
+            // audio packets only, never across a sequence restart.
+            reporter.OnRtpPacket(ssrc, sequenceNumber, rtpTimestamp, arrival, updateJitter);
         }
     }
 
@@ -178,8 +168,6 @@ internal sealed class RtpAudioRtcp
         lock (gate)
         {
             reporter = null;
-            hasAudioTransit = false;
-            audioJitter = 0;
         }
     }
 
@@ -311,17 +299,6 @@ internal sealed class RtpAudioRtcp
             if (reporter is not null &&
                 reporter.TryCreateReceiverReport(LocalSsrc, remoteSsrc, now, blocks, out RtcpReceiverReport receiverReport))
             {
-                // The reporter's jitter counts every packet; the audio-only value replaces it.
-                blocks[0] = new RtcpReceptionReportBlock
-                {
-                    Ssrc = blocks[0].Ssrc,
-                    FractionLost = blocks[0].FractionLost,
-                    CumulativePacketsLost = blocks[0].CumulativePacketsLost,
-                    ExtendedHighestSequenceNumberReceived = blocks[0].ExtendedHighestSequenceNumberReceived,
-                    InterarrivalJitter = (uint)audioJitter,
-                    LastSenderReport = blocks[0].LastSenderReport,
-                    DelaySinceLastSenderReport = blocks[0].DelaySinceLastSenderReport
-                };
                 reports = receiverReport.Reports;
             }
 
@@ -391,7 +368,7 @@ internal sealed class RtpAudioRtcp
         return true;
     }
 
-    private DateTimeOffset Now => anchor + clock.Elapsed;
+    private DateTimeOffset Now => anchor + timeProvider.GetElapsedTime(started);
 
     private void ApplyLocked(ReadOnlySpan<byte> compound)
     {

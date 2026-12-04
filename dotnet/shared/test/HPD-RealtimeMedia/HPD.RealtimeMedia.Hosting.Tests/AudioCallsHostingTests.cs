@@ -236,7 +236,10 @@ public sealed class AudioCallsHostingTests
         IAudioCallDialer none = Dialer(new FakeFrontEnd("a", null));
         Assert.Empty(none.Routes);
         ArgumentException failure = await Assert.ThrowsAsync<ArgumentException>(async () => await none.DialAsync(new AudioCallDialRequest { To = "x" }));
-        Assert.Contains("No route can place calls", failure.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "No route can place calls: add a SIP endpoint with an outbound trunk, a carrier that dials, or AddLiveKit with SIP dialing (Sip:TrunkId).",
+            failure.Message,
+            StringComparison.Ordinal);
     }
 
     [Fact]

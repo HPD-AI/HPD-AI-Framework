@@ -359,6 +359,12 @@ public sealed class LiveKitEndingTests
 
         public Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken) => inner.UpdateAttributesAsync(attributes, cancellationToken);
 
+        public Task SendDataAsync(ReadOnlyMemory<byte> payload, string? topic, IReadOnlyList<string>? destinationIdentities, bool reliable, CancellationToken cancellationToken) =>
+            inner.SendDataAsync(payload, topic, destinationIdentities, reliable, cancellationToken);
+
+        public Task SendSipDtmfAsync(int code, string digit, IReadOnlyList<string>? destinationIdentities, CancellationToken cancellationToken) =>
+            inner.SendSipDtmfAsync(code, digit, destinationIdentities, cancellationToken);
+
         public Task LeaveAsync(CancellationToken cancellationToken) => inner.LeaveAsync(cancellationToken);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();

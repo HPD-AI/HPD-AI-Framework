@@ -48,6 +48,7 @@ public sealed partial class RoomReconnectionTests
         (RoomHarness harness, LiveKitLocalAudioTrack track, SessionDescription lastOffer) = await JoinWithTrackAsync();
         await using RoomHarness owned = harness;
         WebRtcTransceiver transceiver = track.Transceiver;
+        LiveKitRemoteAudioTrack remote = Assert.Single(harness.Room.RemoteAudioTracks);
 
         harness.Session.Abort();
         FakeSignalSession resumed = await harness.NextSessionAsync();
@@ -100,6 +101,12 @@ public sealed partial class RoomReconnectionTests
         Assert.DoesNotContain(harness.Room.Participants, p => p.Identity == "zed");
         Assert.Same(transceiver, track.Transceiver);
         Assert.Equal("TR_c1", track.Sid);
+
+        // The subscribed track stays as it was: sequence numbers and timestamps that start over after the resume are the
+        // receiver's to resynchronize (RFC 3550 appendix A.1), not a new subscription.
+        Assert.Same(remote, Assert.Single(harness.Room.RemoteAudioTracks));
+        Assert.DoesNotContain(harness.Seen, e => e is LiveKitRemoteAudioTrackUnsubscribedEvent);
+        Assert.Single(harness.Seen, e => e is LiveKitRemoteAudioTrackSubscribedEvent);
         Assert.Equal(WebRtcPeerConnectionState.Connected, harness.Room.MediaState);
 
         // The deferred publish runs once the session is back.

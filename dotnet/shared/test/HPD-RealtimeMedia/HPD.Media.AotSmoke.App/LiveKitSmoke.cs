@@ -110,7 +110,10 @@ internal static class LiveKitSmoke
                 },
                 BindAddress = IPAddress.Loopback
             },
-            SubscribeAudio = _ => true
+            SubscribeAudio = _ => true,
+
+            // Without data the first offer is one receive-only audio m-line (LiveKitDataSmoke covers data).
+            Data = false
         });
         FakeSignalSession session = await server.AcceptAsync();
         await session.SendAsync(FakeRoom.JoinMessage(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b"))));

@@ -93,6 +93,28 @@ internal static class InteropAudio
         return (snrs[4] + snrs[5]) / 2;
     }
 
+    /// <summary>
+    /// How long a continuous tone's capture was disturbed: the loud stretch is cut into 100 ms windows, and the windows
+    /// whose SNR is under 20 dB (a gap, concealment, a jump) are counted.
+    /// </summary>
+    public static TimeSpan DisturbedTime(short[] samples, double frequency)
+    {
+        int first = Array.FindIndex(samples, s => Math.Abs((int)s) > 2000);
+        int last = Array.FindLastIndex(samples, s => Math.Abs((int)s) > 2000);
+        Assert.True(first >= 0, "No audio arrived.");
+        int window = SampleRate / 10;
+        int disturbed = 0;
+        for (int start = first; start + window <= last; start += window)
+        {
+            if (BlockSnr(samples.AsSpan(start, window), frequency, SampleRate) < 20)
+            {
+                disturbed++;
+            }
+        }
+
+        return TimeSpan.FromMilliseconds(disturbed * 100);
+    }
+
     private static double BlockSnr(ReadOnlySpan<short> steady, double frequency, int sampleRate)
     {
         double ss = 0, cc = 0, sc = 0, xs = 0, xc = 0;
@@ -122,10 +144,12 @@ internal static class InteropAudio
     }
 }
 
-/// <summary>Keeps the first channel of decoded frames.</summary>
+/// <summary>Keeps the first channel of decoded frames, and when each loud frame arrived.</summary>
 internal sealed class PcmCapture : IAudioFrameViewSink
 {
+    private const int Loud = 2000;
     private readonly List<short> samples = [];
+    private readonly List<long> loudFrames = [];
 
     public short[] Samples()
     {
@@ -141,6 +165,54 @@ internal sealed class PcmCapture : IAudioFrameViewSink
         lock (samples)
         {
             samples.Clear();
+            loudFrames.Clear();
+        }
+    }
+
+    /// <summary>Gets the time from <paramref name="since"/> (a <see cref="System.Diagnostics.Stopwatch"/> timestamp) to the first loud frame after it, or null.</summary>
+    public TimeSpan? FirstLoudAfter(long since)
+    {
+        lock (samples)
+        {
+            foreach (long at in loudFrames)
+            {
+                if (at >= since)
+                {
+                    return System.Diagnostics.Stopwatch.GetElapsedTime(since, at);
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Gets the longest time between two consecutive loud frames that arrived from <paramref name="since"/> on (a
+    /// <see cref="System.Diagnostics.Stopwatch"/> timestamp): how long a continuous tone, once heard, was not heard.
+    /// Null when fewer than two loud frames arrived.
+    /// </summary>
+    public TimeSpan? LongestSilence(long since)
+    {
+        lock (samples)
+        {
+            long previous = -1;
+            long longest = 0;
+            foreach (long at in loudFrames)
+            {
+                if (at < since)
+                {
+                    continue;
+                }
+
+                if (previous >= 0)
+                {
+                    longest = Math.Max(longest, at - previous);
+                }
+
+                previous = at;
+            }
+
+            return previous >= 0 && longest > 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(0, longest) : null;
         }
     }
 
@@ -151,9 +223,17 @@ internal sealed class PcmCapture : IAudioFrameViewSink
         ReadOnlySpan<byte> data = frame.Data;
         lock (samples)
         {
+            bool loud = false;
             for (int offset = 0; offset + 1 < data.Length; offset += stride)
             {
-                samples.Add(BinaryPrimitives.ReadInt16LittleEndian(data[offset..]));
+                short sample = BinaryPrimitives.ReadInt16LittleEndian(data[offset..]);
+                samples.Add(sample);
+                loud |= Math.Abs((int)sample) > Loud;
+            }
+
+            if (loud)
+            {
+                loudFrames.Add(System.Diagnostics.Stopwatch.GetTimestamp());
             }
         }
 
@@ -165,6 +245,7 @@ internal sealed class PcmCapture : IAudioFrameViewSink
 internal sealed class EventCapture(Action<string>? write = null) : ILoggerFactory
 {
     private readonly Action<string>? write = write;
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
     public ConcurrentQueue<(string Category, EventId Event, string Message)> Entries { get; } = new();
 
@@ -192,7 +273,7 @@ internal sealed class EventCapture(Action<string>? write = null) : ILoggerFactor
             owner.Entries.Enqueue((category, eventId, message));
             try
             {
-                owner.write?.Invoke($"[{logLevel}] {eventId.Id} {category}: {message}");
+                owner.write?.Invoke($"+{owner.clock.ElapsedMilliseconds} ms [{logLevel}] {eventId.Id} {category}: {message}");
             }
             catch (InvalidOperationException)
             {

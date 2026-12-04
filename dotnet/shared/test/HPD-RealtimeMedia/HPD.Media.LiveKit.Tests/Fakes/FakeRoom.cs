@@ -19,7 +19,8 @@ internal static class FakeRoom
             Room = new Room { Sid = RoomSid, Name = RoomName, NumParticipants = (uint)others.Length + 1, CreationTimeMs = 1764500000000 },
             Participant = Participant(LocalSid, LocalIdentity, version: 1),
             ServerVersion = "1.13.11",
-            ServerInfo = new ServerInfo { Version = "1.13.11", Protocol = 16 },
+            // What livekit-server v1.13.11 reports (types.CurrentProtocol at the v1.13.11 tag).
+            ServerInfo = new ServerInfo { Version = "1.13.11", Protocol = 18 },
             PingInterval = pingInterval,
             PingTimeout = pingTimeout
         };

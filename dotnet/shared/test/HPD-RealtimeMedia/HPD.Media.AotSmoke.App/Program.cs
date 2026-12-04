@@ -93,6 +93,7 @@ LiveKitSmoke.Run();
 LiveKitCallSmoke.Run();
 LiveKitServerSmoke.Run();
 SctpSmoke.Run();
+LiveKitDataSmoke.Run();
 
 Console.WriteLine("HPD.Media AOT smoke passed.");
 return 0;

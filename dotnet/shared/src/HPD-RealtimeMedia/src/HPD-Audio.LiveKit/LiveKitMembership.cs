@@ -36,6 +36,10 @@ internal interface ILiveKitMembership : IAsyncDisposable
 
     Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
+    Task SendDataAsync(ReadOnlyMemory<byte> payload, string? topic, IReadOnlyList<string>? destinationIdentities, bool reliable, CancellationToken cancellationToken);
+
+    Task SendSipDtmfAsync(int code, string digit, IReadOnlyList<string>? destinationIdentities, CancellationToken cancellationToken);
+
     Task LeaveAsync(CancellationToken cancellationToken);
 }
 
@@ -105,6 +109,12 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken) =>
         connection.UpdateLocalParticipantAsync(attributes, cancellationToken: cancellationToken);
+
+    public Task SendDataAsync(ReadOnlyMemory<byte> payload, string? topic, IReadOnlyList<string>? destinationIdentities, bool reliable, CancellationToken cancellationToken) =>
+        connection.SendDataAsync(payload, topic, destinationIdentities, reliable, cancellationToken);
+
+    public Task SendSipDtmfAsync(int code, string digit, IReadOnlyList<string>? destinationIdentities, CancellationToken cancellationToken) =>
+        connection.SendSipDtmfAsync(code, digit, destinationIdentities, cancellationToken);
 
     public Task LeaveAsync(CancellationToken cancellationToken) => connection.LeaveAsync(cancellationToken);
 

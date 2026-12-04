@@ -57,7 +57,7 @@ internal static partial class LiveKitAudioLog
         Message = "LiveKit room {Room}: {Attributes} attribute(s) of this side updated.")]
     public static partial void AttributesUpdated(ILogger logger, string room, int attributes);
 
-    // ---- participants and calls: 5510-5539 ----
+    // ---- participants and calls: 5510-5529 ----
 
     [LoggerMessage(EventId = 5510, EventName = "LiveKitParticipantSelected", Level = LogLevel.Debug,
         Message = "Participant {Identity} ({Kind}) is selected; admitting call {CallId}.")]
@@ -138,6 +138,28 @@ internal static partial class LiveKitAudioLog
     [LoggerMessage(EventId = 5529, EventName = "LiveKitCallTrackRepublished", Level = LogLevel.Information,
         Message = "Call {CallId}: its track {Cid} was published again as {TrackSid} after the room rejoined; sending on m-line {Mid}.")]
     public static partial void CallTrackRepublished(ILogger logger, string callId, string cid, string trackSid, string mid);
+
+    // ---- data and DTMF: 5530-5539, and the startup warning 5570 (digits and payloads are never logged) ----
+
+    [LoggerMessage(EventId = 5530, EventName = "LiveKitCallDtmfReceived", Level = LogLevel.Debug,
+        Message = "Call {CallId}: a DTMF digit arrived from {Identity} on the data channel.")]
+    public static partial void CallDtmfReceived(ILogger logger, string callId, string identity);
+
+    [LoggerMessage(EventId = 5531, EventName = "LiveKitCallDtmfIgnored", Level = LogLevel.Debug,
+        Message = "A sip_dtmf packet from {Identity} was ignored: {Reason}")]
+    public static partial void CallDtmfIgnored(ILogger logger, string identity, string reason);
+
+    [LoggerMessage(EventId = 5532, EventName = "LiveKitCallDtmfSent", Level = LogLevel.Debug,
+        Message = "Call {CallId}: sent {Digits} DTMF digit(s) to {Identity} as sip_dtmf packets.")]
+    public static partial void CallDtmfSent(ILogger logger, string callId, int digits, string identity);
+
+    [LoggerMessage(EventId = 5533, EventName = "LiveKitCallDataDropped", Level = LogLevel.Debug,
+        Message = "Call {CallId}: {Count} data message(s) from {Identity} dropped so far because a ReadDataAsync reader fell behind.")]
+    public static partial void CallDataDropped(ILogger logger, string callId, string identity, long count);
+
+    [LoggerMessage(EventId = 5570, EventName = "LiveKitDataOffWithDialing", Level = LogLevel.Warning,
+        Message = "LiveKit route {Route}: Data is off while Sip:TrunkId is set, so phone calls placed through LiveKit SIP cannot send or receive DTMF (LiveKit SIP carries DTMF only as data packets). Turn Data on.")]
+    public static partial void DataOffWithDialing(ILogger logger, string route);
 
     // ---- configured rooms and the front end: 5540-5559 ----
 

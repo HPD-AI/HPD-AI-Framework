@@ -153,10 +153,21 @@ An audio layer builds calls on this package without touching the protocol:
 
 ## Data Channels
 
-`DataChannelSection` adds the `m=application … webrtc-datachannel` section to offers. The server expects its `_reliable`
-and `_lossy` channels to open over it and fails a transport whose channels never open, so it is off by default. Without it
-the first offer carries one receive m-line (an offer needs an m-line, and the server removes a participant whose
-transport does not connect within a minute).
+With `Data` (on by default) the first offer carries the `m=application … webrtc-datachannel` section, and once media
+connects the negotiated channels `_reliable` (stream 100, ordered) and `_lossy` (stream 101, unordered, no
+retransmissions) open over SCTP, as LiveKit expects of protocol 18 clients.
+
+- `SendDataAsync(payload, topic, destinationIdentities, reliable)` sends a user packet; `SendSipDtmfAsync(code, digit)`
+  sends a key to phone participants. Reliable packets are numbered from 1; while the session is recovered they are
+  queued, and a resume replays every packet above the server's `last_message_seq`. A full rejoin opens fresh channels.
+- Received user packets, `sip_dtmf`, chat messages and transcriptions are `LiveKitDataReceivedEvent`,
+  `LiveKitSipDtmfReceivedEvent`, `LiveKitChatMessageReceivedEvent` and `LiveKitTranscriptionReceivedEvent`; a packet from
+  the server API has no sender. Repeats and packets addressed to others are dropped (`DroppedDataMessages`).
+- At most `DataReceiveCapacity` data events wait for the reader; beyond that the channels are not read, so the reliable
+  channel's receive window closes instead of messages being lost.
+
+Off, the first offer carries one receive m-line instead (an offer needs an m-line, and the server removes a participant
+whose transport does not connect within a minute).
 
 ## Observability
 
@@ -164,8 +175,9 @@ transport does not connect within a minute).
   keepalive) and `HPD.Media.LiveKit.LiveKitRoomConnection` (join, negotiation, tracks, permissions, participants, leave)
   inside a `Room {Room} ({RoomSid})` scope. Tokens, secrets and TURN credentials are never written; identities and track
   ids are.
-- Metrics on the `HPD.RealtimeMedia` meter: `hpd.livekit.rooms` (up-down, by `state`) and `hpd.livekit.signal.rtt`
-  (histogram, ms).
+- Metrics on the `HPD.RealtimeMedia` meter: `hpd.livekit.rooms` (up-down, by `state`), `hpd.livekit.signal.rtt`
+  (histogram, ms), `hpd.livekit.data.messages` (by `direction` and `channel`) and `hpd.livekit.data.dropped` (by
+  `direction`, `channel` and `reason`). Data payloads are never logged.
 - Tracing: `livekit.join` on the `HPD.RealtimeMedia` activity source.
 
 ## Use When

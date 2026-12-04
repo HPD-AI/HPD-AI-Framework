@@ -168,7 +168,8 @@ public sealed class SipCallRenegotiationTests
         SipAudioCall incoming = CallKit.Incoming(invite, CallKit.Options with { Encryption = SipMediaEncryption.BestEffort });
         await incoming.AnswerAsync();
         await call.WaitForConnectedAsync().WithTimeout();
-        Assert.DoesNotContain("a=crypto:", CallKit.Body(b.Sent(m => CallKit.IsResponse(m, 200, "INVITE")).Single()), StringComparison.Ordinal);
+        // The 200 is retransmitted until the ACK arrives (RFC 3261 section 13.3.1.4); every copy carries the same body.
+        Assert.DoesNotContain("a=crypto:", CallKit.Body(b.Sent(m => CallKit.IsResponse(m, 200, "INVITE")).First()), StringComparison.Ordinal);
         await call.HangUpAsync();
         await incoming.WaitForEndAsync().WithTimeout();
     }
@@ -182,7 +183,8 @@ public sealed class SipCallRenegotiationTests
         (SipAudioCall outgoing, SipAudioCall incoming) = await CallKit.ConnectAsync(a, b, srtp, srtp);
         await using AudioTap atA = AudioTap.Of(outgoing);
         await using AudioTap atB = AudioTap.Of(incoming);
-        Assert.Contains("RTP/SAVP", CallKit.Body(a.Sent(m => CallKit.IsRequest(m, "INVITE")).Single()), StringComparison.Ordinal);
+        // Over UDP the INVITE is retransmitted until a response arrives (RFC 3261 section 17.1.1.2); every copy is the same.
+        Assert.Contains("RTP/SAVP", CallKit.Body(a.Sent(m => CallKit.IsRequest(m, "INVITE")).First()), StringComparison.Ordinal);
         Assert.True(await CallKit.CarriesToneAsync(outgoing, atB, 440));
         Assert.True(await CallKit.CarriesToneAsync(incoming, atA, 880));
         await outgoing.HangUpAsync();

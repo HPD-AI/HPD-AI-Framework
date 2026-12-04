@@ -89,9 +89,19 @@ its calls are `Disconnected`, and `Connected` again once it recovers.
 
 ## Room Events
 
-`LiveKitRoom.ReadEventsAsync` reports participants joining, changing and leaving, active speakers, connection quality and
-state changes, to any number of readers. Each call also has `Participant` (live, with the `ParticipantChanged` event),
+`LiveKitRoom.ReadEventsAsync` reports participants joining, changing and leaving, active speakers, connection quality,
+data that is not a call's, chat messages, transcriptions and state changes, to any number of readers. Each call also has `Participant` (live, with the `ParticipantChanged` event),
 `Speaking` and `Quality`. `LiveKitRoom.SetAttributesAsync` sets this side's attributes.
+
+## Data And DTMF
+
+With `LiveKitOptions.Data` (on by default; `LiveKitJoinOptions.Data` per room) rooms carry LiveKit data over SCTP.
+`LiveKitAudioCall.SendDataAsync` sends to the call's participant and `ReadDataAsync` reads their messages (256 per reader,
+oldest dropped beyond that); `LiveKitRoom.SendDataAsync` sends to the room or named participants. Messages from anyone
+else, messages without a sender (the server API), chat messages and transcriptions are room events. A phone participant's
+keys (LiveKit SIP `sip_dtmf` packets) are read with `ReadDtmfAsync` (`DtmfSource.DataChannel`), and `SendDtmfAsync` on a
+phone participant's call sends one `sip_dtmf` per digit, spaced by the tone plus 50 ms; `CanSendDtmf` is true for phone
+participants when data is on.
 
 ## Configured Rooms And Retries
 
@@ -108,7 +118,8 @@ digits) unless `Identity` is set, so two instances of the application never evic
   endings, startup warnings. Call lines carry the call's scope (`CallId`, `Route`, `Direction`), room lines `Room` and
   `RoomSid`. Tokens and the API secret are never logged; identities are.
 - Metrics: the call metrics of `AudioCallHost` with `route = livekit` (refusals as `host_full`); the room client's
-  `hpd.livekit.rooms` and `hpd.livekit.signal.rtt`.
+  `hpd.livekit.rooms`, `hpd.livekit.signal.rtt`, `hpd.livekit.data.messages` and `hpd.livekit.data.dropped`. DTMF digits
+  and data payloads are never logged.
 - Tracing: `livekit.publish` per call track, linked to the call's `call.setup` span.
 
 ## Use When

@@ -164,9 +164,10 @@ public enum LiveKitTrackEndReason
     Rejoined = 6,
 
     /// <summary>
-    /// The server restarted its forwarding of the track on the same m-line: after a resume (sequence numbers and timestamps
-    /// may start over), or with a new SSRC. A <see cref="LiveKitRemoteAudioTrackSubscribedEvent"/> for the same track follows
-    /// at once, so a receiver starts afresh.
+    /// The server sends the track on the same m-line with a new SSRC. A <see cref="LiveKitRemoteAudioTrackSubscribedEvent"/>
+    /// for the same track follows at once, so a receiver bound to the old SSRC starts afresh. Sequence numbers and timestamps
+    /// that start over on the same SSRC (as after a resume) are not a restart of the track: a receiver's jitter buffer and
+    /// reception statistics resynchronize to them (RFC 3550 appendix A.1).
     /// </summary>
     Restarted = 7
 }

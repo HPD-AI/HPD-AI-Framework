@@ -214,7 +214,8 @@ internal sealed class CallsHarness : IAsyncDisposable
 /// The server's side of one room membership, scripted like LiveKit's SFU: it answers every offer with a real peer
 /// connection (sending on the m-lines the client receives on, receiving on the ones it publishes), maps subscribed tracks to
 /// receive m-lines (asking for more with <c>MediaSectionsRequirement</c>), publishes added tracks at once (as the server
-/// does, before the offer), answers metadata updates, and records every request for the test.
+/// does, before the offer), answers metadata updates, opens the negotiated data channels <c>_reliable</c> and <c>_lossy</c> on
+/// its SCTP association, and records every request for the test.
 /// </summary>
 internal sealed class ScriptedSfu : IAsyncDisposable
 {
@@ -230,9 +231,18 @@ internal sealed class ScriptedSfu : IAsyncDisposable
     public ScriptedSfu(FakeSignalSession session)
     {
         Session = session;
-        Sfu = WebRtcPeerConnection.Create(RoomHarness.PeerOptions());
+        Sfu = WebRtcPeerConnection.Create(RoomHarness.PeerOptions(data: true));
+        (Reliable, Lossy) = RoomHarness.OpenServerChannels(Sfu);
+        _ = Reliable.Exception;
+        _ = Lossy.Exception;
         session.OnRequest = request => inbox.Writer.TryWrite(request);
     }
+
+    /// <summary>Gets the SFU's <c>_reliable</c> channel, open once the client's data channel section is negotiated and SCTP is up.</summary>
+    public Task<HPD.Media.Sctp.DataChannel> Reliable { get; }
+
+    /// <summary>Gets the SFU's <c>_lossy</c> channel.</summary>
+    public Task<HPD.Media.Sctp.DataChannel> Lossy { get; }
 
     /// <summary>Gets the current signal connection (a resume moves it: <see cref="Resume"/>).</summary>
     public FakeSignalSession Session { get; private set; }

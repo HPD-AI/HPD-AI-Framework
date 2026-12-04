@@ -7,6 +7,10 @@ export LIVEKIT_SIP_IP
 for file in /etc/hpd-asterisk/*.conf; do
     envsubst '${LIVEKIT_SIP_IP}' < "$file" > "/etc/asterisk/$(basename "$file")"
 done
+# The phone-to-room tone: 8 s of 1 kHz at amplitude 10000, 8 kHz 16-bit signed linear (Playback(hpd-tone)).
+mkdir -p /var/lib/asterisk/sounds
+perl -e 'binmode STDOUT; print pack("s<*", map { int(10000 * sin(2 * 3.14159265358979 * 1000 * $_ / 8000)) } 0 .. 63999)' \
+    > /var/lib/asterisk/sounds/hpd-tone.sln
 ( for i in $(seq 1 120); do
       if asterisk -rx 'pjsip set logger on' 2>/dev/null | grep -q 'PJSIP Logging enabled'; then echo "hpd: pjsip logger on"; exit 0; fi
       sleep 0.5

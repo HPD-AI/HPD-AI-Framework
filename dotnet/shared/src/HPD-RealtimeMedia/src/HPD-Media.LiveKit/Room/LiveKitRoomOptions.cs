@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using System.Text;
+using HPD.Media.Sctp;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
 
@@ -26,7 +27,8 @@ public sealed record LiveKitRoomOptions
     /// connection adds the server's ICE servers (from the join response) before the configured ones, and gathers relay
     /// candidates only when the server sets <c>force_relay</c> or <see cref="WebRtcPeerConnectionOptions.IcePolicy"/> is
     /// <see cref="IceGatheringPolicy.RelayOnly"/>. <see cref="WebRtcPeerConnectionOptions.EnableDataChannelSection"/> is set
-    /// from <see cref="DataChannelSection"/>.
+    /// from <see cref="Data"/>, <see cref="WebRtcPeerConnectionOptions.Sctp"/> from <see cref="Sctp"/>, and
+    /// <see cref="WebRtcPeerConnectionOptions.IceTcp"/> from <see cref="IceTcp"/>.
     /// </summary>
     public required WebRtcPeerConnectionOptions PeerConnection { get; init; }
 
@@ -63,11 +65,32 @@ public sealed record LiveKitRoomOptions
     public IReadOnlyList<LiveKitTrackSource> SubscribedAudioSources { get; init; } = [LiveKitTrackSource.Microphone];
 
     /// <summary>
-    /// Gets a value indicating whether offers carry the data channel section (<c>m=application … webrtc-datachannel</c>).
-    /// False by default. The server expects the <c>_reliable</c> and <c>_lossy</c> channels to open over it; without an SCTP
-    /// association it fails the transport, so turn it on only with data channels running.
+    /// Gets a value indicating whether the membership carries LiveKit data: the first offer has the data channel section
+    /// (<c>m=application … webrtc-datachannel</c>), an SCTP association runs over DTLS once media connects, and the
+    /// negotiated channels <c>_reliable</c> (stream 100, ordered) and <c>_lossy</c> (stream 101, unordered, no
+    /// retransmissions) open on it, as LiveKit's protocol 18 expects (no DCEP). Data messages, chat messages, transcriptions
+    /// and the <c>sip_dtmf</c> packets of phone participants travel on them
+    /// (<see cref="LiveKitRoomConnection.SendDataAsync"/>, <see cref="LiveKitDataReceivedEvent"/>). True by default; off,
+    /// the first offer carries one receive-only audio m-line instead and the membership has no data.
     /// </summary>
-    public bool DataChannelSection { get; init; }
+    public bool Data { get; init; } = true;
+
+    /// <summary>
+    /// Gets the SCTP settings of the data channel association, which replace <see cref="WebRtcPeerConnectionOptions.Sctp"/>.
+    /// By default the retransmission timeouts of WebRTC's own SCTP stack (initial 500 ms, minimum 400 ms, maximum 60 s)
+    /// rather than RFC 9260's one second: data on a LiveKit room is interactive (DTMF, chat, application messages), the
+    /// SFU's SCTP acknowledges within its 200 ms delayed acknowledgement, and a lost message is then resent after
+    /// 400 ms rather than a second. The connection sets the ports, sizes, clock, logger and meters.
+    /// </summary>
+    public SctpAssociationOptions Sctp { get; init; } = DefaultSctp;
+
+    /// <summary>
+    /// Gets how many received data messages (with chat messages, transcriptions and DTMF packets) may wait for
+    /// <see cref="LiveKitRoomConnection.ReadEventsAsync"/>. At the limit the connection stops reading its data channels: the
+    /// reliable channel's receive window closes, so the server holds further messages until the reader catches up, and the
+    /// lossy channel drops its oldest unread message (counted in <c>hpd.livekit.data.dropped</c>). 256 by default.
+    /// </summary>
+    public int DataReceiveCapacity { get; init; } = 256;
 
     /// <summary>Gets how long connecting and the join response may take together. Ten seconds by default.</summary>
     public TimeSpan JoinTimeout { get; init; } = TimeSpan.FromSeconds(10);
@@ -139,11 +162,41 @@ public sealed record LiveKitRoomOptions
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxSignalMessageBytes, 1024, "options.MaxSignalMessageBytes");
         ArgumentOutOfRangeException.ThrowIfLessThan(EventCapacity, 1, "options.EventCapacity");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(EventCapacity, 1 << 20, "options.EventCapacity");
+        ArgumentNullException.ThrowIfNull(Sctp, "options.Sctp");
+        ArgumentOutOfRangeException.ThrowIfLessThan(DataReceiveCapacity, 1, "options.DataReceiveCapacity");
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(DataReceiveCapacity, 65536, "options.DataReceiveCapacity");
+        if (!Enum.IsDefined(IceTcp))
+        {
+            throw new ArgumentOutOfRangeException("options.IceTcp", IceTcp, "The ICE-TCP policy must be Enabled or Disabled.");
+        }
     }
+
+    /// <summary>
+    /// The default <see cref="Sctp"/>: the retransmission timeouts of the SCTP stack in browsers (initial 500 ms, minimum
+    /// 400 ms, maximum 60 s), so a room's data channels recover from loss as a browser client's do.
+    /// </summary>
+    /// <remarks>
+    /// Verified 2026-12-04 against libwebrtc's dcsctp, <c>net/dcsctp/public/dcsctp_options.h</c> on main
+    /// (https://webrtc.googlesource.com/src/+/refs/heads/main/net/dcsctp/public/dcsctp_options.h):
+    /// <c>rto_initial = DurationMs(500)</c>, <c>rto_min = DurationMs(400)</c>, <c>rto_max = DurationMs(60'000)</c>.
+    /// The server's side, pion/sctp v1.12.0 (the version livekit-server v1.13.11 pins in go.mod), keeps RFC 9260's values
+    /// (https://github.com/pion/sctp/blob/v1.12.0/rtx_timer.go): <c>rtoInitial = 1.0 * 1000</c>, <c>rtoMin = 1.0 * 1000</c>,
+    /// <c>defaultRTOMax = 60.0 * 1000</c> ms. Each side's timer governs only its own retransmissions, so this side takes
+    /// the browsers' values: it is a WebRTC client like them, and the lower minimum shortens recovery after a loss on a
+    /// low-latency path, while staying above the 200 ms delayed acknowledgement of both stacks (dcsctp
+    /// <c>delayed_ack_max_timeout = DurationMs(200)</c>; pion/sctp v1.12.0 <c>ack_timer.go</c>
+    /// <c>ackInterval = 200 * time.Millisecond</c>).
+    /// </remarks>
+    internal static SctpAssociationOptions DefaultSctp { get; } = new()
+    {
+        RtoInitial = TimeSpan.FromMilliseconds(500),
+        RtoMin = TimeSpan.FromMilliseconds(400),
+        RtoMax = TimeSpan.FromSeconds(60)
+    };
 
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append("Url = ").Append(Url).Append(", Token = (hidden), DataChannelSection = ").Append(DataChannelSection);
+        builder.Append("Url = ").Append(Url).Append(", Token = (hidden), Data = ").Append(Data);
         return true;
     }
 }

@@ -340,6 +340,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
             }
 
             var admitted = new LiveKitAdmittedParticipants();
+            bool data = join.Data ?? Options.Data;
             LiveKitAudioCallOptions calls = Options.Calls;
             var roomOptions = new LiveKitRoomOptions
             {
@@ -362,6 +363,8 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                     LoggerFactory = Options.LoggerFactory,
                     MeterFactory = Options.MeterFactory
                 },
+                IceTcp = calls.IceTcp,
+                Data = data,
                 SubscribeAudio = participant => admitted.Contains(participant.Identity),
                 SubscribedAudioSources = [LiveKitTrackSource.Microphone],
                 AudioTrackSelection = LiveKitAudioTrackSelection.FirstPerSource,
@@ -383,6 +386,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 join.Participants ?? Options.Participants,
                 join.TrackVisibility ?? Options.TrackVisibility,
                 join.LeaveWhenEmpty ?? true,
+                data,
                 admitted,
                 logger);
             bool stopped;
@@ -532,6 +536,11 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
         if (Options.RemoveSipOnHangUp && Server is null && Options.Participants.Kinds.Contains(LiveKitParticipantKind.Sip))
         {
             LiveKitAudioLog.SipLegsStayWithoutCredentials(logger, RouteName);
+        }
+
+        if (!Options.Data && Options.Sip is not null)
+        {
+            LiveKitAudioLog.DataOffWithDialing(logger, RouteName);
         }
     }
 

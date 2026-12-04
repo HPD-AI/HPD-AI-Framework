@@ -50,6 +50,14 @@ internal sealed class LiveKitMetrics
             "hpd.livekit.server.duration",
             "ms",
             "Duration of LiveKit server API calls including retries, by method.");
+        DataMessages = meter.CreateCounter<long>(
+            "hpd.livekit.data.messages",
+            "{message}",
+            "LiveKit data packets sent and received on the data channels, by direction (sent, received) and channel (reliable, lossy).");
+        DataDropped = meter.CreateCounter<long>(
+            "hpd.livekit.data.dropped",
+            "{message}",
+            "LiveKit data packets dropped, by direction, channel and reason (send_buffer_full, unavailable, receive_queue_full, duplicate, not_addressed, malformed, unsupported, rejoin).");
     }
 
     /// <summary>Gets the activity source of LiveKit spans.</summary>
@@ -70,6 +78,12 @@ internal sealed class LiveKitMetrics
     /// <summary>Gets the server API call duration histogram (tag <c>method</c>).</summary>
     public Histogram<double> ServerDuration { get; }
 
+    /// <summary>Gets the data packet counter (tags <c>direction</c> and <c>channel</c>).</summary>
+    public Counter<long> DataMessages { get; }
+
+    /// <summary>Gets the dropped data packet counter (tags <c>direction</c>, <c>channel</c> and <c>reason</c>).</summary>
+    public Counter<long> DataDropped { get; }
+
     /// <summary>Gets the instruments on the meter <paramref name="meterFactory"/> creates, or on the process-wide meter.</summary>
     public static LiveKitMetrics Get(IMeterFactory? meterFactory)
     {
@@ -82,6 +96,21 @@ internal sealed class LiveKitMetrics
         1,
         new KeyValuePair<string, object?>("kind", kind == LiveKitReconnectKind.Resume ? "resume" : "rejoin"),
         new KeyValuePair<string, object?>("outcome", outcome));
+
+    /// <summary>Counts data packets sent or received on a channel.</summary>
+    public void RecordData(bool sent, LiveKitDataChannelKind channel, long count = 1) => DataMessages.Add(
+        count,
+        new KeyValuePair<string, object?>("direction", sent ? "sent" : "received"),
+        new KeyValuePair<string, object?>("channel", ChannelTag(channel)));
+
+    /// <summary>Counts data packets dropped, with why.</summary>
+    public void RecordDataDropped(bool sent, LiveKitDataChannelKind channel, string reason, long count = 1) => DataDropped.Add(
+        count,
+        new KeyValuePair<string, object?>("direction", sent ? "sent" : "received"),
+        new KeyValuePair<string, object?>("channel", ChannelTag(channel)),
+        new KeyValuePair<string, object?>("reason", reason));
+
+    private static string ChannelTag(LiveKitDataChannelKind channel) => channel == LiveKitDataChannelKind.Reliable ? "reliable" : "lossy";
 
     /// <summary>Records a membership moving from one state to another (null for none).</summary>
     public void MoveRoom(string? from, string? to)

@@ -196,8 +196,11 @@ public sealed class RtpSessionOutboundDtmfTests(ITestOutputHelper output)
             [new SdpFmtp { PayloadType = 101, Parameters = "0-15" }]);
         await using OutboundPair pair = await OutboundPair.StartAsync(InboundKit.MapOf(section, section), l16.Factory);
 
+        // The send completes once its last end packet is sent; the receiver reports the digit at the first end packet,
+        // so the test waits for all three to arrive rather than reading what arrived by the report.
         await pair.Offerer.Session.SendDtmfAsync(new[] { DtmfDigit.Pound }, TimeSpan.FromSeconds(2));
         await InboundKit.WaitUntilAsync(() => pair.Answerer.Events.Length == 1, "The long digit was not reported.");
+        await InboundKit.WaitUntilAsync(() => pair.Answerer.Received.Of(101).Count(packet => packet.Event.End) >= 3, "The end packets did not all arrive.");
 
         WirePacket[] events = pair.Answerer.Received.Of(101);
         uint start = events[0].Timestamp;

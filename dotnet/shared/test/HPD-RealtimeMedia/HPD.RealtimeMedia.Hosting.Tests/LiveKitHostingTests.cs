@@ -533,6 +533,12 @@ public sealed class LiveKitHostingTests
 
         public Task UpdateAttributesAsync(IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task SendDataAsync(ReadOnlyMemory<byte> payload, string? topic, IReadOnlyList<string>? destinationIdentities, bool reliable, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The scripted room has no data channels.");
+
+        public Task SendSipDtmfAsync(int code, string digit, IReadOnlyList<string>? destinationIdentities, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The scripted room has no data channels.");
+
         public Task LeaveAsync(CancellationToken cancellationToken)
         {
             Left = true;

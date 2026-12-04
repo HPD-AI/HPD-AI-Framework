@@ -67,6 +67,25 @@ public sealed class LiveKitInteropTests(LiveKitServerFixture server, ITestOutput
     }
 
     [DockerFact]
+    public async Task AJoin_WithAStunServerThatNeverAnswers_ConnectsMediaWhileGatheringStillWaitsForIt()
+    {
+        // The server hands out a STUN server that drops every request (the fixture's rtc.stun_servers), as a network that
+        // blocks public STUN does. Gathering waits for it until its timeout (30 s here, so a wait could not hide); the
+        // offer goes out with the host candidates, checks start at once, and media connects over the server's TURN.
+        // Here that takes about 0.8 s: Docker Desktop's port forwarding does not carry ICE to the SFU's host candidates,
+        // so the controlling agent holds the succeeded TURN pair's nomination for its 500 ms grace while the more
+        // preferred host pair is still being checked (the sub-second join over a host pair is RoomConnectionTests').
+        await using InteropParticipant alone = await InteropParticipant.JoinAsync(server, NewRoom(), "alone", output,
+            options => options with { PeerConnection = options.PeerConnection with { GatheringTimeout = TimeSpan.FromSeconds(30) } });
+        var joined = System.Diagnostics.Stopwatch.StartNew();
+        await alone.Room.WaitForMediaConnectedAsync().WaitAsync(InteropParticipant.Timeout);
+        TimeSpan connected = joined.Elapsed;
+        output.WriteLine($"media connected {connected.TotalMilliseconds:F0} ms after the join");
+        Assert.False(alone.Room.Peer.WaitForGatheringCompleteAsync().IsCompleted, "Gathering completed although the STUN server never answered.");
+        Assert.True(connected < TimeSpan.FromSeconds(2), $"Media connected {connected.TotalMilliseconds:F0} ms after the join.");
+    }
+
+    [DockerFact]
     public async Task ThreeClients_SeeEachOther_AndALeaveIsSeenByTheOthers()
     {
         string room = NewRoom();

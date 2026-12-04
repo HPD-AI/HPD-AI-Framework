@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using HPD.Media.Dtls.BouncyCastle;
 using HPD.Media.LiveKit.Protocol;
+using HPD.Media.Sctp;
 using HPD.Media.Sdp;
 using HPD.Media.Srtp;
 using HPD.Media.Transport;
@@ -15,7 +16,8 @@ namespace HPD.Media.LiveKit.Tests.Fakes;
 /// <summary>
 /// A <see cref="LiveKitRoomConnection"/> joined to a <see cref="FakeLiveKitServer"/>, with a real
 /// <see cref="WebRtcPeerConnection"/> standing in for the SFU: it answers the client's offers (sending on the m-lines the
-/// client receives on), trickles both ways, and the room's events are collected for the test to wait on.
+/// client receives on), trickles both ways, and the room's events are collected for the test to wait on. With data on, the
+/// SFU's side runs SCTP and opens the negotiated <c>_reliable</c> and <c>_lossy</c> channels as LiveKit's server does.
 /// </summary>
 internal sealed class RoomHarness : IAsyncDisposable
 {
@@ -38,11 +40,22 @@ internal sealed class RoomHarness : IAsyncDisposable
     private Task eventPump = Task.CompletedTask;
     private readonly List<Task> sfuPumps = [];
 
-    private RoomHarness(FakeLiveKitServer server)
+    private RoomHarness(FakeLiveKitServer server, bool data)
     {
         Server = server;
-        Sfu = WebRtcPeerConnection.Create(PeerOptions());
+        Data = data;
+        Sfu = WebRtcPeerConnection.Create(PeerOptions(data));
+        OpenSfuChannels();
     }
+
+    /// <summary>Gets a value indicating whether the membership and the SFU carry data channels.</summary>
+    public bool Data { get; }
+
+    /// <summary>Gets the SFU's <c>_reliable</c> channel (stream 100), open once SCTP is up; null without data.</summary>
+    public Task<DataChannel>? SfuReliable { get; private set; }
+
+    /// <summary>Gets the SFU's <c>_lossy</c> channel (stream 101), open once SCTP is up; null without data.</summary>
+    public Task<DataChannel>? SfuLossy { get; private set; }
 
     public FakeLiveKitServer Server { get; }
 
@@ -56,27 +69,45 @@ internal sealed class RoomHarness : IAsyncDisposable
     /// <summary>Gets the events the test skipped while waiting for others.</summary>
     public List<LiveKitRoomEvent> Seen { get; } = [];
 
-    public static WebRtcPeerConnectionOptions PeerOptions() => new()
+    public static WebRtcPeerConnectionOptions PeerOptions(bool data = false) => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
         Audio = Opus,
-        BindAddress = IPAddress.Loopback
+        BindAddress = IPAddress.Loopback,
+        EnableDataChannelSection = data
     };
+
+    /// <summary>Opens the SFU's negotiated channels, as LiveKit's server does for protocol 18 clients (transportmanager.go).</summary>
+    public static (Task<DataChannel> Reliable, Task<DataChannel> Lossy) OpenServerChannels(WebRtcPeerConnection sfu) => (
+        sfu.OpenDataChannelAsync(new DataChannelOptions { Id = 100, Label = "_reliable", Ordered = true }).AsTask(),
+        sfu.OpenDataChannelAsync(new DataChannelOptions { Id = 101, Label = "_lossy", Ordered = false, MaxRetransmits = 0 }).AsTask());
+
+    private void OpenSfuChannels()
+    {
+        if (Data)
+        {
+            (SfuReliable, SfuLossy) = OpenServerChannels(Sfu);
+            _ = SfuReliable.Exception;
+            _ = SfuLossy.Exception;
+        }
+    }
 
     public static async Task<RoomHarness> StartAsync(
         Func<LiveKitRoomOptions, LiveKitRoomOptions>? configure = null,
         JoinResponse? join = null,
-        bool readEvents = true)
+        bool readEvents = true,
+        bool data = false)
     {
         var server = new FakeLiveKitServer();
-        var harness = new RoomHarness(server);
+        var harness = new RoomHarness(server, data);
         LiveKitRoomOptions options = new()
         {
             Url = server.Url,
             Token = "test.token.value",
             PeerConnection = PeerOptions(),
-            JoinTimeout = TimeSpan.FromSeconds(10)
+            JoinTimeout = TimeSpan.FromSeconds(10),
+            Data = data
         };
         options = configure?.Invoke(options) ?? options;
         Task<LiveKitRoomConnection> connecting = LiveKitRoomConnection.ConnectAsync(options);
@@ -102,7 +133,8 @@ internal sealed class RoomHarness : IAsyncDisposable
     public async Task ReplaceSfuAsync()
     {
         WebRtcPeerConnection old = Sfu;
-        Sfu = WebRtcPeerConnection.Create(PeerOptions());
+        Sfu = WebRtcPeerConnection.Create(PeerOptions(Data));
+        OpenSfuChannels();
         await old.DisposeAsync();
         sfuPumps.Add(PumpSfuAsync(Sfu));
     }

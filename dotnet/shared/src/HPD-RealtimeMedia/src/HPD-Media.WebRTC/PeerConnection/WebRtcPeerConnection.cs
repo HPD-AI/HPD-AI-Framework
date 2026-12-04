@@ -208,6 +208,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
 
     internal IDatagramPath? CurrentPath => Volatile.Read(ref path);
 
+    /// <summary>
+    /// Gets or sets a wrapper applied to each selected path as it is installed (tests: holding a send on a path while an
+    /// ICE restart replaces it). Set it before the connection selects its first path.
+    /// </summary>
+    internal Func<IDatagramPath, IDatagramPath>? SelectedPathWrapperForTesting { get; set; }
+
     internal IPacketProtectorFactory? Protectors => Volatile.Read(ref protectors);
 
     internal TimeProvider Time => options.TimeProvider;
@@ -857,6 +863,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     /// <summary>Makes a newly selected path current: its receive loop and consent watch start, the previous path's stop.</summary>
     private void InstallPath(IDatagramPath selected)
     {
+        selected = SelectedPathWrapperForTesting?.Invoke(selected) ?? selected;
         var stop = CancellationTokenSource.CreateLinkedTokenSource(closing);
         Volatile.Write(ref path, selected);
         pathStop = stop;
@@ -1204,10 +1211,24 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             };
         }
 
-        public ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default) =>
-            owner.CurrentPath is { } current
-                ? current.SendAsync(payload, cancellationToken)
-                : throw new InvalidOperationException("The peer connection has no selected path.");
+        /// <summary>
+        /// Sends on the current path. When an ICE restart replaced and disposed that path while the record was on its way,
+        /// the record goes on the new one: the DTLS record layer treats a failed send as fatal (it sends an
+        /// <c>internal_error</c> alert and ends the association), so a restart must never surface as a send failure.
+        /// </summary>
+        [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
+        public async ValueTask SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+        {
+            IDatagramPath path = owner.CurrentPath ?? throw new InvalidOperationException("The peer connection has no selected path.");
+            try
+            {
+                await path.SendAsync(payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException) when (owner.CurrentPath is { } current && !ReferenceEquals(current, path))
+            {
+                await current.SendAsync(payload, cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         // The connection owns the path; the handshake must not dispose it.
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

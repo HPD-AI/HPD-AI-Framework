@@ -42,7 +42,6 @@ internal sealed partial class LiveKitRoomEngine
     private Recovery? recovery;
     private ITimer? mediaDownTimer;
     private bool mediaUp;
-    private volatile bool restartRecovered;
 
     // ---- test hooks (interop and unit tests): fault injection on a live membership ----
 
@@ -118,12 +117,12 @@ internal sealed partial class LiveKitRoomEngine
                 await SetMediaUpAsync("ICE consent recovered").ConfigureAwait(false);
                 break;
             case WebRtcPeerConnectionEventKind.IceRestartCompleted:
-                restartRecovered = true;
-                await SetMediaUpAsync("ICE restart selected a new pair").ConfigureAwait(false);
+                // A restart that repaired a disconnected connection reported it reconnected first; one on a connected
+                // connection moved media to the new pair without a gap.
+                await CheckSettledAsync().ConfigureAwait(false);
                 break;
             case WebRtcPeerConnectionEventKind.Disconnected:
                 mediaUp = false;
-                restartRecovered = false;
                 LiveKitLog.MediaState(logger, WebRtcPeerConnectionState.Disconnected);
                 Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Disconnected));
                 if (state == LiveKitRoomConnectionState.Connected)
@@ -141,7 +140,6 @@ internal sealed partial class LiveKitRoomEngine
                 break;
             case WebRtcPeerConnectionEventKind.Failed:
                 mediaUp = false;
-                restartRecovered = false;
                 LiveKitLog.MediaFailed(logger, next.Failure, next.Message ?? "");
                 Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Failed));
 
@@ -209,6 +207,7 @@ internal sealed partial class LiveKitRoomEngine
         publishedState = state;
         metrics.MoveRoom("connected", "reconnecting");
         LiveKitLog.SessionLost(logger, why, kind);
+        DeferData();
         mediaDownTimer?.Dispose();
         mediaDownTimer = null;
         var started = new Recovery(options.TimeProvider.GetTimestamp(), reason)
@@ -412,7 +411,9 @@ internal sealed partial class LiveKitRoomEngine
         peer.SetIceServers(servers);
         LiveKitLog.ResumeAnswered(logger, response.LastMessageSeq, servers.Length);
         await signal.SendAsync(new SignalRequest { SyncState = CreateSyncState() }).ConfigureAwait(false);
-        ReplayReliableData(response.LastMessageSeq);
+
+        // The reliable data above it is replayed once the session settles (the ICE restart answered, media up).
+        attempt.LastMessageSeq = response.LastMessageSeq;
         await SendGapRequestsAsync().ConfigureAwait(false);
 
         if (peer.NegotiationState != WebRtcNegotiationState.Stable)
@@ -467,26 +468,6 @@ internal sealed partial class LiveKitRoomEngine
         return sync;
     }
 
-    /// <summary>
-    /// The data channel part of a resume's sync state: the negotiated channels (<c>data_channels</c>) and, per publisher, the
-    /// last reliable sequence received (<c>datachannel_receive_states</c>). Data channels open over SCTP (build step 7);
-    /// until then this side has none, and the sync state carries no data channel entries.
-    /// </summary>
-    private static void AddDataChannelStates(SyncState sync)
-    {
-        _ = sync;
-    }
-
-    /// <summary>
-    /// Sends again the reliable data packets the server did not receive before the session was lost: those with a sequence
-    /// above <paramref name="lastMessageSeq"/> (the reconnect response's <c>last_message_seq</c>). Data channels open over
-    /// SCTP (build step 7); until then nothing is sent on them, so nothing waits to be replayed.
-    /// </summary>
-    private static void ReplayReliableData(uint lastMessageSeq)
-    {
-        _ = lastMessageSeq;
-    }
-
     /// <summary>Sends what changed while the signal connection was down: unsubscribes, and the current permissions.</summary>
     private async ValueTask SendGapRequestsAsync()
     {
@@ -524,12 +505,12 @@ internal sealed partial class LiveKitRoomEngine
         WebRtcPeerConnection replacement = CreatePeerConnection(options, join.IceServers, join.ClientConfiguration, logger);
         peer = replacement;
         mediaUp = false;
-        restartRecovered = false;
         if (mediaReady.Task.IsCompleted)
         {
             mediaReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
+        RenewDataChannels(replacement);
         await old.DisposeAsync().ConfigureAwait(false);
         Emit(new LiveKitMediaStateChangedEvent(WebRtcPeerConnectionState.Closed));
         StartPeerPump(replacement);
@@ -594,7 +575,7 @@ internal sealed partial class LiveKitRoomEngine
         }
 
         // The first offer of the new peer connection, as when joining.
-        if (options.DataChannelSection)
+        if (options.Data)
         {
             replacement.RequestNegotiation();
         }
@@ -732,10 +713,8 @@ internal sealed partial class LiveKitRoomEngine
             Emit(new LiveKitLocalTrackRepublishedEvent(track, previousSid));
         }
 
-        if (attempt.Kind == LiveKitReconnectKind.Resume)
-        {
-            RestartSubscribedTracks();
-        }
+        // Reliable data queued or unconfirmed goes out now, in order, ahead of later sends.
+        ReplayData(attempt.Kind == LiveKitReconnectKind.Resume ? attempt.LastMessageSeq : 0);
 
         state = LiveKitRoomConnectionState.Connected;
         publishedState = state;
@@ -753,29 +732,8 @@ internal sealed partial class LiveKitRoomEngine
         {
             await command.RunAsync().ConfigureAwait(false);
         }
-    }
 
-    /// <summary>
-    /// After a resume the server restarts its forwarding of every subscribed track (its sequence numbers and timestamps
-    /// may start over): each track arriving now is reported as restarted and subscribed again on the same m-line, so a
-    /// receiver starts afresh instead of taking the restarted packets for late ones.
-    /// </summary>
-    private void RestartSubscribedTracks()
-    {
-        foreach (RemoteTrackState track in remoteTracks.Values)
-        {
-            if (track.Mapped is not { } mapped)
-            {
-                continue;
-            }
-
-            LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Restarted);
-            Emit(new LiveKitRemoteAudioTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Restarted));
-            track.Mapped = null;
-            MapTrack(track, mapped.Mid);
-        }
-
-        PublishRemoteTracks();
+        await CheckDataAfterResumeAsync().ConfigureAwait(false);
     }
 
     /// <summary>Ends an attempt that failed and schedules the next; a failed rejoin, or one marked so, is followed by a rejoin.</summary>
@@ -941,6 +899,9 @@ internal sealed partial class LiveKitRoomEngine
         public uint RestartOfferId { get; set; }
 
         public bool RestartAnswered { get; set; }
+
+        /// <summary>Gets or sets the last reliable sequence the server received from this side (a resume's reconnect response).</summary>
+        public uint LastMessageSeq { get; set; }
 
         public string? PreviousSid { get; set; }
 

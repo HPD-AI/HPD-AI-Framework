@@ -13,15 +13,18 @@ namespace HPD.Media.LiveKit.Interop.Tests;
 /// networking): the signal port is published on loopback, the RTC UDP port range (UDP mux ports, which listen on every
 /// address, so the built-in TURN relays to the SFU on loopback inside the container), the TURN UDP port and its relay
 /// range are published one-to-one, and the server advertises <c>127.0.0.1</c> (<c>node_ip</c>,
-/// <c>use_external_ip: false</c>). The container is stopped when the tests end; its log is written next to the test
-/// assembly.
+/// <c>use_external_ip: false</c>). The STUN server it hands to clients (<c>rtc.stun_servers</c>) is a loopback socket of
+/// the test process that never answers, as on a network that blocks public STUN: no test waits for it. The container is
+/// stopped when the tests end; its log is written next to the test assembly.
 /// </summary>
 /// <remarks>
-/// ICE over TCP is on as LiveKit configures it by default (<c>rtc.tcp_port</c> 7881); that port is not published, so the
-/// server's <c>tcp passive</c> candidates are unreachable here and media goes over UDP (the ICE-TCP-only network is
-/// <see cref="LiveKitTcpServerFixture"/>). The SFU uses its loopback address only (<c>rtc.ips</c>): otherwise its UDP mux
-/// sometimes answers the built-in TURN relay from the container's own address, which the TURN server has no permission for
-/// and drops, and ICE fails on that container (about one container in four).
+/// Docker Desktop's UDP port forwarding does not carry ICE to the SFU's host candidates, so media goes through the
+/// built-in TURN: a client's checks to the host candidates go unanswered while its relayed pair succeeds. ICE over TCP is
+/// on as LiveKit configures it by default (<c>rtc.tcp_port</c> 7881); that port is not published, so the server's
+/// <c>tcp passive</c> candidates are unreachable here (the ICE-TCP-only network is <see cref="LiveKitTcpServerFixture"/>).
+/// The SFU uses its loopback address only (<c>rtc.ips</c>): otherwise its UDP mux sometimes answers the built-in TURN relay
+/// from the container's own address, which the TURN server has no permission for and drops, and ICE fails on that
+/// container (about one container in four).
 /// </remarks>
 public sealed class LiveKitServerFixture : IAsyncLifetime
 {
@@ -32,12 +35,16 @@ public sealed class LiveKitServerFixture : IAsyncLifetime
     private const int RelayPorts = 10;
 
     private string? container;
+    private Socket? silentStun;
 
     /// <summary>Gets the signal URL.</summary>
     public Uri Url { get; private set; } = null!;
 
     /// <summary>Gets the HTTP URL of the server API.</summary>
     public Uri HttpUrl { get; private set; } = null!;
+
+    /// <summary>Gets the STUN server the server hands to clients: it never answers.</summary>
+    public IPEndPoint SilentStunServer { get; private set; } = null!;
 
     public async Task InitializeAsync()
     {
@@ -55,6 +62,11 @@ public sealed class LiveKitServerFixture : IAsyncLifetime
             }
         }
 
+        // The STUN server the server hands out (rtc.stun_servers) is a bound socket that never answers: a client must
+        // not wait for it, as when a network drops traffic to public STUN servers.
+        silentStun = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        silentStun.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        SilentStunServer = (IPEndPoint)silentStun.LocalEndPoint!;
         int signal = FreeTcpPort();
         int rtcStart = FreeUdpRange(RtcPorts);
         int turn = FreeUdpRange(1, avoid: (rtcStart, RtcPorts));
@@ -66,6 +78,8 @@ public sealed class LiveKitServerFixture : IAsyncLifetime
               use_external_ip: false
               node_ip: 127.0.0.1
               enable_loopback_candidate: true
+              stun_servers:
+                - 127.0.0.1:{SilentStunServer.Port}
               ips:
                 includes:
                   - 127.0.0.0/8
@@ -110,6 +124,7 @@ public sealed class LiveKitServerFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        silentStun?.Dispose();
         if (container is null)
         {
             return;
@@ -277,10 +292,18 @@ internal static class Docker
 }
 
 /// <summary>A fact that is skipped, with the reason, when Docker is not available.</summary>
+/// <remarks>
+/// Docker is probed once per test run (per process): <c>docker info</c> within 45 s, and once more when that attempt timed
+/// out or the daemon did not answer, since Docker Desktop's CLI sometimes takes 15 s or more on a busy machine and a
+/// starting daemon refuses at first. A missing CLI is reported at once; a daemon that answers neither attempt is reported
+/// with what the CLI said, so a real absence is never mistaken for a slow probe and a slow probe never skips the tests.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class DockerFactAttribute : FactAttribute
 {
-    private static readonly Lazy<string?> Reason = new(Probe);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
+    private static readonly Lazy<string?> Reason = new(Probe, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public DockerFactAttribute()
     {
@@ -295,14 +318,34 @@ public sealed class DockerFactAttribute : FactAttribute
 
     private static string? Probe()
     {
+        string? first = Attempt();
+        if (first is null || first.StartsWith("Docker is not installed", StringComparison.Ordinal))
+        {
+            return first;
+        }
+
+        Thread.Sleep(RetryDelay);
+        string? second = Attempt();
+        return second is null ? null : $"{second} (first attempt: {first})";
+    }
+
+    private static string? Attempt()
+    {
         try
         {
-            (int exit, string output) = Docker.RunAsync(["info", "--format", "{{.ServerVersion}}"], TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
-            return exit == 0 ? null : $"Docker is not available ({Docker.Executable} info: {output.Trim()}); the LiveKit interop tests need livekit/livekit-server in Docker.";
+            (int exit, string output) = Docker.RunAsync(["info", "--format", "{{.ServerVersion}}"], ProbeTimeout).GetAwaiter().GetResult();
+            if (exit == 0)
+            {
+                return null;
+            }
+
+            return exit == -1
+                ? $"Docker did not answer within {ProbeTimeout.TotalSeconds:F0} s ({Docker.Executable} info timed out); the LiveKit interop tests need livekit/livekit-server in Docker."
+                : $"Docker is not available ({Docker.Executable} info exited with {exit}: {output.Trim()}); the LiveKit interop tests need livekit/livekit-server in Docker.";
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            return $"Docker is not installed ({exception.Message}); the LiveKit interop tests need livekit/livekit-server in Docker.";
+            return $"Docker is not installed ({Docker.Executable}: {exception.Message}); the LiveKit interop tests need livekit/livekit-server in Docker.";
         }
     }
 }

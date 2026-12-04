@@ -274,6 +274,14 @@ internal sealed class LiveKitSignalClient : IAsyncDisposable
             Close(LiveKitSignalCloseReason.TransportError, exception.Message);
             return false;
         }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The connection was aborted while the request was being written (it closed, or the transport failed): the
+            // request is not sent, as for any other closed connection.
+            LiveKitLog.SignalWriteFailed(logger, request.MessageCase.ToString(), exception);
+            Close(LiveKitSignalCloseReason.TransportError, exception.Message);
+            return false;
+        }
         finally
         {
             try

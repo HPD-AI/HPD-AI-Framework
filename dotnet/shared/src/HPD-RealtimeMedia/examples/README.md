@@ -47,6 +47,18 @@ except the ones that need a provider account.
 | [`dial-and-bridge.cs`](dial-and-bridge.cs) | A browser call places a phone call (SIP or Twilio) and is bridged to it with `AudioBridge`. | 5215, 5216 (SIP) |
 | [`sip-transfer.cs`](sip-transfer.cs) | Answer a SIP call, then blind-transfer the caller with REFER when they press 1. | 5217 (SIP) |
 
+## LiveKit Rooms
+
+These need a LiveKit server; `livekit-agent.cs`'s header shows how to run one in Docker, and every
+LiveKit example defaults to it (`ws://127.0.0.1:7880`, key `devkey`, secret `secret`).
+
+| File | Demonstrates | Port |
+| --- | --- | --- |
+| [`livekit-agent.cs`](livekit-agent.cs) | Join a configured room as an agent: greet each person with a tone and echo them; the page joins with `livekit-client` on a token minted by the server. | 5221 |
+| [`livekit-join-on-demand.cs`](livekit-join-on-demand.cs) | Join a room on demand with `ILiveKitRooms.JoinAsync`, answer each data message, and leave when the last call ends. | 5222 |
+| [`livekit-dial.cs`](livekit-dial.cs) | Place a phone call through LiveKit SIP and print its progress and end; `--check` tests the setup without calling. Needs LiveKit SIP and an outbound trunk. | 5223 (no listener) |
+| [`livekit-data.cs`](livekit-data.cs) | Data to one participant and to the room, reliable and lossy; DTMF from phone participants; chat and other room events. | 5224 |
+
 ## Clients And Networks
 
 | File | Demonstrates | Port |
@@ -68,7 +80,7 @@ reference the packages instead:
 
 ```bash
 dotnet add package HPD-RealtimeMedia.AspNetCore  # browser and Twilio calls in ASP.NET Core, with SIP
-dotnet add package HPD-RealtimeMedia.Hosting     # SIP calls on the generic host, no web server
+dotnet add package HPD-RealtimeMedia.Hosting     # SIP and LiveKit calls on the generic host, no web server
 npm install @hpd/realtime-media-client
 ```
 

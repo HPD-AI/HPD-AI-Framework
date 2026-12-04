@@ -54,6 +54,12 @@ public sealed class LiveKitSettings
     /// <summary>Gets or sets the lifetime of minted access tokens. Default 06:00:00.</summary>
     public string? TokenTimeToLive { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether rooms carry LiveKit data (SCTP data channels): data messages, chat, transcriptions, and DTMF with
+    /// phone participants. Default true; off, phone calls have no DTMF.
+    /// </summary>
+    public string? Data { get; set; }
+
     /// <summary>Gets or sets the calls' audio.</summary>
     public LiveKitAudioSettings? Audio { get; set; }
 
@@ -129,6 +135,12 @@ public sealed class LiveKitNetworkSettings
 
     /// <summary>Gets or sets how long gathering candidates may take. Default 00:00:05.</summary>
     public string? GatheringTimeout { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the peer connections also run ICE over TCP to the server's <c>tcp passive</c> candidates, for
+    /// networks that block outgoing UDP: <c>Enabled</c> (default) or <c>Disabled</c>.
+    /// </summary>
+    public string? IceTcp { get; set; }
 }
 
 /// <summary>A STUN or TURN server.</summary>

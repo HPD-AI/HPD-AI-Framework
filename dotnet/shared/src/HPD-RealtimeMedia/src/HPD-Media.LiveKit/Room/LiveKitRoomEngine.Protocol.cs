@@ -34,10 +34,18 @@ internal sealed partial class LiveKitRoomEngine
         PublishParticipants();
         await ReconcileSubscriptionsAsync().ConfigureAwait(false);
 
-        // The first offer: the data channel section when it is on; otherwise one receive slot, because an offer needs an
-        // m-line and the server removes a participant whose transport does not connect within a minute.
-        if (options.DataChannelSection)
+        // The first offer: the data channel section when data is on (its channels open once SCTP is up); otherwise one
+        // receive slot, because an offer needs an m-line and the server removes a participant whose transport does not
+        // connect within a minute.
+        if (options.Data)
         {
+            int protocol = join.ServerInfo?.Protocol ?? 0;
+            if (protocol is > 0 and < 18)
+            {
+                LiveKitLog.DataOldServer(logger, protocol);
+            }
+
+            OpenDataChannels(peer);
             peer.RequestNegotiation();
         }
         else

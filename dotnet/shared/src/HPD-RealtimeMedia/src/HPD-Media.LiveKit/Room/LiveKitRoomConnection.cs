@@ -1,3 +1,4 @@
+using HPD.Media.LiveKit.Protocol;
 using HPD.Media.WebRTC;
 
 namespace HPD.Media.LiveKit;
@@ -40,6 +41,15 @@ namespace HPD.Media.LiveKit;
 /// wait while the session is recovered.
 /// </para>
 /// <para>
+/// <b>Data.</b> With <see cref="LiveKitRoomOptions.Data"/> (the default) the connection opens LiveKit's negotiated data
+/// channels over SCTP: <see cref="SendDataAsync"/> sends application messages (reliable ones numbered and replayed after a
+/// resume), <see cref="SendSipDtmfAsync"/> sends DTMF to phone participants, and received messages, DTMF packets, chat
+/// messages and transcriptions are events (<see cref="LiveKitDataReceivedEvent"/>, <see cref="LiveKitSipDtmfReceivedEvent"/>,
+/// <see cref="LiveKitChatMessageReceivedEvent"/>, <see cref="LiveKitTranscriptionReceivedEvent"/>), each reliable packet
+/// once. At most <see cref="LiveKitRoomOptions.DataReceiveCapacity"/> of them wait for the reader; beyond that the
+/// connection stops reading the channels until the reader catches up.
+/// </para>
+/// <para>
 /// <b>Ending.</b> <see cref="LeaveAsync"/> (or disposing) sends a leave request and closes both connections. The server
 /// ending the membership (<see cref="LiveKitLeaveAction.Disconnect"/>), a protocol error, or a recovery that does not succeed
 /// within <see cref="LiveKitRoomOptions.ReconnectTimeout"/> end it too; <see cref="Disconnect"/> and the last event say how.
@@ -75,10 +85,7 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// <summary>Gets the remote audio tracks arriving now, with their streams.</summary>
     public IReadOnlyList<LiveKitRemoteAudioTrack> RemoteAudioTracks => engine.RemoteAudioTracks;
 
-    /// <summary>
-    /// Gets the state of the current peer connection (a full rejoin replaces it); a connection whose ICE restart selected a
-    /// new pair after consent failed is <see cref="WebRtcPeerConnectionState.Connected"/>.
-    /// </summary>
+    /// <summary>Gets the state of the current peer connection (a full rejoin replaces it).</summary>
     public WebRtcPeerConnectionState MediaState => engine.MediaState;
 
     /// <summary>Gets the signal connection's latest round-trip time, or null before the first keepalive pong.</summary>
@@ -89,6 +96,13 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
 
     /// <summary>Gets a task that completes with how the membership ended.</summary>
     public Task<LiveKitRoomDisconnect> Completion => engine.Completion;
+
+    /// <summary>
+    /// Gets the data packets dropped so far, sent and received: lossy messages that found the channel unavailable or its
+    /// buffer full, received ones that repeated, were addressed to others, could not be decoded, are not supported, or found
+    /// the event queue full. Also counted in <c>hpd.livekit.data.dropped</c> by reason.
+    /// </summary>
+    public long DroppedDataMessages => engine.DroppedData;
 
     /// <summary>
     /// Joins the room the token names: connects the signal connection, processes the join response (the participants
@@ -113,6 +127,108 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// </summary>
     /// <exception cref="ObjectDisposedException">The membership ended first.</exception>
     public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken = default) => engine.WaitForMediaConnectedAsync(cancellationToken);
+
+    /// <summary>
+    /// Waits until the data channels of the current peer connection are open (they open once media connects; a full rejoin
+    /// opens fresh ones and the wait goes on with them). Sends wait for this themselves.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Data is off (<see cref="LiveKitRoomOptions.Data"/>), or the channels could not be opened.</exception>
+    /// <exception cref="ObjectDisposedException">The membership ended first.</exception>
+    public Task WaitForDataChannelsAsync(CancellationToken cancellationToken = default) => engine.WaitForDataChannelsAsync(cancellationToken);
+
+    /// <summary>
+    /// Sends an application data message (LiveKit <c>UserPacket</c>) to everyone in the room, or to the participants named in
+    /// <paramref name="destinationIdentities"/>. The server sets the sender; the token needs <c>canPublishData</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Reliable</b> (the default): ordered and retransmitted; returns once the message is in the channel's send buffer,
+    /// waiting while the channels open and while the buffer is full. While the session is being recovered the message is
+    /// queued and goes out, in order, when it is recovered: a resume also sends again the messages the server had not
+    /// received; after a full rejoin, messages sent before the session was lost may be lost. Many messages queued during a
+    /// recovery make further sends wait for it.
+    /// </para>
+    /// <para>
+    /// <b>Lossy</b>: unordered and sent once; returns at once. A message the channel cannot take (not open, the session being
+    /// recovered, or its buffer full) is dropped and counted in <see cref="DroppedDataMessages"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="payload">The message bytes, copied before the call returns.</param>
+    /// <param name="topic">A topic receivers can filter on, or null.</param>
+    /// <param name="destinationIdentities">The identities to deliver to, or null (or empty) for everyone.</param>
+    /// <param name="reliable">Whether to send on the reliable channel (true) or the lossy one.</param>
+    /// <param name="cancellationToken">Stops waiting; a reliable message not yet in the send buffer is not sent.</param>
+    /// <exception cref="ArgumentException">The message is larger than the server accepts (its <c>a=max-message-size</c>), or an identity is empty.</exception>
+    /// <exception cref="InvalidOperationException">Data is off (<see cref="LiveKitRoomOptions.Data"/>), or the reliable channel could not be opened.</exception>
+    /// <exception cref="ObjectDisposedException">The membership ended.</exception>
+    public Task SendDataAsync(
+        ReadOnlyMemory<byte> payload,
+        string? topic = null,
+        IReadOnlyList<string>? destinationIdentities = null,
+        bool reliable = true,
+        CancellationToken cancellationToken = default)
+    {
+        var packet = new DataPacket
+        {
+            Kind = reliable ? DataPacket.Types.Kind.Reliable : DataPacket.Types.Kind.Lossy,
+            User = new UserPacket { Payload = payload.ToArray(), Topic = topic }
+        };
+        AddDestinations(packet, destinationIdentities);
+        return engine.SendDataPacketAsync(packet, reliable ? LiveKitDataChannelKind.Reliable : LiveKitDataChannelKind.Lossy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends one DTMF digit as a LiveKit <c>sip_dtmf</c> packet on the reliable channel, to the phone participants named in
+    /// <paramref name="destinationIdentities"/> (or everyone): LiveKit SIP plays it to the phone as an RFC 4733 event.
+    /// One packet is one key press; space them by the tone duration plus a pause.
+    /// </summary>
+    /// <param name="code">The RFC 4733 event code, 0-15: 0-9, 10 for <c>*</c>, 11 for <c>#</c>, 12-15 for <c>A</c>-<c>D</c>.</param>
+    /// <param name="digit">The key, as LiveKit SIP plays it: one of <c>0123456789*#ABCD</c>.</param>
+    /// <param name="destinationIdentities">The phone participants to deliver to, or null for everyone.</param>
+    /// <param name="cancellationToken">Stops waiting; a packet not yet in the send buffer is not sent.</param>
+    /// <exception cref="ArgumentException">The code or digit is not a DTMF key, or they disagree.</exception>
+    /// <exception cref="InvalidOperationException">Data is off, or the reliable channel could not be opened.</exception>
+    /// <exception cref="ObjectDisposedException">The membership ended.</exception>
+    public Task SendSipDtmfAsync(int code, string digit, IReadOnlyList<string>? destinationIdentities = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(digit);
+        const string Keys = "0123456789*#ABCD";
+        if (code is < 0 or > 15)
+        {
+            throw new ArgumentOutOfRangeException(nameof(code), code, "A DTMF event code is 0-15.");
+        }
+
+        if (digit.Length != 1 || Keys[code] != char.ToUpperInvariant(digit[0]))
+        {
+            throw new ArgumentException($"The digit '{digit}' is not the key of event code {code} ('{Keys[code]}').", nameof(digit));
+        }
+
+        var packet = new DataPacket
+        {
+            Kind = DataPacket.Types.Kind.Reliable,
+            SipDtmf = new SipDTMF { Code = (uint)code, Digit = Keys[code].ToString() }
+        };
+        AddDestinations(packet, destinationIdentities);
+        return engine.SendDataPacketAsync(packet, LiveKitDataChannelKind.Reliable, cancellationToken);
+    }
+
+    private static void AddDestinations(DataPacket packet, IReadOnlyList<string>? destinationIdentities)
+    {
+        if (destinationIdentities is null)
+        {
+            return;
+        }
+
+        foreach (string identity in destinationIdentities)
+        {
+            if (string.IsNullOrWhiteSpace(identity))
+            {
+                throw new ArgumentException("A destination identity is empty.", nameof(destinationIdentities));
+            }
+
+            packet.DestinationIdentities.Add(identity);
+        }
+    }
 
     /// <summary>
     /// Publishes an audio track: sends <c>AddTrackRequest</c> (RED off, encryption none, <c>TF_NO_DTX</c> and
@@ -180,6 +296,15 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
 
     /// <summary>Leaves the room (<see cref="LeaveAsync"/>) and releases the connection.</summary>
     public ValueTask DisposeAsync() => engine.DisposeAsync();
+
+    /// <summary>Test hook: the sequence numbers of the reliable data packets kept for a replay, oldest first.</summary>
+    internal IReadOnlyList<uint> ReplaySequences => engine.ReplaySequences;
+
+    /// <summary>Test hook: the events waiting for the reader.</summary>
+    internal int PendingEvents => engine.Events.Count;
+
+    /// <summary>Test hook: the current peer connection.</summary>
+    internal WebRtcPeerConnection Peer => engine.Peer;
 
     /// <summary>Test hook: drops the signal connection as a network failure would, so the session is resumed.</summary>
     internal void SimulateSignalLoss() => engine.SimulateSignalLoss();

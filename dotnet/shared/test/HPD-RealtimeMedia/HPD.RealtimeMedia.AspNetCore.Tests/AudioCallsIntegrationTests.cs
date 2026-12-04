@@ -358,6 +358,7 @@ public sealed class AudioCallsIntegrationTests
             ["WebRtc:OpenApi"] = "true",
             ["WebRtc:GatheringTimeout"] = "00:00:02",
             ["WebRtc:IcePolicy"] = "RelayOnly",
+            ["WebRtc:IceTcp"] = "Enabled",
             ["WebRtc:IceServers:0:Url"] = "turn:turn.example.com:3478",
             ["WebRtc:IceServers:0:UserName"] = "user",
             ["WebRtc:IceServers:0:Credential"] = "pass",
@@ -374,6 +375,7 @@ public sealed class AudioCallsIntegrationTests
         Assert.True(options.OpenApi);
         Assert.Equal(TimeSpan.FromSeconds(2), options.Calls.GatheringTimeout);
         Assert.Equal(HPD.Media.WebRTC.IceGatheringPolicy.RelayOnly, options.Calls.IcePolicy);
+        Assert.Equal(HPD.Media.WebRTC.IceTcpPolicy.Enabled, options.Calls.IceTcp);
         HPD.Media.WebRTC.IceServerOptions server = Assert.Single(options.Calls.IceServers.ToArray());
         Assert.Equal(("turn:turn.example.com:3478", "user", "pass"), (server.Uri.OriginalString, server.Username, server.Credential));
         Assert.Equal(50000, options.Calls.Ports!.First);
@@ -385,6 +387,33 @@ public sealed class AudioCallsIntegrationTests
         var bad = new WebRtcSettings { IceServers = [new IceServerSettings { Url = "http://not-ice" }] };
         Assert.StartsWith("WebRtc:IceServers:0:Url: 'http://not-ice' must start with stun:, stuns:, turn:, or turns:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(bad, "WebRtc")).Message, StringComparison.Ordinal);
         Assert.StartsWith("WebRtc:Pattern:", Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(new WebRtcSettings { Pattern = "offer" }, "WebRtc")).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, HPD.Media.WebRTC.IceTcpPolicy.Disabled)]
+    [InlineData("Disabled", HPD.Media.WebRTC.IceTcpPolicy.Disabled)]
+    [InlineData("enabled", HPD.Media.WebRTC.IceTcpPolicy.Enabled)]
+    public void WebRtcIceTcp_MapsToThePolicy_DisabledByDefault(string? value, HPD.Media.WebRTC.IceTcpPolicy expected)
+    {
+        IConfigurationSection section = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["WebRtc:IceTcp"] = value
+        }).Build().GetSection("WebRtc");
+        var settings = new WebRtcSettings();
+        section.Bind(settings);
+        Assert.Equal(expected, WebRtcSettingsMapper.Map(settings, "WebRtc").Calls.IceTcp);
+    }
+
+    [Theory]
+    [InlineData("On")]
+    [InlineData("true")]
+    [InlineData("2")]
+    public void WebRtcIceTcp_ThatIsNotAPolicy_IsRejected_NamingTheKey(string value)
+    {
+        var settings = new WebRtcSettings { IceTcp = value };
+        string message = Assert.Throws<ArgumentException>(() => WebRtcSettingsMapper.Map(settings, "WebRtc")).Message;
+        Assert.StartsWith("WebRtc:IceTcp:", message, StringComparison.Ordinal);
+        Assert.Contains(value, message, StringComparison.Ordinal);
     }
 
     [Fact]

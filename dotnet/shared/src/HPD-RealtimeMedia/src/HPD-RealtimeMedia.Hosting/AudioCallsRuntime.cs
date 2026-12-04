@@ -199,7 +199,7 @@ internal sealed class AudioCallRouter(AudioCallsRuntime runtime) : IAudioCallDia
             return all.Count switch
             {
                 1 => all[0].Dialer,
-                0 => throw new ArgumentException("No route can place calls: add a SIP endpoint with an outbound trunk, or a carrier that dials.", "request.Route"),
+                0 => throw new ArgumentException("No route can place calls: add a SIP endpoint with an outbound trunk, a carrier that dials, or AddLiveKit with SIP dialing (Sip:TrunkId).", "request.Route"),
                 _ => throw new ArgumentException(
                     $"Name the route to place the call on; several can dial: {string.Join(", ", all.Select(entry => entry.Route))}.", "request.Route")
             };

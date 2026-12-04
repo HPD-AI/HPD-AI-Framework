@@ -147,7 +147,7 @@ internal static partial class LiveKitLog
         Message = "LiveKit: a trickled candidate is ignored: {Reason}")]
     public static partial void RemoteCandidateRejected(ILogger logger, string reason);
 
-    // ---- tracks: 5455-5479 ----
+    // ---- tracks: 5455-5466 ----
 
     [LoggerMessage(EventId = 5455, EventName = "LiveKitSubscriptionUpdated", Level = LogLevel.Debug,
         Message = "LiveKit: {Action} {Count} audio tracks.")]
@@ -196,6 +196,48 @@ internal static partial class LiveKitLog
     [LoggerMessage(EventId = 5466, EventName = "LiveKitPermissionChanged", Level = LogLevel.Debug,
         Message = "LiveKit: permission to subscribe to track {TrackSid} is now {Allowed}.")]
     public static partial void PermissionChanged(ILogger logger, string trackSid, bool allowed);
+
+    // ---- data channels: 5467-5479 ----
+
+    [LoggerMessage(EventId = 5467, EventName = "LiveKitDataChannelOpen", Level = LogLevel.Debug,
+        Message = "LiveKit: data channel {Label} (stream {StreamId}) is open; the server accepts messages up to {MaxMessageBytes} bytes (0: no limit).")]
+    public static partial void DataChannelOpen(ILogger logger, string label, ushort streamId, long maxMessageBytes);
+
+    [LoggerMessage(EventId = 5468, EventName = "LiveKitDataChannelClosed", Level = LogLevel.Warning,
+        Message = "LiveKit: data channel {Label} closed while the membership lasts ({Reason}); the room is rejoined for fresh channels.")]
+    public static partial void DataChannelClosed(ILogger logger, string label, string reason);
+
+    [LoggerMessage(EventId = 5469, EventName = "LiveKitDataReplayed", Level = LogLevel.Information,
+        Message = "LiveKit: replayed {Packets} reliable data packet(s) above sequence {LastMessageSeq} after the session was recovered.")]
+    public static partial void DataReplayed(ILogger logger, int packets, uint lastMessageSeq);
+
+    [LoggerMessage(EventId = 5470, EventName = "LiveKitDataReplayFailed", Level = LogLevel.Warning,
+        Message = "LiveKit: replaying reliable data stopped after {Sent} of {Packets} packet(s): {Reason}")]
+    public static partial void DataReplayFailed(ILogger logger, int sent, int packets, string reason);
+
+    [LoggerMessage(EventId = 5471, EventName = "LiveKitDataFreshChannels", Level = LogLevel.Information,
+        Message = "LiveKit: the full rejoin opens fresh data channels; {Queued} queued reliable packet(s) go out on them, {Forgotten} sent before the session was lost may not have reached the server.")]
+    public static partial void DataFreshChannels(ILogger logger, int queued, int forgotten);
+
+    [LoggerMessage(EventId = 5472, EventName = "LiveKitDataDropped", Level = LogLevel.Debug,
+        Message = "LiveKit: {Count} {Direction} data packet(s) dropped so far ({Reason}).")]
+    public static partial void DataDropped(ILogger logger, long count, string direction, string reason);
+
+    [LoggerMessage(EventId = 5473, EventName = "LiveKitDataMalformed", Level = LogLevel.Warning,
+        Message = "LiveKit: a data packet on {Channel} could not be decoded ({Count} so far): {Detail}")]
+    public static partial void DataMalformed(ILogger logger, LiveKitDataChannelKind channel, long count, string detail);
+
+    [LoggerMessage(EventId = 5474, EventName = "LiveKitDataUnsupported", Level = LogLevel.Debug,
+        Message = "LiveKit: data packets of kind {Kind} are not supported and are ignored (reported once per kind).")]
+    public static partial void DataUnsupported(ILogger logger, string kind);
+
+    [LoggerMessage(EventId = 5475, EventName = "LiveKitDataOldServer", Level = LogLevel.Warning,
+        Message = "LiveKit: the server speaks protocol {Protocol}; negotiated data channels need 18 or later, so data may not flow.")]
+    public static partial void DataOldServer(ILogger logger, int protocol);
+
+    [LoggerMessage(EventId = 5476, EventName = "LiveKitDataDeferred", Level = LogLevel.Debug,
+        Message = "LiveKit: the session is being recovered; reliable data packets are queued for the replay.")]
+    public static partial void DataDeferred(ILogger logger);
 
     // ---- participants: 5480-5499 ----
 

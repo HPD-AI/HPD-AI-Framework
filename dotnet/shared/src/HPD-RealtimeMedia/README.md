@@ -373,8 +373,11 @@ calls between `SipEndpoint`s (hold, resume, a blind transfer, and a 486), and th
 with `AddAudioCalls` and two SIP endpoints from configuration placing one call, with its metrics
 recorded.
 
-Warning-filtered local macOS ARM64 validation:
+Local macOS ARM64 validation. The command prints every warning, IL trim and AOT warnings
+included, and hides only the linker's notice about the clang module cache (`clang/ModuleCache`
+and "built with -gmodules"), which comes from the macOS SDK, not from this code. A clean publish
+prints no `warning IL` line:
 
 ```bash
-dotnet publish './dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App/HPD.Media.AotSmoke.App.csproj' --framework net10.0 -c Release -r osx-arm64 /p:PublishAot=true --nologo -m:1 2>&1 | awk 'tolower($0) !~ /warning/ { print }'; exit ${pipestatus[1]}
+dotnet publish './dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App/HPD.Media.AotSmoke.App.csproj' --framework net10.0 -c Release -r osx-arm64 /p:PublishAot=true --nologo -m:1 2>&1 | grep -v -e 'clang/ModuleCache' -e 'built with -gmodules'; exit ${pipestatus[1]}
 ```

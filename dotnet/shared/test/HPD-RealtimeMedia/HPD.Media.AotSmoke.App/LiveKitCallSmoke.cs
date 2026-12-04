@@ -104,7 +104,10 @@ internal static class LiveKitCallSmoke
                     RtpMaps = new[] { new SdpRtpMap { PayloadType = 111, EncodingName = "opus", ClockRate = 48000, ChannelCount = 2 } },
                     Fmtps = new[] { new SdpFmtp { PayloadType = 111, Parameters = "minptime=10;useinbandfec=1" } }
                 },
-                BindAddress = IPAddress.Loopback
+                BindAddress = IPAddress.Loopback,
+
+                // Rooms carry data by default: their first offer is the data channel section, which LiveKit accepts.
+                EnableDataChannelSection = true
             });
             session.OnRequest = request => requests.Writer.TryWrite(request);
             pump = PumpAsync();

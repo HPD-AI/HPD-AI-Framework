@@ -28,6 +28,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task ADialedCall_ToAnAnsweringExtension_Connects_EchoesClearly_AndHangingUpSendsBye()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("100");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
@@ -56,12 +57,13 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task PhoneToRoom_AToneFromThePhoneArrivesClearly()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("110");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
         await Task.Delay(TimeSpan.FromSeconds(6));
         double snr = InteropAudio.Snr(agent.Heard(call).Samples(), 1000);
-        output.WriteLine($"phone -> room, Asterisk PlayTones 1000 Hz: {snr:F1} dB");
+        output.WriteLine($"phone -> room, Asterisk Playback of a 1000 Hz tone: {snr:F1} dB");
         Assert.True(snr >= 30, $"phone -> room: {snr:F1} dB.");
         await call.HangUpAsync();
     }
@@ -69,6 +71,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task RoomToPhone_AToneFromTheRoomArrivesClearly()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("120");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
@@ -87,6 +90,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task ABusyExtension_FailsTheCallWithRemoteBusy()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("200");
         AudioCallException failure = await Assert.ThrowsAsync<AudioCallException>(() => call.WaitForConnectedAsync().WaitAsync(Timeout));
@@ -99,6 +103,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task AnUnansweredExtension_FailsTheCallWithNoAnswer_AfterTheRingingTimeout()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("300", TimeSpan.FromSeconds(5));
         await EventuallyAsync(() => Task.FromResult(call.Participant.Attribute(LiveKitSipAttributes.CallStatus) == LiveKitSipCallStatus.Ringing), "The call never rang.");
@@ -112,6 +117,7 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
     [DockerFact]
     public async Task Transfer_SendsAReferToTheOtherExtension_AndTheCallEndsTransferred()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         LiveKitAudioCall call = await agent.DialAsync("100");
         await call.WaitForConnectedAsync().WaitAsync(Timeout);
@@ -123,12 +129,12 @@ public sealed class LiveKitSipInteropTests(LiveKitSipFixture sip, ITestOutputHel
         string log = await sip.AsteriskLogAsync();
         Assert.True(Count(log, ReferFromLiveKit) > refersBefore, "Asterisk received no REFER.");
         Assert.Contains("Executing [400@from-livekit", log, StringComparison.Ordinal);
-        await sip.AsteriskCommandAsync("channel request hangup all");
     }
 
     [DockerFact]
     public async Task ACallFromThePhoneNetwork_BecomesASipParticipantsCall_WithTheCallersNumber()
     {
+        await sip.ResetAsteriskAsync();
         await using Agent agent = await Agent.StartAsync(sip, output);
         string room = "hpd-sip-in-" + Guid.NewGuid().ToString("N")[..8];
         LiveKitRoom joined = await agent.Rooms.JoinAsync(room, new LiveKitJoinOptions { LeaveWhenEmpty = false });

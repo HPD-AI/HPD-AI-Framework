@@ -556,7 +556,8 @@ internal sealed class IceConnectivityAgent
 
     /// <summary>
     /// RFC 6544 section 8: once ICE ends, every TCP connection it opened closes except the selected pair's, whose outcome
-    /// is counted as selected; the others count as unused unless they already failed.
+    /// is counted as selected; one the peer already closed counts as closed, and the others count as unused unless they
+    /// already failed.
     /// </summary>
     private async Task CloseTcpConnectionsAsync(CandidatePair? selected)
     {
@@ -575,7 +576,15 @@ internal sealed class IceConnectivityAgent
                 continue;
             }
 
-            CountTcpOutcome(pair, IceTcpPairOutcome.Unused);
+            if (connection.IsLost && !connection.ClosedLocally)
+            {
+                CountTcpClosed(pair, connection);
+            }
+            else
+            {
+                CountTcpOutcome(pair, IceTcpPairOutcome.Unused);
+            }
+
             await connection.DisposeAsync().ConfigureAwait(false);
         }
 
@@ -584,6 +593,26 @@ internal sealed class IceConnectivityAgent
             CountTcpOutcome(selected!, IceTcpPairOutcome.Selected);
             IceTcpLog.PairSelected(tcp.Logger, kept.LocalEndPoint, kept.RemoteEndPoint);
         }
+    }
+
+    /// <summary>
+    /// Logs and counts, once, that the peer closed a TCP pair's connection while checking. The read loop, the failed check
+    /// and the end of checking each may see the close first; only the first logs and counts it.
+    /// </summary>
+    private void CountTcpClosed(CandidatePair pair, IceTcpConnection connection)
+    {
+        lock (gate)
+        {
+            if (pair.OutcomeCounted)
+            {
+                return;
+            }
+
+            pair.OutcomeCounted = true;
+        }
+
+        IceTcpLog.ClosedWhileChecking(options.Tcp!.Logger, connection.RemoteEndPoint, connection.LossReason ?? "closed");
+        options.Tcp.Count(IceTcpPairOutcome.Closed);
     }
 
     /// <summary>Counts a TCP pair's outcome once on <c>hpd.webrtc.ice_tcp.pairs</c>; later outcomes of the same check round are not counted.</summary>
@@ -782,10 +811,18 @@ internal sealed class IceConnectivityAgent
             }
         }
 
-        if (outcome is CheckOutcome.Failed or CheckOutcome.TimedOut && pair.Tcp && pair.Connection is { IsLost: false })
+        if (outcome is CheckOutcome.Failed or CheckOutcome.TimedOut && pair.Tcp && pair.Connection is { } connection)
         {
-            // Connected, but the check went unanswered or was refused.
-            CountTcpOutcome(pair, IceTcpPairOutcome.CheckFailed);
+            if (!connection.IsLost)
+            {
+                // Connected, but the check went unanswered or was refused.
+                CountTcpOutcome(pair, IceTcpPairOutcome.CheckFailed);
+            }
+            else if (!connection.ClosedLocally)
+            {
+                // The peer closed the connection before the check completed; its read loop may not have seen it yet.
+                CountTcpClosed(pair, connection);
+            }
         }
 
         if (succeeded)
@@ -1066,9 +1103,26 @@ internal sealed class IceConnectivityAgent
         }
     }
 
-    /// <summary>A TCP pair's connection closed: the pair fails, as does a check waiting on it.</summary>
+    /// <summary>
+    /// A TCP pair's connection closed: the pair fails, as does a check waiting on it. A close by the peer is counted as
+    /// <see cref="IceTcpPairOutcome.Closed"/> before the pair fails, so that checking cannot end first and count the pair as
+    /// unused when it closes the connections it opened.
+    /// </summary>
     private void FailTcpPair(CandidatePair pair, IceTcpConnection connection)
     {
+        lock (gate)
+        {
+            if (!ReferenceEquals(pair.Connection, connection) || !running)
+            {
+                return;
+            }
+        }
+
+        if (!connection.ClosedLocally)
+        {
+            CountTcpClosed(pair, connection);
+        }
+
         lock (gate)
         {
             if (!ReferenceEquals(pair.Connection, connection) || !running)
@@ -1085,12 +1139,6 @@ internal sealed class IceConnectivityAgent
                     check.Completion.TrySetResult(CheckOutcome.Failed);
                 }
             }
-        }
-
-        if (!connection.ClosedLocally)
-        {
-            IceTcpLog.ClosedWhileChecking(options.Tcp!.Logger, connection.RemoteEndPoint, connection.LossReason ?? "closed");
-            CountTcpOutcome(pair, IceTcpPairOutcome.Closed);
         }
 
         _ = wake.Release();
@@ -1803,7 +1851,10 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         await inner.DisposeAsync().ConfigureAwait(false);
         consentLost.Dispose();
         disposal.Dispose();
-        sendGate.Dispose();
+
+        // The send gate stays undisposed (it never allocates a wait handle): a send that raced the disposal (an ICE restart
+        // retiring the path) finishes or fails with the inner path's ObjectDisposedException, not with a failure to release
+        // the gate after its datagram already went out.
     }
 
     private async Task RunConsentAsync(CancellationToken cancellationToken)

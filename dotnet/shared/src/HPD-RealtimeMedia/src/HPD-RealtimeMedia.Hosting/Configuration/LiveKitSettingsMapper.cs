@@ -103,6 +103,7 @@ internal static class LiveKitSettingsMapper
             Rooms = rooms,
             Participants = selection,
             TrackVisibility = Enum<LiveKitTrackVisibility>(settings.TrackVisibility, Key(path, "TrackVisibility")) ?? LiveKitTrackVisibility.Private,
+            Data = Bool(settings.Data, Key(path, "Data")) ?? true,
             LeaveWhenEmpty = Bool(settings.LeaveWhenEmpty, Key(path, "LeaveWhenEmpty")) ?? false,
             ReconnectTimeout = Duration(settings.ReconnectTimeout, Key(path, "ReconnectTimeout")) ?? TimeSpan.FromMinutes(1),
             TokenTimeToLive = Duration(settings.TokenTimeToLive, Key(path, "TokenTimeToLive")) ?? LiveKitTokenOptions.DefaultTimeToLive,
@@ -183,7 +184,8 @@ internal static class LiveKitSettingsMapper
             Ports = Ports(settings.Ports, Key(path, "Ports")) ?? calls.Ports,
             BindAddress = Address(settings.BindAddress, Key(path, "BindAddress")) ?? calls.BindAddress,
             AdvertisedAddress = Address(settings.AdvertisedAddress, Key(path, "AdvertisedAddress")) ?? calls.AdvertisedAddress,
-            GatheringTimeout = Duration(settings.GatheringTimeout, Key(path, "GatheringTimeout")) ?? calls.GatheringTimeout
+            GatheringTimeout = Duration(settings.GatheringTimeout, Key(path, "GatheringTimeout")) ?? calls.GatheringTimeout,
+            IceTcp = Enum<IceTcpPolicy>(settings.IceTcp, Key(path, "IceTcp")) ?? calls.IceTcp
         };
 
         if (settings.IceServers.Count > 0)

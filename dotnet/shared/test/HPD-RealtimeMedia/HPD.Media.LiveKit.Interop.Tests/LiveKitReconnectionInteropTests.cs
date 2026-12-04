@@ -35,6 +35,10 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         output.WriteLine($"before: {before:F1} dB");
 
         var states = agent.WatchCallStates(alice.Call);
+
+        // alice speaks throughout: the echo she hears shows how long the resume and its ICE restart interrupt the audio.
+        long cut = System.Diagnostics.Stopwatch.GetTimestamp();
+        Task speaking = alice.SpeakAsync(TimeSpan.FromSeconds(8));
         agent.Connection.SimulateSignalLoss();
         await WaitForAsync(() => agent.Log.Count(5487) >= 1, "the session to be recovered");
         Assert.Contains(agent.Log.Entries, e => e.Event.Id == 5487 && e.Message.Contains("Resume", StringComparison.Ordinal));
@@ -45,6 +49,10 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
 
         // Media stayed on the old pair; the ICE restart moves it to the new one.
         await WaitForAsync(() => agent.Log.Count(5725) >= 1, "the ICE restart to select a new pair");
+        await speaking.WaitAsync(Timeout);
+        TimeSpan silence = alice.LongestSilence(cut);
+        output.WriteLine($"the echo's longest silence across the resume: {silence.TotalMilliseconds:F0} ms; disturbed for {alice.DisturbedTime().TotalMilliseconds:F0} ms");
+        Assert.True(silence < TimeSpan.FromMilliseconds(500), $"The echo stopped for {silence.TotalMilliseconds:F0} ms across the resume.");
         double after = await alice.MeasureEchoAsync();
         output.WriteLine($"after the resume: {after:F1} dB");
         Assert.True(after >= 30, $"alice's echo after the resume: {after:F1} dB.");
@@ -60,14 +68,20 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
 
         // ICE consent is degraded after 8 s without responses; the agent resumes 2 s later and restarts ICE.
         server.BlockMedia = true;
+        Task speaking;
+        long unblocked;
         try
         {
             await WaitForAsync(() => agent.Log.Count(5484) >= 1, "the media loss to start a recovery", TimeSpan.FromSeconds(20));
             await Task.Delay(1000);
+
+            // alice speaks from here on: how soon she hears her echo again shows how fast the audio recovers.
+            speaking = alice.SpeakAsync(TimeSpan.FromSeconds(12));
         }
         finally
         {
             server.BlockMedia = false;
+            unblocked = System.Diagnostics.Stopwatch.GetTimestamp();
         }
 
         await WaitForAsync(() => agent.Log.Count(5487) >= 1, "the session to be recovered", TimeSpan.FromSeconds(40));
@@ -81,6 +95,9 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
 
         // alice's own session was lost too and recovers; then her echo is clear again.
         await WaitForAsync(() => alice.Participant.Room.State == LiveKitRoomConnectionState.Connected, "alice to recover", TimeSpan.FromSeconds(40));
+        await speaking.WaitAsync(Timeout);
+        TimeSpan back = alice.FirstLoudAfter(unblocked);
+        output.WriteLine($"the echo was heard again {back.TotalMilliseconds:F0} ms after media was let through; then its longest silence was {alice.LongestSilence(unblocked).TotalMilliseconds:F0} ms");
         double after = await alice.MeasureEchoAsync();
         output.WriteLine($"after the media drop: {after:F1} dB");
         Assert.True(after >= 30, $"alice's echo after the media drop: {after:F1} dB.");
@@ -216,9 +233,11 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
         public ConcurrentQueue<AudioCallState> WatchCallStates(LiveKitAudioCall call)
         {
             var states = new ConcurrentQueue<AudioCallState>();
+
+            // The state now, before the caller goes on: sampled inside the task it could already be the next one.
+            AudioCallState last = call.State;
             _ = Task.Run(async () =>
             {
-                AudioCallState last = call.State;
                 while (call.End is null)
                 {
                     AudioCallState now = call.State;
@@ -309,6 +328,22 @@ public sealed class LiveKitReconnectionInteropTests(LiveKitReconnectServerFixtur
             await Participant.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
             hears = await InteropAudio.StartSessionAsync(track.Transceiver, heard);
         }
+
+        /// <summary>Speaks a 600 Hz tone for <paramref name="duration"/>, its echo captured from now on.</summary>
+        public Task SpeakAsync(TimeSpan duration)
+        {
+            heard.Clear();
+            return InteropAudio.StreamToneAsync(speaks.OutboundAudio!, 600, (int)(duration.TotalMilliseconds / 20));
+        }
+
+        /// <summary>Gets the longest time the echo was not heard from <paramref name="since"/> on (a <see cref="System.Diagnostics.Stopwatch"/> timestamp).</summary>
+        public TimeSpan LongestSilence(long since) => heard.LongestSilence(since) ?? throw new InvalidOperationException("No echo was heard.");
+
+        /// <summary>Gets the time from <paramref name="since"/> (a <see cref="System.Diagnostics.Stopwatch"/> timestamp) until the echo was heard.</summary>
+        public TimeSpan FirstLoudAfter(long since) => heard.FirstLoudAfter(since) ?? throw new InvalidOperationException("No echo was heard.");
+
+        /// <summary>Gets how long the echo captured since the last <see cref="SpeakAsync"/> was disturbed.</summary>
+        public TimeSpan DisturbedTime() => InteropAudio.DisturbedTime(heard.Samples(), 600);
 
         /// <summary>Speaks a 600 Hz tone and returns the SNR of its echo.</summary>
         public async Task<double> MeasureEchoAsync()

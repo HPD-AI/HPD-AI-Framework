@@ -321,7 +321,18 @@ public abstract class RtpAudioCall : AudioCall
             return;
         }
 
-        var dtmf = new DtmfEvent((DtmfDigit)observation.Code, DtmfSource.Rfc4733, observation.StartedAt, observation.Duration);
+        PublishOutOfBandDtmf(new DtmfEvent((DtmfDigit)observation.Code, DtmfSource.Rfc4733, observation.StartedAt, observation.Duration));
+    }
+
+    /// <summary>
+    /// Publishes a digit that arrived out of band (any source but <see cref="DtmfSource.InBand"/>, such as a data channel
+    /// message) to <see cref="AudioCall.ReadDtmfAsync"/>: at once, and, with <see cref="AudioCallOptions.DetectInBandDtmf"/>,
+    /// through the call's <see cref="DtmfDeduplicator"/>, so the same key found in the audio is delivered once.
+    /// <see cref="DtmfEvent.StartedAt"/> must come from the system clock, as the in-band detector's does.
+    /// </summary>
+    /// <param name="dtmf">The digit.</param>
+    protected void PublishOutOfBandDtmf(in DtmfEvent dtmf)
+    {
         if (deduplicator is null)
         {
             PublishDtmf(dtmf);

@@ -15,9 +15,12 @@ HPD.Audio.Carriers.Tests              CarrierAudioCall, CarrierCallEndpoint, str
 HPD.Audio.Carriers.Twilio.Tests       TwilioCarrier, Twilio Media Streams, dialing, the Twilio conformance fixtures
 HPD.Audio.Bridging.Tests              AudioBridge, ChannelMixingAudioSink
 HPD.Audio.Sip.Tests                   SipEndpoint, SipAudioCall, trunks and presets, SIP media, the PBX interop suites
+HPD.Audio.LiveKit.Tests               LiveKitRooms, LiveKitAudioCall, LiveKitDialer, LiveKitOptions: selection, ending, reconnection, SIP
 HPD.Media.Architecture.Tests          the package dependency graph, the publish workflow, the SIP oracle's independence
 HPD.Media.Diagnostics.Tests.Telemetry
 HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcAudioCall end-to-end tests
+HPD.Media.LiveKit.Tests               the LiveKit protobuf codec and generator, golden vectors, tokens, the signal client, the room connection, reconnection, the server API client
+HPD.Media.LiveKit.Interop.Tests       against livekit/livekit-server:v1.13.11 in Docker (skipped without Docker); the SIP tests add livekit/sip:v1.26.0, redis:7, and Asterisk 22
 HPD.Media.Rtp.Tests.Vectors
 HPD.Media.Rtp.Audio.Tests.Vectors
 HPD.Media.Rtp.Audio.Sdp.Tests.Vectors
@@ -25,6 +28,7 @@ HPD.Media.Rtp.Repair.Tests.Vectors
 HPD.Media.Rtcp.Tests.Vectors
 HPD.Media.Rtcp.Feedback.Tests.Vectors
 HPD.Media.Rtcp.Twcc.Tests.Vectors
+HPD.Media.Sctp.Tests                  SCTP chunks, the association state machine, a loss and reorder simulator, fuzzing, telemetry, the DTLS transport
 HPD.Media.Sdp.Tests.Vectors
 HPD.Media.Sdes.Tests.Vectors          a=crypto lines against RFC 4568
 HPD.Media.Sip.Tests                   the SIP signaling core (HPD.Media.Sip)
@@ -35,7 +39,7 @@ HPD.Media.WebRTC.Tests.AotSmoke
 HPD.Media.AotSmoke.App
 HPD.RealtimeMedia.Hosting.Tests       AddAudioCalls and AddSip on the generic host, configuration, health checks
 HPD.RealtimeMedia.AspNetCore.Tests    AddWebRtc, AddTwilio, MapAudioCalls (POST, PATCH, DELETE, carrier routes) and contracts/hpd-realtime-media-v2.json
-HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance (26 fixtures)
+HPD.RealtimeMedia.Sdk.Tests           contract reader, client drift, server-side conformance (27 fixtures)
 HPD.RealtimeMedia.Examples.Tests      builds every example with no warnings and runs the SIP examples (HPD_EXAMPLES_TESTS=1)
 HPD.Media.WebRTC.BrowserHarness       manual interop with a real browser
 ```
@@ -48,7 +52,7 @@ oracle, which never references `HPD.Media.Sip`).
 
 The committed signaling contract is `dotnet/shared/src/HPD-RealtimeMedia/contracts/hpd-realtime-media-v2.json`
 (version 2.3.0: `SendOffer`, `SendCandidates`, and `HangUp` on one path). The conformance
-fixtures in `contracts/conformance/signaling.json` (26) run in the TypeScript client
+fixtures in `contracts/conformance/signaling.json` (27) run in the TypeScript client
 (`npm test` in `typescript/hpd-realtime-media-client`) and in `HPD.RealtimeMedia.Sdk.Tests`. The
 carrier fixtures in `contracts/conformance/carriers/twilio.json` (63) run in
 `HPD.Audio.Carriers.Twilio.Tests`.
@@ -68,12 +72,15 @@ minutes; without `HPD_EXAMPLES_TESTS=1` its tests are skipped:
 HPD_EXAMPLES_TESTS=1 dotnet test dotnet/shared/test/HPD-RealtimeMedia/HPD.RealtimeMedia.Examples.Tests
 ```
 
-Build and test output should filter warning lines when possible so failures
-remain easy to read during implementation.
+Do not filter warning lines out of build, test, or publish output: the libraries build with 0
+warnings, and an IL trim or AOT warning is a failure.
 
 The AOT smoke app is intentionally separate from xUnit. Use it when validating
-Native AOT publishability:
+Native AOT publishability. The command hides only the linker's notice about the clang module cache
+(`clang/ModuleCache` and "built with -gmodules"), which comes from the macOS SDK; every other
+warning, IL trim and AOT warnings included, is printed, and a clean publish prints no `warning IL`
+line:
 
 ```bash
-dotnet publish './dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App/HPD.Media.AotSmoke.App.csproj' --framework net10.0 -c Release -r osx-arm64 /p:PublishAot=true --nologo -m:1 2>&1 | awk 'tolower($0) !~ /warning/ { print }'; exit ${pipestatus[1]}
+dotnet publish './dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.AotSmoke.App/HPD.Media.AotSmoke.App.csproj' --framework net10.0 -c Release -r osx-arm64 /p:PublishAot=true --nologo -m:1 2>&1 | grep -v -e 'clang/ModuleCache' -e 'built with -gmodules'; exit ${pipestatus[1]}
 ```

@@ -50,7 +50,7 @@ public sealed class RoomConnectionTests
     }
 
     [Fact]
-    public async Task FirstOffer_HasOneReceiveSlotAndNoDataSection_ByDefault()
+    public async Task FirstOffer_HasOneReceiveSlotAndNoDataSection_WhenDataIsOff()
     {
         await using RoomHarness harness = await RoomHarness.StartAsync();
         SessionDescription offer = await harness.NextOfferAsync();
@@ -65,7 +65,7 @@ public sealed class RoomConnectionTests
     [Fact]
     public async Task FirstOffer_CarriesTheDataSection_WhenTheOptionIsOn_AndNoAudio()
     {
-        await using RoomHarness harness = await RoomHarness.StartAsync(options => options with { DataChannelSection = true });
+        await using RoomHarness harness = await RoomHarness.StartAsync(options => options with { Data = true });
         SessionDescription offer = await harness.NextOfferAsync();
 
         Assert.Equal((0, 0), RoomHarness.Sections(offer.Sdp, "audio"));
@@ -557,6 +557,34 @@ public sealed class RoomConnectionTests
         await Task.Delay(Quiet);
         Assert.DoesNotContain(harness.Session.Skipped, r => r.Trickle is { } t && t.CandidateInit.Contains("typ host", StringComparison.Ordinal));
         Assert.Equal(LiveKitRoomConnectionState.Connected, harness.Room.State);
+    }
+
+    [Fact]
+    public async Task AStunServerThatNeverAnswers_DelaysNeitherTheOfferNorTheChecks()
+    {
+        // The server hands out a STUN server that drops every request, as a network that blocks public STUN does. Gathering
+        // waits for it until its timeout (30 s here, so a wait could not hide); the offer, the checks, and media do not.
+        using var silent = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Dgram, System.Net.Sockets.ProtocolType.Udp);
+        silent.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        JoinResponse join = FakeRoom.Join();
+        join.IceServers.Add(new ICEServer { Urls = { $"stun:127.0.0.1:{((System.Net.IPEndPoint)silent.LocalEndPoint!).Port}" } });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await using RoomHarness harness = await RoomHarness.StartAsync(
+            o => o with { PeerConnection = o.PeerConnection with { GatheringTimeout = TimeSpan.FromSeconds(30) } }, join);
+        TimeSpan joined = clock.Elapsed;
+
+        SessionDescription offer = await harness.NextOfferAsync();
+        TimeSpan offered = clock.Elapsed;
+        Assert.Contains("typ host", offer.Sdp, StringComparison.Ordinal);
+        Assert.Contains("a=ice-options:trickle", offer.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("a=end-of-candidates", offer.Sdp, StringComparison.Ordinal);
+        await harness.AnswerAsync(offer);
+        await Task.WhenAll(harness.Room.WaitForMediaConnectedAsync(), harness.Sfu.WaitForConnectedAsync()).WaitAsync(RoomHarness.Timeout);
+        TimeSpan connected = clock.Elapsed;
+
+        Assert.False(harness.Room.Peer.WaitForGatheringCompleteAsync().IsCompleted, "Gathering completed although the STUN server never answered.");
+        Assert.True(offered - joined < TimeSpan.FromMilliseconds(500), $"The offer went out {(offered - joined).TotalMilliseconds:F0} ms after the join.");
+        Assert.True(connected - joined < TimeSpan.FromSeconds(1), $"Media connected {(connected - joined).TotalMilliseconds:F0} ms after the join.");
     }
 
     [Fact]

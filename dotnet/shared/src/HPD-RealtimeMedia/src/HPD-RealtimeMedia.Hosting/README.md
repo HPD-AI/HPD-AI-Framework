@@ -80,10 +80,11 @@ builder.Services.AddAudioCalls<Agent>()
 application starts; a room that fails to join is retried in the background without stopping the
 application, and every room is left when it stops (its calls end `HostStopped`). Resolve
 `ILiveKitRooms` to join rooms on demand. The other keys are `RouteName`, `Identity`,
-`IdentityPrefix`, `Name`, `Kind`, `Participants:Kinds`, `TrackVisibility`, `LeaveWhenEmpty`,
+`IdentityPrefix`, `Name`, `Kind`, `Participants:Kinds`, `TrackVisibility`, `LeaveWhenEmpty`, `Data`
+(true by default; off, phone calls have no DTMF, which is a startup warning while `Sip:TrunkId` is set),
 `ReconnectTimeout`, `TokenTimeToLive`, `Audio:Dtx`, `Audio:Bitrate`, and `Network:ForceRelay`,
 `Network:IceServers`, `Network:Ports`, `Network:BindAddress`, `Network:AdvertisedAddress`,
-`Network:GatheringTimeout`. `AddLiveKit` can be called once per LiveKit deployment, each with its
+`Network:GatheringTimeout`, `Network:IceTcp` (`Enabled` by default). `AddLiveKit` can be called once per LiveKit deployment, each with its
 own `RouteName`.
 
 ## Use When
