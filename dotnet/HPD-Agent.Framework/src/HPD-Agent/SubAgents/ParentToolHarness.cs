@@ -14,13 +14,13 @@ namespace HPD.Agent;
 /// <param name="OperationId">The parent agent's operation running it.</param>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_PARENT_OPERATION")]
-public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId) : AgentEvent;
+public sealed record SubAgentParentOperationEvent(string ExecutionId, string OperationId) : AgentSubAgentEvent;
 
 /// <summary>An explicit, immutable result one child execution submitted to its parent thread.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_RESULT_SUBMITTED")]
 public sealed record SubAgentResultSubmittedEvent(
-    string ExecutionId, string CallId, ThreadKey Parent, string Report) : AgentEvent;
+    string ExecutionId, string CallId, ThreadKey Parent, string Report) : AgentSubAgentEvent;
 
 /// <summary>Closed upward communication actions.</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action")]

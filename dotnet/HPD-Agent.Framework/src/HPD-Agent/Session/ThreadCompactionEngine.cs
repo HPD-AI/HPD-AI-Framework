@@ -34,7 +34,7 @@ public sealed record CompactionEvent(
     string? Strategy = null,
     CompactionContinuation Continuation = CompactionContinuation.Continue,
     CompactionOrigin Origin = CompactionOrigin.Automatic,
-    CompactionSummarizer? Summarizer = null) : AgentEvent;
+    CompactionSummarizer? Summarizer = null) : AgentThreadEvent;
 
 /// <summary>Identifies the resolved summarizer and its successful response without authentication data.</summary>
 /// <param name="Provider">Resolved provider key; null when unavailable.</param>

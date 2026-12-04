@@ -4,7 +4,8 @@ using HPD.Agent.Serialization;
 
 namespace HPDOS.ToolHarnesses.Middleware;
 
-public abstract record LanguageServerEvent : AgentEvent
+[HPD.Agent.Serialization.EventFamily("language-server")]
+public abstract record AgentLanguageServerEvent : AgentEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;
     public required string Path { get; init; }
@@ -31,7 +32,7 @@ public sealed record LanguageServerStatusSnapshot
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_DOCUMENT_OPENED")]
-public sealed record LanguageServerDocumentOpenedEvent : LanguageServerEvent
+public sealed record LanguageServerDocumentOpenedEvent : AgentLanguageServerEvent
 {
     public required string LanguageId { get; init; }
     public int DocumentVersion { get; init; }
@@ -39,7 +40,7 @@ public sealed record LanguageServerDocumentOpenedEvent : LanguageServerEvent
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_DOCUMENT_CHANGED")]
-public sealed record LanguageServerDocumentChangedEvent : LanguageServerEvent
+public sealed record LanguageServerDocumentChangedEvent : AgentLanguageServerEvent
 {
     public required string LanguageId { get; init; }
     public int DocumentVersion { get; init; }
@@ -47,22 +48,22 @@ public sealed record LanguageServerDocumentChangedEvent : LanguageServerEvent
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_DOCUMENT_CLOSED")]
-public sealed record LanguageServerDocumentClosedEvent : LanguageServerEvent;
+public sealed record LanguageServerDocumentClosedEvent : AgentLanguageServerEvent;
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_DOCUMENT_SAVED")]
-public sealed record LanguageServerDocumentSavedEvent : LanguageServerEvent;
+public sealed record LanguageServerDocumentSavedEvent : AgentLanguageServerEvent;
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_WATCHED_FILE_CHANGED")]
-public sealed record LanguageServerWatchedFileChangedEvent : LanguageServerEvent
+public sealed record LanguageServerWatchedFileChangedEvent : AgentLanguageServerEvent
 {
     public required LanguageServerWatchedFileChangeKind ChangeKind { get; init; }
 }
 
 [DurableEvent]
 [EventType("LANGUAGE_SERVER_DIAGNOSTICS_RECEIVED")]
-public sealed record LanguageServerDiagnosticsReceivedEvent : LanguageServerEvent
+public sealed record LanguageServerDiagnosticsReceivedEvent : AgentLanguageServerEvent
 {
     public int ErrorCount { get; init; }
     public int WarningCount { get; init; }

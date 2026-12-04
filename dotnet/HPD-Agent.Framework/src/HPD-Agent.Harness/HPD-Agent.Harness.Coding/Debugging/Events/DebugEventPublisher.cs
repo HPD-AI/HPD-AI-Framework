@@ -75,9 +75,7 @@ internal sealed class DebugScopedEventPublisher(
             ThreadId = Scope.ThreadId,
             TraceId = Scope.TraceId
         };
-        return scoped is DebugLifecycleEvent debug
-            ? debug with { ToolCallId = debug.ToolCallId ?? Scope.ToolCallId }
-            : scoped;
+        return DebugEventScoping.WithDefaultToolCallId(scoped, Scope.ToolCallId);
     }
 }
 
@@ -132,7 +130,7 @@ public sealed class DebugEventPublisher : IDebugEventPublisher
             @event.TraceId,
             @event.SessionId,
             @event.ThreadId,
-            @event is DebugLifecycleEvent debug ? debug.ToolCallId : null);
+            (@event as IDebugEvent)?.ToolCallId);
         if (durable)
             _ = await PublishDurableAsync(scope, @event, cancellationToken).ConfigureAwait(false);
         else
@@ -147,8 +145,17 @@ public sealed class DebugEventPublisher : IDebugEventPublisher
             ThreadId = scope.ThreadId,
             TraceId = scope.TraceId
         };
-        return scoped is DebugLifecycleEvent debug
-            ? debug with { ToolCallId = debug.ToolCallId ?? scope.ToolCallId }
-            : scoped;
+        return DebugEventScoping.WithDefaultToolCallId(scoped, scope.ToolCallId);
     }
+}
+
+internal static class DebugEventScoping
+{
+    public static AgentEvent WithDefaultToolCallId(AgentEvent @event, string? toolCallId) => @event switch
+    {
+        AgentDebugSessionEvent debug => debug with { ToolCallId = debug.ToolCallId ?? toolCallId },
+        AgentDebugStateEvent debug => debug with { ToolCallId = debug.ToolCallId ?? toolCallId },
+        AgentDebugProgressEvent debug => debug with { ToolCallId = debug.ToolCallId ?? toolCallId },
+        _ => @event
+    };
 }

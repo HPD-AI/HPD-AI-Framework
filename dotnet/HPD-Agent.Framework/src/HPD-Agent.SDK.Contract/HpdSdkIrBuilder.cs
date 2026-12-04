@@ -154,7 +154,8 @@ public static class HpdSdkIrBuilder
                 .Select(variant => new HpdUnionVariantIr(
                     variant.ComponentId,
                     variant.Discriminator,
-                    BuildSchemaReference(variant.ComponentId, diagnostics)))
+                    BuildSchemaReference(variant.ComponentId, diagnostics),
+                    variant.Family))
                 .ToArray());
 
     private static HpdTypeIr BuildSchemaReference(

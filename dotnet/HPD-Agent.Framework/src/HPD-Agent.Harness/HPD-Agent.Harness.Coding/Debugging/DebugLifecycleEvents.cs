@@ -10,7 +10,21 @@ public interface IDebugLifecycleEventPublisher
     ValueTask PublishAsync(AgentEvent @event, bool durable, CancellationToken cancellationToken = default);
 }
 
-public abstract record DebugLifecycleEvent : AgentEvent
+/// <summary>
+/// Every debugger event across the debug families. Match on this when all debugger activity matters.
+/// </summary>
+public interface IDebugEvent
+{
+    string EventId { get; }
+    string DebugTreeId { get; }
+    string DebugSessionId { get; }
+    string AdapterId { get; }
+    string? ToolCallId { get; }
+}
+
+/// <summary>Family of debug session events. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("debug-session")]
+public abstract record AgentDebugSessionEvent : AgentEvent, IDebugEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
     public required string DebugTreeId { get; init; }
@@ -25,7 +39,7 @@ public abstract record DebugLifecycleEvent : AgentEvent
 
 [DurableEvent]
 [EventType("DEBUG_TREE_STARTED")]
-public sealed record DebugTreeStartedEvent : DebugLifecycleEvent
+public sealed record DebugTreeStartedEvent : AgentDebugSessionEvent
 {
     public required string EnvironmentId { get; init; }
     public required DebugSemanticStartKind SemanticStartKind { get; init; }
@@ -36,7 +50,7 @@ public sealed record DebugTreeStartedEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that an inert semantic execution plan was selected.</summary>
 [DurableEvent]
 [EventType("DEBUG_EXECUTION_PLANNED")]
-public sealed record DebugExecutionPlannedEvent : DebugLifecycleEvent
+public sealed record DebugExecutionPlannedEvent : AgentDebugSessionEvent
 {
     public required DebugSemanticStartKind SemanticStartKind { get; init; }
     public required DebugAdapterStartMethod AdapterStartMethod { get; init; }
@@ -46,7 +60,7 @@ public sealed record DebugExecutionPlannedEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that tree-scoped activation has begun.</summary>
 [DurableEvent]
 [EventType("DEBUG_EXECUTION_ACTIVATING")]
-public sealed record DebugExecutionActivatingEvent : DebugLifecycleEvent
+public sealed record DebugExecutionActivatingEvent : AgentDebugSessionEvent
 {
     public required DebugSemanticStartKind SemanticStartKind { get; init; }
     public required DebugAdapterStartMethod AdapterStartMethod { get; init; }
@@ -56,7 +70,7 @@ public sealed record DebugExecutionActivatingEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that an HPD-owned prerequisite host started.</summary>
 [DurableEvent]
 [EventType("DEBUG_HOST_PROCESS_STARTED")]
-public sealed record DebugHostProcessStartedEvent : DebugLifecycleEvent
+public sealed record DebugHostProcessStartedEvent : AgentDebugSessionEvent
 {
     public required string SafeProcessRole { get; init; }
 }
@@ -64,7 +78,7 @@ public sealed record DebugHostProcessStartedEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that a hosted debuggee reported trusted readiness.</summary>
 [DurableEvent]
 [EventType("DEBUG_HOST_READY")]
-public sealed record DebugHostReadyEvent : DebugLifecycleEvent
+public sealed record DebugHostReadyEvent : AgentDebugSessionEvent
 {
     public required string SafeProcessRole { get; init; }
 }
@@ -72,7 +86,7 @@ public sealed record DebugHostReadyEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that an owned host exited before or after readiness.</summary>
 [DurableEvent]
 [EventType("DEBUG_HOST_PROCESS_EXITED")]
-public sealed record DebugHostProcessExitedEvent : DebugLifecycleEvent
+public sealed record DebugHostProcessExitedEvent : AgentDebugSessionEvent
 {
     public required string SafeProcessRole { get; init; }
     public int? ExitCode { get; init; }
@@ -81,7 +95,7 @@ public sealed record DebugHostProcessExitedEvent : DebugLifecycleEvent
 /// <summary>Durable classified failure from tree-scoped execution activation.</summary>
 [DurableEvent]
 [EventType("DEBUG_EXECUTION_ACTIVATION_FAILED")]
-public sealed record DebugExecutionActivationFailedEvent : DebugLifecycleEvent
+public sealed record DebugExecutionActivationFailedEvent : AgentDebugSessionEvent
 {
     public DebugExecutionActivationFailedEvent() => CanInterrupt = false;
     public required string ExecutionPlannerId { get; init; }
@@ -91,7 +105,7 @@ public sealed record DebugExecutionActivationFailedEvent : DebugLifecycleEvent
 /// <summary>Durable safe diagnostic for a failed owned-resource cleanup.</summary>
 [DurableEvent]
 [EventType("DEBUG_OWNED_RESOURCE_CLEANUP_FAILED")]
-public sealed record DebugOwnedResourceCleanupFailedEvent : DebugLifecycleEvent
+public sealed record DebugOwnedResourceCleanupFailedEvent : AgentDebugSessionEvent
 {
     public DebugOwnedResourceCleanupFailedEvent() => CanInterrupt = false;
     public required string SafeResourceKind { get; init; }
@@ -101,7 +115,7 @@ public sealed record DebugOwnedResourceCleanupFailedEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that bounded terminal-tree state was retained.</summary>
 [DurableEvent]
 [EventType("DEBUG_TERMINAL_RECORD_RETAINED")]
-public sealed record DebugTerminalRecordRetainedEvent : DebugLifecycleEvent
+public sealed record DebugTerminalRecordRetainedEvent : AgentDebugSessionEvent
 {
     public DebugTerminalRecordRetainedEvent() => CanInterrupt = false;
     public required string FinalStatus { get; init; }
@@ -110,7 +124,7 @@ public sealed record DebugTerminalRecordRetainedEvent : DebugLifecycleEvent
 /// <summary>Durable evidence that a bounded terminal record was evicted.</summary>
 [DurableEvent]
 [EventType("DEBUG_TERMINAL_RECORD_EVICTED")]
-public sealed record DebugTerminalRecordEvictedEvent : DebugLifecycleEvent
+public sealed record DebugTerminalRecordEvictedEvent : AgentDebugSessionEvent
 {
     public DebugTerminalRecordEvictedEvent() => CanInterrupt = false;
     public required string SafeReasonCode { get; init; }
@@ -118,7 +132,7 @@ public sealed record DebugTerminalRecordEvictedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_STATE_CHANGED")]
-public sealed record DebugSessionStateChangedEvent : DebugLifecycleEvent
+public sealed record DebugSessionStateChangedEvent : AgentDebugSessionEvent
 {
     public required string Status { get; init; }
     public int? AdapterThreadId { get; init; }
@@ -128,7 +142,7 @@ public sealed record DebugSessionStateChangedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_EXITED")]
-public sealed record DebugSessionExitedEvent : DebugLifecycleEvent
+public sealed record DebugSessionExitedEvent : AgentDebugSessionEvent
 {
     public DebugSessionExitedEvent() => CanInterrupt = false;
     public required int ExitCode { get; init; }
@@ -136,7 +150,7 @@ public sealed record DebugSessionExitedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_TERMINATED")]
-public sealed record DebugSessionTerminatedEvent : DebugLifecycleEvent
+public sealed record DebugSessionTerminatedEvent : AgentDebugSessionEvent
 {
     public DebugSessionTerminatedEvent() => CanInterrupt = false;
     public bool RestartRequested { get; init; }
@@ -144,7 +158,7 @@ public sealed record DebugSessionTerminatedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_TREE_FAULTED")]
-public sealed record DebugTreeFaultedEvent : DebugLifecycleEvent
+public sealed record DebugTreeFaultedEvent : AgentDebugSessionEvent
 {
     public DebugTreeFaultedEvent() => CanInterrupt = false;
     public required string SafeReasonCode { get; init; }
@@ -152,7 +166,7 @@ public sealed record DebugTreeFaultedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_FAILED")]
-public sealed record DebugSessionFailedEvent : DebugLifecycleEvent
+public sealed record DebugSessionFailedEvent : AgentDebugSessionEvent
 {
     public DebugSessionFailedEvent() => CanInterrupt = false;
     public required string SafeReasonCode { get; init; }
@@ -160,7 +174,7 @@ public sealed record DebugSessionFailedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_TREE_TERMINATED")]
-public sealed record DebugTreeTerminatedEvent : DebugLifecycleEvent
+public sealed record DebugTreeTerminatedEvent : AgentDebugSessionEvent
 {
     public DebugTreeTerminatedEvent() => CanInterrupt = false;
     public required string SafeReasonCode { get; init; }
@@ -168,7 +182,7 @@ public sealed record DebugTreeTerminatedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_TREE_COMPLETED")]
-public sealed record DebugTreeCompletedEvent : DebugLifecycleEvent
+public sealed record DebugTreeCompletedEvent : AgentDebugSessionEvent
 {
     public DebugTreeCompletedEvent() => CanInterrupt = false;
     public required string FinalStatus { get; init; }
@@ -187,14 +201,14 @@ public sealed record DebugTreeCompletedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_RESTART_TRANSITION")]
-public sealed record DebugRestartTransitionEvent : DebugLifecycleEvent
+public sealed record DebugRestartTransitionEvent : AgentDebugSessionEvent
 {
     public required bool InPlace { get; init; }
 }
 
 [DurableEvent]
 [EventType("DEBUG_CHILD_SESSION_STARTED")]
-public sealed record DebugChildSessionStartedEvent : DebugLifecycleEvent
+public sealed record DebugChildSessionStartedEvent : AgentDebugSessionEvent
 {
     public required string ParentDebugSessionId { get; init; }
     public required DebugAdapterStartMethod AdapterStartMethod { get; init; }
@@ -203,7 +217,7 @@ public sealed record DebugChildSessionStartedEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_BREAKPOINT_CHANGED")]
-public sealed record DebugBreakpointChangedEvent : DebugLifecycleEvent
+public sealed record DebugBreakpointChangedEvent : AgentDebugSessionEvent
 {
     public required string ClientBreakpointId { get; init; }
     public required DebugBreakpointKind BreakpointKind { get; init; }
@@ -223,7 +237,7 @@ public sealed record DebugBreakpointChangedEvent : DebugLifecycleEvent
 /// </summary>
 [DurableEvent]
 [EventType("DEBUG_BREAKPOINT_SELECTION_APPLIED")]
-public sealed record DebugBreakpointSelectionAppliedEvent : DebugLifecycleEvent
+public sealed record DebugBreakpointSelectionAppliedEvent : AgentDebugSessionEvent
 {
     public new required string ToolCallId { get; init; }
     public required string Action { get; init; }
@@ -293,7 +307,7 @@ public sealed record DebugSourcePreviewHunk(
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_STOPPED")]
-public sealed record DebugSessionStoppedEvent : DebugLifecycleEvent
+public sealed record DebugSessionStoppedEvent : AgentDebugSessionEvent
 {
     public int? AdapterThreadId { get; init; }
     public required string Reason { get; init; }
@@ -304,7 +318,7 @@ public sealed record DebugSessionStoppedEvent : DebugLifecycleEvent
 /// <summary>Bounded semantic projection of the one primary stop for a suspension.</summary>
 [DurableEvent]
 [EventType("DEBUG_PRIMARY_STOP_AVAILABLE")]
-public sealed record DebugPrimaryStopAvailableEvent : DebugLifecycleEvent
+public sealed record DebugPrimaryStopAvailableEvent : AgentDebugSessionEvent
 {
     public required int AdapterThreadId { get; init; }
     public required long SuspensionEpoch { get; init; }
@@ -323,7 +337,7 @@ public sealed record DebugPrimaryStopAvailableEvent : DebugLifecycleEvent
 
 [DurableEvent]
 [EventType("DEBUG_SESSION_CONTINUED")]
-public sealed record DebugSessionContinuedEvent : DebugLifecycleEvent
+public sealed record DebugSessionContinuedEvent : AgentDebugSessionEvent
 {
     public required int AdapterThreadId { get; init; }
     public bool AllThreadsContinued { get; init; }
@@ -332,7 +346,7 @@ public sealed record DebugSessionContinuedEvent : DebugLifecycleEvent
 /// <summary>One successfully applied model-facing execution command.</summary>
 [DurableEvent]
 [EventType("DEBUG_EXECUTION_COMMAND_APPLIED")]
-public sealed record DebugExecutionCommandAppliedEvent : DebugLifecycleEvent
+public sealed record DebugExecutionCommandAppliedEvent : AgentDebugSessionEvent
 {
     public required DebugExecutionCommand Command { get; init; }
     public int? AdapterThreadId { get; init; }
@@ -355,7 +369,7 @@ public enum DebugExecutionCommand
 /// <summary>One successfully applied model-facing mutation of debuggee state.</summary>
 [DurableEvent]
 [EventType("DEBUG_STATE_MUTATION_APPLIED")]
-public sealed record DebugStateMutationAppliedEvent : DebugLifecycleEvent
+public sealed record DebugStateMutationAppliedEvent : AgentDebugSessionEvent
 {
     public required DebugStateMutationKind MutationKind { get; init; }
     public string? SafeTargetName { get; init; }
@@ -370,15 +384,25 @@ public enum DebugStateMutationKind
     Memory
 }
 
-public abstract record DebugProjectionEvent : DebugLifecycleEvent
+/// <summary>Family of debugger state events. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("debug-state")]
+public abstract record AgentDebugStateEvent : AgentEvent, IDebugEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
+    public required string DebugTreeId { get; init; }
+    public required string DebugSessionId { get; init; }
+    public required string AdapterId { get; init; }
+    /// <summary>
+    /// Model-facing tool call that causally originated this semantic fact, when one exists.
+    /// Tree-owned background events retain the originating start call.
+    /// </summary>
+    public string? ToolCallId { get; init; }
 }
 
 [DurableEvent]
 [EventType("DEBUG_PROCESS_CHANGED")]
-public sealed record DebugProcessChangedEvent : DebugProjectionEvent
+public sealed record DebugProcessChangedEvent : AgentDebugStateEvent
 {
     public required string Name { get; init; }
     public int? SystemProcessId { get; init; }
@@ -388,7 +412,7 @@ public sealed record DebugProcessChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_THREAD_CHANGED")]
-public sealed record DebugThreadChangedEvent : DebugProjectionEvent
+public sealed record DebugThreadChangedEvent : AgentDebugStateEvent
 {
     public required string Reason { get; init; }
     public required int AdapterThreadId { get; init; }
@@ -396,7 +420,7 @@ public sealed record DebugThreadChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_MODULE_CHANGED")]
-public sealed record DebugModuleChangedEvent : DebugProjectionEvent
+public sealed record DebugModuleChangedEvent : AgentDebugStateEvent
 {
     public required string Reason { get; init; }
     public required string OpaqueModuleId { get; init; }
@@ -406,7 +430,7 @@ public sealed record DebugModuleChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_LOADED_SOURCE_CHANGED")]
-public sealed record DebugLoadedSourceChangedEvent : DebugProjectionEvent
+public sealed record DebugLoadedSourceChangedEvent : AgentDebugStateEvent
 {
     public required string Reason { get; init; }
     public string? Name { get; init; }
@@ -416,7 +440,7 @@ public sealed record DebugLoadedSourceChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_CAPABILITIES_CHANGED")]
-public sealed record DebugCapabilitiesChangedEvent : DebugProjectionEvent
+public sealed record DebugCapabilitiesChangedEvent : AgentDebugStateEvent
 {
     public required IReadOnlyList<string> Enabled { get; init; }
     public required IReadOnlyList<string> Disabled { get; init; }
@@ -424,7 +448,7 @@ public sealed record DebugCapabilitiesChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_STATE_INVALIDATED")]
-public sealed record DebugStateInvalidatedEvent : DebugProjectionEvent
+public sealed record DebugStateInvalidatedEvent : AgentDebugStateEvent
 {
     public required IReadOnlyList<string> Areas { get; init; }
     public int? AdapterThreadId { get; init; }
@@ -433,7 +457,7 @@ public sealed record DebugStateInvalidatedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_MEMORY_CHANGED")]
-public sealed record DebugMemoryChangedEvent : DebugProjectionEvent
+public sealed record DebugMemoryChangedEvent : AgentDebugStateEvent
 {
     public required string MemoryReferenceToken { get; init; }
     public required long Offset { get; init; }
@@ -443,7 +467,7 @@ public sealed record DebugMemoryChangedEvent : DebugProjectionEvent
 
 [DurableEvent]
 [EventType("DEBUG_OUTPUT_AVAILABLE")]
-public sealed record DebugOutputAvailableEvent : DebugProjectionEvent
+public sealed record DebugOutputAvailableEvent : AgentDebugStateEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Content;
     public required long FirstSequence { get; init; }
@@ -457,16 +481,28 @@ public sealed record DebugOutputAvailableEvent : DebugProjectionEvent
     public long DroppedBytes { get; init; }
 }
 
-public abstract record DebugProgressEvent : DebugProjectionEvent
+/// <summary>Family of debugger progress events. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("debug-progress")]
+public abstract record AgentDebugProgressEvent : AgentEvent, IDebugEvent
 {
+    public override EventKind Kind { get; init; } = EventKind.Diagnostic;
+    public override EventChannel Channel { get; init; } = EventChannel.Streaming;
     public required string ProgressId { get; init; }
     public string? Message { get; init; }
     public double? Percentage { get; init; }
+    public required string DebugTreeId { get; init; }
+    public required string DebugSessionId { get; init; }
+    public required string AdapterId { get; init; }
+    /// <summary>
+    /// Model-facing tool call that causally originated this semantic fact, when one exists.
+    /// Tree-owned background events retain the originating start call.
+    /// </summary>
+    public string? ToolCallId { get; init; }
 }
 
 [DurableEvent]
 [EventType("DEBUG_PROGRESS_STARTED")]
-public sealed record DebugProgressStartedEvent : DebugProgressEvent
+public sealed record DebugProgressStartedEvent : AgentDebugProgressEvent
 {
     public required string Title { get; init; }
     public bool Cancellable { get; init; }
@@ -474,8 +510,8 @@ public sealed record DebugProgressStartedEvent : DebugProgressEvent
 
 [DurableEvent]
 [EventType("DEBUG_PROGRESS_UPDATED")]
-public sealed record DebugProgressUpdatedEvent : DebugProgressEvent;
+public sealed record DebugProgressUpdatedEvent : AgentDebugProgressEvent;
 
 [DurableEvent]
 [EventType("DEBUG_PROGRESS_COMPLETED")]
-public sealed record DebugProgressCompletedEvent : DebugProgressEvent;
+public sealed record DebugProgressCompletedEvent : AgentDebugProgressEvent;

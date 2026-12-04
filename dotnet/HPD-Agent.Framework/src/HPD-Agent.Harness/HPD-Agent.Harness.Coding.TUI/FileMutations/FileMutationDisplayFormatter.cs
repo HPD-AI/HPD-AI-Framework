@@ -4,7 +4,7 @@ namespace HPD.Agent.ToolHarness.Coding.TUI.FileMutations;
 
 internal static class FileMutationDisplayFormatter
 {
-    public static string ActionFor(FileMutationAppliedEvent mutation)
+    public static string ActionFor(AgentFileEvent mutation)
         => mutation switch
         {
             FileWriteAppliedEvent { Mode: FileWriteMode.Create } => "Created",
@@ -21,9 +21,9 @@ internal static class FileMutationDisplayFormatter
             }
         };
 
-    public static string StatsFor(FileMutationAppliedEvent mutation)
+    public static string StatsFor(AgentFileEvent mutation)
         => $"(+{mutation.DiffStat.AddedLines} -{mutation.DiffStat.RemovedLines})";
 
-    public static string LabelFor(FileMutationAppliedEvent mutation)
+    public static string LabelFor(AgentFileEvent mutation)
         => $"• {ActionFor(mutation)} {mutation.DisplayPath} {StatsFor(mutation)}";
 }

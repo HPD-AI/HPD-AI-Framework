@@ -36,6 +36,7 @@ public sealed class GoSdkGeneratorTests
             var models = await File.ReadAllTextAsync(Path.Combine(output, "models.go"));
             Assert.Contains("DecodeHpdAgentEvent", models, StringComparison.Ordinal);
             Assert.Contains("isHpdAgentEvent", models, StringComparison.Ordinal);
+            Assert.Contains("type SampleFamilyFamilyEvent interface", models, StringComparison.Ordinal);
             var runtime = await File.ReadAllTextAsync(Path.Combine(output, "runtime.go"));
             Assert.Contains("HpdSseState", runtime, StringComparison.Ordinal);
             Assert.Contains("ClientToolRegistry", runtime, StringComparison.Ordinal);

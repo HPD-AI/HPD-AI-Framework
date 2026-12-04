@@ -61,4 +61,5 @@ public sealed record RequestBodyIr(
 /// </summary>
 public sealed record UnionVariant(
     string ComponentId,
-    string Discriminator);
+    string Discriminator,
+    string? Family = null);

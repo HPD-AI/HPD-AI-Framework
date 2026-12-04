@@ -10,7 +10,7 @@ internal sealed class CodingCommandExecutionStore : IAgentTuiProjectionState
     private readonly Dictionary<string, string> _commandIdByToolCallId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _commandIdByOperationId = new(StringComparer.Ordinal);
 
-    public CodingCommandExecutionState GetOrCreate(ExecuteCommandEvent evt)
+    public CodingCommandExecutionState GetOrCreate(AgentCommandEvent evt)
     {
         if (!_byCommandId.TryGetValue(evt.CommandId, out var state))
         {

@@ -782,7 +782,7 @@ public sealed class CSharpSdkGeneratorTests
               "EventA": {
                 "type": "object",
                 "required": ["type", "value"],
-                "x-hpd-event-discriminator": "EVENT_A",
+                "x-hpd-event-discriminator": "EVENT_A", "x-hpd-event-family": "sample-family",
                 "properties": {
                   "type": { "type": "string", "enum": ["EVENT_A"] },
                   "value": { "type": "string" }

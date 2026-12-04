@@ -97,7 +97,8 @@ public sealed record HpdUnionIr(
 public sealed record HpdUnionVariantIr(
     string ComponentId,
     string Discriminator,
-    HpdTypeIr Type);
+    HpdTypeIr Type,
+    string? Family = null);
 
 /// <summary>A source capability and the operations that expose it.</summary>
 public sealed record HpdCapabilityIr(

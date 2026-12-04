@@ -5,21 +5,21 @@ namespace HPD.Agent.ToolHarness.Coding.TUI.Debugging;
 
 internal sealed class DebugLifecycleTuiReducer : IAgentTuiEventHandler
 {
-    public bool CanHandle(HPD.Agent.AgentEvent evt) => evt is DebugLifecycleEvent;
+    public bool CanHandle(HPD.Agent.AgentEvent evt) => evt is IDebugEvent;
 
     public ValueTask ProjectAsync(
         HPD.Agent.AgentEvent evt,
         AgentTuiProjectionContext context,
         CancellationToken cancellationToken)
     {
-        if (evt is not DebugLifecycleEvent debug) return ValueTask.CompletedTask;
+        if (evt is not IDebugEvent debug) return ValueTask.CompletedTask;
         var state = context.State.GetOrCreate(
             DebugTuiState.StateKey,
             static () => new DebugTuiState());
         if (!state.BeginReduce(debug)) return ValueTask.CompletedTask;
         var tree = state.Tree(debug.DebugTreeId);
         tree.AdapterId = debug.AdapterId;
-        switch (debug)
+        switch (evt)
         {
             case DebugTreeStartedEvent:
                 tree.Status = "Starting";

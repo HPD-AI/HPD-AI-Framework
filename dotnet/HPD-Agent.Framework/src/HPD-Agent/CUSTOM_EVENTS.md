@@ -133,6 +133,9 @@ the catalog digest.
 - A stored thread that contains unknown events loads, forks, and replays. The
   session store logs a warning for each unknown discriminator.
 
+- A session store also keeps a known event as `UnrecognizedAgentEvent`, with
+  `DecodeError` set, when its stored payload no longer fits the contract.
+
 An unrecognized event has no effect on messages or thread state. A known event
 that rejects unmapped fields, such as `THREAD_CREATED`, still fails to decode
 when it carries one.

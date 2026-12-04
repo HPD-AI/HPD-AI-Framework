@@ -64,7 +64,7 @@ internal sealed record SubAgentChildRegistryProjection(
 /// <summary>Durably registers one child route under its parent-local identifier.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_CHILD_REGISTERED")]
-public sealed record SubAgentChildRegisteredEvent(SubAgentChildReference Child) : AgentEvent;
+public sealed record SubAgentChildRegisteredEvent(SubAgentChildReference Child) : AgentSubAgentEvent;
 
 /// <summary>Projects and conditionally mutates a parent-local registry using its canonical thread journal.</summary>
 internal sealed class SubAgentChildRegistry

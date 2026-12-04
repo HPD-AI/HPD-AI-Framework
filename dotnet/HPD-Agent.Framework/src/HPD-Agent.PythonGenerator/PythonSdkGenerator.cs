@@ -201,7 +201,8 @@ public sealed class PythonSdkGenerator
             builder.AppendLine();
         }
         builder.Append(RuntimeHydrationTemplate
-            .Replace("__EVENT_REGISTRY__", RenderEventRegistry(ir, names), StringComparison.Ordinal));
+            .Replace("__EVENT_REGISTRY__", RenderEventRegistry(ir, names), StringComparison.Ordinal)
+            .Replace("__EVENT_FAMILIES__", RenderEventFamilies(ir), StringComparison.Ordinal));
         return builder.ToString();
     }
 
@@ -216,6 +217,18 @@ public sealed class PythonSdkGenerator
                     "    " + PythonQuote(variant.Discriminator) + ": " +
                     names.Model(variant.ComponentId) + ",")) + "\n}";
     }
+
+    private static string RenderEventFamilies(HpdSdkIr ir) =>
+        "{\n" + string.Join(
+            "\n",
+            ir.Unions.Single(union => union.Role == "output-event").Variants
+                .Where(static variant => variant.Family is not null)
+                .GroupBy(static variant => variant.Family!, StringComparer.Ordinal)
+                .OrderBy(static group => group.Key, StringComparer.Ordinal)
+                .Select(static group => "    " + PythonQuote(group.Key) + ": frozenset({" +
+                    string.Join(", ", group.Select(static variant => variant.Discriminator)
+                        .OrderBy(static value => value, StringComparer.Ordinal)
+                        .Select(PythonQuote)) + "}),")) + "\n}";
 
     private static string RenderClient(HpdSdkIr ir, PythonNames names)
     {
@@ -857,6 +870,11 @@ public sealed class PythonSdkGenerator
             return value
 
         EVENT_REGISTRY: dict[str, type[HpdAgentEvent]] = __EVENT_REGISTRY__
+
+        EVENT_FAMILIES: dict[str, frozenset[str]] = __EVENT_FAMILIES__
+
+        def is_in_family(event: HpdAgentEvent, family: str) -> bool:
+            return getattr(event, "WIRE_DISCRIMINATOR", None) in EVENT_FAMILIES.get(family, frozenset())
 
         def hydrate_event(value: Any) -> HpdAgentEvent | None:
             if value is None:

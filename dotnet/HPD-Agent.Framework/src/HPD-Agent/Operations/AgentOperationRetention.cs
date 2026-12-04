@@ -42,7 +42,7 @@ public sealed record AgentOperationTombstone
 /// <summary>Records replacement of a terminal operation snapshot with a tombstone.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_TOMBSTONED")]
-public sealed record AgentOperationTombstonedEvent : AgentEvent
+public sealed record AgentOperationTombstonedEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;

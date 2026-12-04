@@ -94,7 +94,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         var pendingRequest = Assert.IsType<OpenApiSchema>(pendingRequests.Items);
         var requestUnion = Assert.IsType<OpenApiSchema>(
             pendingRequest.Properties!["request"]);
-        Assert.Equal(5, requestUnion.OneOf!.Count);
+        Assert.Equal(4, requestUnion.OneOf!.Count);
 
         var permissionRequest = Assert.IsType<OpenApiSchema>(
             document.Components!.Schemas!["HPD.Agent.PermissionRequestEvent"]);

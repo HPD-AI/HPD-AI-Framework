@@ -647,14 +647,15 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
 
     private AgentEvent DeserializeDurableEvent(string json, ThreadKey thread, long sequence)
     {
-        var value = EventCodec.DeserializeEvent(json);
+        var value = EventCodec.DeserializeStoredEvent(json);
         if (value is UnrecognizedAgentEvent unrecognized &&
             _reportedUnrecognized.TryAdd(unrecognized.Discriminator, 0))
         {
             _logger?.LogWarning(
-                "Unrecognized agent event '{Discriminator}' at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
-                "It is kept in the journal and has no effect on messages or thread state.",
-                unrecognized.Discriminator, thread.SessionId, thread.ThreadId, sequence);
+                "Agent event '{Discriminator}' could not be decoded at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
+                "It is kept in the journal and has no effect on messages or thread state. {Reason}",
+                unrecognized.Discriminator, thread.SessionId, thread.ThreadId, sequence,
+                unrecognized.DecodeError ?? "The discriminator is not registered.");
         }
         return value;
     }

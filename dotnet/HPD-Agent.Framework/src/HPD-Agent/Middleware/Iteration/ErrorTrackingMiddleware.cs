@@ -176,7 +176,7 @@ public record MaxConsecutiveErrorsExceededEvent(
     string AgentName,
     int ConsecutiveErrors,
     int MaxConsecutiveErrors,
-    int Iteration) : AgentEvent, IObservabilityEvent, IErrorEvent
+    int Iteration) : AgentResilienceEvent, IObservabilityEvent, IErrorEvent
 {
     /// <inheritdoc />
     [System.Text.Json.Serialization.JsonIgnore]

@@ -210,6 +210,8 @@ public static class HpdSdkIrWriter
             writer.WriteStartObject();
             writer.WriteString("componentId", variant.ComponentId);
             writer.WriteString("discriminator", variant.Discriminator);
+            if (variant.Family is not null)
+                writer.WriteString("family", variant.Family);
             writer.WritePropertyName("type");
             WriteType(writer, variant.Type);
             writer.WriteEndObject();

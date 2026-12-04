@@ -9,7 +9,7 @@ internal static class FileMutationTranscriptEntryFactory
 {
     private const int MaxCellDiagnostics = 64;
 
-    public static string EntryKey(FileMutationAppliedEvent mutation)
+    public static string EntryKey(AgentFileEvent mutation)
     {
         var path = FileMutationTuiState.NormalizePath(mutation.Path);
         var id = string.IsNullOrWhiteSpace(mutation.ToolCallId)
@@ -18,7 +18,7 @@ internal static class FileMutationTranscriptEntryFactory
         return $"hpd.coding.file-mutation:{path}:{id}";
     }
 
-    public static string EntryId(FileMutationAppliedEvent mutation)
+    public static string EntryId(AgentFileEvent mutation)
         => $"file-mutation-{Math.Abs(EntryKey(mutation).GetHashCode(StringComparison.Ordinal))}";
 
     public static TranscriptEntry Create(FileMutationTranscriptModel model, AgentEvent evt)
@@ -77,7 +77,7 @@ internal static class FileMutationTranscriptEntryFactory
             CreateDiagnostics(diagnostics),
             diagnostics.DiagnosticsTruncated || diagnostics.Diagnostics.Count > MaxCellDiagnostics);
 
-    private static FileMutationKind MapKind(FileMutationAppliedEvent mutation)
+    private static FileMutationKind MapKind(AgentFileEvent mutation)
         => mutation.MutationKind switch
         {
             CodingFileMutationKind.Created => FileMutationKind.Created,

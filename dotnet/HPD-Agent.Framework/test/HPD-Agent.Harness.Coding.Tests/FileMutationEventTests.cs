@@ -12,8 +12,8 @@ public sealed class FileMutationEventTests
     [Fact]
     public void FileMutationAppliedEvent_DoesNotExposeRenderedUnifiedDiffText()
     {
-        typeof(FileMutationAppliedEvent).GetProperty("UnifiedDiff").Should().BeNull();
-        typeof(FileMutationAppliedEvent).GetProperty("UnifiedDiffTruncated").Should().BeNull();
+        typeof(AgentFileEvent).GetProperty("UnifiedDiff").Should().BeNull();
+        typeof(AgentFileEvent).GetProperty("UnifiedDiffTruncated").Should().BeNull();
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class FileMutationEventTests
     {
         var eventTypes = new[]
         {
-            typeof(FileMutationAppliedEvent),
+            typeof(AgentFileEvent),
             typeof(FileWriteAppliedEvent),
             typeof(FileEditAppliedEvent),
             typeof(FileMutationSnapshot),

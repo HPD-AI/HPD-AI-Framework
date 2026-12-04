@@ -104,6 +104,9 @@ public sealed record AgentEventDescriptor
     /// <summary>Gets the stable identity of the module that owns the event.</summary>
     public required string ModuleId { get; init; }
 
+    /// <summary>Gets the name of the family the event belongs to, or null when it stands alone.</summary>
+    public string? FamilyId { get; init; }
+
     /// <summary>Gets the optional declarative content-archive policy.</summary>
     public AgentEventContentPolicy? ContentPolicy { get; init; }
 }
@@ -151,6 +154,9 @@ public sealed record AgentEventCatalogEntry(
 {
     /// <summary>Gets the deterministic serialized property-contract digest.</summary>
     public required string ContractDigest { get; init; }
+
+    /// <summary>Gets the name of the family the event belongs to, or null when it stands alone.</summary>
+    public string? FamilyId { get; init; }
 }
 
 /// <summary>Deterministic structural catalog for an immutable event composition.</summary>
@@ -349,6 +355,34 @@ public sealed class AgentEventCodec
     }
 
     /// <summary>
+    /// Hydrates an event read from a journal. Unlike <see cref="DeserializeEvent"/>, which rejects a payload that does
+    /// not fit its contract, this keeps it as an <see cref="UnrecognizedAgentEvent"/> so that one outdated event does
+    /// not block its thread. Events that reject unmapped fields define the thread and still fail.
+    /// </summary>
+    public AgentEvent DeserializeStoredEvent(string json)
+    {
+        try
+        {
+            return DeserializeEvent(json);
+        }
+        catch (JsonException failure)
+        {
+            using var document = JsonDocument.Parse(json);
+            AgentEventWireFormat.Validate(document.RootElement, "event");
+            if (!document.RootElement.TryGetProperty("type", out var type) ||
+                type.ValueKind != JsonValueKind.String ||
+                !_byDiscriminator.TryGetValue(type.GetString()!, out var descriptor) ||
+                descriptor.JsonTypeInfo.UnmappedMemberHandling ==
+                    System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)
+                throw;
+            return DeserializeUnrecognized(document.RootElement, descriptor.Discriminator) with
+            {
+                DecodeError = failure.Message
+            };
+        }
+    }
+
+    /// <summary>
     /// Looks up a descriptor by concrete event type. <see cref="UnrecognizedAgentEvent"/> is always admitted as durable.
     /// </summary>
     public bool TryGetByType(Type eventType, out AgentEventDescriptor descriptor)
@@ -530,6 +564,15 @@ public sealed class AgentEventComposition
             }
         }
 
+        foreach (var family in byType.Values.Where(static value => value.FamilyId is not null)
+                     .GroupBy(static value => value.FamilyId!, StringComparer.Ordinal))
+        {
+            var bases = family.Select(static value => value.EventType.BaseType!).Distinct().ToArray();
+            if (bases.Length > 1)
+                throw new InvalidOperationException(
+                    $"Agent event family '{family.Key}' is claimed by both '{bases[0].FullName}' and '{bases[1].FullName}'.");
+        }
+
         var entries = byDiscriminator.Values
             .OrderBy(static descriptor => descriptor.ModuleId, StringComparer.Ordinal)
             .ThenBy(static descriptor => descriptor.Discriminator, StringComparer.Ordinal)
@@ -539,7 +582,8 @@ public sealed class AgentEventComposition
                 descriptor.Durability,
                 descriptor.ModuleId)
             {
-                ContractDigest = descriptor.ContractDigest
+                ContractDigest = descriptor.ContractDigest,
+                FamilyId = descriptor.FamilyId
             })
             .ToArray();
         var digest = ComputeDigest(entries);
@@ -594,6 +638,7 @@ public sealed class AgentEventComposition
             pair.First.JsonTypeInfo?.Type == pair.Second.JsonTypeInfo?.Type &&
             pair.First.Durability == pair.Second.Durability &&
             pair.First.RequiresDurable == pair.Second.RequiresDurable &&
+            StringComparer.Ordinal.Equals(pair.First.FamilyId, pair.Second.FamilyId) &&
             StringComparer.Ordinal.Equals(pair.First.ContractDigest, pair.Second.ContractDigest) &&
             Equals(pair.First.ContentPolicy, pair.Second.ContentPolicy) &&
             StringComparer.Ordinal.Equals(pair.First.ModuleId, pair.Second.ModuleId));
@@ -611,7 +656,7 @@ public sealed class AgentEventComposition
         var canonical = new StringBuilder(AgentEventWireFormat.Version);
         foreach (var entry in entries)
             canonical.Append('\n').Append(entry.ModuleId).Append('|').Append(entry.Discriminator).Append('|')
-                .Append(entry.ContractDigest);
+                .Append(entry.ContractDigest).Append('|').Append(entry.FamilyId);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString()))).ToLowerInvariant();
     }
 

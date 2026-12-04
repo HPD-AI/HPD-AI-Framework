@@ -10,7 +10,7 @@ public sealed record SubAgentContextReceivedEvent(
     string Text,
     ThreadKey Source,
     ThreadJournalCursor SourceCursor,
-    int FormatVersion = 1) : AgentEvent
+    int FormatVersion = 1) : AgentSubAgentEvent
 {
     internal ChatMessage ToMessage()
     {

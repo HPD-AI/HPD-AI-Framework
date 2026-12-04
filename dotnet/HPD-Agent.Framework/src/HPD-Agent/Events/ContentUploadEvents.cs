@@ -17,7 +17,7 @@ public record ContentUploadedEvent(
     /// <summary>The MIME type of the uploaded content.</summary>
     string MediaType,
     /// <summary>The size of the uploaded content in bytes.</summary>
-    int SizeBytes) : AgentEvent;
+    int SizeBytes) : AgentContentEvent;
 
 /// <summary>
 /// Emitted when IContentStore upload fails.
@@ -29,7 +29,7 @@ public record ContentUploadedEvent(
 [HPD.Agent.Serialization.EventType("CONTENT_UPLOAD_FAILED")]
 public record ContentUploadFailedEvent(
     /// <summary>Error message describing why the upload failed.</summary>
-    string ErrorMessage) : AgentEvent, IErrorEvent
+    string ErrorMessage) : AgentContentEvent, IErrorEvent
 {
     [JsonIgnore]
     public Exception? Exception => null;
@@ -50,7 +50,7 @@ public record HostedFileUploadedEvent(
     /// <summary>The MIME type of the uploaded file.</summary>
     string MediaType,
     /// <summary>The size of the uploaded file in bytes (may be null if provider doesn't report).</summary>
-    int? SizeBytes) : AgentEvent;
+    int? SizeBytes) : AgentContentEvent;
 
 /// <summary>
 /// Emitted when HostedFileClient upload fails.
@@ -62,7 +62,7 @@ public record HostedFileUploadedEvent(
 [HPD.Agent.Serialization.EventType("HOSTED_FILE_UPLOAD_FAILED")]
 public record HostedFileUploadFailedEvent(
     /// <summary>Error message describing why the hosted upload failed.</summary>
-    string ErrorMessage) : AgentEvent, IErrorEvent
+    string ErrorMessage) : AgentContentEvent, IErrorEvent
 {
     [JsonIgnore]
     public Exception? Exception => null;
@@ -95,7 +95,7 @@ public record ContentReferenceResolvedEvent(
     /// <summary>The MIME type of the resolved content.</summary>
     string MediaType,
     /// <summary>The size of the resolved content in bytes.</summary>
-    long? SizeBytes) : AgentEvent;
+    long? SizeBytes) : AgentContentEvent;
 
 /// <summary>
 /// Emitted when a stored content attachment cannot be materialized.
@@ -105,7 +105,7 @@ public record ContentReferenceResolutionFailedEvent(
     /// <summary>The synthetic stored-content event address that failed to materialize.</summary>
     Uri ContentUri,
     /// <summary>Error message describing why resolution failed.</summary>
-    string ErrorMessage) : AgentEvent, IErrorEvent
+    string ErrorMessage) : AgentContentEvent, IErrorEvent
 {
     [JsonIgnore]
     public Exception? Exception => null;

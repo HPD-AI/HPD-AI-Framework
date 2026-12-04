@@ -10,7 +10,7 @@ namespace HPD.Agent.Evaluations.Integration;
 /// <summary>Emitted when an online evaluator completes scoring a turn.</summary>
 [DurableEvent]
 [EventType("EVAL_SCORE")]
-public sealed record EvalScoreEvent : AgentEvent
+public sealed record EvalScoreEvent : AgentEvaluationEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public string EvaluatorVersion { get; init; } = string.Empty;
@@ -23,7 +23,7 @@ public sealed record EvalScoreEvent : AgentEvent
 /// <summary>Emitted when an online evaluator throws an exception or times out.</summary>
 [DurableEvent]
 [EventType("EVAL_FAILED")]
-public sealed record EvalFailedEvent : AgentEvent, IErrorEvent
+public sealed record EvalFailedEvent : AgentEvaluationEvent, IErrorEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public int TurnIndex { get; init; }
@@ -37,7 +37,7 @@ public sealed record EvalFailedEvent : AgentEvent, IErrorEvent
 /// <summary>Emitted when a completed evaluation cannot be written to the configured score store.</summary>
 [DurableEvent]
 [EventType("EVAL_PERSISTENCE_FAILED")]
-public sealed record EvalPersistenceFailedEvent : AgentEvent, IErrorEvent
+public sealed record EvalPersistenceFailedEvent : AgentEvaluationEvent, IErrorEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public EvaluationSource Source { get; init; }
@@ -51,7 +51,7 @@ public sealed record EvalPersistenceFailedEvent : AgentEvent, IErrorEvent
 /// <summary>Emitted when a turn is flagged for human annotation.</summary>
 [DurableEvent]
 [EventType("ANNOTATION_REQUESTED")]
-public sealed record AnnotationRequestedEvent : AgentEvent, IAgentRequestEvent<AnnotationResponseEvent>
+public sealed record AnnotationRequestedEvent : AgentEvaluationEvent, IAgentRequestEvent<AnnotationResponseEvent>
 {
     public string AnnotationId { get; init; } = string.Empty;
     public int TurnIndex { get; init; }
@@ -65,7 +65,7 @@ public sealed record AnnotationRequestedEvent : AgentEvent, IAgentRequestEvent<A
 /// <summary>Human response to an annotation request.</summary>
 [DurableEvent]
 [EventType("ANNOTATION_RESPONSE")]
-public sealed record AnnotationResponseEvent : AgentEvent, IAgentResponseEvent
+public sealed record AnnotationResponseEvent : AgentEvaluationEvent, IAgentResponseEvent
 {
     public string AnnotationId { get; init; } = string.Empty;
     public string ReviewerId { get; init; } = string.Empty;
@@ -86,7 +86,7 @@ public sealed record AnnotationResponseEvent : AgentEvent, IAgentResponseEvent
 /// </summary>
 [DurableEvent]
 [EventType("EVAL_POLICY_VIOLATION")]
-public sealed record EvalPolicyViolationEvent : AgentEvent
+public sealed record EvalPolicyViolationEvent : AgentEvaluationEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public string MetricName { get; init; } = string.Empty;

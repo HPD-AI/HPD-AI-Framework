@@ -6,9 +6,21 @@ using HPD.Agent.Serialization;
 
 namespace HPD.Agent.Audio.AgentIntegration.Output;
 
-public abstract record AssistantAudioEvent : AgentEvent
+/// <summary>Family of assistant audio output events. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("audio-output")]
+public abstract record AgentAudioOutputEvent : AgentEvent
 {
-    protected AssistantAudioEvent(string sessionId)
+    protected AgentAudioOutputEvent(string sessionId)
+    {
+        SessionId = sessionId;
+    }
+}
+
+/// <summary>Family of assistant audio playback events. Subscribe to it to receive every member.</summary>
+[HPD.Agent.Serialization.EventFamily("playback")]
+public abstract record AgentPlaybackEvent : AgentEvent
+{
+    protected AgentPlaybackEvent(string sessionId)
     {
         SessionId = sessionId;
     }
@@ -24,7 +36,7 @@ public sealed record AssistantAudioOutputStartedEvent(
     string? ModelId,
     string? VoiceId,
     string? Language,
-    string? OutputFormat) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string? OutputFormat) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_STREAM_STARTED")]
@@ -40,7 +52,7 @@ public sealed record AssistantAudioOutputStreamStartedEvent(
     string? Language,
     string? OutputFormat,
     string MediaType,
-    string PayloadKind) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string PayloadKind) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_CHUNK_READY")]
@@ -60,7 +72,7 @@ public sealed record AssistantAudioOutputChunkReadyEvent(
     long SizeBytes,
     TimeSpan? Duration,
     bool IsFinalChunk,
-    string PayloadKind) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string PayloadKind) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PUSH_TEXT_STREAM_OPENING")]
@@ -73,7 +85,7 @@ public sealed record AssistantAudioPushTextStreamOpeningEvent(
     string? VoiceId,
     string? Language,
     string? OutputFormat,
-    string InputAggregationMode) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string InputAggregationMode) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PUSH_TEXT_STREAM_OPENED")]
@@ -86,7 +98,7 @@ public sealed record AssistantAudioPushTextStreamOpenedEvent(
     string? VoiceId,
     string? Language,
     string? OutputFormat,
-    string InputAggregationMode) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string InputAggregationMode) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PUSH_TEXT_INPUT_SENT")]
@@ -97,7 +109,7 @@ public sealed record AssistantAudioPushTextInputSentEvent(
     int SourceTextStart,
     int SourceTextLength,
     bool IsFinalInput,
-    string InputAggregationMode) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string InputAggregationMode) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_STREAM_COMPLETED")]
@@ -110,7 +122,7 @@ public sealed record AssistantAudioOutputStreamCompletedEvent(
     string Disposition,
     int ChunkCount,
     long SizeBytes,
-    TimeSpan? Duration) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    TimeSpan? Duration) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_ARTIFACT_CAPTURED")]
@@ -124,7 +136,7 @@ public sealed record AssistantAudioOutputArtifactCapturedEvent(
     AudioArtifactRef Artifact,
     long? SizeBytes,
     string? Sha256,
-    TimeSpan? Duration) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    TimeSpan? Duration) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_SEGMENT_FAILED")]
@@ -141,7 +153,7 @@ public sealed record AssistantAudioOutputSegmentFailedEvent(
     string? OutputFormat,
     AudioErrorInfo? Error,
     string Disposition,
-    bool IsFinal) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool IsFinal) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_COMPLETED")]
@@ -152,7 +164,7 @@ public sealed record AssistantAudioOutputCompletedEvent(
     string Disposition,
     int SegmentCount,
     bool Played,
-    bool HeardByUser) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool HeardByUser) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_OUTPUT_FAILED")]
@@ -166,7 +178,7 @@ public sealed record AssistantAudioOutputFailedEvent(
     string? Language,
     string? OutputFormat,
     AudioErrorInfo? Error,
-    string Disposition) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string Disposition) : AgentAudioOutputEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_STARTED")]
@@ -176,7 +188,7 @@ public sealed record AssistantAudioPlaybackStartedEvent(
     string ResponseId,
     string? SegmentId,
     int SegmentSequence,
-    string MediaType) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string MediaType) : AgentPlaybackEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_QUEUED")]
@@ -188,7 +200,7 @@ public sealed record AssistantAudioPlaybackQueuedEvent(
     int SegmentSequence,
     string MediaType,
     bool Played,
-    bool HeardByUser) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool HeardByUser) : AgentPlaybackEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_PROGRESS")]
@@ -202,7 +214,7 @@ public sealed record AssistantAudioPlaybackProgressEvent(
     int PlayedTextLength,
     string Precision,
     bool Played,
-    bool HeardByUser) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool HeardByUser) : AgentPlaybackEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_COMPLETED")]
@@ -217,7 +229,7 @@ public sealed record AssistantAudioPlaybackCompletedEvent(
     bool HeardByUser,
     TimeSpan Duration,
     int PlayedTextLength,
-    string Precision) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    string Precision) : AgentPlaybackEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_INTERRUPTED")]
@@ -231,7 +243,7 @@ public sealed record AssistantAudioPlaybackInterruptedEvent(
     int PlayedTextLength,
     string Precision,
     bool Played,
-    bool HeardByUser) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool HeardByUser) : AgentPlaybackEvent(SessionId), IObservabilityEvent;
 
 [DurableEvent]
 [EventType("ASSISTANT_AUDIO_PLAYBACK_FAILED")]
@@ -243,4 +255,4 @@ public sealed record AssistantAudioPlaybackFailedEvent(
     int SegmentSequence,
     AudioErrorInfo Error,
     bool Played,
-    bool HeardByUser) : AssistantAudioEvent(SessionId), IObservabilityEvent;
+    bool HeardByUser) : AgentPlaybackEvent(SessionId), IObservabilityEvent;

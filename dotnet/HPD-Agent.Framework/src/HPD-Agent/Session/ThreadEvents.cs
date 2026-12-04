@@ -28,7 +28,7 @@ public sealed record ThreadCreatedEvent(
     string? ForkedAtMessageId = null,
     int? ForkedAtMessageIndex = null,
     List<string>? ChildThreads = null,
-    Dictionary<string, string>? Ancestors = null) : AgentEvent
+    Dictionary<string, string>? Ancestors = null) : AgentThreadEvent
 {
     /// <summary>Gets the fork operation that created the thread, when a fork did.</summary>
     public ThreadPreparationDescriptor? Preparation { get; init; }
@@ -48,7 +48,7 @@ public sealed record ThreadUpdatedEvent(
     string? ForkedAtMessageId = null,
     int? ForkedAtMessageIndex = null,
     List<string>? ChildThreads = null,
-    Dictionary<string, string>? Ancestors = null) : AgentEvent;
+    Dictionary<string, string>? Ancestors = null) : AgentThreadEvent;
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("CONTENT_ADDED")]
@@ -62,12 +62,12 @@ public sealed record ContentAddedEvent(
     AgentMessageSource Source = AgentMessageSource.Unspecified,
     AgentMessageVisibility Visibility = AgentMessageVisibility.Transcript,
     AgentMessagePersistence Persistence = AgentMessagePersistence.ThreadHistory,
-    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentEvent;
+    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentContentEvent;
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_MIDDLEWARE_STATE_COMMITTED")]
 public sealed record ThreadMiddlewareStateCommittedEvent(
-    IReadOnlyDictionary<string, string> State) : AgentEvent;
+    IReadOnlyDictionary<string, string> State) : AgentThreadEvent;
 
 public sealed record CompactionPointDescriptor(
     string Kind,
@@ -130,7 +130,7 @@ public sealed record ThreadHistoryCompactionCheckpointEvent(
     IReadOnlyList<ChatMessage> ReplacementMessages,
     CompactionStrategyDescriptor Strategy,
     DateTimeOffset CompactedAt,
-    CompactionSummarizer? Summarizer = null) : AgentEvent;
+    CompactionSummarizer? Summarizer = null) : AgentThreadEvent;
 
 internal static class ThreadEventFactory
 {

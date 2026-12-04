@@ -284,7 +284,10 @@ public static class OpenApiContractReader
             if (!schemas.TryGetValue(componentId, out var schema))
                 throw new InvalidDataException($"Unresolved {kind} schema reference '{componentId}'.");
             var discriminator = Discriminator(schema, schemas, componentId);
-            result.Add(new UnionVariant(componentId, discriminator));
+            var family = schema.TryGetProperty("x-hpd-event-family", out var familyElement)
+                ? familyElement.GetString()
+                : null;
+            result.Add(new UnionVariant(componentId, discriminator, family));
         }
         return result;
     }

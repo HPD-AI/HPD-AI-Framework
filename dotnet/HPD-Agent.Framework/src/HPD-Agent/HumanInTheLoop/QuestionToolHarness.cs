@@ -17,7 +17,7 @@ public enum QuestionOutcome { Answered, Dismissed, Discuss }
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 public sealed record UserQuestionRequestEvent(string RequestId, string SourceName, AgentQuestion[] Questions)
-    : AgentEvent, IAgentRequestEvent<QuestionResponseEvent>
+    : AgentQuestionEvent, IAgentRequestEvent<QuestionResponseEvent>
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
@@ -25,7 +25,7 @@ public sealed record UserQuestionRequestEvent(string RequestId, string SourceNam
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 public sealed record QuestionResponseEvent(string RequestId, string SourceName,
-    QuestionOutcome Outcome, QuestionAnswer[] Answers) : AgentEvent, IAgentResponseEvent
+    QuestionOutcome Outcome, QuestionAnswer[] Answers) : AgentQuestionEvent, IAgentResponseEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;

@@ -60,7 +60,7 @@ public sealed class ExecuteCommandTests : IDisposable
     [Fact]
     public void ExecuteCommandEvents_AreOwnedByToolHarnessAssembly()
     {
-        ((object)typeof(ExecuteCommandEvent).Assembly).Should().BeSameAs(typeof(CodingToolHarness).Assembly);
+        ((object)typeof(AgentCommandEvent).Assembly).Should().BeSameAs(typeof(CodingToolHarness).Assembly);
         ((object)typeof(ExecuteCommandProcessStartedEvent).Assembly).Should().BeSameAs(typeof(CodingToolHarness).Assembly);
         ((object)typeof(ExecuteCommandOutputChunkEvent).Assembly).Should().BeSameAs(typeof(CodingToolHarness).Assembly);
         ((object)typeof(ExecuteCommandProcessExitedEvent).Assembly).Should().BeSameAs(typeof(CodingToolHarness).Assembly);

@@ -237,7 +237,24 @@ public sealed class TypeScriptSdkGenerator
                 .Append(JsonSerializer.Serialize(variant.Discriminator)).AppendLine(",");
         }
         builder.AppendLine("} as const;")
-            .AppendLine("export type EventType = typeof EventTypes[keyof typeof EventTypes];");
+            .AppendLine("export type EventType = typeof EventTypes[keyof typeof EventTypes];")
+            .AppendLine()
+            .AppendLine("export const EventFamilies = {");
+        foreach (var family in ir.Unions.Single(union => union.Role == "output-event").Variants
+                     .Where(static variant => variant.Family is not null)
+                     .GroupBy(static variant => variant.Family!, StringComparer.Ordinal)
+                     .OrderBy(static group => group.Key, StringComparer.Ordinal))
+        {
+            builder.Append("  ").Append(JsonSerializer.Serialize(family.Key)).Append(": [")
+                .Append(string.Join(", ", family.Select(static variant => variant.Discriminator)
+                    .OrderBy(static value => value, StringComparer.Ordinal)
+                    .Select(static value => JsonSerializer.Serialize(value))))
+                .AppendLine("],");
+        }
+        builder.AppendLine("} as const;")
+            .AppendLine("export type EventFamily = keyof typeof EventFamilies;")
+            .AppendLine("export type EventOfFamily<Family extends EventFamily> =")
+            .AppendLine("  Extract<HpdAgentEvent, { type: typeof EventFamilies[Family][number] }>;");
         return builder.ToString();
     }
 

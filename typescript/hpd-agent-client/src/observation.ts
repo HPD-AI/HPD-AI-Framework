@@ -1,4 +1,4 @@
-import type { HpdAgentEvent } from './generated/events.js';
+import { EventFamilies, type EventFamily, type EventOfFamily, type HpdAgentEvent } from './generated/events.js';
 import { isRecord, validateEvent } from './event-schema.js';
 import type { AgentEventsService, AgentEventsServiceObserveLiveEventsWithSseArgs } from './generated/services.js';
 import {
@@ -31,10 +31,20 @@ export type EventHandlers = {
   [Type in HpdAgentEvent['type']]?: (delivery: EventDelivery<Extract<HpdAgentEvent, { type: Type }>>) => void | Promise<void>;
 };
 
+export type FamilyHandlers = {
+  [Family in EventFamily]?: (delivery: EventDelivery<EventOfFamily<Family>>) => void | Promise<void>;
+};
+
+const familyByType = new Map<string, EventFamily>(
+  (Object.keys(EventFamilies) as EventFamily[])
+    .flatMap(family => EventFamilies[family].map(type => [type, family] as const)));
+
 export interface ObserveOptions extends RequestOptions {
   after?: Readonly<HpdSseAppliedCursor>;
   hierarchy?: 'exactThread' | 'directChildren' | 'threadAndDirectChildren' | 'descendants' | 'threadAndDescendants';
   handlers?: EventHandlers;
+  /** Receives every event of a family. An event with its own handler reaches both. */
+  families?: FamilyHandlers;
   onEvent?: (delivery: EventDelivery<HpdAgentEvent>) => void | Promise<void>;
   onUnknownEvent?: (delivery: EventDelivery<Record<string, unknown>>) => void | Promise<void>;
 }
@@ -151,6 +161,12 @@ export async function observeThread(
                 ? options.handlers?.[type as keyof EventHandlers] as ((value: EventDelivery<HpdAgentEvent>) => void | Promise<void>)
                 : undefined;
               await handler?.(delivery);
+              const family = familyByType.get(type);
+              if (family !== undefined) {
+                const familyHandler = options.families?.[family] as
+                  ((value: EventDelivery<HpdAgentEvent>) => void | Promise<void>) | undefined;
+                await familyHandler?.(delivery);
+              }
               await options.onEvent?.(delivery);
             } else {
               await options.onUnknownEvent?.({ event, route, phase, cursor });

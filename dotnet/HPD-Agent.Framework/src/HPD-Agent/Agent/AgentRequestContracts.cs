@@ -96,7 +96,7 @@ public sealed record AgentRequestTerminatedEvent(
     string SourceName,
     AgentRequestTerminalKind TerminalKind,
     string? Reason,
-    DateTimeOffset TerminatedAt) : AgentEvent
+    DateTimeOffset TerminatedAt) : AgentTurnEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override HPD.Events.EventChannel Channel { get; init; } = HPD.Events.EventChannel.Control;

@@ -193,6 +193,19 @@ public sealed class GoSdkGenerator
                 builder.Append("func (*").Append(name).AppendLine(") isHpdAgentResponseInput() {}");
             builder.AppendLine();
         }
+        foreach (var family in ir.Unions.Single(union => union.Role == "output-event").Variants
+                     .Where(static variant => variant.Family is not null)
+                     .GroupBy(static variant => variant.Family!, StringComparer.Ordinal)
+                     .OrderBy(static group => group.Key, StringComparer.Ordinal))
+        {
+            var name = string.Concat(family.Key.Split(['-', '.'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(static part => char.ToUpperInvariant(part[0]) + part[1..])) + "FamilyEvent";
+            builder.Append("type ").Append(name).Append(" interface { HpdAgentEvent; is").Append(name).AppendLine("() }");
+            foreach (var model in family.Select(variant => names.Model(variant.ComponentId))
+                         .Distinct(StringComparer.Ordinal).OrderBy(static value => value, StringComparer.Ordinal))
+                builder.Append("func (*").Append(model).Append(") is").Append(name).AppendLine("() {}");
+            builder.AppendLine();
+        }
         builder.AppendLine("func DecodeHpdAgentEvent(data []byte) (HpdAgentEvent, error) {")
             .AppendLine("\tvar envelope struct { Type string `json:\"type\"` }")
             .AppendLine("\tif err := json.Unmarshal(data, &envelope); err != nil { return nil, err }")

@@ -4,7 +4,8 @@ using HPD.Agent.Serialization;
 
 namespace HPDOS.ToolHarnesses.Middleware;
 
-public abstract record FileMutationAppliedEvent : AgentEvent
+[HPD.Agent.Serialization.EventFamily("file")]
+public abstract record AgentFileEvent : AgentEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;
     public required string ToolCallId { get; init; }
@@ -25,7 +26,7 @@ public abstract record FileMutationAppliedEvent : AgentEvent
 
 [DurableEvent]
 [EventType("FILE_EDIT_APPLIED")]
-public sealed record FileEditAppliedEvent : FileMutationAppliedEvent
+public sealed record FileEditAppliedEvent : AgentFileEvent
 {
     public required int EditCount { get; init; }
     public required int ReplacementCount { get; init; }
@@ -35,7 +36,7 @@ public sealed record FileEditAppliedEvent : FileMutationAppliedEvent
 
 [DurableEvent]
 [EventType("FILE_WRITE_APPLIED")]
-public sealed record FileWriteAppliedEvent : FileMutationAppliedEvent
+public sealed record FileWriteAppliedEvent : AgentFileEvent
 {
     public required FileWriteMode Mode { get; init; }
 }

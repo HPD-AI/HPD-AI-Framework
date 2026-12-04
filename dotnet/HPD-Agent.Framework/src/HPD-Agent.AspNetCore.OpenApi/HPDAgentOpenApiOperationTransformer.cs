@@ -548,6 +548,8 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
                     JsonValue.Create(descriptor.ContractDigest));
                 resolved.Extensions["x-hpd-event-module"] = new JsonNodeExtension(
                     JsonValue.Create(descriptor.ModuleId));
+                if (descriptor.FamilyId is { } family)
+                    resolved.Extensions["x-hpd-event-family"] = new JsonNodeExtension(JsonValue.Create(family));
             }
             branches.Add(RegisterComponent(
                 context,

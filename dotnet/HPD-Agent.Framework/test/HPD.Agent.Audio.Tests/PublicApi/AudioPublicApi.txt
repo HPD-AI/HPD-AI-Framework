@@ -1,7 +1,8 @@
 HPD.Agent.Audio.AgentConfigAudioExtensions
 HPD.Agent.Audio.AgentIntegration.Middleware.AudioInteractionInputMetadata
 HPD.Agent.Audio.AgentIntegration.Middleware.AudioInteractionRuntimeMetadata
-HPD.Agent.Audio.AgentIntegration.Output.AssistantAudioEvent
+HPD.Agent.Audio.AgentIntegration.Output.AgentAudioOutputEvent
+HPD.Agent.Audio.AgentIntegration.Output.AgentPlaybackEvent
 HPD.Agent.Audio.AgentIntegration.Output.AssistantAudioOutputArtifactCapturedEvent
 HPD.Agent.Audio.AgentIntegration.Output.AssistantAudioOutputChunkReadyEvent
 HPD.Agent.Audio.AgentIntegration.Output.AssistantAudioOutputCompletedEvent

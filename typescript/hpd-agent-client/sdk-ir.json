@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:6768d8ef7329ebb921080a9840457e406fe23f09e58fca9fccbc91f738625c06",
-  "eventDigest": "aeee6e7ed28da976fb646107a7425c04ea431e9d1e880ef05f3536cc82fcdf44",
+  "sourceOpenApiSha256": "sha256:5c80bae969934668c017a964cbd41273d9abefce816ca17bc3553452125819a6",
+  "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -10333,6 +10333,7 @@
           "x-hpd-event-contract-digest": "702b8ac5fec082e3f6e8caaa7d17b76576b8682b908bd1a59f04bb6d24a1841b",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -10565,6 +10566,7 @@
           "x-hpd-event-contract-digest": "82a08cc66d597e9dc810b6d254cce638aaea3fe7c5e7207f79b04b86c495f236",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_REJECTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -10787,6 +10789,7 @@
           "x-hpd-event-contract-digest": "6cc6f9bd2855c1920ebb6134504ff5badd6bab225f341a9a7eead134a6182c45",
           "x-hpd-event-discriminator": "AGENT_CAPABILITY_REFRESH_STARTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -11023,6 +11026,7 @@
           "x-hpd-event-contract-digest": "ff94af5448b78270f1bce95ba1d5cc5a585a68770319e653106f2d430e862cc7",
           "x-hpd-event-discriminator": "AGENT_COMPLETION",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -11283,6 +11287,7 @@
           "x-hpd-event-contract-digest": "7486e54860133284ec1f6dc1c40870b7ab951f7093fb474f2d1fa8f0d5699586",
           "x-hpd-event-discriminator": "AGENT_DECISION",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -11502,6 +11507,7 @@
           "x-hpd-event-contract-digest": "523d93fca680cc998e8e4e1dc258a207bfa09d3ebe93686f1a12c88d95d2f468",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -11822,6 +11828,7 @@
           "x-hpd-event-contract-digest": "2250fd0387cf26c43334f2de45dd605f913918b1ad76634874e447a9ccf4b272",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -12051,6 +12058,7 @@
           "x-hpd-event-contract-digest": "ceb51a9a329d30e8a27ec1061a412e3d397cf7229c9f01f8b5d493001ace137b",
           "x-hpd-event-discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -12259,6 +12267,7 @@
           "x-hpd-event-contract-digest": "311cf1d8818f093d83566fe0ca9d09f12eec7fa4a27df670496fbb1c92203854",
           "x-hpd-event-discriminator": "AGENT_OPERATION_REGISTERED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -12467,6 +12476,7 @@
           "x-hpd-event-contract-digest": "9fa904ab2d518cc982e0d73de8b9b30366543be9d1bf713584cd71c6856dc495",
           "x-hpd-event-discriminator": "AGENT_OPERATION_TOMBSTONED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -12708,6 +12718,7 @@
           "x-hpd-event-contract-digest": "0f10c1768fed0b1e95f2475ec922d3e44b97f9512b88b7970736cd7c032c6ed9",
           "x-hpd-event-discriminator": "AGENT_OPERATION_TRANSITIONED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -12960,6 +12971,7 @@
           "x-hpd-event-contract-digest": "ede57603eea9152d5abcdde2170c7835426d21226f3ced37852cf0b0d9cb3b26",
           "x-hpd-event-discriminator": "AGENT_REQUEST_TERMINATED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -13168,6 +13180,7 @@
           "x-hpd-event-contract-digest": "bac3f02d11f94609b724badffb9c6ae88b4057a7f16244c05350ec64835e0646",
           "x-hpd-event-discriminator": "AGENT_TURN_CAPABILITIES_PINNED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -13479,6 +13492,7 @@
           "x-hpd-event-contract-digest": "55f53b2e3b80b7eedea34713e77463c85fe8e38ba795a6f0d70eb78e373a1f48",
           "x-hpd-event-discriminator": "AGENT_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -13691,6 +13705,7 @@
           "x-hpd-event-contract-digest": "23c7d83c9f911bfa7e04a224801624a042c1b3659d267c6517c09dbbafd49085",
           "x-hpd-event-discriminator": "AGENT_TURN_STARTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -14087,6 +14102,7 @@
           "x-hpd-event-contract-digest": "ed50fb67cc40661d4ed3e1c1cb1fdda75783574cfe48019390ef87a5a0bafa7c",
           "x-hpd-event-discriminator": "CIRCUIT_BREAKER_TRIGGERED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "resilience",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -14416,6 +14432,7 @@
           "x-hpd-event-contract-digest": "cddb41d3c1bb812bcb1bc2664dc5e9dac58b1145fc38974d51869e71c6a696db",
           "x-hpd-event-discriminator": "CLIENT_TOOL_INVOKE_OUTCOME",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "client-tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -14712,6 +14729,7 @@
           "x-hpd-event-contract-digest": "7b39ba6373f49e684f63ed8871dc5c41b249e31ee046c007153cdfd491b4a58f",
           "x-hpd-event-discriminator": "CLIENT_TOOL_INVOKE_REQUEST",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "client-tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -15165,6 +15183,7 @@
           "x-hpd-event-contract-digest": "7d5c25dcaa4ba5651be7a63c3a03a1e73f412f6ee8c44daf81d51552831e6709",
           "x-hpd-event-discriminator": "COLLAPSED_TOOLS_VISIBLE",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -15416,6 +15435,7 @@
           "x-hpd-event-contract-digest": "ad4352af6f391443ea817baa436e3f5c94450351883e041be65a0fd1414a6445",
           "x-hpd-event-discriminator": "COLLAPSING_STATE",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -15866,6 +15886,7 @@
           "x-hpd-event-contract-digest": "6ecac476a4a6e2b3875516477130a4e9544bcff7730e80819c53a4c22d5644e7",
           "x-hpd-event-discriminator": "COMPACTION",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -16113,6 +16134,7 @@
           "x-hpd-event-contract-digest": "001c3b89b27e6c5ce943956c235a34e8a02b1b065bf5c0073137a71d20302f68",
           "x-hpd-event-discriminator": "CONTAINER_EXPANDED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "capability",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -16542,6 +16564,7 @@
           "x-hpd-event-contract-digest": "1bec95bd65ef9890210168f487c9b31180bf13bdad5456b47b68c9ef84141d75",
           "x-hpd-event-discriminator": "CONTENT_ADDED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -16793,6 +16816,7 @@
           "x-hpd-event-contract-digest": "23ddda73cd7eaafdbdec6dc069db4e679b75f4193541ae3495b28c47cebe6341",
           "x-hpd-event-discriminator": "CONTENT_CAPTURE_FINALIZED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -17044,6 +17068,7 @@
           "x-hpd-event-contract-digest": "f2bae75b1ee85e1c4e298647cedfcb903dff2a1ef7c6a19b585ed2a314860990",
           "x-hpd-event-discriminator": "CONTENT_READ",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -17252,6 +17277,7 @@
           "x-hpd-event-contract-digest": "209422b217e6d6df3e21bc0e297690ce70be3a76570c1754c6bff6a5293fa31d",
           "x-hpd-event-discriminator": "CONTENT_SCOPE_CLEANED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -17475,6 +17501,7 @@
           "x-hpd-event-contract-digest": "76143452d03ce253c7f6391b469dc31c1b18e3563a4270633e0f23b6f5499e7e",
           "x-hpd-event-discriminator": "DELTA_SENDING_ACTIVATED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -17721,6 +17748,7 @@
           "x-hpd-event-contract-digest": "53b7dd8f7a719920f8324398808b2c739e7b074a017014de611dde93605d1048",
           "x-hpd-event-discriminator": "DOCUMENT_PROCESSED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -17953,6 +17981,7 @@
           "x-hpd-event-contract-digest": "264208549e5ccadafc9c6feb711c9ccb63636a469c65ea0d334ab31523d20292",
           "x-hpd-event-discriminator": "EVENT_DROPPED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -18161,6 +18190,7 @@
           "x-hpd-event-contract-digest": "8c569d28c3ae3cbc7145f6c767ccd97414df4b1affe6422755c985800b93fbca",
           "x-hpd-event-discriminator": "FUNCTION_INVOCATION_AUDITED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -18430,6 +18460,7 @@
           "x-hpd-event-contract-digest": "b00a1f1a40c483f085866169d5daca7cd36b528ce97b6a8971fbfe4a87cf0054",
           "x-hpd-event-discriminator": "FUNCTION_RETRY",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -18745,6 +18776,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_AWAITING_INPUT",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -18963,6 +18995,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -19181,6 +19214,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKER_REJECTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -19399,6 +19433,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_BLOCKER_REPORTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -19617,6 +19652,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CLEARED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -19844,6 +19880,7 @@
           "x-hpd-event-contract-digest": "e6b42f9aef6b8ef26889aac002ed98e3b290a055a73b4892a03184cfa5b0c000",
           "x-hpd-event-discriminator": "GOAL_COMPLETED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -20062,6 +20099,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_COMPLETION_PROPOSED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -20280,6 +20318,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_COMPLETION_REJECTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -20498,6 +20537,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_SCHEDULED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -20716,6 +20756,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_SKIPPED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -20934,6 +20975,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_CONTINUATION_STARTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -21152,6 +21194,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_EDITED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -21370,6 +21413,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_FAULTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -21597,6 +21641,7 @@
           "x-hpd-event-contract-digest": "c3cded0ffeab16e182dbf936cefcd0d236ac8f6dcdf019693356cd8660108af6",
           "x-hpd-event-discriminator": "GOAL_PAUSED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -21815,6 +21860,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_PROGRESS_ACCOUNTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -22033,6 +22079,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_RESUMED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -22251,6 +22298,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_STARTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -22469,6 +22517,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_UPDATED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -22687,6 +22736,7 @@
           "x-hpd-event-contract-digest": "4ddd57ad231dcc67aa8e7ce1570844771f30bb62455b225f47bdb16c280b3305",
           "x-hpd-event-discriminator": "GOAL_USAGE_LIMITED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "goal",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -22924,6 +22974,7 @@
           "x-hpd-event-contract-digest": "5875c338bbf3b3ed19220816b64afacf6c140d4915600bca3c59c1bf65b7e7a2",
           "x-hpd-event-discriminator": "INTERNAL_MESSAGE_PREPARED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -23238,6 +23289,7 @@
           "x-hpd-event-contract-digest": "801ee4bc67355d2db97e3c8211a7a53800a5d5462060932b256130c49231917c",
           "x-hpd-event-discriminator": "INTERNAL_PARALLEL_TOOL_EXECUTION",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -23748,6 +23800,7 @@
           "x-hpd-event-contract-digest": "f500fa57dbbdac9773bdb7e97414823233c1ada15e3c351237905cf046f90c66",
           "x-hpd-event-discriminator": "ITERATION_START",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -23998,6 +24051,7 @@
           "x-hpd-event-contract-digest": "48808a6c9e5938d6647f02ac403c6fae06b4e777c4f236a363757e2aa78e3b20",
           "x-hpd-event-discriminator": "MAX_CONSECUTIVE_ERRORS_EXCEEDED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "resilience",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -24289,6 +24343,7 @@
           "x-hpd-event-contract-digest": "82540d4421600631e0b953fa6e39c48cf970d6c38960ba1153f4e937f2bdd297",
           "x-hpd-event-discriminator": "MESSAGE_TURN_ERROR",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -24585,6 +24640,7 @@
           "x-hpd-event-contract-digest": "402a84edad970ab86758937097dfff1e29cdfd050607a8cadc213a655b02cfa4",
           "x-hpd-event-discriminator": "MESSAGE_TURN_FINISHED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -24845,6 +24901,7 @@
           "x-hpd-event-contract-digest": "ad5fa6600e4a9b500e51809ff0e4f04e47419fad3aa096c0b7d69cd439b02b62",
           "x-hpd-event-discriminator": "MESSAGE_TURN_STARTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "turn",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -25064,6 +25121,7 @@
           "x-hpd-event-contract-digest": "13445d371771c2b783878455aad528b8ad24d67650aae6dd864cb31e3e629fc9",
           "x-hpd-event-discriminator": "CONTENT_REFERENCE_RESOLUTION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -25306,6 +25364,7 @@
           "x-hpd-event-contract-digest": "797c388b548a1fe9f8768c58a2cafde3c43c6af89ce6a62ed918bbcb48725998",
           "x-hpd-event-discriminator": "CONTENT_REFERENCE_RESOLVED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -25514,6 +25573,7 @@
           "x-hpd-event-contract-digest": "a3c347c782c128c8d7539e5e3d925bcf879f270c7490bfb790f5db24da192459",
           "x-hpd-event-discriminator": "CONTENT_UPLOAD_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -25746,6 +25806,7 @@
           "x-hpd-event-contract-digest": "0010afd473128ec204e47e7215f2ec19caa910be59acf7f2ff720b12c84a723c",
           "x-hpd-event-discriminator": "CONTENT_UPLOADED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -25954,6 +26015,7 @@
           "x-hpd-event-contract-digest": "a3c347c782c128c8d7539e5e3d925bcf879f270c7490bfb790f5db24da192459",
           "x-hpd-event-discriminator": "HOSTED_FILE_UPLOAD_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -26185,6 +26247,7 @@
           "x-hpd-event-contract-digest": "7ce0a2c89ecc66b1e6db9f06107b733fbf4f40fe1beb6dfd1e3765fd8bcbae05",
           "x-hpd-event-discriminator": "HOSTED_FILE_UPLOADED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "content",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -26403,6 +26466,7 @@
           "x-hpd-event-contract-digest": "9d094a5985c7ddda5e22790003e2226d81fa18e8d090f645ffaf6090342492b8",
           "x-hpd-event-discriminator": "MIDDLEWARE_ERROR",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "resilience",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -26694,6 +26758,7 @@
           "x-hpd-event-contract-digest": "8b2bcdb535c82dc0122823f8762b28522a7158f178f7d61abb0580dc655d616a",
           "x-hpd-event-discriminator": "MIDDLEWARE_STATE_CHANGED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -26985,6 +27050,7 @@
           "x-hpd-event-contract-digest": "3dea9f749d325d80f122e2763f02c2fd14ac1ff243f72d00f93fddf8508519b1",
           "x-hpd-event-discriminator": "MIDDLEWARE_STATE_SNAPSHOT",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -27244,6 +27310,7 @@
           "x-hpd-event-contract-digest": "934d8f28845b3403a467827fd97baa87a5801cbb4b3baab37e6bc31e1074b084",
           "x-hpd-event-discriminator": "MODEL_CALL_RETRY",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "resilience",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -27477,6 +27544,7 @@
           "x-hpd-event-contract-digest": "315463bef78964ce39c4d34599e2b092f70eb5296f0d24e6386ded3fd20e2424",
           "x-hpd-event-discriminator": "NESTED_AGENT_INVOKED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -27705,6 +27773,7 @@
           "x-hpd-event-contract-digest": "f38ddafeeeb4ec5976278534106c76c27ddda9d04155de738751b8eb01443d24",
           "x-hpd-event-discriminator": "OPERATION_EXECUTION_OWNER_CLEANUP_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "operation",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -28189,6 +28258,7 @@
           "x-hpd-event-contract-digest": "80d9d4ad21112bbaa98a21855c62960c51fc6e8a168c09fedc4d0743d3a2d6a1",
           "x-hpd-event-discriminator": "PARENT_QUESTION_REQUEST",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "question",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -28466,6 +28536,7 @@
           "x-hpd-event-contract-digest": "f7b78e4c50742b70620a185eb0368089ca18e9eacfa6719735b1d18b234dbba3",
           "x-hpd-event-discriminator": "PERMISSION_EVALUATED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "permission",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -28826,6 +28897,7 @@
           "x-hpd-event-contract-digest": "1b3bb974382fd811c40bacef56695470f00cbf6db3d67a12668c441c7e3da48e",
           "x-hpd-event-discriminator": "PERMISSION_REQUEST",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "permission",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -29142,6 +29214,7 @@
           "x-hpd-event-contract-digest": "b2287bdb8d3709beed9ce5f2c989e6d87aa0c97a11e9e93fcac5543adc74c685",
           "x-hpd-event-discriminator": "PERMISSION_RESOLVED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "permission",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -29388,6 +29461,7 @@
           "x-hpd-event-contract-digest": "80507b115b0a698ae35f9d6fd92312dd93348086c5d1f393af0365882b1a12bb",
           "x-hpd-event-discriminator": "PERMISSION_RESPONSE",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "permission",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -29953,6 +30027,7 @@
           "x-hpd-event-contract-digest": "5a55f934c678d00d22fa166f7b793f0b897cb3c2aa858b1e0b2b96931128c7a1",
           "x-hpd-event-discriminator": "PROVIDER_OPERATION_USAGE",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "provider",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -30197,6 +30272,7 @@
           "x-hpd-event-contract-digest": "562bfbc29237f76f7412b672add9673b3acac56529a43a81d06a1c7889daf37a",
           "x-hpd-event-discriminator": "PROVIDER_VALUATION_OBSERVATION",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "provider",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -30443,6 +30519,7 @@
           "x-hpd-event-contract-digest": "99400d8ed5f228e3cd4c765ee9a6de0988c4e4afa58fb447f6eaaef5373adc1a",
           "x-hpd-event-discriminator": "QUESTION_RESPONSE",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "question",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -30670,6 +30747,7 @@
           "x-hpd-event-contract-digest": "b3d11ed4fd8475e27a01efc32b24e8c3a56b8cc619c57ef0675d91695e1f5465",
           "x-hpd-event-discriminator": "REASONING_DELTA",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "reasoning",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -30878,6 +30956,7 @@
           "x-hpd-event-contract-digest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
           "x-hpd-event-discriminator": "REASONING_MESSAGE_END",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "reasoning",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -31096,6 +31175,7 @@
           "x-hpd-event-contract-digest": "58184c408df08b799f2f8f18aae8463d19fb97718f189a2e1f6cbacf5229f0fc",
           "x-hpd-event-discriminator": "REASONING_MESSAGE_START",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "reasoning",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -31325,6 +31405,7 @@
           "x-hpd-event-contract-digest": "7f20622f10bc1af6315acca6b821d9d6c6f022181dc8946a028afb479af1e16f",
           "x-hpd-event-discriminator": "REQUEST_EVENT_PROCESSED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -32209,6 +32290,7 @@
           "x-hpd-event-contract-digest": "89a633bee0124d75d4ef27cc7f6dcf0684cc3a49c382fa380e83c48b379a7a3e",
           "x-hpd-event-discriminator": "SKILL_ACTIVATED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -32437,6 +32519,7 @@
           "x-hpd-event-contract-digest": "5bcf1f905e9248569c91c9e234c9e07efdff58faef5c3d841b5aed5f7e786653",
           "x-hpd-event-discriminator": "SKILL_ACTIVATION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -32655,6 +32738,7 @@
           "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_ACTIVATION_STARTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -32873,6 +32957,7 @@
           "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_COMPLETED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -33101,6 +33186,7 @@
           "x-hpd-event-contract-digest": "5bcf1f905e9248569c91c9e234c9e07efdff58faef5c3d841b5aed5f7e786653",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -33319,6 +33405,7 @@
           "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_RESOURCE_READ_STARTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -33537,6 +33624,7 @@
           "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_COMPLETED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -33765,6 +33853,7 @@
           "x-hpd-event-contract-digest": "c595f48a73373daaa41575d340bbc514eb45907bba8ca361b3974e244e4391f1",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -33993,6 +34082,7 @@
           "x-hpd-event-contract-digest": "aedd291058a815c69d0be3e9cf9b0fa3b814930ebc3ad0f121c14519465fd9d5",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_STARTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -34211,6 +34301,7 @@
           "x-hpd-event-contract-digest": "ee423bdf48fe66765f3d62806f1dc1c02995b670189a5c28bc8f6a64e4bb0031",
           "x-hpd-event-discriminator": "SKILL_SCRIPT_TIMED_OUT",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "skill",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -34494,6 +34585,7 @@
           "x-hpd-event-contract-digest": "67d7a7af8be6ec8d629272dee7b8b7be8e70358ee5b82d6f98fcbe1d29e51b4e",
           "x-hpd-event-discriminator": "STATE_SNAPSHOT",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "diagnostic",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -34753,6 +34845,7 @@
           "x-hpd-event-contract-digest": "7decb477c0a77b50287bc890c83d0105ac6ae685f3b46b0622d4004758078878",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_COMPLETE",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "structured-output",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -34981,6 +35074,7 @@
           "x-hpd-event-contract-digest": "f82bfc61c7dbdc3ec6509a9bf057d5ee21f9cfbddcaf02392773fe5c3f5535b4",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_ERROR",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "structured-output",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -35227,6 +35321,7 @@
           "x-hpd-event-contract-digest": "b7209db78d8fc3eb7ce37459d2aa753904fee57d2add97c1bd7826387ad240de",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_PARTIAL",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "structured-output",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -35455,6 +35550,7 @@
           "x-hpd-event-contract-digest": "d1cc0f01f0647f2ffd53b5cfc07260ec8daee255cffce8ddeef4325df2c64259",
           "x-hpd-event-discriminator": "STRUCTURED_OUTPUT_START",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "structured-output",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -35663,6 +35759,7 @@
           "x-hpd-event-contract-digest": "cf9317e1b86a2f01d027500595b4aa132cd4d133975f1d0d475c13426c1f76a9",
           "x-hpd-event-discriminator": "SUBAGENT_CHILD_REGISTERED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -35915,6 +36012,7 @@
           "x-hpd-event-contract-digest": "24069474ae79970fd64829dbc54b93c4198b63572e3b155899c5cd993a98da37",
           "x-hpd-event-discriminator": "SUBAGENT_CONTEXT_RECEIVED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -36123,6 +36221,7 @@
           "x-hpd-event-contract-digest": "20b991e58a18d426119987da75a42674444601a3999e58ab46c2913fefca42f0",
           "x-hpd-event-discriminator": "SUBAGENT_CREATION_ADVANCED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -36331,6 +36430,7 @@
           "x-hpd-event-contract-digest": "20b991e58a18d426119987da75a42674444601a3999e58ab46c2913fefca42f0",
           "x-hpd-event-discriminator": "SUBAGENT_CREATION_RESERVED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -36548,6 +36648,7 @@
           "x-hpd-event-contract-digest": "8690e02e5db6942adc2ddf8f66b7395b2b24d284ea306d8b7f8534be7c73b6d5",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_CANCELLED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -36765,6 +36866,7 @@
           "x-hpd-event-contract-digest": "5af4f9c764da71ccfa576db7bcde2e4cad863175a13bc5b50944c8de0f25a232",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_COMPLETED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -36993,6 +37095,7 @@
           "x-hpd-event-contract-digest": "c19f7611028a21b4b7629e028de9b7f3c6d3fff85e0114c0ae234275f58aed7d",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_FAILED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -37274,6 +37377,7 @@
           "x-hpd-event-contract-digest": "afc490d5555db75a84ff4c3e765cfa843f5bf977d44c802f0e16dc0e4e4e3745",
           "x-hpd-event-discriminator": "SUBAGENT_INVOCATION_STARTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -37492,6 +37596,7 @@
           "x-hpd-event-contract-digest": "c24af9f9208224f84e03a36a8b258277b4dfdeaba59b3e1c6a3740a4154b2a8a",
           "x-hpd-event-discriminator": "SUBAGENT_PARENT_OPERATION",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -37734,6 +37839,7 @@
           "x-hpd-event-contract-digest": "a0b65f273e5f6020e1fd6252086d56e83a73da11862c275f94ad9da73492fde8",
           "x-hpd-event-discriminator": "SUBAGENT_QUESTION_RAISED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -37972,6 +38078,7 @@
           "x-hpd-event-contract-digest": "4cc1ce267708217fc2a97d92a3a7375412ffa6ff6db8a4886f58df7d07149d55",
           "x-hpd-event-discriminator": "SUBAGENT_RESULT_SUBMITTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "subagent",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -38190,6 +38297,7 @@
           "x-hpd-event-contract-digest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
           "x-hpd-event-discriminator": "TEXT_DELTA",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "text",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -38398,6 +38506,7 @@
           "x-hpd-event-contract-digest": "1c8c663008fa1b7fe14cbbc2a718e7928e95bd14672d6a009e8da319aa5916dc",
           "x-hpd-event-discriminator": "TEXT_MESSAGE_END",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "text",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -38689,6 +38798,7 @@
           "x-hpd-event-contract-digest": "b44bd3e7a3955d4a756e71be8fafed6b080d9d470899a31baccd263da08ef4d0",
           "x-hpd-event-discriminator": "TEXT_MESSAGE_START",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "text",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -39023,6 +39133,7 @@
           "x-hpd-event-contract-digest": "03abb55f544cda4ebf2c988f645ee951a340465f4ea2db3f58273b15cc648614",
           "x-hpd-event-discriminator": "THREAD_CREATED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -39266,6 +39377,7 @@
           "x-hpd-event-contract-digest": "0f9228f57119c92dddcb0816503db47357deba27f9e8c2b29f9efe0d3d86c69e",
           "x-hpd-event-discriminator": "THREAD_EXECUTION_FINISHED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -39486,6 +39598,7 @@
           "x-hpd-event-contract-digest": "3970eee675aa6d9c12ba4e5a1a371506b833b28738041485f021d82e32b194da",
           "x-hpd-event-discriminator": "THREAD_EXECUTION_STARTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -39694,6 +39807,7 @@
           "x-hpd-event-contract-digest": "b1ad5fd393aa7f114a151fbc70f1e97e3684f55ad296bc4fd6685edde05232ca",
           "x-hpd-event-discriminator": "THREAD_FORK_OPERATION_CHANGED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -40022,6 +40136,7 @@
           "x-hpd-event-contract-digest": "0457b2e6169262df7728fce582c8dce7343c3f630d2434a88fb84809575cecae",
           "x-hpd-event-discriminator": "THREAD_HISTORY_COMPACTION_CHECKPOINT",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -40250,6 +40365,7 @@
           "x-hpd-event-contract-digest": "2f8cf1622976c183f2f3dbdc80cc0e6aeb60d27a3a4717110c1edcc2d3c9cdc0",
           "x-hpd-event-discriminator": "THREAD_MESSAGE_REPLACED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -40463,6 +40579,7 @@
           "x-hpd-event-contract-digest": "ee12011dec757166aecdbad7789f0ab2f2d19c6cf71842f8e0c3acd85df97f1a",
           "x-hpd-event-discriminator": "THREAD_MIDDLEWARE_STATE_COMMITTED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -40777,6 +40894,7 @@
           "x-hpd-event-contract-digest": "cee545d43d011096010e49f46e455949342fa72b9d3c6af9c3577faee7c9c8ca",
           "x-hpd-event-discriminator": "THREAD_UPDATED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "thread",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -41005,6 +41123,7 @@
           "x-hpd-event-contract-digest": "7ca0a341ba64a45ce22dc456994b7d9c940cf15fb3f0b5ede0cb417a76f9431d",
           "x-hpd-event-discriminator": "TOOL_BODY_OPERATION_COMMITTED_FAILURE",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -41223,6 +41342,7 @@
           "x-hpd-event-contract-digest": "b537c0f39d7980b3976985540390980c3f3ee49dfb9e2bcd8fc410fc8ab69977",
           "x-hpd-event-discriminator": "TOOL_CALL_ARGS",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -41461,6 +41581,7 @@
           "x-hpd-event-contract-digest": "54d1ea03421e48100fc8b6079a2beda96d03562f1f2fb54958b003f72fcffee8",
           "x-hpd-event-discriminator": "TOOL_CALL_END",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -41722,6 +41843,7 @@
           "x-hpd-event-contract-digest": "2fde3f1e4cb9cfb8d5c7576aae29ff09110a74a6ae079ab1cda018ab3a1afbc4",
           "x-hpd-event-discriminator": "TOOL_CALL_RESULT",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -41975,6 +42097,7 @@
           "x-hpd-event-contract-digest": "8a72702e7a96274015266dd528ddcd0021157a1e140804a465125335df72baa3",
           "x-hpd-event-discriminator": "TOOL_CALL_START",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -42250,6 +42373,7 @@
           "x-hpd-event-contract-digest": "af64eeb0ed291e580c36429b7c60043ec346e7f522c51143555b01d5c3e5f495",
           "x-hpd-event-discriminator": "TOOL_OUTPUT_PROJECTED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -42496,6 +42620,7 @@
           "x-hpd-event-contract-digest": "4d56d71b84aa2ab799b54e5d03b4d50472e75e293d8f237ed119eb03b65196eb",
           "x-hpd-event-discriminator": "TOOL_OUTPUT_PROJECTION_FAILED",
           "x-hpd-event-durability": "LiveOnly",
+          "x-hpd-event-family": "tool",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -42746,6 +42871,7 @@
           "x-hpd-event-contract-digest": "8980bc530ac2c4aa2ec8d3ec3a6bd74fca54066e0567830e8f67069c7e8330ce",
           "x-hpd-event-discriminator": "TOTAL_ERROR_THRESHOLD_EXCEEDED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "resilience",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
         }
@@ -42986,6 +43112,7 @@
           "x-hpd-event-contract-digest": "ffbb59ee73470a93461af21e113e9e5e702d3f29a101fa998b744dc41cb7bb74",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_COMPLETED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "transcript",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -43226,6 +43353,7 @@
           "x-hpd-event-contract-digest": "ffbb59ee73470a93461af21e113e9e5e702d3f29a101fa998b744dc41cb7bb74",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_DELTA",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "transcript",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -43475,6 +43603,7 @@
           "x-hpd-event-contract-digest": "61834acef3d11712c51a95cc5d5ba51ed364d901f0c227ac60a23cfd3e299624",
           "x-hpd-event-discriminator": "USER_AUDIO_TRANSCRIPT_FAILED",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "transcript",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -43693,6 +43822,7 @@
           "x-hpd-event-contract-digest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
           "x-hpd-event-discriminator": "USER_MESSAGE",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "text",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -44025,6 +44155,7 @@
           "x-hpd-event-contract-digest": "226249db09638d8cc1949e71c1b7a773ef0f21e52bed1d7c9f2d62d1e2838f93",
           "x-hpd-event-discriminator": "USER_QUESTION_REQUEST",
           "x-hpd-event-durability": "Durable",
+          "x-hpd-event-family": "question",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": true
         }
@@ -194033,6 +194164,7 @@
         {
           "componentId": "HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent",
           "discriminator": "CLIENT_TOOL_INVOKE_OUTCOME",
+          "family": "client-tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194042,6 +194174,7 @@
         {
           "componentId": "HPD.Agent.PermissionResponseEvent",
           "discriminator": "PERMISSION_RESPONSE",
+          "family": "permission",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194051,6 +194184,7 @@
         {
           "componentId": "HPD.Agent.QuestionResponseEvent",
           "discriminator": "QUESTION_RESPONSE",
+          "family": "question",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194067,6 +194201,7 @@
         {
           "componentId": "HPD.Agent.AgentCapabilityRefreshPublishedEvent",
           "discriminator": "AGENT_CAPABILITY_REFRESH_PUBLISHED",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194076,6 +194211,7 @@
         {
           "componentId": "HPD.Agent.AgentCapabilityRefreshRejectedEvent",
           "discriminator": "AGENT_CAPABILITY_REFRESH_REJECTED",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194085,6 +194221,7 @@
         {
           "componentId": "HPD.Agent.AgentCapabilityRefreshStartedEvent",
           "discriminator": "AGENT_CAPABILITY_REFRESH_STARTED",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194094,6 +194231,7 @@
         {
           "componentId": "HPD.Agent.AgentCompletionEvent",
           "discriminator": "AGENT_COMPLETION",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194103,6 +194241,7 @@
         {
           "componentId": "HPD.Agent.AgentDecisionEvent",
           "discriminator": "AGENT_DECISION",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194112,6 +194251,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationNotificationDeliveredEvent",
           "discriminator": "AGENT_OPERATION_NOTIFICATION_DELIVERED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194121,6 +194261,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationNotificationQueuedEvent",
           "discriminator": "AGENT_OPERATION_NOTIFICATION_QUEUED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194130,6 +194271,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationNotificationSuppressedEvent",
           "discriminator": "AGENT_OPERATION_NOTIFICATION_SUPPRESSED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194139,6 +194281,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationRegisteredEvent",
           "discriminator": "AGENT_OPERATION_REGISTERED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194148,6 +194291,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationTombstonedEvent",
           "discriminator": "AGENT_OPERATION_TOMBSTONED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194157,6 +194301,7 @@
         {
           "componentId": "HPD.Agent.AgentOperationTransitionedEvent",
           "discriminator": "AGENT_OPERATION_TRANSITIONED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194166,6 +194311,7 @@
         {
           "componentId": "HPD.Agent.AgentRequestTerminatedEvent",
           "discriminator": "AGENT_REQUEST_TERMINATED",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194175,6 +194321,7 @@
         {
           "componentId": "HPD.Agent.AgentTurnCapabilitiesPinnedEvent",
           "discriminator": "AGENT_TURN_CAPABILITIES_PINNED",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194184,6 +194331,7 @@
         {
           "componentId": "HPD.Agent.AgentTurnFinishedEvent",
           "discriminator": "AGENT_TURN_FINISHED",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194193,6 +194341,7 @@
         {
           "componentId": "HPD.Agent.AgentTurnStartedEvent",
           "discriminator": "AGENT_TURN_STARTED",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194202,6 +194351,7 @@
         {
           "componentId": "HPD.Agent.CircuitBreakerTriggeredEvent",
           "discriminator": "CIRCUIT_BREAKER_TRIGGERED",
+          "family": "resilience",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194211,6 +194361,7 @@
         {
           "componentId": "HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent",
           "discriminator": "CLIENT_TOOL_INVOKE_OUTCOME",
+          "family": "client-tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194220,6 +194371,7 @@
         {
           "componentId": "HPD.Agent.ClientTools.ClientToolInvokeRequestEvent",
           "discriminator": "CLIENT_TOOL_INVOKE_REQUEST",
+          "family": "client-tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194229,6 +194381,7 @@
         {
           "componentId": "HPD.Agent.CollapsedToolsVisibleEvent",
           "discriminator": "COLLAPSED_TOOLS_VISIBLE",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194238,6 +194391,7 @@
         {
           "componentId": "HPD.Agent.CollapsingStateEvent",
           "discriminator": "COLLAPSING_STATE",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194247,6 +194401,7 @@
         {
           "componentId": "HPD.Agent.CompactionEvent",
           "discriminator": "COMPACTION",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194256,6 +194411,7 @@
         {
           "componentId": "HPD.Agent.ContainerExpandedEvent",
           "discriminator": "CONTAINER_EXPANDED",
+          "family": "capability",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194265,6 +194421,7 @@
         {
           "componentId": "HPD.Agent.ContentAddedEvent",
           "discriminator": "CONTENT_ADDED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194274,6 +194431,7 @@
         {
           "componentId": "HPD.Agent.ContentCaptureFinalizedEvent",
           "discriminator": "CONTENT_CAPTURE_FINALIZED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194283,6 +194441,7 @@
         {
           "componentId": "HPD.Agent.ContentReadEvent",
           "discriminator": "CONTENT_READ",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194292,6 +194451,7 @@
         {
           "componentId": "HPD.Agent.Middleware.ContentReferenceResolutionFailedEvent",
           "discriminator": "CONTENT_REFERENCE_RESOLUTION_FAILED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194301,6 +194461,7 @@
         {
           "componentId": "HPD.Agent.Middleware.ContentReferenceResolvedEvent",
           "discriminator": "CONTENT_REFERENCE_RESOLVED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194310,6 +194471,7 @@
         {
           "componentId": "HPD.Agent.ContentScopeCleanedEvent",
           "discriminator": "CONTENT_SCOPE_CLEANED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194319,6 +194481,7 @@
         {
           "componentId": "HPD.Agent.Middleware.ContentUploadedEvent",
           "discriminator": "CONTENT_UPLOADED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194328,6 +194491,7 @@
         {
           "componentId": "HPD.Agent.Middleware.ContentUploadFailedEvent",
           "discriminator": "CONTENT_UPLOAD_FAILED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194337,6 +194501,7 @@
         {
           "componentId": "HPD.Agent.DeltaSendingActivatedEvent",
           "discriminator": "DELTA_SENDING_ACTIVATED",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194346,6 +194511,7 @@
         {
           "componentId": "HPD.Agent.DocumentProcessedEvent",
           "discriminator": "DOCUMENT_PROCESSED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194355,6 +194521,7 @@
         {
           "componentId": "HPD.Agent.EventDroppedEvent",
           "discriminator": "EVENT_DROPPED",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194364,6 +194531,7 @@
         {
           "componentId": "HPD.Agent.FunctionInvocationAuditedEvent",
           "discriminator": "FUNCTION_INVOCATION_AUDITED",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194373,6 +194541,7 @@
         {
           "componentId": "HPD.Agent.FunctionRetryEvent",
           "discriminator": "FUNCTION_RETRY",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194382,6 +194551,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalAwaitingInputEvent",
           "discriminator": "GOAL_AWAITING_INPUT",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194391,6 +194561,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalBlockedEvent",
           "discriminator": "GOAL_BLOCKED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194400,6 +194571,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalBlockerRejectedEvent",
           "discriminator": "GOAL_BLOCKER_REJECTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194409,6 +194581,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalBlockerReportedEvent",
           "discriminator": "GOAL_BLOCKER_REPORTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194418,6 +194591,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalClearedEvent",
           "discriminator": "GOAL_CLEARED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194427,6 +194601,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalCompletedEvent",
           "discriminator": "GOAL_COMPLETED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194436,6 +194611,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalCompletionProposedEvent",
           "discriminator": "GOAL_COMPLETION_PROPOSED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194445,6 +194621,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalCompletionRejectedEvent",
           "discriminator": "GOAL_COMPLETION_REJECTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194454,6 +194631,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalContinuationScheduledEvent",
           "discriminator": "GOAL_CONTINUATION_SCHEDULED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194463,6 +194641,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalContinuationSkippedEvent",
           "discriminator": "GOAL_CONTINUATION_SKIPPED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194472,6 +194651,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalContinuationStartedEvent",
           "discriminator": "GOAL_CONTINUATION_STARTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194481,6 +194661,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalEditedEvent",
           "discriminator": "GOAL_EDITED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194490,6 +194671,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalFaultedEvent",
           "discriminator": "GOAL_FAULTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194499,6 +194681,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalPausedEvent",
           "discriminator": "GOAL_PAUSED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194508,6 +194691,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalProgressAccountedEvent",
           "discriminator": "GOAL_PROGRESS_ACCOUNTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194517,6 +194701,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalResumedEvent",
           "discriminator": "GOAL_RESUMED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194526,6 +194711,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalStartedEvent",
           "discriminator": "GOAL_STARTED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194535,6 +194721,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalUpdatedEvent",
           "discriminator": "GOAL_UPDATED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194544,6 +194731,7 @@
         {
           "componentId": "HPD.Agent.Goals.GoalUsageLimitedEvent",
           "discriminator": "GOAL_USAGE_LIMITED",
+          "family": "goal",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194553,6 +194741,7 @@
         {
           "componentId": "HPD.Agent.Middleware.HostedFileUploadedEvent",
           "discriminator": "HOSTED_FILE_UPLOADED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194562,6 +194751,7 @@
         {
           "componentId": "HPD.Agent.Middleware.HostedFileUploadFailedEvent",
           "discriminator": "HOSTED_FILE_UPLOAD_FAILED",
+          "family": "content",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194571,6 +194761,7 @@
         {
           "componentId": "HPD.Agent.InternalMessagePreparedEvent",
           "discriminator": "INTERNAL_MESSAGE_PREPARED",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194580,6 +194771,7 @@
         {
           "componentId": "HPD.Agent.InternalParallelToolExecutionEvent",
           "discriminator": "INTERNAL_PARALLEL_TOOL_EXECUTION",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194598,6 +194790,7 @@
         {
           "componentId": "HPD.Agent.IterationStartEvent",
           "discriminator": "ITERATION_START",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194607,6 +194800,7 @@
         {
           "componentId": "HPD.Agent.MaxConsecutiveErrorsExceededEvent",
           "discriminator": "MAX_CONSECUTIVE_ERRORS_EXCEEDED",
+          "family": "resilience",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194616,6 +194810,7 @@
         {
           "componentId": "HPD.Agent.MessageTurnErrorEvent",
           "discriminator": "MESSAGE_TURN_ERROR",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194625,6 +194820,7 @@
         {
           "componentId": "HPD.Agent.MessageTurnFinishedEvent",
           "discriminator": "MESSAGE_TURN_FINISHED",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194634,6 +194830,7 @@
         {
           "componentId": "HPD.Agent.MessageTurnStartedEvent",
           "discriminator": "MESSAGE_TURN_STARTED",
+          "family": "turn",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194643,6 +194840,7 @@
         {
           "componentId": "HPD.Agent.MiddlewareErrorEvent",
           "discriminator": "MIDDLEWARE_ERROR",
+          "family": "resilience",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194652,6 +194850,7 @@
         {
           "componentId": "HPD.Agent.MiddlewareStateChangedEvent",
           "discriminator": "MIDDLEWARE_STATE_CHANGED",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194661,6 +194860,7 @@
         {
           "componentId": "HPD.Agent.MiddlewareStateSnapshotEvent",
           "discriminator": "MIDDLEWARE_STATE_SNAPSHOT",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194670,6 +194870,7 @@
         {
           "componentId": "HPD.Agent.ModelCallRetryEvent",
           "discriminator": "MODEL_CALL_RETRY",
+          "family": "resilience",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194679,6 +194880,7 @@
         {
           "componentId": "HPD.Agent.NestedAgentInvokedEvent",
           "discriminator": "NESTED_AGENT_INVOKED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194688,6 +194890,7 @@
         {
           "componentId": "HPD.Agent.OperationExecutionOwnerCleanupFailedEvent",
           "discriminator": "OPERATION_EXECUTION_OWNER_CLEANUP_FAILED",
+          "family": "operation",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194697,6 +194900,7 @@
         {
           "componentId": "HPD.Agent.ParentQuestionRequestEvent",
           "discriminator": "PARENT_QUESTION_REQUEST",
+          "family": "question",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194706,6 +194910,7 @@
         {
           "componentId": "HPD.Agent.PermissionEvaluatedEvent",
           "discriminator": "PERMISSION_EVALUATED",
+          "family": "permission",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194715,6 +194920,7 @@
         {
           "componentId": "HPD.Agent.PermissionRequestEvent",
           "discriminator": "PERMISSION_REQUEST",
+          "family": "permission",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194724,6 +194930,7 @@
         {
           "componentId": "HPD.Agent.PermissionResolvedEvent",
           "discriminator": "PERMISSION_RESOLVED",
+          "family": "permission",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194733,6 +194940,7 @@
         {
           "componentId": "HPD.Agent.PermissionResponseEvent",
           "discriminator": "PERMISSION_RESPONSE",
+          "family": "permission",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194760,6 +194968,7 @@
         {
           "componentId": "HPD.Agent.ProviderOperationUsageEvent",
           "discriminator": "PROVIDER_OPERATION_USAGE",
+          "family": "provider",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194769,6 +194978,7 @@
         {
           "componentId": "HPD.Agent.ProviderValuationObservationEvent",
           "discriminator": "PROVIDER_VALUATION_OBSERVATION",
+          "family": "provider",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194778,6 +194988,7 @@
         {
           "componentId": "HPD.Agent.QuestionResponseEvent",
           "discriminator": "QUESTION_RESPONSE",
+          "family": "question",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194787,6 +194998,7 @@
         {
           "componentId": "HPD.Agent.ReasoningDeltaEvent",
           "discriminator": "REASONING_DELTA",
+          "family": "reasoning",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194796,6 +195008,7 @@
         {
           "componentId": "HPD.Agent.ReasoningMessageEndEvent",
           "discriminator": "REASONING_MESSAGE_END",
+          "family": "reasoning",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194805,6 +195018,7 @@
         {
           "componentId": "HPD.Agent.ReasoningMessageStartEvent",
           "discriminator": "REASONING_MESSAGE_START",
+          "family": "reasoning",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194814,6 +195028,7 @@
         {
           "componentId": "HPD.Agent.RequestEventProcessedEvent",
           "discriminator": "REQUEST_EVENT_PROCESSED",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194841,6 +195056,7 @@
         {
           "componentId": "HPD.Agent.SkillActivatedEvent",
           "discriminator": "SKILL_ACTIVATED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194850,6 +195066,7 @@
         {
           "componentId": "HPD.Agent.SkillActivationFailedEvent",
           "discriminator": "SKILL_ACTIVATION_FAILED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194859,6 +195076,7 @@
         {
           "componentId": "HPD.Agent.SkillActivationStartedEvent",
           "discriminator": "SKILL_ACTIVATION_STARTED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194868,6 +195086,7 @@
         {
           "componentId": "HPD.Agent.SkillResourceReadCompletedEvent",
           "discriminator": "SKILL_RESOURCE_READ_COMPLETED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194877,6 +195096,7 @@
         {
           "componentId": "HPD.Agent.SkillResourceReadFailedEvent",
           "discriminator": "SKILL_RESOURCE_READ_FAILED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194886,6 +195106,7 @@
         {
           "componentId": "HPD.Agent.SkillResourceReadStartedEvent",
           "discriminator": "SKILL_RESOURCE_READ_STARTED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194895,6 +195116,7 @@
         {
           "componentId": "HPD.Agent.SkillScriptCompletedEvent",
           "discriminator": "SKILL_SCRIPT_COMPLETED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194904,6 +195126,7 @@
         {
           "componentId": "HPD.Agent.SkillScriptFailedEvent",
           "discriminator": "SKILL_SCRIPT_FAILED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194913,6 +195136,7 @@
         {
           "componentId": "HPD.Agent.SkillScriptStartedEvent",
           "discriminator": "SKILL_SCRIPT_STARTED",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194922,6 +195146,7 @@
         {
           "componentId": "HPD.Agent.SkillScriptTimedOutEvent",
           "discriminator": "SKILL_SCRIPT_TIMED_OUT",
+          "family": "skill",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194931,6 +195156,7 @@
         {
           "componentId": "HPD.Agent.StateSnapshotEvent",
           "discriminator": "STATE_SNAPSHOT",
+          "family": "diagnostic",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194940,6 +195166,7 @@
         {
           "componentId": "HPD.Agent.StructuredOutputCompleteEvent",
           "discriminator": "STRUCTURED_OUTPUT_COMPLETE",
+          "family": "structured-output",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194949,6 +195176,7 @@
         {
           "componentId": "HPD.Agent.StructuredOutputErrorEvent",
           "discriminator": "STRUCTURED_OUTPUT_ERROR",
+          "family": "structured-output",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194958,6 +195186,7 @@
         {
           "componentId": "HPD.Agent.StructuredOutputPartialEvent",
           "discriminator": "STRUCTURED_OUTPUT_PARTIAL",
+          "family": "structured-output",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194967,6 +195196,7 @@
         {
           "componentId": "HPD.Agent.StructuredOutputStartEvent",
           "discriminator": "STRUCTURED_OUTPUT_START",
+          "family": "structured-output",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194976,6 +195206,7 @@
         {
           "componentId": "HPD.Agent.SubAgentChildRegisteredEvent",
           "discriminator": "SUBAGENT_CHILD_REGISTERED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194985,6 +195216,7 @@
         {
           "componentId": "HPD.Agent.SubAgentContextReceivedEvent",
           "discriminator": "SUBAGENT_CONTEXT_RECEIVED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -194994,6 +195226,7 @@
         {
           "componentId": "HPD.Agent.SubAgentCreationAdvancedEvent",
           "discriminator": "SUBAGENT_CREATION_ADVANCED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195003,6 +195236,7 @@
         {
           "componentId": "HPD.Agent.SubAgentCreationReservedEvent",
           "discriminator": "SUBAGENT_CREATION_RESERVED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195012,6 +195246,7 @@
         {
           "componentId": "HPD.Agent.SubAgentInvocationCancelledEvent",
           "discriminator": "SUBAGENT_INVOCATION_CANCELLED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195021,6 +195256,7 @@
         {
           "componentId": "HPD.Agent.SubAgentInvocationCompletedEvent",
           "discriminator": "SUBAGENT_INVOCATION_COMPLETED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195030,6 +195266,7 @@
         {
           "componentId": "HPD.Agent.SubAgentInvocationFailedEvent",
           "discriminator": "SUBAGENT_INVOCATION_FAILED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195039,6 +195276,7 @@
         {
           "componentId": "HPD.Agent.SubAgentInvocationStartedEvent",
           "discriminator": "SUBAGENT_INVOCATION_STARTED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195048,6 +195286,7 @@
         {
           "componentId": "HPD.Agent.SubAgentParentOperationEvent",
           "discriminator": "SUBAGENT_PARENT_OPERATION",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195057,6 +195296,7 @@
         {
           "componentId": "HPD.Agent.SubAgentQuestionRaisedEvent",
           "discriminator": "SUBAGENT_QUESTION_RAISED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195066,6 +195306,7 @@
         {
           "componentId": "HPD.Agent.SubAgentResultSubmittedEvent",
           "discriminator": "SUBAGENT_RESULT_SUBMITTED",
+          "family": "subagent",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195075,6 +195316,7 @@
         {
           "componentId": "HPD.Agent.TextDeltaEvent",
           "discriminator": "TEXT_DELTA",
+          "family": "text",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195084,6 +195326,7 @@
         {
           "componentId": "HPD.Agent.TextMessageEndEvent",
           "discriminator": "TEXT_MESSAGE_END",
+          "family": "text",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195093,6 +195336,7 @@
         {
           "componentId": "HPD.Agent.TextMessageStartEvent",
           "discriminator": "TEXT_MESSAGE_START",
+          "family": "text",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195102,6 +195346,7 @@
         {
           "componentId": "HPD.Agent.ThreadCreatedEvent",
           "discriminator": "THREAD_CREATED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195111,6 +195356,7 @@
         {
           "componentId": "HPD.Agent.ThreadExecutionFinishedEvent",
           "discriminator": "THREAD_EXECUTION_FINISHED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195120,6 +195366,7 @@
         {
           "componentId": "HPD.Agent.ThreadExecutionStartedEvent",
           "discriminator": "THREAD_EXECUTION_STARTED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195129,6 +195376,7 @@
         {
           "componentId": "HPD.Agent.ThreadForkOperationChangedEvent",
           "discriminator": "THREAD_FORK_OPERATION_CHANGED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195138,6 +195386,7 @@
         {
           "componentId": "HPD.Agent.ThreadHistoryCompactionCheckpointEvent",
           "discriminator": "THREAD_HISTORY_COMPACTION_CHECKPOINT",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195147,6 +195396,7 @@
         {
           "componentId": "HPD.Agent.ThreadMessageReplacedEvent",
           "discriminator": "THREAD_MESSAGE_REPLACED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195156,6 +195406,7 @@
         {
           "componentId": "HPD.Agent.ThreadMiddlewareStateCommittedEvent",
           "discriminator": "THREAD_MIDDLEWARE_STATE_COMMITTED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195165,6 +195416,7 @@
         {
           "componentId": "HPD.Agent.ThreadUpdatedEvent",
           "discriminator": "THREAD_UPDATED",
+          "family": "thread",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195174,6 +195426,7 @@
         {
           "componentId": "HPD.Agent.ToolBodyOperationCommittedFailureEvent",
           "discriminator": "TOOL_BODY_OPERATION_COMMITTED_FAILURE",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195183,6 +195436,7 @@
         {
           "componentId": "HPD.Agent.ToolCallArgsEvent",
           "discriminator": "TOOL_CALL_ARGS",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195192,6 +195446,7 @@
         {
           "componentId": "HPD.Agent.ToolCallEndEvent",
           "discriminator": "TOOL_CALL_END",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195201,6 +195456,7 @@
         {
           "componentId": "HPD.Agent.ToolCallResultEvent",
           "discriminator": "TOOL_CALL_RESULT",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195210,6 +195466,7 @@
         {
           "componentId": "HPD.Agent.ToolCallStartEvent",
           "discriminator": "TOOL_CALL_START",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195219,6 +195476,7 @@
         {
           "componentId": "HPD.Agent.ToolOutputProjectedEvent",
           "discriminator": "TOOL_OUTPUT_PROJECTED",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195228,6 +195486,7 @@
         {
           "componentId": "HPD.Agent.ToolOutputProjectionFailedEvent",
           "discriminator": "TOOL_OUTPUT_PROJECTION_FAILED",
+          "family": "tool",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195237,6 +195496,7 @@
         {
           "componentId": "HPD.Agent.TotalErrorThresholdExceededEvent",
           "discriminator": "TOTAL_ERROR_THRESHOLD_EXCEEDED",
+          "family": "resilience",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195246,6 +195506,7 @@
         {
           "componentId": "HPD.Agent.UserAudioTranscriptCompletedEvent",
           "discriminator": "USER_AUDIO_TRANSCRIPT_COMPLETED",
+          "family": "transcript",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195255,6 +195516,7 @@
         {
           "componentId": "HPD.Agent.UserAudioTranscriptDeltaEvent",
           "discriminator": "USER_AUDIO_TRANSCRIPT_DELTA",
+          "family": "transcript",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195264,6 +195526,7 @@
         {
           "componentId": "HPD.Agent.UserAudioTranscriptFailedEvent",
           "discriminator": "USER_AUDIO_TRANSCRIPT_FAILED",
+          "family": "transcript",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195273,6 +195536,7 @@
         {
           "componentId": "HPD.Agent.UserMessageEvent",
           "discriminator": "USER_MESSAGE",
+          "family": "text",
           "type": {
             "kind": "reference",
             "nullable": false,
@@ -195282,6 +195546,7 @@
         {
           "componentId": "HPD.Agent.UserQuestionRequestEvent",
           "discriminator": "USER_QUESTION_REQUEST",
+          "family": "question",
           "type": {
             "kind": "reference",
             "nullable": false,

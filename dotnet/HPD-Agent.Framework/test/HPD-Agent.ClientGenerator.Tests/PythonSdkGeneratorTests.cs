@@ -25,6 +25,9 @@ public sealed class PythonSdkGeneratorTests
             Assert.True(File.Exists(Path.Combine(output, "sdk-ir.json")));
             Assert.True(File.Exists(Path.Combine(output, "generated_hpd", "models.py")));
             Assert.True(File.Exists(Path.Combine(output, "generated_hpd", "client.py")));
+            Assert.Contains(
+                "\"sample-family\": frozenset({\"EVENT_A\"})",
+                await File.ReadAllTextAsync(Path.Combine(output, "generated_hpd", "models.py")));
 
             var compile = await RunAsync(
                 "python3",

@@ -850,7 +850,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     }
 
     private AgentEvent DeserializeDelta(HpdBaseThreadDelta delta) =>
-        EventCodec.DeserializeEvent(delta.Payload);
+        EventCodec.DeserializeStoredEvent(delta.Payload);
 
     private static AgentEvent CreateRecoveredMessageEnd(
         ThreadKey thread,
@@ -1163,14 +1163,15 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         for (var index = 0; index < payloads.Length; index++)
         {
             long expected = block.FirstSequence + index;
-            AgentEvent evt = events[index] = EventCodec.DeserializeEvent(payloads[index]);
+            AgentEvent evt = events[index] = EventCodec.DeserializeStoredEvent(payloads[index]);
             if (evt is UnrecognizedAgentEvent unrecognized &&
                 _reportedUnrecognized.TryAdd(unrecognized.Discriminator, 0))
             {
                 _logger?.LogWarning(
-                    "Unrecognized agent event '{Discriminator}' at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
-                    "It is kept in the journal and has no effect on messages or thread state.",
-                    unrecognized.Discriminator, thread.SessionId, thread.ThreadId, expected);
+                    "Agent event '{Discriminator}' could not be decoded at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
+                    "It is kept in the journal and has no effect on messages or thread state. {Reason}",
+                    unrecognized.Discriminator, thread.SessionId, thread.ThreadId, expected,
+                    unrecognized.DecodeError ?? "The discriminator is not registered.");
             }
 
             if (evt.ThreadSequenceNumber != expected ||

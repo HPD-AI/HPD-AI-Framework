@@ -123,6 +123,34 @@ test('unknown events are delivered with their route', async () => {
   assert.deepEqual(observation.appliedCursor, { sequence: 9 });
 });
 
+test('a family handler and an event handler both receive a member', async () => {
+  const seen = [];
+  const controller = new AbortController();
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async url => {
+      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      return new Response('event: agent-event\nid: 9\ndata: ' + JSON.stringify({
+        event: { version: '1.0', type: 'TEXT_DELTA', threadSequenceNumber: 9, text: 'hi', messageId: 'm' },
+        route: { origin, path: [origin] },
+      }) + '\n\n');
+    },
+  });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
+  const observation = await thread.observe({
+    after: { sequence: 8 },
+    signal: controller.signal,
+    handlers: { TEXT_DELTA: () => { seen.push('event'); } },
+    families: {
+      text: ({ event }) => { seen.push(`family:${event.type}`); },
+      tool: () => { seen.push('wrong family'); },
+    },
+    onEvent: () => { controller.abort(); },
+  });
+  await observation.done;
+  assert.deepEqual(seen, ['event', 'family:TEXT_DELTA']);
+});
+
 test('multipart upload delegates boundary creation to fetch and uses the file field', async () => {
   const client = new AgentClient({
     baseUrl: 'https://example.test',

@@ -324,7 +324,11 @@ public sealed partial class AgentEventCodecTests
                 System.Environment.NewLine);
             return;
         }
-        expected.Should().BeEquivalentTo(actual, options => options.WithStrictOrdering());
+        expected.Should().BeEquivalentTo(
+            actual,
+            options => options.WithStrictOrdering(),
+            "a changed ContractDigest means stored events of that type may no longer load, or load with empty fields; " +
+            "confirm that is intended before regenerating the golden file");
     }
 
     [Fact]
@@ -415,6 +419,30 @@ public sealed partial class AgentEventCodecTests
         root.GetProperty("threadId").GetString().Should().Be("other");
         root.GetProperty("note").GetString().Should().Be("kept");
         root.GetProperty("detail").GetProperty("count").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public void StoredEventWithAChangedFieldType_IsKeptAsWritten()
+    {
+        var json = CoreCodec.Serialize(new TextDeltaEvent("hi", "m1")).Replace("\"text\":\"hi\"", "\"text\":42");
+
+        Action strict = () => CoreCodec.DeserializeEvent(json);
+        strict.Should().Throw<JsonException>();
+
+        var value = CoreCodec.DeserializeStoredEvent(json).Should().BeOfType<UnrecognizedAgentEvent>().Which;
+        value.Discriminator.Should().Be(EventTypes.Content.TEXT_DELTA);
+        value.DecodeError.Should().NotBeNullOrEmpty();
+        CoreCodec.Serialize(value).Should().Contain("\"text\":42");
+    }
+
+    [Fact]
+    public void StoredEventThatDefinesTheThread_StillFails()
+    {
+        const string json = """{"version":"1.0","type":"THREAD_CREATED","removedField":1}""";
+
+        Action decode = () => CoreCodec.DeserializeStoredEvent(json);
+
+        decode.Should().Throw<JsonException>();
     }
 
     [Fact]

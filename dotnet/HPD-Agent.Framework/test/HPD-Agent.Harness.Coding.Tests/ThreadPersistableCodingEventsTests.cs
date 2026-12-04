@@ -98,7 +98,7 @@ public sealed class CanonicalCodingEventCodecTests
     [Fact]
     public void Phase5_debugger_events_roundtrip_through_canonical_codec()
     {
-        DebugLifecycleEvent[] events =
+        AgentEvent[] events =
         [
             new DebugSessionStoppedEvent { DebugTreeId = "t", DebugSessionId = "s", AdapterId = "a", Reason = "breakpoint" },
             new DebugSessionContinuedEvent { DebugTreeId = "t", DebugSessionId = "s", AdapterId = "a", AdapterThreadId = 1 },

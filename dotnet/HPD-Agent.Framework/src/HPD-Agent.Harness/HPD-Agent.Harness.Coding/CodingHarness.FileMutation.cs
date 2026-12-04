@@ -446,7 +446,7 @@ public partial class CodingToolHarness
                 finalLastWrite);
             if (request.EventFactory is not null)
             {
-                FileMutationAppliedEvent mutationEvent =
+                AgentFileEvent mutationEvent =
                     BuildFileMutationEvent(
                         request with
                         {
@@ -638,7 +638,7 @@ public partial class CodingToolHarness
 
     private static async ValueTask<bool> EmitFileMutationEventAsync(
         FunctionExecutionContext context,
-        FileMutationAppliedEvent mutationEvent,
+        AgentFileEvent mutationEvent,
         CancellationToken cancellationToken)
     {
         try
@@ -666,7 +666,7 @@ public partial class CodingToolHarness
         return builder.ToString();
     }
 
-    private static FileMutationAppliedEvent BuildFileMutationEvent(
+    private static AgentFileEvent BuildFileMutationEvent(
         FileMutationRequest request,
         FileMutationContent before,
         string updatedText,
@@ -831,7 +831,7 @@ internal sealed record FileMutationRequest(
     Action<FileMutationContent>? ValidateBeforeMutation = null,
     FileMutationEventFactory? EventFactory = null);
 
-internal delegate FileMutationAppliedEvent FileMutationEventFactory(FileMutationEventBuildRequest request);
+internal delegate AgentFileEvent FileMutationEventFactory(FileMutationEventBuildRequest request);
 
 internal sealed record FileMutationEventBuildRequest(
     string ToolCallId,

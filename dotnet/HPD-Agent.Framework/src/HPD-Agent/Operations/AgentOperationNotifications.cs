@@ -36,7 +36,7 @@ public sealed record AgentOperationNotificationInputEvent(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_NOTIFICATION_QUEUED")]
-public sealed record AgentOperationNotificationQueuedEvent : AgentEvent
+public sealed record AgentOperationNotificationQueuedEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
@@ -49,7 +49,7 @@ public sealed record AgentOperationNotificationQueuedEvent : AgentEvent
 /// <summary>Records successful semantic delivery of one operation notification.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_NOTIFICATION_DELIVERED")]
-public sealed record AgentOperationNotificationDeliveredEvent : AgentEvent
+public sealed record AgentOperationNotificationDeliveredEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
@@ -61,7 +61,7 @@ public sealed record AgentOperationNotificationDeliveredEvent : AgentEvent
 
 /// <summary>Records a policy or deduplication suppression decision.</summary>
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_NOTIFICATION_SUPPRESSED")]
-public sealed record AgentOperationNotificationSuppressedEvent : AgentEvent
+public sealed record AgentOperationNotificationSuppressedEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;

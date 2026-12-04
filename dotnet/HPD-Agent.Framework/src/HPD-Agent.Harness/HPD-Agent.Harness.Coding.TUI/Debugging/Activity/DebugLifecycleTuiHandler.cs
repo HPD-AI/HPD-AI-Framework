@@ -11,7 +11,7 @@ internal sealed class DebugLifecyclePresentationStore : IAgentTuiProjectionState
     private readonly Dictionary<string, DebugLifecyclePresentationState> _trees =
         new(StringComparer.Ordinal);
 
-    public DebugLifecyclePresentationState Tree(DebugLifecycleEvent @event)
+    public DebugLifecyclePresentationState Tree(IDebugEvent @event)
     {
         if (!_trees.TryGetValue(@event.DebugTreeId, out var state))
         {
@@ -74,29 +74,31 @@ internal sealed class DebugLifecyclePresentationState(
 }
 
 internal sealed class DebugLifecycleTuiHandler
-    : AgentTuiEventHandler<DebugLifecycleEvent>
+    : IAgentTuiEventHandler
 {
-    public override ValueTask ProjectAsync(
-        DebugLifecycleEvent evt,
+    public bool CanHandle(AgentEvent evt) => evt is IDebugEvent;
+
+    public ValueTask ProjectAsync(
+        AgentEvent source,
         AgentTuiProjectionContext context,
         CancellationToken cancellationToken)
     {
-        if (!IsMaterial(evt)) return ValueTask.CompletedTask;
+        if (source is not IDebugEvent evt || !IsMaterial(source)) return ValueTask.CompletedTask;
         var store = context.State.GetOrCreate(
             DebugLifecyclePresentationStore.StateKey,
             static () => new DebugLifecyclePresentationStore());
         var state = store.Tree(evt);
-        Reduce(state, evt);
+        Reduce(state, source);
         if (state.ToolCallId is { Length: > 0 } callId)
             DebugToolCallTuiCoordinator.Claim(
                 context,
                 callId,
                 DebugPresentationClaim.Lifecycle);
-        Apply(context, state, evt);
+        Apply(context, state, source);
         return ValueTask.CompletedTask;
     }
 
-    private static bool IsMaterial(DebugLifecycleEvent evt)
+    private static bool IsMaterial(AgentEvent evt)
         => evt is DebugExecutionPlannedEvent
             or DebugExecutionActivatingEvent
             or DebugHostReadyEvent
@@ -110,7 +112,7 @@ internal sealed class DebugLifecycleTuiHandler
 
     private static void Reduce(
         DebugLifecyclePresentationState state,
-        DebugLifecycleEvent evt)
+        AgentEvent evt)
     {
         // Terminal lifecycle publication is authoritative. Late transport and
         // host teardown events must not rewrite the completed user outcome.

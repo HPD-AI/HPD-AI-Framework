@@ -46,6 +46,16 @@ internal sealed class ModelRenderer(
                 responseInputUnion.Variants,
                 "HpdAgentEvent");
         }
+        var familyByComponent = eventUnion.Variants
+            .Where(static variant => variant.Family is not null)
+            .ToDictionary(static variant => variant.ComponentId, static variant => variant.Family!, StringComparer.Ordinal);
+        foreach (var family in familyByComponent.Values.Distinct(StringComparer.Ordinal)
+                     .OrderBy(static value => value, StringComparer.Ordinal))
+        {
+            builder.AppendLine()
+                .Append("/// <summary>Events of the '").Append(family).AppendLine("' family.</summary>")
+                .Append("public interface ").Append(FamilyInterface(family)).AppendLine(" { }");
+        }
         foreach (var extensibleEnum in names.Enums)
         {
             builder.AppendLine();
@@ -63,6 +73,8 @@ internal sealed class ModelRenderer(
                 : inputIds.Contains(pair.Key)
                     ? "HpdAgentInputEvent"
                     : null;
+            if (baseType is not null && familyByComponent.TryGetValue(pair.Key, out var family))
+                baseType += ", " + FamilyInterface(family);
             RenderModel(
                 builder,
                 pair.Key,
@@ -73,6 +85,10 @@ internal sealed class ModelRenderer(
         }
         return builder.ToString();
     }
+
+    private static string FamilyInterface(string family) =>
+        "I" + string.Concat(family.Split(['-', '.'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(static part => char.ToUpperInvariant(part[0]) + part[1..])) + "FamilyEvent";
 
     public string RenderJsonContext()
     {

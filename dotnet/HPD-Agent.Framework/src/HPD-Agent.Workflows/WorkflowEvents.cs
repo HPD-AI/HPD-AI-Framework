@@ -10,7 +10,7 @@ namespace HPD.Agent.Workflows;
 /// </summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_STARTED")]
-public sealed record WorkflowStartedEvent : AgentEvent
+public sealed record WorkflowStartedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the workflow being executed.
@@ -38,7 +38,7 @@ public sealed record WorkflowStartedEvent : AgentEvent
 /// </summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_COMPLETED")]
-public sealed record WorkflowCompletedEvent : AgentEvent
+public sealed record WorkflowCompletedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the workflow that completed.
@@ -88,7 +88,7 @@ public sealed record WorkflowCompletedEvent : AgentEvent
 /// </summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_AGENT_STARTED")]
-public sealed record WorkflowAgentStartedEvent : AgentEvent
+public sealed record WorkflowAgentStartedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -121,7 +121,7 @@ public sealed record WorkflowAgentStartedEvent : AgentEvent
 /// </summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_AGENT_COMPLETED")]
-public sealed record WorkflowAgentCompletedEvent : AgentEvent
+public sealed record WorkflowAgentCompletedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -173,7 +173,7 @@ public sealed record WorkflowAgentCompletedEvent : AgentEvent
 /// Event emitted when an agent in a workflow is skipped.
 /// </summary>
 [EventType("WORKFLOW_AGENT_SKIPPED")]
-public sealed record WorkflowAgentSkippedEvent : AgentEvent
+public sealed record WorkflowAgentSkippedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -202,7 +202,7 @@ public sealed record WorkflowAgentSkippedEvent : AgentEvent
 /// </summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_REQUESTED")]
-public sealed record WorkflowApprovalRequestedEvent : AgentEvent, IAgentRequestEvent<WorkflowApprovalResponseEvent>
+public sealed record WorkflowApprovalRequestedEvent : AgentWorkflowEvent, IAgentRequestEvent<WorkflowApprovalResponseEvent>
 {
     public required string WorkflowName { get; init; }
 
@@ -243,7 +243,7 @@ public sealed record WorkflowApprovalRequestedEvent : AgentEvent, IAgentRequestE
 /// <summary>The answer to a <see cref="WorkflowApprovalRequestedEvent"/>.</summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_RESPONSE")]
-public sealed record WorkflowApprovalResponseEvent : AgentEvent, IAgentResponseEvent
+public sealed record WorkflowApprovalResponseEvent : AgentWorkflowEvent, IAgentResponseEvent
 {
     public required string RequestId { get; init; }
 
@@ -259,7 +259,7 @@ public sealed record WorkflowApprovalResponseEvent : AgentEvent, IAgentResponseE
 /// <summary>Event emitted when a workflow approval request times out.</summary>
 [DurableEvent(Required = true)]
 [EventType("WORKFLOW_APPROVAL_TIMED_OUT")]
-public sealed record WorkflowApprovalTimedOutEvent : AgentEvent
+public sealed record WorkflowApprovalTimedOutEvent : AgentWorkflowEvent
 {
     public required string WorkflowName { get; init; }
     public required string RequestId { get; init; }
@@ -274,7 +274,7 @@ public sealed record WorkflowApprovalTimedOutEvent : AgentEvent
 /// Useful for debugging workflow routing decisions.
 /// </summary>
 [EventType("WORKFLOW_EDGE_TRAVERSED")]
-public sealed record WorkflowEdgeTraversedEvent : AgentEvent
+public sealed record WorkflowEdgeTraversedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -311,7 +311,7 @@ public sealed record WorkflowEdgeTraversedEvent : AgentEvent
 /// Event emitted when a workflow layer starts executing (for parallel execution).
 /// </summary>
 [EventType("WORKFLOW_LAYER_STARTED")]
-public sealed record WorkflowLayerStartedEvent : AgentEvent
+public sealed record WorkflowLayerStartedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -338,7 +338,7 @@ public sealed record WorkflowLayerStartedEvent : AgentEvent
 /// Event emitted when a workflow layer completes executing.
 /// </summary>
 [EventType("WORKFLOW_LAYER_COMPLETED")]
-public sealed record WorkflowLayerCompletedEvent : AgentEvent
+public sealed record WorkflowLayerCompletedEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -371,7 +371,7 @@ public sealed record WorkflowLayerCompletedEvent : AgentEvent
 /// Wraps internal graph diagnostic events.
 /// </summary>
 [EventType("WORKFLOW_DIAGNOSTIC")]
-public sealed record WorkflowDiagnosticEvent : AgentEvent
+public sealed record WorkflowDiagnosticEvent : AgentWorkflowEvent
 {
     /// <summary>
     /// Name of the parent workflow.
@@ -419,7 +419,7 @@ public enum LogLevel
 }
 
 [EventType("WORKFLOW_RECOVERY")]
-public sealed record WorkflowRecoveryEvent : AgentEvent
+public sealed record WorkflowRecoveryEvent : AgentWorkflowEvent
 {
     public required string WorkflowName { get; init; }
     public required string ExecutionId { get; init; }
@@ -430,7 +430,7 @@ public sealed record WorkflowRecoveryEvent : AgentEvent
 }
 
 [EventType("WORKFLOW_ATTEMPT_COMPLETED")]
-public sealed record WorkflowAttemptCompletedEvent : AgentEvent
+public sealed record WorkflowAttemptCompletedEvent : AgentWorkflowEvent
 {
     public required string WorkflowName { get; init; }
     public required string ExecutionId { get; init; }

@@ -766,7 +766,7 @@ internal sealed class DebugExecutionPlanActivator(
 
     private static async ValueTask PublishAsync(
         DebugExecutionActivationContext context,
-        DebugLifecycleEvent @event)
+        AgentDebugSessionEvent @event)
     {
         if (context.EventPublisher is null)
             return;

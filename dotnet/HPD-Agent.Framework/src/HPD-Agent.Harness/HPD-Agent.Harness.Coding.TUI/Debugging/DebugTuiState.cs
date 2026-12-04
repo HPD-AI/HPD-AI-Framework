@@ -27,10 +27,10 @@ internal sealed class DebugTuiState : IAgentTuiProjectionState
         return true;
     }
 
-    public bool BeginReduce(DebugLifecycleEvent @event)
+    public bool BeginReduce(IDebugEvent @event)
         => _reducedEvents.Add(@event.EventId);
 
-    public bool BeginBreakpointProjection(DebugLifecycleEvent @event)
+    public bool BeginBreakpointProjection(IDebugEvent @event)
         => _breakpointProjectionEvents.Add(@event.EventId);
 
     public DebugBreakpointPresentationState? Reconcile(DebugBreakpointChangedEvent changed)

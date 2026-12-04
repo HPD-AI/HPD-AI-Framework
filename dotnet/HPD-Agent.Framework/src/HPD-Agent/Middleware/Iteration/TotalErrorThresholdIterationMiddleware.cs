@@ -250,7 +250,7 @@ public record TotalErrorThresholdExceededEvent(
     string AgentName,
     int TotalErrorCount,
     int MaxTotalErrors,
-    int Iteration) : AgentEvent, IObservabilityEvent, IErrorEvent
+    int Iteration) : AgentResilienceEvent, IObservabilityEvent, IErrorEvent
 {
     /// <inheritdoc />
     [System.Text.Json.Serialization.JsonIgnore]

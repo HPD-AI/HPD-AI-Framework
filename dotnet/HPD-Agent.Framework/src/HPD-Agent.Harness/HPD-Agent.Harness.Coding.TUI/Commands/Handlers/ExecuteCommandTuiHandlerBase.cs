@@ -8,7 +8,7 @@ using HPD.TUI.Observability;
 namespace HPD.Agent.ToolHarness.Coding.TUI.Commands.Handlers;
 
 internal abstract class ExecuteCommandTuiHandlerBase<TEvent> : AgentTuiEventHandler<TEvent>
-    where TEvent : ExecuteCommandEvent
+    where TEvent : AgentCommandEvent
 {
     protected static CodingCommandExecutionStore GetStore(AgentTuiProjectionContext context)
         => context.State.GetOrCreate(
@@ -17,7 +17,7 @@ internal abstract class ExecuteCommandTuiHandlerBase<TEvent> : AgentTuiEventHand
 
     protected static bool TryGetExistingState(
         AgentTuiProjectionContext context,
-        ExecuteCommandEvent evt,
+        AgentCommandEvent evt,
         out CodingCommandExecutionState state)
     {
         var store = GetStore(context);

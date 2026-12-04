@@ -288,7 +288,7 @@ internal sealed record CoordinatorWorkReservation(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_EXECUTION_STARTED")]
-public sealed record ThreadExecutionStartedEvent : AgentEvent
+public sealed record ThreadExecutionStartedEvent : AgentThreadEvent
 {
     /// <summary>Creates a validated execution-start fact.</summary>
     public ThreadExecutionStartedEvent(
@@ -354,7 +354,7 @@ public sealed record ThreadExecutionError
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("THREAD_EXECUTION_FINISHED")]
-public sealed record ThreadExecutionFinishedEvent : AgentEvent
+public sealed record ThreadExecutionFinishedEvent : AgentThreadEvent
 {
     /// <summary>Creates a validated terminal execution fact.</summary>
     public ThreadExecutionFinishedEvent(
@@ -416,7 +416,7 @@ public sealed record SubAgentInvocationStartedEvent(
     string ChildThreadId,
     string RoleName,
     SubAgentContextPolicy ContextPolicy,
-    AgentInvocationMode Mode) : AgentEvent
+    AgentInvocationMode Mode) : AgentSubAgentEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
@@ -425,7 +425,7 @@ public sealed record SubAgentInvocationStartedEvent(
 /// <summary>Records successful completion of one parent-to-child delegation.</summary>
 [HPD.Agent.Serialization.DurableEvent]
 [HPD.Agent.Serialization.EventType("SUBAGENT_INVOCATION_COMPLETED")]
-public sealed record SubAgentInvocationCompletedEvent(string InvocationId, string? Summary) : AgentEvent
+public sealed record SubAgentInvocationCompletedEvent(string InvocationId, string? Summary) : AgentSubAgentEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
@@ -434,7 +434,7 @@ public sealed record SubAgentInvocationCompletedEvent(string InvocationId, strin
 /// <summary>Records failure of one parent-to-child delegation.</summary>
 [HPD.Agent.Serialization.DurableEvent]
 [HPD.Agent.Serialization.EventType("SUBAGENT_INVOCATION_FAILED")]
-public sealed record SubAgentInvocationFailedEvent(string InvocationId, string ErrorType, string Message) : AgentEvent
+public sealed record SubAgentInvocationFailedEvent(string InvocationId, string ErrorType, string Message) : AgentSubAgentEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
@@ -443,7 +443,7 @@ public sealed record SubAgentInvocationFailedEvent(string InvocationId, string E
 /// <summary>Records cancellation of one parent-to-child delegation.</summary>
 [HPD.Agent.Serialization.DurableEvent]
 [HPD.Agent.Serialization.EventType("SUBAGENT_INVOCATION_CANCELLED")]
-public sealed record SubAgentInvocationCancelledEvent(string InvocationId, string? Reason) : AgentEvent
+public sealed record SubAgentInvocationCancelledEvent(string InvocationId, string? Reason) : AgentSubAgentEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
@@ -490,7 +490,7 @@ public sealed record CompactThreadInputEvent : AgentInputEvent
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("MESSAGE_TURN_STARTED")]
-public record MessageTurnStartedEvent : AgentEvent
+public record MessageTurnStartedEvent : AgentTurnEvent
 {
     [JsonConstructor]
     public MessageTurnStartedEvent(
@@ -530,7 +530,7 @@ public record MessageTurnStartedEvent : AgentEvent
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("MESSAGE_TURN_FINISHED")]
-public record MessageTurnFinishedEvent : AgentEvent
+public record MessageTurnFinishedEvent : AgentTurnEvent
 {
     [JsonConstructor]
     public MessageTurnFinishedEvent(
@@ -569,7 +569,7 @@ public record MessageTurnFinishedEvent : AgentEvent
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("MESSAGE_TURN_ERROR")]
-public record MessageTurnErrorEvent : AgentEvent, IErrorEvent
+public record MessageTurnErrorEvent : AgentTurnEvent, IErrorEvent
 {
     /// <summary>Creates a serializable error event without a live exception.</summary>
     [System.Text.Json.Serialization.JsonConstructor]
@@ -678,7 +678,7 @@ public record MessageTurnErrorEvent : AgentEvent, IErrorEvent
 /// Multiple agent turns may occur in one message turn when tools are called.
 /// </summary>
 [HPD.Agent.Serialization.EventType("AGENT_TURN_STARTED")]
-public record AgentTurnStartedEvent(int Iteration) : AgentEvent
+public record AgentTurnStartedEvent(int Iteration) : AgentTurnEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
@@ -700,7 +700,7 @@ public record AgentTurnFinishedEvent(
     UsageDetails? Usage,
     string? ProviderKey,
     string? ModelId,
-    string? ResponseId) : AgentEvent
+    string? ResponseId) : AgentTurnEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
@@ -718,7 +718,7 @@ public sealed record ProviderOperationUsageEvent(
     UsageDetails? Usage,
     string? ProviderKey,
     string? ModelId,
-    string? ResponseId) : AgentEvent
+    string? ResponseId) : AgentProviderEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
@@ -727,14 +727,14 @@ public sealed record ProviderOperationUsageEvent(
 public sealed record ProviderValuationObservationEvent(
     string MessageTurnId,
     string SourceEventId,
-    ProviderValuationObservation Observation) : AgentEvent
+    ProviderValuationObservation Observation) : AgentProviderEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
 
 /// <summary>Emitted before all dynamic capability sources are reconciled.</summary>
 [HPD.Agent.Serialization.EventType("AGENT_CAPABILITY_REFRESH_STARTED")]
-public sealed record AgentCapabilityRefreshStartedEvent(long CurrentEpoch, string Reason) : AgentEvent;
+public sealed record AgentCapabilityRefreshStartedEvent(long CurrentEpoch, string Reason) : AgentCapabilityEvent;
 
 /// <summary>Emitted after a complete validated capability epoch is published.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
@@ -742,7 +742,7 @@ public sealed record AgentCapabilityRefreshStartedEvent(long CurrentEpoch, strin
 public sealed record AgentCapabilityRefreshPublishedEvent(
     long PreviousEpoch,
     long NewEpoch,
-    string Reason) : AgentEvent;
+    string Reason) : AgentCapabilityEvent;
 
 /// <summary>Emitted when a complete capability candidate is rejected and the prior epoch remains active.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
@@ -750,7 +750,7 @@ public sealed record AgentCapabilityRefreshPublishedEvent(
 public sealed record AgentCapabilityRefreshRejectedEvent(
     long RetainedEpoch,
     string Error,
-    string Reason) : AgentEvent, IErrorEvent
+    string Reason) : AgentCapabilityEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -762,7 +762,7 @@ public sealed record AgentCapabilityRefreshRejectedEvent(
 /// <summary>Emitted when one immutable effective capability surface is pinned for a turn.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_TURN_CAPABILITIES_PINNED")]
-public sealed record AgentTurnCapabilitiesPinnedEvent : AgentEvent
+public sealed record AgentTurnCapabilitiesPinnedEvent : AgentCapabilityEvent
 {
     /// <summary>Gets the complete stable identity of the effective surface.</summary>
     public required AgentTurnCapabilityIdentity Identity { get; init; }
@@ -770,7 +770,7 @@ public sealed record AgentTurnCapabilitiesPinnedEvent : AgentEvent
 
 /// <summary>Emitted before a skill resolves its authoritative instructions.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_ACTIVATION_STARTED")]
-public sealed record SkillActivationStartedEvent(CapabilityId CapabilityId, string Name) : AgentEvent;
+public sealed record SkillActivationStartedEvent(CapabilityId CapabilityId, string Name) : AgentSkillEvent;
 
 /// <summary>Emitted after skill instructions resolve successfully.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_ACTIVATED")]
@@ -778,14 +778,14 @@ public sealed record SkillActivatedEvent(
     CapabilityId CapabilityId,
     string Name,
     int RevealedCapabilityCount,
-    SkillActivationLifetime Lifetime) : AgentEvent;
+    SkillActivationLifetime Lifetime) : AgentSkillEvent;
 
 /// <summary>Emitted when skill instruction resolution fails.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_ACTIVATION_FAILED")]
 public sealed record SkillActivationFailedEvent(
     CapabilityId CapabilityId,
     string Name,
-    string ErrorType) : AgentEvent, IErrorEvent
+    string ErrorType) : AgentSkillEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -796,18 +796,18 @@ public sealed record SkillActivationFailedEvent(
 
 /// <summary>Emitted before a model-visible skill resource is read.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_RESOURCE_READ_STARTED")]
-public sealed record SkillResourceReadStartedEvent(CapabilityId CapabilityId, string Name) : AgentEvent;
+public sealed record SkillResourceReadStartedEvent(CapabilityId CapabilityId, string Name) : AgentSkillEvent;
 
 /// <summary>Emitted after a model-visible skill resource is read.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_RESOURCE_READ_COMPLETED")]
-public sealed record SkillResourceReadCompletedEvent(CapabilityId CapabilityId, string Name) : AgentEvent;
+public sealed record SkillResourceReadCompletedEvent(CapabilityId CapabilityId, string Name) : AgentSkillEvent;
 
 /// <summary>Emitted when a skill resource read fails.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_RESOURCE_READ_FAILED")]
 public sealed record SkillResourceReadFailedEvent(
     CapabilityId CapabilityId,
     string Name,
-    string ErrorType) : AgentEvent, IErrorEvent
+    string ErrorType) : AgentSkillEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -821,18 +821,18 @@ public sealed record SkillResourceReadFailedEvent(
 public sealed record SkillScriptStartedEvent(
     CapabilityId CapabilityId,
     string Name,
-    string Runner) : AgentEvent;
+    string Runner) : AgentSkillEvent;
 
 /// <summary>Emitted after an external skill script runner completes.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_SCRIPT_COMPLETED")]
-public sealed record SkillScriptCompletedEvent(CapabilityId CapabilityId, string Name) : AgentEvent;
+public sealed record SkillScriptCompletedEvent(CapabilityId CapabilityId, string Name) : AgentSkillEvent;
 
 /// <summary>Emitted when external skill script execution fails.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_SCRIPT_FAILED")]
 public sealed record SkillScriptFailedEvent(
     CapabilityId CapabilityId,
     string Name,
-    SkillScriptErrorCategory Category) : AgentEvent, IErrorEvent
+    SkillScriptErrorCategory Category) : AgentSkillEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -843,7 +843,7 @@ public sealed record SkillScriptFailedEvent(
 
 /// <summary>Emitted when an external skill script exceeds its configured timeout.</summary>
 [HPD.Agent.Serialization.EventType("SKILL_SCRIPT_TIMED_OUT")]
-public sealed record SkillScriptTimedOutEvent(CapabilityId CapabilityId, string Name) : AgentEvent, IErrorEvent
+public sealed record SkillScriptTimedOutEvent(CapabilityId CapabilityId, string Name) : AgentSkillEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -864,7 +864,7 @@ public record StateSnapshotEvent(
     string? TerminationReason,
     int ConsecutiveErrorCount,
     List<string> CompletedFunctions,
-    string AgentName) : AgentEvent
+    string AgentName) : AgentDiagnosticEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -887,7 +887,7 @@ public record TextMessageStartEvent(
     string? AuthorName = null,
     DateTimeOffset? CreatedAt = null,
     string? ClientInputId = null,
-    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentEvent
+    AdditionalPropertiesDictionary? AdditionalProperties = null) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -897,7 +897,7 @@ public record TextMessageStartEvent(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("TEXT_DELTA")]
-public record TextDeltaEvent(string Text, string MessageId) : AgentEvent
+public record TextDeltaEvent(string Text, string MessageId) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -907,7 +907,7 @@ public record TextDeltaEvent(string Text, string MessageId) : AgentEvent
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("TEXT_MESSAGE_END")]
-public record TextMessageEndEvent(string MessageId) : AgentEvent
+public record TextMessageEndEvent(string MessageId) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -918,7 +918,7 @@ public record TextMessageEndEvent(string MessageId) : AgentEvent
 public sealed record ThreadMessageReplacedEvent(
     string MessageId,
     ChatMessage Replacement,
-    string Reason) : AgentEvent;
+    string Reason) : AgentThreadEvent;
 
 /// <summary>
 /// Outbound, lean projection of a user input into the transcript stream.
@@ -929,7 +929,7 @@ public sealed record ThreadMessageReplacedEvent(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("USER_MESSAGE")]
-public sealed record UserMessageEvent(string Text, string MessageId) : AgentEvent
+public sealed record UserMessageEvent(string Text, string MessageId) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -943,7 +943,7 @@ public sealed record UserAudioTranscriptDeltaEvent(
     string Text,
     string MessageId,
     string? ProviderItemId = null,
-    int? ContentIndex = null) : AgentEvent
+    int? ContentIndex = null) : AgentTranscriptEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -957,7 +957,7 @@ public sealed record UserAudioTranscriptCompletedEvent(
     string Text,
     string MessageId,
     string? ProviderItemId = null,
-    int? ContentIndex = null) : AgentEvent
+    int? ContentIndex = null) : AgentTranscriptEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -972,7 +972,7 @@ public sealed record UserAudioTranscriptFailedEvent(
     string ErrorMessage,
     string? ProviderItemId = null,
     int? ContentIndex = null,
-    ErrorHandling.ProviderErrorInfo? Error = null) : AgentEvent, IErrorEvent
+    ErrorHandling.ProviderErrorInfo? Error = null) : AgentTranscriptEvent, IErrorEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 
@@ -1002,7 +1002,7 @@ public sealed record UserAudioTranscriptFailedEvent(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("REASONING_MESSAGE_START")]
-public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentEvent
+public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentReasoningEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -1012,7 +1012,7 @@ public record ReasoningMessageStartEvent(string MessageId, string Role) : AgentE
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("REASONING_DELTA")]
-public record ReasoningDeltaEvent(string Text, string MessageId, string? ProtectedData = null) : AgentEvent
+public record ReasoningDeltaEvent(string Text, string MessageId, string? ProtectedData = null) : AgentReasoningEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -1022,7 +1022,7 @@ public record ReasoningDeltaEvent(string Text, string MessageId, string? Protect
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("REASONING_MESSAGE_END")]
-public record ReasoningMessageEndEvent(string MessageId) : AgentEvent
+public record ReasoningMessageEndEvent(string MessageId) : AgentReasoningEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -1061,7 +1061,7 @@ public record ToolCallStartEvent(
     string Name,
     string MessageId,
     string? ToolHarnessName = null,
-    ToolCallType? CallType = null) : AgentEvent
+    ToolCallType? CallType = null) : AgentToolEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
@@ -1071,7 +1071,7 @@ public record ToolCallStartEvent(
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("TOOL_CALL_ARGS")]
-public record ToolCallArgsEvent(string CallId, string ArgsJson) : AgentEvent
+public record ToolCallArgsEvent(string CallId, string ArgsJson) : AgentToolEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }
@@ -1085,7 +1085,7 @@ public record ToolCallEndEvent(
     string CallId,
     string MessageId,
     string Name,
-    string ArgsJson) : AgentEvent
+    string ArgsJson) : AgentToolEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 }
@@ -1100,7 +1100,7 @@ public record ToolCallResultEvent(
     ToolResultPayload Result,
     string? ToolHarnessName = null,
     ToolCallType? CallType = null,
-    string? Name = null) : AgentEvent
+    string? Name = null) : AgentToolEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
 
@@ -1232,7 +1232,7 @@ public sealed record ToolResultPayload(
  /// <summary>Emitted exactly once when an operation becomes authoritative in its owning thread.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_REGISTERED")]
-public sealed record AgentOperationRegisteredEvent : AgentEvent
+public sealed record AgentOperationRegisteredEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
@@ -1244,7 +1244,7 @@ public sealed record AgentOperationRegisteredEvent : AgentEvent
 /// <summary>Emitted once for each committed, version-checked operation transition.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("AGENT_OPERATION_TRANSITIONED")]
-public sealed record AgentOperationTransitionedEvent : AgentEvent
+public sealed record AgentOperationTransitionedEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
@@ -1265,7 +1265,7 @@ public sealed record AgentOperationTransitionedEvent : AgentEvent
 /// <summary>Durably records the bounded semantic facts used to execute a function call.</summary>
 [HPD.Agent.Serialization.DurableEvent]
 [HPD.Agent.Serialization.EventType("FUNCTION_INVOCATION_AUDITED")]
-public sealed record FunctionInvocationAuditedEvent : AgentEvent
+public sealed record FunctionInvocationAuditedEvent : AgentToolEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
@@ -1277,7 +1277,7 @@ public sealed record FunctionInvocationAuditedEvent : AgentEvent
 /// <summary>Records a ToolBody failure that occurred after an operation registration committed.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("TOOL_BODY_OPERATION_COMMITTED_FAILURE")]
-public sealed record ToolBodyOperationCommittedFailureEvent : AgentEvent
+public sealed record ToolBodyOperationCommittedFailureEvent : AgentToolEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
@@ -1294,7 +1294,7 @@ public sealed record ToolBodyOperationCommittedFailureEvent : AgentEvent
 
 /// <summary>Records a non-throwing failure while releasing an operation execution owner.</summary>
 [HPD.Agent.Serialization.EventType("OPERATION_EXECUTION_OWNER_CLEANUP_FAILED")]
-public sealed record OperationExecutionOwnerCleanupFailedEvent : AgentEvent
+public sealed record OperationExecutionOwnerCleanupFailedEvent : AgentOperationEvent
 {
     /// <inheritdoc />
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
@@ -1324,7 +1324,7 @@ public sealed record PermissionRequestEvent(
     PersistenceUnavailableReason? PersistenceUnavailableReason = null,
     string? FunctionName = null,
     JsonElement? Arguments = null)
-    : AgentEvent, IAgentRequestEvent<PermissionResponseEvent>
+    : AgentPermissionEvent, IAgentRequestEvent<PermissionResponseEvent>
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
@@ -1335,7 +1335,7 @@ public sealed record PermissionRequestEvent(
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("PERMISSION_RESPONSE")]
 public sealed record PermissionResponseEvent(string PermissionId, string SourceName,
-    string ChoiceId, string? Feedback = null) : AgentEvent, IAgentResponseEvent
+    string ChoiceId, string? Feedback = null) : AgentPermissionEvent, IAgentResponseEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
@@ -1346,7 +1346,7 @@ public sealed record PermissionResponseEvent(string PermissionId, string SourceN
 [HPD.Agent.Serialization.EventType("PERMISSION_EVALUATED")]
 public sealed record PermissionEvaluatedEvent(string PermissionId, string CallId,
     string AgentId, string Domain, string Authority, string? Action,
-    string PolicyDescriptorId, string OutcomeKind) : AgentEvent
+    string PolicyDescriptorId, string OutcomeKind) : AgentPermissionEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1356,7 +1356,7 @@ public sealed record PermissionResolvedEvent(string PermissionId, string CallId,
     string AgentId, string Domain, string? Authority, string? Action,
     string? PolicyDescriptorId, PermissionResource? PermissionResource,
     PermissionDecisionKind DecisionKind, string? ChoiceId, PermissionGrantSource DecisionSource,
-    string? DenialReason = null) : AgentEvent
+    string? DenialReason = null) : AgentPermissionEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1369,7 +1369,7 @@ public sealed record PermissionResolvedEvent(string PermissionId, string CallId,
 [HPD.Agent.Serialization.EventType("MIDDLEWARE_ERROR")]
 public record MiddlewareErrorEvent(
     string SourceName,
-    string ErrorMessage) : AgentEvent, IErrorEvent
+    string ErrorMessage) : AgentResilienceEvent, IErrorEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
 
@@ -1433,7 +1433,7 @@ public record CollapsedToolsVisibleEvent(
     ImmutableHashSet<string> ExpandedSkills,
     int TotalToolCount,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentCapabilityEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1448,7 +1448,7 @@ public record ContainerExpandedEvent(
     IReadOnlyList<string> UnlockedFunctions,
     int Iteration,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentCapabilityEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1470,7 +1470,7 @@ public record IterationStartEvent(
     int HistoryMessageCount,
     int TurnHistoryMessageCount,
     int CompletedFunctionsCount
-) : AgentEvent, IObservabilityEvent
+) : AgentTurnEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1485,7 +1485,7 @@ public record CircuitBreakerTriggeredEvent(
     int ConsecutiveCount,
     int Iteration,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentResilienceEvent(Timestamp), IObservabilityEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Control;
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
@@ -1506,7 +1506,7 @@ public record InternalParallelToolExecutionEvent(
     TimeSpan? SemaphoreWaitDuration,
     bool IsParallel,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentToolEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1531,7 +1531,7 @@ public record FunctionRetryEvent(
     TimeSpan Delay,
     string ExceptionType,
     string ErrorMessage
-) : AgentEvent, IObservabilityEvent
+) : AgentToolEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 
@@ -1625,7 +1625,7 @@ public record ModelCallRetryEvent(
     TimeSpan Delay,
     string ExceptionType,
     string ErrorMessage
-) : AgentEvent, IObservabilityEvent
+) : AgentResilienceEvent, IObservabilityEvent
 {
     /// <summary>
     /// The live exception that caused the retry. This value is not serialized and is
@@ -1682,7 +1682,7 @@ public record DeltaSendingActivatedEvent(
     string AgentName,
     int MessageCountSent,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentDiagnosticEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1755,7 +1755,7 @@ public record NestedAgentInvokedEvent(
     string ChildAgentName,
     int NestingDepth,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentSubAgentEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1770,7 +1770,7 @@ public record DocumentProcessedEvent(
     long SizeBytes,
     TimeSpan Duration,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentContentEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1784,7 +1784,7 @@ public record InternalMessagePreparedEvent(
     int Iteration,
     int FinalMessageCount,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentDiagnosticEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1798,7 +1798,7 @@ public record RequestEventProcessedEvent(
     string EventType,
     bool RequiresResponse,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentDiagnosticEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1813,7 +1813,7 @@ public record AgentDecisionEvent(
     int Iteration,
     int ConsecutiveFailures,
     int CompletedFunctionsCount
-) : AgentEvent, IObservabilityEvent
+) : AgentTurnEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1827,7 +1827,7 @@ public record AgentCompletionEvent(
     int TotalIterations,
     TimeSpan Duration,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentTurnEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1861,7 +1861,7 @@ public record MiddlewareStateSnapshotEvent(
     int? ToolCallIndex,
     int StateCount,
     IReadOnlyList<MiddlewareStateEntrySnapshot> States
-) : AgentEvent, IObservabilityEvent
+) : AgentDiagnosticEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1897,7 +1897,7 @@ public record MiddlewareStateChangedEvent(
     int? ToolCallIndex,
     int ChangeCount,
     IReadOnlyList<MiddlewareStateChange> Changes
-) : AgentEvent, IObservabilityEvent
+) : AgentDiagnosticEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1913,7 +1913,7 @@ public record CollapsingStateEvent(
     int ExpandedToolHarnessesCount,
     int ExpandedSkillsCount,
     DateTimeOffset Timestamp
-) : AgentEvent(Timestamp), IObservabilityEvent
+) : AgentCapabilityEvent(Timestamp), IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -1953,7 +1953,7 @@ public sealed record StructuredResultEvent<T>(
 /// <param name="Exception">The underlying exception (if any)</param>
 [HPD.Agent.Serialization.DurableEvent]
 [HPD.Agent.Serialization.EventType("STRUCTURED_OUTPUT_ERROR")]
-public sealed record StructuredOutputErrorEvent : AgentEvent, IErrorEvent
+public sealed record StructuredOutputErrorEvent : AgentStructuredOutputEvent, IErrorEvent
 {
     /// <summary>Creates a serializable error event without a live exception.</summary>
     [System.Text.Json.Serialization.JsonConstructor]
@@ -2003,7 +2003,7 @@ public sealed record StructuredOutputStartEvent(
     string MessageId,
     string OutputTypeName,
     string OutputMode
-) : AgentEvent, IObservabilityEvent
+) : AgentStructuredOutputEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -2022,7 +2022,7 @@ public sealed record StructuredOutputPartialEvent(
     string OutputTypeName,
     int ParseAttempt,
     int AccumulatedJsonLength
-) : AgentEvent, IObservabilityEvent
+) : AgentStructuredOutputEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -2043,7 +2043,7 @@ public sealed record StructuredOutputCompleteEvent(
     int TotalParseAttempts,
     int FinalJsonLength,
     TimeSpan Duration
-) : AgentEvent, IObservabilityEvent
+) : AgentStructuredOutputEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }
@@ -2056,7 +2056,7 @@ public sealed record StructuredOutputCompleteEvent(
 public record EventDroppedEvent(
     string DroppedEventFlowId,
     string DroppedEventType,
-    long DroppedSequenceNumber) : AgentEvent, IObservabilityEvent
+    long DroppedSequenceNumber) : AgentDiagnosticEvent, IObservabilityEvent
 {
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Diagnostic;
 }

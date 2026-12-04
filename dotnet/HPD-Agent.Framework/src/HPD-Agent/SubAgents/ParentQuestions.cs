@@ -9,13 +9,13 @@ namespace HPD.Agent;
 
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 public sealed record ParentQuestionRequestEvent(string RequestId, string SourceName, ThreadKey Parent,
-    AgentQuestion[] Questions) : AgentEvent, IAgentRequestEvent<QuestionResponseEvent>;
+    AgentQuestion[] Questions) : AgentQuestionEvent, IAgentRequestEvent<QuestionResponseEvent>;
 
 /// <summary>A reference in the controller journal; the actual request remains owned by the child.</summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("SUBAGENT_QUESTION_RAISED")]
 public sealed record SubAgentQuestionRaisedEvent(string RequestId, ThreadKey Child, string ChildExecutionId,
-    AgentQuestion[] Questions) : AgentEvent;
+    AgentQuestion[] Questions) : AgentSubAgentEvent;
 
 public sealed record SubAgentPendingQuestion(string RequestId, AgentQuestion[] Questions);
 

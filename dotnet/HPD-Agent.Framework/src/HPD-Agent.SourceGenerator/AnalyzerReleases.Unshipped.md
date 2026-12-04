@@ -25,3 +25,4 @@ HPDAG1004 | HPD.Permissions | Error | Removed custom interaction descriptor cont
 HPDAG1005 | HPD.Permissions | Error | Removed typed presentation contracts
 HPDAG1006 | HPD.Permissions | Error | Removed custom permission event-pair contracts
 HPDSKILL016 | HPD.Agent.Skills | Error | Removed unsupported skill activation lifetimes
+HPDAEVT008 | HPD.Agent.Serialization | Error | Event family validation

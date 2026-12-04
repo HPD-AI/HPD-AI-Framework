@@ -28,7 +28,7 @@ public record ClientToolInvokeRequestEvent(
     IReadOnlyDictionary<string, object?> Arguments,
     AgentInvocationMode ResolvedInvocationMode,
     string? Description = null
-) : AgentEvent, IAgentRequestEvent<ClientToolInvokeOutcomeEvent>
+) : AgentClientToolEvent, IAgentRequestEvent<ClientToolInvokeOutcomeEvent>
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override EventKind Kind { get; init; } = EventKind.Control;
@@ -62,7 +62,7 @@ public enum ClientToolInvokeOutcomeKind
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("CLIENT_TOOL_INVOKE_OUTCOME")]
-public record ClientToolInvokeOutcomeEvent : AgentEvent, IAgentResponseEvent
+public record ClientToolInvokeOutcomeEvent : AgentClientToolEvent, IAgentResponseEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Interactive;
     public override EventKind Kind { get; init; } = EventKind.Control;

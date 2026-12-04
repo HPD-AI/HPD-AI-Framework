@@ -70,6 +70,7 @@ public static class AgentTuiPerformanceDiagnostics
     }
 }
 
+[HPD.Agent.Serialization.EventFamily("tui-performance")]
 public abstract record AgentTuiPerformanceEvent : AgentEvent, IObservabilityEvent, IHpdTuiPerformanceSummary
 {
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;

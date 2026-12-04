@@ -151,7 +151,7 @@ public static class CodingHarnessTuiExtensions
         theme ??= CodingHarnessTuiTheme.Default;
 
         return tui
-            .TryAddEventHandler<FileMutationAppliedEvent, FileMutationTuiHandler>(
+            .TryAddEventHandler<AgentFileEvent, FileMutationTuiHandler>(
                 "hpd.coding.file-mutation.applied")
             .TryAddEventHandler<LanguageServerDiagnosticsReceivedEvent, LanguageServerDiagnosticsTuiHandler>(
                 "hpd.coding.diagnostics.received")
@@ -180,8 +180,9 @@ public static class CodingHarnessTuiExtensions
             .TryAddEventHandler(
                 "hpd.coding.debug.tool-calls",
                 new DebugToolCallTuiCoordinator())
-            .TryAddEventHandler<DebugLifecycleEvent, DebugLifecycleTuiHandler>(
-                "hpd.coding.debug.lifecycle-presentation")
+            .TryAddEventHandler(
+                "hpd.coding.debug.lifecycle-presentation",
+                new DebugLifecycleTuiHandler())
             .TryAddEventHandler<DebugExecutionCommandAppliedEvent, DebugExecutionCommandTuiHandler>(
                 "hpd.coding.debug.execution")
             .TryAddEventHandler<DebugStateMutationAppliedEvent, DebugStateMutationTuiHandler>(

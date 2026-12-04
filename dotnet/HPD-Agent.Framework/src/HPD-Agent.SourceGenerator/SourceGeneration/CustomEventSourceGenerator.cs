@@ -89,6 +89,15 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor HPDAEVT008_InvalidEventFamily = new(
+        id: "HPDAEVT008",
+        title: "Invalid event family",
+        messageFormat: "Event '{0}' derives from '{1}', which is not a family: {2}",
+        category: "HPD.Agent.Serialization",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "An event derives from AgentEvent, or from an abstract [EventFamily] class that derives from AgentEvent.");
+
     private static readonly DiagnosticDescriptor HPDAEVT007_IncompleteApplicationClosure = new(
         id: "HPDAEVT007",
         title: "Application event manifest closure is incomplete",
@@ -286,6 +295,36 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
                 SourceLocation: recordDecl.Identifier.GetLocation());
         }
 
+        string? familyId = null;
+        if (eventKind == EventRegistrationKind.AgentEvent &&
+            typeSymbol.BaseType is { } family && !IsAgentEvent(family))
+        {
+            familyId = GetAttribute(family, "EventFamilyAttribute", "EventFamily")?
+                .ConstructorArguments.FirstOrDefault().Value as string;
+            var reason = !family.IsAbstract ? "it is not abstract"
+                : family.BaseType is null || !IsAgentEvent(family.BaseType) ? "it does not derive directly from AgentEvent"
+                : familyId is null ? "it has no [EventFamily] attribute"
+                : !IsCanonicalFamilyId(familyId) ? "its name must use lowercase letters, digits, hyphens and dots"
+                : null;
+            if (reason is not null)
+            {
+                diagnostics.Add(Diagnostic.Create(
+                    HPDAEVT008_InvalidEventFamily,
+                    recordDecl.Identifier.GetLocation(),
+                    typeSymbol.Name,
+                    family.Name,
+                    reason));
+                return new CustomEventInfo(
+                    Name: typeSymbol.Name,
+                    Namespace: namespaceName,
+                    FullTypeName: typeSymbol.ToDisplayString(),
+                    ScreamingSnakeCaseName: discriminator,
+                    Kind: eventKind.Value,
+                    IsValid: false,
+                    Diagnostics: diagnostics);
+            }
+        }
+
         return new CustomEventInfo(
             Name: typeSymbol.Name,
             Namespace: namespaceName,
@@ -293,6 +332,7 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
             ScreamingSnakeCaseName: discriminator,
             Kind: eventKind.Value,
             IsValid: true,
+            FamilyId: familyId,
             Diagnostics: diagnostics,
             Durability: durability,
             RequiresDurable: requiresDurable,
@@ -392,6 +432,13 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
             discriminator ?? "<null>",
             reason);
     }
+
+    private static bool IsAgentEvent(INamedTypeSymbol type) =>
+        type.Name == "AgentEvent" && type.ContainingNamespace.ToDisplayString() == "HPD.Agent";
+
+    private static bool IsCanonicalFamilyId(string id) =>
+        id.Length > 0 && id[0] is >= 'a' and <= 'z' &&
+        id.All(static value => value is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '.');
 
     private static bool IsCanonicalDiscriminator(string? discriminator) =>
         discriminator is { Length: > 0 } &&
@@ -836,6 +883,8 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
                 var scope = policy.Scope is null ? "null" : $"\"{EscapeString(policy.Scope)}\"";
                 sb.AppendLine($"                ContentPolicy = new global::HPD.Agent.Serialization.AgentEventContentPolicy(\"{EscapeString(policy.Kind)}\", \"{EscapeString(policy.ContentType)}\", global::HPD.Agent.ContentSource.{policy.Origin}, {scope}),");
             }
+            if (evt.FamilyId is not null)
+                sb.AppendLine($"                FamilyId = \"{evt.FamilyId}\",");
             sb.AppendLine($"                ModuleId = \"{moduleId}\"");
             sb.AppendLine("            },");
         }
@@ -1065,7 +1114,8 @@ public class CustomEventSourceGenerator : IIncrementalGenerator
         string Durability = "LiveOnly",
         bool RequiresDurable = false,
         EventContentPolicyInfo? ContentPolicy = null,
-        Location? SourceLocation = null);
+        Location? SourceLocation = null,
+        string? FamilyId = null);
 
     private sealed record EventContentPolicyInfo(
         string Kind,

@@ -167,7 +167,7 @@ public sealed class DebugOperationDispatcher
         }
     }
 
-    private static DebugLifecycleEvent? PresentationEvent(
+    private static AgentDebugSessionEvent? PresentationEvent(
         DebugOperation operation,
         string toolCallId)
         => operation switch

@@ -11,7 +11,7 @@ public sealed record ToolOutputProjectedEvent(
     string ContentKind,
     int PartCount,
     long BytesRetained,
-    ContentStorePersistenceCapability StorageCapability) : AgentEvent;
+    ContentStorePersistenceCapability StorageCapability) : AgentToolEvent;
 
 /// <summary>Reports a native tool-output projection or storage failure.</summary>
 [Serialization.EventType("TOOL_OUTPUT_PROJECTION_FAILED")]
@@ -20,7 +20,7 @@ public sealed record ToolOutputProjectionFailedEvent(
     string CallId,
     string? PartName,
     string Code,
-    string ErrorMessage) : AgentEvent, IErrorEvent
+    string ErrorMessage) : AgentToolEvent, IErrorEvent
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -34,7 +34,7 @@ public sealed record ContentCaptureFinalizedEvent(
     string CallId,
     string PartName,
     string MediaType,
-    long SizeBytes) : AgentEvent;
+    long SizeBytes) : AgentContentEvent;
 
 /// <summary>Reports one model content read.</summary>
 [Serialization.EventType("CONTENT_READ")]
@@ -43,11 +43,11 @@ public sealed record ContentReadEvent(
     string? ContentVersion,
     string PartName,
     string Encoding,
-    int BytesReturned) : AgentEvent;
+    int BytesReturned) : AgentContentEvent;
 
 /// <summary>Reports successful deletion of one session-owned content scope.</summary>
 [Serialization.EventType("CONTENT_SCOPE_CLEANED")]
-public sealed record ContentScopeCleanedEvent : AgentEvent
+public sealed record ContentScopeCleanedEvent : AgentContentEvent
 {
     /// <summary>Gets the deleted content scope.</summary>
     public required string Scope { get; init; }

@@ -270,7 +270,7 @@ internal sealed class DebugExecutionStartOrchestrator
 
     private static async ValueTask PublishStartEventAsync(
         ITreeDebugEventPublisher? publisher,
-        DebugLifecycleEvent @event)
+        AgentDebugSessionEvent @event)
     {
         if (publisher is null)
             return;
@@ -650,7 +650,7 @@ internal sealed class DebugExecutionStartOrchestrator
         }));
     }
 
-    private static ValueTask PublishAsync(DebugSessionTree tree, DebugLifecycleEvent @event, bool durable)
+    private static ValueTask PublishAsync(DebugSessionTree tree, AgentEvent @event, bool durable)
     {
         if (tree.EventPublisher is null) return ValueTask.CompletedTask;
         return tree.EventPublisher.PublishAsync(@event, durable, CancellationToken.None);
@@ -718,7 +718,7 @@ internal sealed class DebugExecutionStartOrchestrator
         DebugSessionTree tree)
         => new(notification =>
         {
-            DebugProgressEvent @event = notification.Kind switch
+            AgentDebugProgressEvent @event = notification.Kind switch
             {
                 DebugProgressNotificationKind.Started => new DebugProgressStartedEvent
                 {

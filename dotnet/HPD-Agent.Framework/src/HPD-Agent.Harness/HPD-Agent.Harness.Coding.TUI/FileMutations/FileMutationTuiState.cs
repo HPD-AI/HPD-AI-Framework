@@ -25,7 +25,7 @@ internal sealed class FileMutationTuiState : IAgentTuiProjectionState
 
     public IReadOnlyList<FileMutationTranscriptModel> Recent => _recent;
 
-    public FileMutationTranscriptModel Add(FileMutationAppliedEvent evt)
+    public FileMutationTranscriptModel Add(AgentFileEvent evt)
     {
         var model = new FileMutationTranscriptModel(evt);
         if (_byEntryKey.TryGetValue(model.EntryKey, out var existing))
@@ -96,13 +96,13 @@ internal sealed class FileMutationTuiState : IAgentTuiProjectionState
 
 internal sealed class FileMutationTranscriptModel : IAgentTuiProjectionState
 {
-    public FileMutationTranscriptModel(FileMutationAppliedEvent mutation)
+    public FileMutationTranscriptModel(AgentFileEvent mutation)
     {
         Mutation = mutation ?? throw new ArgumentNullException(nameof(mutation));
         EntryKey = FileMutationTranscriptEntryFactory.EntryKey(mutation);
     }
 
-    public FileMutationAppliedEvent Mutation { get; }
+    public AgentFileEvent Mutation { get; }
 
     public string EntryKey { get; }
 

@@ -15,7 +15,7 @@ internal enum CodingCommandDisplayState
 
 internal sealed class CodingCommandExecutionState : IAgentTuiProjectionState
 {
-    public CodingCommandExecutionState(ExecuteCommandEvent evt)
+    public CodingCommandExecutionState(AgentCommandEvent evt)
     {
         CommandId = evt.CommandId;
         ToolCallId = evt.ToolCallId;
@@ -109,7 +109,7 @@ internal sealed class CodingCommandExecutionState : IAgentTuiProjectionState
 
     public bool IsActive => DisplayState is CodingCommandDisplayState.Running or CodingCommandDisplayState.Backgrounded;
 
-    public void ApplyBase(ExecuteCommandEvent evt)
+    public void ApplyBase(AgentCommandEvent evt)
     {
         ToolCallId = evt.ToolCallId;
         FunctionName = evt.FunctionName;

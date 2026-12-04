@@ -3,13 +3,13 @@ using HPDOS.ToolHarnesses.Middleware;
 
 namespace HPD.Agent.ToolHarness.Coding.TUI.FileMutations.Handlers;
 
-internal sealed class FileMutationTuiHandler : AgentTuiEventHandler<FileMutationAppliedEvent>, IAgentTuiToolCallHandler
+internal sealed class FileMutationTuiHandler : AgentTuiEventHandler<AgentFileEvent>, IAgentTuiToolCallHandler
 {
     public bool CanHandleToolCall(string? toolHarnessName, string toolName, ToolCallType? callType)
         => toolName is "EditFile" or "WriteFile";
 
     public override ValueTask ProjectAsync(
-        FileMutationAppliedEvent evt,
+        AgentFileEvent evt,
         AgentTuiProjectionContext context,
         CancellationToken cancellationToken)
     {

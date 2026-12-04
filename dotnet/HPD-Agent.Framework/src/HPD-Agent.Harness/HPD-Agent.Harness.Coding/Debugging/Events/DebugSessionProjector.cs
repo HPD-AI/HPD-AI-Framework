@@ -50,15 +50,15 @@ public static class DebugSessionProjector
         return new(trees);
     }
 
-    public static bool IsProjectionEvent(AgentEvent @event) => @event is DebugLifecycleEvent;
+    public static bool IsProjectionEvent(AgentEvent @event) => @event is IDebugEvent;
 
     private static void Apply(Dictionary<string, DebugProjectedTree> trees, AgentEvent @event)
     {
-        if (@event is not DebugLifecycleEvent debug) return;
+        if (@event is not IDebugEvent debug) return;
         if (!trees.TryGetValue(debug.DebugTreeId, out var tree))
             trees.Add(debug.DebugTreeId, tree = new() { DebugTreeId = debug.DebugTreeId });
         var session = GetSession(tree, debug);
-        switch (debug)
+        switch (@event)
         {
             case DebugTreeStartedEvent started:
                 tree.EnvironmentId = started.EnvironmentId;
@@ -114,7 +114,7 @@ public static class DebugSessionProjector
         }
     }
 
-    private static DebugProjectedSession GetSession(DebugProjectedTree tree, DebugLifecycleEvent @event)
+    private static DebugProjectedSession GetSession(DebugProjectedTree tree, IDebugEvent @event)
     {
         if (!tree.Sessions.TryGetValue(@event.DebugSessionId, out var session))
             tree.Sessions.Add(@event.DebugSessionId, session = new()

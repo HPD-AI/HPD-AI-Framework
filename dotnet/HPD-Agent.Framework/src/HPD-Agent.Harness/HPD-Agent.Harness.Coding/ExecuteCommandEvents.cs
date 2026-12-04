@@ -38,7 +38,8 @@ public enum ExecuteCommandCompletionKind
     Faulted
 }
 
-public abstract record ExecuteCommandEvent : AgentEvent
+[HPD.Agent.Serialization.EventFamily("command")]
+public abstract record AgentCommandEvent : AgentEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Diagnostic;
 
@@ -59,7 +60,7 @@ public abstract record ExecuteCommandEvent : AgentEvent
 
 [DurableEvent]
 [EventType("EXECUTE_COMMAND_PROCESS_STARTED")]
-public sealed record ExecuteCommandProcessStartedEvent : ExecuteCommandEvent
+public sealed record ExecuteCommandProcessStartedEvent : AgentCommandEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
 
@@ -77,7 +78,7 @@ public sealed record ExecuteCommandProcessStartedEvent : ExecuteCommandEvent
 }
 
 [EventType("EXECUTE_COMMAND_OUTPUT_CHUNK")]
-public sealed record ExecuteCommandOutputChunkEvent : ExecuteCommandEvent
+public sealed record ExecuteCommandOutputChunkEvent : AgentCommandEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 
@@ -103,7 +104,7 @@ public sealed record ExecuteCommandOutputChunkEvent : ExecuteCommandEvent
 
 [DurableEvent]
 [EventType("EXECUTE_COMMAND_PROGRESS")]
-public sealed record ExecuteCommandProgressEvent : ExecuteCommandEvent
+public sealed record ExecuteCommandProgressEvent : AgentCommandEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 
@@ -127,7 +128,7 @@ public sealed record ExecuteCommandProgressEvent : ExecuteCommandEvent
 
 [DurableEvent]
 [EventType("EXECUTE_COMMAND_PROCESS_EXITED")]
-public sealed record ExecuteCommandProcessExitedEvent : ExecuteCommandEvent
+public sealed record ExecuteCommandProcessExitedEvent : AgentCommandEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
 
@@ -162,7 +163,7 @@ public sealed record ExecuteCommandProcessExitedEvent : ExecuteCommandEvent
 
 [DurableEvent]
 [EventType("EXECUTE_COMMAND_AUTO_BACKGROUNDED")]
-public sealed record ExecuteCommandAutoBackgroundedEvent : ExecuteCommandEvent
+public sealed record ExecuteCommandAutoBackgroundedEvent : AgentCommandEvent
 {
     public override EventKind Kind { get; init; } = EventKind.Lifecycle;
 

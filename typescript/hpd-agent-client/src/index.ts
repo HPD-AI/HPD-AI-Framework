@@ -22,7 +22,7 @@ export type {
   PortableClientToolHarness,
   RequestOptions,
 } from './runtime.js';
-export type { EventDelivery, EventHandlers, EventRoute, ObserveOptions, ThreadKey, ThreadObservation } from './observation.js';
+export type { EventDelivery, EventHandlers, EventRoute, FamilyHandlers, ObserveOptions, ThreadKey, ThreadObservation } from './observation.js';
 export { ThreadHistoryProjection } from './projection.js';
 export type {
   ThreadHistory,
