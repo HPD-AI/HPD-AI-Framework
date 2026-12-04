@@ -12,7 +12,6 @@ public class AgentRunConfigTests
         var runConfig = new AgentRunConfig();
 
         Assert.Equal(AgentApprovalPolicy.ReviewProtectedActions, runConfig.Security.Approval);
-        Assert.Equal(AgentSandboxPolicy.Enforced, runConfig.Security.Sandbox.Mode);
         Assert.Equal(AgentSandboxEscapePolicy.Ask, runConfig.Security.Sandbox.Escape);
     }
 
@@ -26,7 +25,6 @@ public class AgentRunConfigTests
                 Approval = AgentApprovalPolicy.AutoApprove,
                 Sandbox = new AgentSandboxRunConfig
                 {
-                    Mode = AgentSandboxPolicy.Disabled,
                     Escape = AgentSandboxEscapePolicy.Deny
                 }
             }
@@ -37,7 +35,6 @@ public class AgentRunConfigTests
 
         Assert.NotNull(deserialized);
         Assert.Equal(AgentApprovalPolicy.AutoApprove, deserialized.Security.Approval);
-        Assert.Equal(AgentSandboxPolicy.Disabled, deserialized.Security.Sandbox.Mode);
         Assert.Equal(AgentSandboxEscapePolicy.Deny, deserialized.Security.Sandbox.Escape);
     }
 

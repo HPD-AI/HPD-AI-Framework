@@ -168,82 +168,22 @@ public sealed class ExecuteCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteCommand_RunConfigSandboxDisabled_DisablesProcessIsolation()
+    public async Task ExecuteCommand_HostDisabledSandbox_DisablesProcessIsolation()
     {
         var runner = new FakeProcessProvider();
         var runConfig = CreateWorkspaceRunConfig();
         runConfig.Security = new AgentSecurityRunConfig
         {
             Approval = AgentApprovalPolicy.AutoApprove,
-            Sandbox = new AgentSandboxRunConfig
-            {
-                Mode = AgentSandboxPolicy.Disabled,
-                Escape = AgentSandboxEscapePolicy.Deny
-            }
+            Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
         };
 
         await CodingHarnessTestFactory.Create().ExecuteCommandCore(
-            context: CreateContext(runner, runConfig: runConfig),
+            context: CreateContext(runner, runConfig: runConfig, isolation: UnisolatedPolicy),
             command: "dotnet test");
 
         runner.LastSpec.Should().NotBeNull();
         runner.LastSpec!.Isolation.Mode.Should().Be(ProcessIsolationMode.Disabled);
-    }
-
-    [Fact]
-    public async Task ExecuteCommand_RunConfigSandboxPolicy_CompilesGrantsIntoProcessIsolationPolicy()
-    {
-        var runner = new FakeProcessProvider();
-        var writablePath = Path.Combine(
-            Path.GetTempPath(),
-            "hpd-write");
-        var runConfig = CreateWorkspaceRunConfig();
-        runConfig.Security = runConfig.Security with
-        {
-            Sandbox = runConfig.Security.Sandbox with
-            {
-                Capabilities = new AgentSandboxConfiguration
-        {
-            Filesystem =
-            [
-                new AgentSandboxPathGrant { Access = AgentSandboxPathAccess.Read, Path = "readonly" },
-                new AgentSandboxPathGrant { Access = AgentSandboxPathAccess.Write, Path = writablePath }
-            ],
-            Network = new NetworkEgressPolicy
-            {
-                Mode = NetworkEgressMode.Filtered,
-                AllowedDomains = [new DomainRule { Pattern = "registry.npmjs.org" }],
-                DeniedDomains = [new DomainRule { Pattern = "169.254.169.254" }]
-            },
-            Interactive = new ProcessInteractivePolicy
-            {
-                AllowPty = true,
-                AllowLocalBinding = true,
-                AllowedMachLookups = ["com.apple.securityd"]
-            }
-                }
-            }
-        };
-
-        await CodingHarnessTestFactory.Create().ExecuteCommandCore(
-            context: CreateContext(runner, runConfig: runConfig),
-            command: "npm install");
-
-        runner.LastSpec.Should().NotBeNull();
-        var expectedReadPath = Path.GetFullPath(Path.Combine(runner.LastSpec!.Command.WorkingDirectory!, "readonly"));
-        runner.LastSpec!.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
-        runner.LastSpec.Isolation.Filesystem.Rules.Should().Contain(rule =>
-            rule.Kind == PathAccessRuleKind.AllowRead &&
-            rule.Path.Value == expectedReadPath);
-        runner.LastSpec.Isolation.Filesystem.Rules.Should().Contain(rule =>
-            rule.Kind == PathAccessRuleKind.AllowWrite &&
-            rule.Path.Value == Path.GetFullPath(writablePath));
-        runner.LastSpec.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Filtered);
-        runner.LastSpec.Isolation.Network.AllowedDomains.Should().ContainSingle(rule => rule.Pattern == "registry.npmjs.org");
-        runner.LastSpec.Isolation.Network.DeniedDomains.Should().ContainSingle(rule => rule.Pattern == "169.254.169.254");
-        runner.LastSpec.Isolation.Interactive.AllowPty.Should().BeTrue();
-        runner.LastSpec.Isolation.Interactive.AllowLocalBinding.Should().BeTrue();
-        runner.LastSpec.Isolation.Interactive.AllowedMachLookups.Should().ContainSingle("com.apple.securityd");
     }
 
     [Fact]
@@ -477,15 +417,11 @@ public sealed class ExecuteCommandTests : IDisposable
             runConfig.Security = new AgentSecurityRunConfig
             {
                 Approval = AgentApprovalPolicy.AutoApprove,
-                Sandbox = new AgentSandboxRunConfig
-                {
-                    Mode = AgentSandboxPolicy.Disabled,
-                    Escape = AgentSandboxEscapePolicy.Deny
-                }
+                Sandbox = new AgentSandboxRunConfig { Escape = AgentSandboxEscapePolicy.Deny }
             };
 
             var result = await CodingHarnessTestFactory.Create().ExecuteCommandCore(
-                context: CreateContext(runner, runConfig: runConfig),
+                context: CreateContext(runner, runConfig: runConfig, isolation: UnisolatedPolicy),
                 command: "pwd",
                 workingDirectory: outside);
 
@@ -1418,7 +1354,8 @@ public sealed class ExecuteCommandTests : IDisposable
     internal static void RegisterProcessExecution(
         IRuntimeCapabilityRegistry capabilities,
         IProcessProvider provider,
-        AgentRunConfig? runConfig = null)
+        AgentRunConfig? runConfig = null,
+        ProcessIsolationPolicy? isolation = null)
     {
         var workspace = TestRuntimeWorkspace.FromRunConfig(runConfig ?? CreateWorkspaceRunConfig());
         capabilities.Set(workspace);
@@ -1436,8 +1373,7 @@ public sealed class ExecuteCommandTests : IDisposable
                 TargetHandleLifetime.LiveCapability,
                 TargetHandleAuthority.Control | TargetHandleAuthority.Observe),
             WorkspaceContent = workspace.Content,
-            Isolation = AgentSandboxRuntime.Capture(runConfig ?? new AgentRunConfig())
-                .ToProcessIsolationPolicy(workspace.Paths.ToExecutionPath(workspace.WorkingDirectory).Value),
+            Isolation = isolation ?? ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
         });
     }
 
@@ -1448,7 +1384,8 @@ public sealed class ExecuteCommandTests : IDisposable
         string sessionId = "session-1",
         AgentRunConfig? runConfig = null,
         IContentStore? contentStore = null,
-        EventCoordinator? eventCoordinator = null)
+        EventCoordinator? eventCoordinator = null,
+        ProcessIsolationPolicy? isolation = null)
     {
         var function = AIFunctionFactory.Create(
             () => "ok",
@@ -1479,7 +1416,8 @@ public sealed class ExecuteCommandTests : IDisposable
             RegisterProcessExecution(
                 agentContext.RuntimeCapabilities,
                 runner,
-                runConfig);
+                runConfig,
+                isolation);
         }
         if (operations is not null)
             agentContext.RuntimeCapabilities.Set(operations.Registry);
@@ -1632,6 +1570,9 @@ public sealed class ExecuteCommandTests : IDisposable
             result.Accepted.Should().BeTrue(result.Message);
             return ValueTask.CompletedTask;
         });
+
+    private static readonly ProcessIsolationPolicy UnisolatedPolicy =
+        ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled };
 
     private static AgentRunConfig CreateWorkspaceRunConfig(string? defaultRoot = null, string? docsRoot = null)
     {

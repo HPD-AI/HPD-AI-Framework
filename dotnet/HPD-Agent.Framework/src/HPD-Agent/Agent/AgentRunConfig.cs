@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using HPD.Agent.Security;
 using HPD.Agent.Audio;
 using HPD.Agent.Audio.Output;
 using Microsoft.Extensions.AI;
@@ -60,16 +59,6 @@ public enum ClientFamilyInheritanceMode
     FallbackToParent = 2
 }
 
-/// <summary>Controls host isolation for agent-initiated operations.</summary>
-public enum AgentSandboxPolicy
-{
-    /// <summary>Enforce the host sandbox and its effective capability grants.</summary>
-    Enforced = 0,
-
-    /// <summary>Run without host sandbox isolation.</summary>
-    Disabled = 1
-}
-
 /// <summary>Controls attempts to exceed the active sandbox grants.</summary>
 public enum AgentSandboxEscapePolicy
 {
@@ -85,31 +74,28 @@ public enum AgentSandboxEscapePolicy
 /// </summary>
 public sealed record AgentSecurityRunConfig
 {
-    /// <summary>Trusted host ceiling. Configuration documents cannot provide this authority.</summary>
-    [JsonIgnore]
-    public Security.AgentSandboxConfiguration? CapabilityCeiling { get; init; }
-
     /// <summary>Gets the protected-operation approval policy.</summary>
     public AgentApprovalPolicy Approval { get; init; } = AgentApprovalPolicy.ReviewProtectedActions;
 
-    /// <summary>Gets the host sandbox policy.</summary>
-    public AgentSandboxRunConfig Sandbox { get; init; } = new();
+    /// <summary>Gets how this run treats the host sandbox boundary.</summary>
+    // A document that leaves it out reads as null, which means the default.
+    public AgentSandboxRunConfig Sandbox
+    {
+        get => _sandbox;
+        init => _sandbox = value ?? new();
+    }
+
+    private readonly AgentSandboxRunConfig _sandbox = new();
 
     /// <summary>Gets per-tool permission decisions for this run.</summary>
     public IReadOnlyList<PermissionOverride>? PermissionOverrides { get; init; }
 }
 
-/// <summary>Sandbox policy and host capabilities applied to one agent run.</summary>
+/// <summary>How one agent run treats the host sandbox. The host decides what the sandbox allows.</summary>
 public sealed record AgentSandboxRunConfig
 {
-    /// <summary>Gets the host sandbox policy.</summary>
-    public AgentSandboxPolicy Mode { get; init; } = AgentSandboxPolicy.Enforced;
-
-    /// <summary>Gets the behavior for capabilities outside enforced sandbox grants.</summary>
+    /// <summary>Gets the behavior when an operation needs more than the sandbox allows.</summary>
     public AgentSandboxEscapePolicy Escape { get; init; } = AgentSandboxEscapePolicy.Ask;
-
-    /// <summary>Gets filesystem, network, and process capabilities granted by the host.</summary>
-    public AgentSandboxConfiguration Capabilities { get; init; } = new();
 }
 
 /// <summary>

@@ -74,7 +74,6 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(AgentSecurityRunConfig))]
 [JsonSerializable(typeof(AgentSandboxRunConfig))]
 [JsonSerializable(typeof(AgentApprovalPolicy))]
-[JsonSerializable(typeof(AgentSandboxPolicy))]
 [JsonSerializable(typeof(AgentSandboxEscapePolicy))]
 [JsonSerializable(typeof(CompactionRunPolicy))]
 [JsonSerializable(typeof(CollapsingRunPolicy))]

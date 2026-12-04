@@ -1815,14 +1815,7 @@ internal static class SubAgentRuntime
     internal static bool IsDefaultSecurity(AgentSecurityRunConfig value) =>
         value.Approval == AgentApprovalPolicy.ReviewProtectedActions &&
         value.PermissionOverrides is null or { Count: 0 } &&
-        value.Sandbox.Mode == AgentSandboxPolicy.Enforced &&
-        value.Sandbox.Escape == AgentSandboxEscapePolicy.Ask &&
-        value.Sandbox.Capabilities.Filesystem.Count == 0 &&
-        value.Sandbox.Capabilities.Network.Mode == NetworkEgressMode.Blocked &&
-        !value.Sandbox.Capabilities.Interactive.AllowPty &&
-        value.Sandbox.Capabilities.Interactive.AllowStdin &&
-        !value.Sandbox.Capabilities.Interactive.AllowLocalBinding &&
-        value.Sandbox.Capabilities.Interactive.AllowedMachLookups.Count == 0;
+        value.Sandbox.Escape == AgentSandboxEscapePolicy.Ask;
 
     /// <summary>Returns how far an explicit Chat selection still reaches past the direct child, or null.</summary>
     private static SubAgentClientPropagation? ResolvePropagation(SubAgentRunConfig runConfig)

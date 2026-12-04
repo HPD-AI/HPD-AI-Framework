@@ -124,15 +124,10 @@ internal static class AgentRunConfigSnapshot
         HarnessConfiguration = source.HarnessConfiguration,
         Security = source.Security with
         {
-            CapabilityCeiling = source.Security.CapabilityCeiling is null ? null : Security.AgentSandboxAuthorization.Snapshot(source.Security.CapabilityCeiling),
             PermissionOverrides = source.Security.PermissionOverrides?.Select(static value => value with
             {
                 Selector = value.Selector with { }
-            }).ToArray(),
-            Sandbox = source.Security.Sandbox with
-            {
-                Capabilities = Security.AgentSandboxAuthorization.Snapshot(source.Security.Sandbox.Capabilities)
-            }
+            }).ToArray()
         },
         SecurityAssigned = source.SecurityAssigned,
         SystemInstructions = source.SystemInstructions is null ? null : new SystemInstructionsRunConfig

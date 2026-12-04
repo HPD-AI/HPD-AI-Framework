@@ -45,27 +45,6 @@ public sealed class DebugRuntimeBindingTests
     }
 
     [Fact]
-    public void Capture_retains_the_invocation_wide_disabled_process_sandbox()
-    {
-        var runConfig = new AgentRunConfig
-        {
-            Security = new AgentSecurityRunConfig
-            {
-                Sandbox = new AgentSandboxRunConfig { Mode = AgentSandboxPolicy.Disabled }
-            }
-        };
-        var context = CreateContext(
-            new DebugSessionManager(new DebugTerminalRecordStore(
-                new DebugTerminalRecordStoreOptions())),
-            Execution(new ProbeProcessProvider()),
-            runConfig);
-
-        var binding = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-
-        binding.ProcessSandbox.Mode.Should().Be(ProcessIsolationMode.ProviderDefault);
-    }
-
-    [Fact]
     public void Capture_translates_every_workspace_root_into_explicit_sandbox_grants()
     {
         var container = Path.Combine(
