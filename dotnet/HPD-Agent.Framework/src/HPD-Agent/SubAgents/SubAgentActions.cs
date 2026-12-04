@@ -159,6 +159,10 @@ internal static class SubAgentRunConfigurations
 
         merged.Target = exact.Target;
         merged.Harnesses.AddRange(exact.Harnesses.Select(static value => value.Capture()));
+        merged.Middlewares.AddRange(exact.Middlewares.Select(static value => value.Capture()));
+        if (exact.RuntimeMiddleware is { Count: > 0 } middleware)
+            merged.RuntimeMiddleware = [.. merged.RuntimeMiddleware ?? [], .. middleware];
+        merged.Evaluations = exact.Evaluations ?? merged.Evaluations;
         merged.ToolOutputs = exact.ToolOutputs ?? merged.ToolOutputs;
         merged.AllowUserQuestions = exact.AllowUserQuestions ?? merged.AllowUserQuestions;
         merged.EnableParentCommunication = exact.EnableParentCommunication ?? merged.EnableParentCommunication;
