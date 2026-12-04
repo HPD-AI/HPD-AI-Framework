@@ -108,8 +108,6 @@
     <InternalsVisibleTo Include="HPD-Agent.Hosting.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.TUI" />
     <InternalsVisibleTo Include="HPD-Agent.FFI" />
-    <InternalsVisibleTo Include="HPD-Agent.Workflows" />
-    <InternalsVisibleTo Include="HPD-Agent.Workflows.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Audio.LiveKit.SourceGenerator.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.AudioCli" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding" />

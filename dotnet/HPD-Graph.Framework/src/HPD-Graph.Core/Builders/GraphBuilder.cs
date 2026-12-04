@@ -8,8 +8,6 @@ using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Core.Config;
 using HPD.Graph.Core.Validation;
 
-// Alias for SuspensionOptions to avoid conflicts
-using SuspensionOpts = HPD.Graph.Abstractions.Execution.SuspensionOptions;
 
 namespace HPD.Graph.Core.Builders;
 
@@ -27,7 +25,7 @@ public class GraphBuilder
     private string _entryNodeId = "START";
     private string _exitNodeId = "END";
     private readonly Dictionary<string, string> _metadata = new();
-    private int _maxIterations = 10;
+    private int? _maxIterations;
     private TimeSpan? _executionTimeout;
     private Abstractions.Execution.CloningPolicy _cloningPolicy = Abstractions.Execution.CloningPolicy.LazyClone;
     private IterationOptions? _iterationOptions;
@@ -101,10 +99,11 @@ public class GraphBuilder
     }
 
     /// <summary>
-    /// Sets the maximum iterations for cyclic graphs.
+    /// Limits how many times a graph with loops passes over them. Without it there is no limit.
     /// </summary>
     public GraphBuilder WithMaxIterations(int maxIterations)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxIterations, 1);
         _maxIterations = maxIterations;
         return this;
     }
@@ -772,7 +771,6 @@ public class NodeBuilder
     private Abstractions.Graph.MapErrorMode? _mapErrorMode;
     private int? _maxInputBufferSize;
     private ErrorPropagationPolicy? _errorPolicy;
-    private SuspensionOpts? _suspensionOptions;
     private Abstractions.Execution.NodeApproval? _approval;
     private string? _inputTemplate;
     private int _outputPortCount = 1;
@@ -954,37 +952,6 @@ public class NodeBuilder
     }
 
     /// <summary>
-    /// Sets the suspension options for this node.
-    /// Controls behavior when handler returns Suspended result.
-    /// </summary>
-    public NodeBuilder WithSuspensionOptions(SuspensionOpts options)
-    {
-        _suspensionOptions = options;
-        return this;
-    }
-
-    /// <summary>
-    /// Configures active wait timeout for suspension.
-    /// Convenience method for common case.
-    /// </summary>
-    /// <param name="timeout">How long to wait for approval response.</param>
-    public NodeBuilder WithActiveWait(TimeSpan timeout)
-    {
-        _suspensionOptions = new SuspensionOpts { ActiveWaitTimeout = timeout };
-        return this;
-    }
-
-    /// <summary>
-    /// Configures immediate suspend (no waiting).
-    /// Use when approval may take hours/days and caller will resume from checkpoint.
-    /// </summary>
-    public NodeBuilder WithImmediateSuspend()
-    {
-        _suspensionOptions = SuspensionOpts.ImmediateSuspend;
-        return this;
-    }
-
-    /// <summary>
     /// Sets the number of output ports for this node.
     /// Default: 1 (single output on port 0).
     /// Use for multi-output routing patterns (e.g., routers, splitters).
@@ -1088,7 +1055,6 @@ public class NodeBuilder
             MapErrorMode = _mapErrorMode,
             MaxParallelExecutions = _maxInputBufferSize,
             ErrorPolicy = _errorPolicy,
-            SuspensionOptions = _suspensionOptions,
             Approval = _approval,
             InputTemplate = _inputTemplate,
             OutputPortCount = _outputPortCount,

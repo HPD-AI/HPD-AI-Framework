@@ -10,6 +10,16 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Workflows;
 
+/// <summary>How an agent is asked for a structured answer.</summary>
+public enum StructuredOutputMode
+{
+    /// <summary>The provider's own JSON schema response format.</summary>
+    Native,
+
+    /// <summary>A tool the agent calls with the answer, which leaves its other tools usable.</summary>
+    Tool
+}
+
 /// <summary>What happens to a node's thread between workflow runs in one session.</summary>
 public enum ThreadRetention
 {
@@ -34,7 +44,7 @@ public sealed class AgentNodeSettings
 
     internal JsonObject Output { get; } = new();
 
-    internal AgentRunSettings? Run { get; private set; }
+    internal AgentRunConfig? Run { get; private set; }
 
     internal string? Input { get; private set; }
 
@@ -59,11 +69,11 @@ public sealed class AgentNodeSettings
         return this;
     }
 
-    /// <summary>Settings for this node's runs, which are saved with the workflow.</summary>
-    public AgentNodeSettings WithRunSettings(AgentRunSettings settings)
+    /// <summary>How the node's agent runs: any run config an agent takes.</summary>
+    public AgentNodeSettings WithRunConfig(AgentRunConfig config)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        Run = settings;
+        ArgumentNullException.ThrowIfNull(config);
+        Run = config;
         return this;
     }
 
@@ -72,6 +82,16 @@ public sealed class AgentNodeSettings
     {
         AgentNodes.RequireName(name, "Thread name");
         Thread = name;
+        return this;
+    }
+
+    internal IReadOnlyList<SubAgentRunConfig>? SubAgentRuns { get; private set; }
+
+    /// <summary>Run configs for the subagents of the node's agent, as a normal run takes them beside its own.</summary>
+    public AgentNodeSettings WithSubAgentRunConfigs(params SubAgentRunConfig[] configs)
+    {
+        ArgumentNullException.ThrowIfNull(configs);
+        SubAgentRuns = configs;
         return this;
     }
 
@@ -232,15 +252,29 @@ public static class AgentGraphBuilderExtensions
         return builder.WithSettings(AgentNodes.ToElement(settings));
     }
 
-    /// <summary>Settings for the runs of every agent node, which a node's own settings override.</summary>
-    public static GraphBuilder WithRunSettings(this GraphBuilder builder, AgentRunSettings settings)
+    /// <summary>A run config for every agent node, which a node's own is layered over.</summary>
+    public static GraphBuilder WithRunConfig(this GraphBuilder builder, AgentRunConfig config)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(config);
         var current = builder.Settings is { } existing
             ? JsonNode.Parse(existing.GetRawText())!.AsObject()
             : new JsonObject();
-        current["run"] = settings.ToJson();
+        current["run"] = NodeRunConfigs.Keep(builder, string.Empty, config);
+        return builder.WithSettings(AgentNodes.ToElement(current));
+    }
+
+    /// <summary>
+    /// Run configs for the subagents of every agent node's agent. A node that has its own uses those instead.
+    /// </summary>
+    public static GraphBuilder WithSubAgentRunConfigs(this GraphBuilder builder, params SubAgentRunConfig[] configs)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(configs);
+        var current = builder.Settings is { } existing
+            ? JsonNode.Parse(existing.GetRawText())!.AsObject()
+            : new JsonObject();
+        current["subAgentRuns"] = NodeRunConfigs.KeepSubAgents(builder, string.Empty, configs);
         return builder.WithSettings(AgentNodes.ToElement(current));
     }
 
@@ -260,7 +294,9 @@ public static class AgentGraphBuilderExtensions
         if (settings.Retention is { } retention)
             config["retention"] = retention.ToString();
         if (settings.Run is { } run)
-            config["run"] = run.ToJson();
+            config["run"] = NodeRunConfigs.Keep(builder, nodeId, run);
+        if (settings.SubAgentRuns is { } subAgentRuns)
+            config["subAgentRuns"] = NodeRunConfigs.KeepSubAgents(builder, nodeId, subAgentRuns);
         if (settings.WithoutRequestInput)
             config["includeRequest"] = false;
         foreach (var (key, value) in settings.Output)
@@ -285,7 +321,8 @@ public sealed class AgentNodeKind : IGraphNodeKind
 
     public IReadOnlyList<string> Keys { get; } =
     [
-        "agentId", "agent", "agentFile", "thread", "retention", "run", "includeRequest", "output", "outputMode",
+        "agentId", "agent", "agentFile", "thread", "retention", "run", "subAgentRuns",
+        "includeRequest", "output", "outputMode",
         "union", "handoff"
     ];
 
@@ -312,7 +349,11 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
 {
     public AgentNodeOutput? Output { get; init; }
 
-    public AgentRunSettings? Run { get; init; }
+    /// <summary>The node's subagent run configs as the graph writes them.</summary>
+    public JsonElement? SubAgentRuns { get; init; }
+
+    /// <summary>The node's run config as the graph writes it.</summary>
+    public JsonElement? Run { get; init; }
 
     /// <summary>An agent written in the graph's document.</summary>
     public JsonElement? Definition { get; init; }
@@ -335,7 +376,8 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
         var includeRequest = true;
         JsonElement? definition = null;
         string? file = null;
-        AgentRunSettings? run = null;
+        JsonElement? run = null;
+        JsonElement? subAgentRuns = null;
         JsonElement? schema = null;
         StructuredOutputMode? mode = null;
         Dictionary<string, JsonElement>? union = null;
@@ -354,10 +396,11 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
                 case "includeRequest" when property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False:
                     includeRequest = property.Value.GetBoolean();
                     break;
-                case "run":
-                    if (!AgentRunSettings.TryRead(property.Value, out var settings, out error))
-                        return false;
-                    run = settings;
+                case "subAgentRuns" when NodeRunConfigs.IsSubAgentData(property.Value):
+                    subAgentRuns = property.Value.Clone();
+                    break;
+                case "run" when NodeRunConfigs.IsData(property.Value):
+                    run = property.Value.Clone();
                     break;
                 case "output" when AgentNodes.IsObjectSchema(property.Value):
                     schema = property.Value.Clone();
@@ -399,7 +442,7 @@ internal sealed record AgentNodeSpec(string? AgentId, bool Inline, string? Threa
             }
         }
 
-        config = config with { Run = run, IncludeRequest = includeRequest, Definition = definition, File = file };
+        config = config with { SubAgentRuns = subAgentRuns, Run = run, IncludeRequest = includeRequest, Definition = definition, File = file };
         var kinds = (schema is null ? 0 : 1) + (union is null ? 0 : 1) + (handoff is null ? 0 : 1);
         if (kinds == 1)
         {

@@ -88,9 +88,9 @@ public class SuspendingHandler : IGraphNodeHandler<GraphContext>
     {
         var token = Guid.NewGuid().ToString();
         return Task.FromResult<NodeExecutionResult>(
-            NodeExecutionResult.Suspended.ForHumanApproval(
+            NodeExecutionResult.Suspended.ForExternalTask(
                 suspendToken: token,
-                message: "Waiting for human approval"
+                message: "Waiting for an external task"
             )
         );
     }

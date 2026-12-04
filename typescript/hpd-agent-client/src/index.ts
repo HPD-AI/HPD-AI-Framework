@@ -33,3 +33,4 @@ export type {
   ThreadHistoryToolCall,
   ThreadHistoryToolCallStatus,
 } from './projection.js';
+export * from './workflows.js';

@@ -18,8 +18,8 @@ public class WorkflowAttribute : Attribute
     /// <summary>The tool's name. The method's name when not set.</summary>
     public string? Name { get; set; }
 
-    /// <summary>How long one call may take.</summary>
-    public int TimeoutSeconds { get; set; } = 300;
+    /// <summary>How long one call may take, in seconds. Zero, the default, sets no limit.</summary>
+    public int TimeoutSeconds { get; set; }
 
     /// <summary>Whether a call waits for the workflow or runs it in the background.</summary>
     public AgentInvocationModePolicy InvocationModePolicy { get; set; } = AgentInvocationModePolicy.SynchronousOnly;
@@ -39,7 +39,7 @@ public sealed class WorkflowAttribute<TMetadata> : Attribute where TMetadata : I
 
     public string? Name { get; set; }
 
-    public int TimeoutSeconds { get; set; } = 300;
+    public int TimeoutSeconds { get; set; }
 
     /// <summary>Whether a call waits for the workflow or runs it in the background.</summary>
     public AgentInvocationModePolicy InvocationModePolicy { get; set; } = AgentInvocationModePolicy.SynchronousOnly;

@@ -1,138 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using HPD.Agent.Providers;
 
 namespace HPD.Agent.Workflows;
-
-/// <summary>
-/// The run settings a workflow can carry in its file: which model, how it generates, and extra instructions. Settings
-/// that grant access, such as security or a workspace, can only be given in code when the workflow is run, with
-/// <see cref="WorkflowRunConfig"/>, so that whoever writes a workflow cannot loosen them.
-/// </summary>
-public sealed record AgentRunSettings
-{
-    /// <summary>A provider the application has configured.</summary>
-    public string? Provider { get; init; }
-
-    public string? Model { get; init; }
-
-    public double? Temperature { get; init; }
-
-    public double? TopP { get; init; }
-
-    public int? TopK { get; init; }
-
-    public int? MaxOutputTokens { get; init; }
-
-    public double? FrequencyPenalty { get; init; }
-
-    public double? PresencePenalty { get; init; }
-
-    public long? Seed { get; init; }
-
-    public IReadOnlyList<string>? StopSequences { get; init; }
-
-    /// <summary>Appended to the agent's instructions.</summary>
-    public string? Instructions { get; init; }
-
-    internal AgentRunConfig ToRunConfig()
-    {
-        var config = new AgentRunConfig();
-        if (Instructions is not null)
-            config.SystemInstructions = new SystemInstructionsRunConfig { Append = Instructions };
-        if (Provider is null && Model is null && Temperature is null && TopP is null && TopK is null &&
-            MaxOutputTokens is null && FrequencyPenalty is null && PresencePenalty is null && Seed is null &&
-            StopSequences is null)
-            return config;
-        config.Clients.Chat = new ChatClientConfig
-        {
-            Provider = Provider is null ? null : new ProviderReference { Key = Provider },
-            ModelName = Model,
-            Temperature = Temperature,
-            TopP = TopP,
-            TopK = TopK,
-            MaxOutputTokens = MaxOutputTokens,
-            FrequencyPenalty = FrequencyPenalty,
-            PresencePenalty = PresencePenalty,
-            Seed = Seed,
-            StopSequences = StopSequences
-        };
-        return config;
-    }
-
-    internal JsonObject ToJson()
-    {
-        var json = new JsonObject();
-        void Add(string name, JsonNode? value)
-        {
-            if (value is not null)
-                json[name] = value;
-        }
-
-        Add("provider", Provider);
-        Add("model", Model);
-        Add("temperature", Temperature);
-        Add("topP", TopP);
-        Add("topK", TopK);
-        Add("maxOutputTokens", MaxOutputTokens);
-        Add("frequencyPenalty", FrequencyPenalty);
-        Add("presencePenalty", PresencePenalty);
-        Add("seed", Seed);
-        Add("stopSequences", StopSequences is null
-            ? null
-            : new JsonArray([.. StopSequences.Select(value => (JsonNode?)JsonValue.Create(value))]));
-        Add("instructions", Instructions);
-        return json;
-    }
-
-    internal static bool TryRead(JsonElement element, out AgentRunSettings settings, out string error)
-    {
-        settings = new AgentRunSettings();
-        error = string.Empty;
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            error = "run settings must be an object.";
-            return false;
-        }
-
-        foreach (var property in element.EnumerateObject())
-        {
-            var value = property.Value;
-            var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            double? number = value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
-            long? whole = value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var parsed) ? parsed : null;
-            int? small = whole is >= int.MinValue and <= int.MaxValue ? (int)whole.Value : null;
-            AgentRunSettings? next = property.Name switch
-            {
-                "provider" when text is not null => settings with { Provider = text },
-                "model" when text is not null => settings with { Model = text },
-                "instructions" when text is not null => settings with { Instructions = text },
-                "temperature" when number is not null => settings with { Temperature = number },
-                "topP" when number is not null => settings with { TopP = number },
-                "frequencyPenalty" when number is not null => settings with { FrequencyPenalty = number },
-                "presencePenalty" when number is not null => settings with { PresencePenalty = number },
-                "topK" when small is not null => settings with { TopK = small },
-                "maxOutputTokens" when small is not null => settings with { MaxOutputTokens = small },
-                "seed" when whole is not null => settings with { Seed = whole },
-                "stopSequences" when value.ValueKind == JsonValueKind.Array &&
-                    value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) =>
-                    settings with { StopSequences = value.EnumerateArray().Select(item => item.GetString()!).ToList() },
-                _ => null
-            };
-            if (next is null)
-            {
-                error = $"'{property.Name}' cannot be set in a workflow's run settings, or has the wrong kind of value.";
-                return false;
-            }
-
-            settings = next;
-        }
-
-        return true;
-    }
-}
 
 /// <summary>Which nodes a <see cref="WorkflowRunConfig"/> applies to.</summary>
 public sealed record WorkflowTarget
@@ -209,6 +79,15 @@ public sealed record WorkflowSelector
 /// </remarks>
 public sealed class WorkflowRunConfig : AgentRunConfig, IAgentFeatureRunConfig
 {
+    /// <summary>
+    /// Reads entries written as a run is saved and sent over HTTP:
+    /// <c>[{ "node": "write", "run": { ... run config ... } }]</c>.
+    /// </summary>
+    public static IReadOnlyList<WorkflowRunConfig> Read(
+        System.Text.Json.JsonElement entries,
+        ProviderComposition? providers = null) =>
+        RunConfigData.Read(entries.GetRawText(), providers);
+
     public WorkflowSelector Workflow { get; set; } = WorkflowSelector.All;
 
     public WorkflowTarget Target { get; set; } = WorkflowTarget.All;

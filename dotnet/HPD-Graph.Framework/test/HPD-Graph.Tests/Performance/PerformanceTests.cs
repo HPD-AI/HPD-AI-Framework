@@ -403,7 +403,6 @@ public class PerformanceTests
             cacheStore,
             fingerprintCalculator,
             null,
-            null,
             affectedNodeDetector,
             snapshotStore
         );
@@ -465,7 +464,6 @@ public class PerformanceTests
             cacheStore,
             fingerprintCalculator,
             null,
-            null,
             affectedNodeDetector,
             snapshotStore
         );
@@ -487,7 +485,6 @@ public class PerformanceTests
                 services,
                 freshCacheStore,
                 fingerprintCalculator,
-                null,
                 null,
                 affectedNodeDetector,
                 freshSnapshotStore
@@ -583,7 +580,6 @@ public class PerformanceTests
                 services,
                 cacheStore,
                 fingerprintCalculator,
-                null,
                 null,
                 affectedNodeDetector,
                 snapshotStore
@@ -701,7 +697,6 @@ public class PerformanceTests
                 services,
                 cacheStore,
                 fingerprintCalculator,
-                null,
                 null,
                 affectedNodeDetector,
                 snapshotStore

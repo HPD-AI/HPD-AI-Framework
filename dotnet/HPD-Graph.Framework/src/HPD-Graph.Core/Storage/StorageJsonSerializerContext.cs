@@ -13,6 +13,7 @@ namespace HPD.Graph.Core.Storage;
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(JsonGraphCheckpoint))]
+[JsonSerializable(typeof(HPD.Graph.Abstractions.Storage.GraphExecutionRecord))]
 [JsonSerializable(typeof(JsonCheckpointMetadata))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(Dictionary<string, NodeStateMetadata>))]
@@ -23,6 +24,7 @@ internal partial class StorageJsonSerializerContext : JsonSerializerContext
 
 internal sealed record JsonGraphCheckpoint
 {
+    public GraphRunState? State { get; init; }
     public required string CheckpointId { get; init; }
     public required string ExecutionId { get; init; }
     public required string GraphId { get; init; }
@@ -46,5 +48,4 @@ internal sealed record JsonCheckpointMetadata
     public int? IterationIndex { get; init; }
     public string? SuspendedNodeId { get; init; }
     public string? SuspendToken { get; init; }
-    public SuspensionOutcome? SuspensionOutcome { get; init; }
 }

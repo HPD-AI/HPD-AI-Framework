@@ -4,7 +4,6 @@ using HPD.Agent.Middleware;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
-using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Builders;
 using HPD.Graph.Core.Config;
@@ -20,6 +19,9 @@ public static class WorkflowRuntimeExtensions
     {
         /// <summary>The runtime's workflows: list, get, validate, create, update, and delete.</summary>
         public WorkflowDefinitions Workflows => new(runtime);
+
+        /// <summary>The runtime's unfinished workflow runs: list and abandon them.</summary>
+        public WorkflowRuns WorkflowRuns => new(runtime);
     }
 
     /// <summary>
@@ -37,30 +39,49 @@ public static class WorkflowRuntimeExtensions
     public static AgentRuntimeBuilder AddWorkflow(this AgentRuntimeBuilder builder, string id, GraphBuilder workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
-        return Feature(builder).Add(builder, id, workflow.Build(), AgentNodes.InlineAgents(workflow));
+        return Feature(builder).Add(
+            builder, id, workflow.Build(), AgentNodes.InlineAgents(workflow), runs: NodeRunConfigs.Of(workflow));
     }
 
-    /// <summary>Registers a workflow from a graph definition.</summary>
+    /// <summary>
+    /// Registers a workflow from a graph definition, such as one <see cref="AgentWorkflow.FromFile"/> read.
+    /// </summary>
     public static AgentRuntimeBuilder AddWorkflow(this AgentRuntimeBuilder builder, string id, GraphConfig workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
         return Feature(builder).Add(
-            builder, id, WorkflowFeature.Compile(workflow), new Dictionary<string, AgentConfig>());
+            builder, id, WorkflowFeature.Compile(workflow), new Dictionary<string, AgentConfig>(),
+            AgentWorkflow.DirectoriesOf(workflow));
     }
 
     /// <summary>
-    /// Registers a workflow from a YAML or JSON file. Its <c>agentFile</c> references are relative to the file.
+    /// Gives the runtime the queue its queued and scheduled runs wait in. Without one it takes the queue registered
+    /// with the application's services, or keeps them in memory.
     /// </summary>
-    public static AgentRuntimeBuilder AddWorkflowFile(this AgentRuntimeBuilder builder, string id, string path)
+    public static AgentRuntimeBuilder WithWorkflowQueue(this AgentRuntimeBuilder builder, IWorkflowQueue queue)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var full = Path.GetFullPath(path);
-        var config = GraphConfigSerializer.ReadConfigFile(
-                full, new GraphDocumentOptions { NodeKinds = [new AgentNodeKind()] })
-            ?? throw new InvalidOperationException($"The workflow file '{full}' is empty.");
-        return Feature(builder).Add(
-            builder, id, WorkflowFeature.Compile(config), new Dictionary<string, AgentConfig>(),
-            Path.GetDirectoryName(full));
+        ArgumentNullException.ThrowIfNull(queue);
+        Feature(builder).UseQueue(queue);
+        return builder;
+    }
+
+    /// <summary>
+    /// Saves a run to happen later and returns at once. Watch it on its root thread; it runs on a runtime that is
+    /// running when it is due.
+    /// </summary>
+    public static async Task<WorkflowTicket> QueueWorkflowAsync(
+        this AgentRuntime runtime,
+        string workflowId,
+        string input,
+        WorkflowQueueOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowId);
+        ArgumentNullException.ThrowIfNull(input);
+        var feature = await runtime.GetOrAddFeatureAsync(() => new WorkflowFeature(), cancellationToken)
+            .ConfigureAwait(false);
+        return await feature.EnqueueAsync(workflowId, input, options ?? new(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Registers a code step that workflow nodes name by its handler name.</summary>
@@ -121,7 +142,7 @@ internal sealed record ToolLineage(ThreadKey Parent, int Depth);
 /// <summary>The workflows of one runtime and their running executions.</summary>
 internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
 {
-    private readonly Dictionary<string, (GraphDefinition Graph, Dictionary<string, AgentConfig> Inline, string? Directory)> _registered =
+    private readonly Dictionary<string, (GraphDefinition Graph, Dictionary<string, AgentConfig> Inline, IReadOnlyDictionary<string, string>? Directories, Dictionary<string, NodeCode>? Runs)> _registered =
         new(StringComparer.Ordinal);
     private readonly List<IGraphNodeHandler<GraphContext>> _handlers = [];
     private readonly List<IGraphCondition> _conditions = [];
@@ -147,7 +168,7 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
 
     public async Task<CompiledWorkflow> ForToolAsync(
         string id,
-        Func<Task<(GraphDefinition Graph, Dictionary<string, AgentConfig> Inline)>> define,
+        Func<Task<(GraphDefinition Graph, Dictionary<string, AgentConfig> Inline, Dictionary<string, NodeCode>? Runs)>> define,
         CancellationToken cancellationToken)
     {
         var context = _context ?? throw new InvalidOperationException("The runtime is not built.");
@@ -157,9 +178,9 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         {
             try
             {
-                var (graph, inline) = await define().ConfigureAwait(false);
+                var (graph, inline, runs) = await define().ConfigureAwait(false);
                 created.SetResult(await WorkflowCompiler
-                    .CreateAsync(id, graph, inline, directory: null, HandlerNames(), context, CancellationToken.None)
+                    .CreateAsync(id, graph, inline, directories: null, HandlerNames(), context, CancellationToken.None, runs)
                     .ConfigureAwait(false));
             }
             catch (Exception exception)
@@ -198,10 +219,11 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         string id,
         GraphDefinition graph,
         Dictionary<string, AgentConfig> inline,
-        string? directory = null)
+        IReadOnlyDictionary<string, string>? directories = null,
+        Dictionary<string, NodeCode>? runs = null)
     {
         AgentNodes.RequireName(id, "Workflow id");
-        if (!_registered.TryAdd(id, (graph, inline, directory)))
+        if (!_registered.TryAdd(id, (graph, inline, directories, runs)))
             throw new InvalidOperationException($"Workflow '{id}' is already registered.");
         return builder;
     }
@@ -224,11 +246,12 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
     {
         _context = context;
         ChooseStore(context);
+        ChooseQueue(context);
         var handlers = HandlerNames();
-        foreach (var (id, (graph, inline, directory)) in _registered)
+        foreach (var (id, (graph, inline, directories, runs)) in _registered)
         {
             _workflows[id] = await WorkflowCompiler
-                .CreateAsync(id, graph, inline, directory, handlers, context, cancellationToken)
+                .CreateAsync(id, graph, inline, directories, handlers, context, cancellationToken, runs)
                 .ConfigureAwait(false);
         }
     }
@@ -298,29 +321,69 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         IReadOnlySet<string> known,
         ToolLineage? tool,
         FunctionExecutionContext? caller,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RunRecord? record = null)
     {
         var context = _context ?? throw new InvalidOperationException("The runtime is not built.");
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, context.Runtime);
             var settings = WorkflowRunSettings.Capture(workflow, runConfigs, selectors, known, direct: tool is null);
+            // A tool's workflow ends with the turn that called it, so only a workflow run by name is kept to resume.
+            if (record is null && tool is null)
+                record = new RunRecord(Guid.NewGuid().ToString("N"), Store);
             var execution = new WorkflowExecution(this, context, workflow, settings, _handlers, _conditions)
             {
+                Record = record,
                 Parent = tool?.Parent,
                 Caller = caller,
                 Depth = tool?.Depth ?? 0
             };
             var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposing.Token);
+            if (record is not null)
+                _cancellable[record.RunId] = linked;
             var run = WorkflowRun.Deferred(async started =>
             {
                 using (linked)
-                    return await execution.RunAsync(input, sessionId, started, linked.Token).ConfigureAwait(false);
+                {
+                    try
+                    {
+                        return await execution.RunAsync(input, sessionId, started, linked.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        if (record is not null)
+                            _cancellable.TryRemove(KeyValuePair.Create(record.RunId, linked));
+                    }
+                }
             });
             Track(run.Completion);
             return run;
         }
     }
+
+    // The runs this runtime is running that are kept in the store, which can be cancelled by id.
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellable = new(StringComparer.Ordinal);
+
+    public bool IsRunningHere(string runId) => _cancellable.ContainsKey(runId);
+
+    public bool CancelHere(string runId)
+    {
+        if (!_cancellable.TryGetValue(runId, out var running))
+            return false;
+        try
+        {
+            running.Cancel();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            // It ended meanwhile.
+            return false;
+        }
+    }
+
+    public bool IsStopping => _disposed;
 
     public async ValueTask DisposeAsync()
     {
@@ -332,6 +395,8 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         }
 
         await _disposing.CancelAsync().ConfigureAwait(false);
+        if (_worker is not null)
+            await _worker.DisposeAsync().ConfigureAwait(false);
         try
         {
             await Task.WhenAll(_running.Keys).ConfigureAwait(false);

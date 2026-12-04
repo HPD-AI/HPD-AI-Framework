@@ -325,7 +325,6 @@ public class IncrementalExecutionTests
             cacheStore,
             fingerprintCalculator,
             null,  // checkpoint store
-            null,  // suspension options
             affectedNodeDetector,
             snapshotStore
         );
@@ -371,7 +370,6 @@ public class IncrementalExecutionTests
             services,
             cacheStore,
             fingerprintCalculator,
-            null,
             null,
             affectedNodeDetector,
             snapshotStore
@@ -428,7 +426,6 @@ public class IncrementalExecutionTests
             cacheStore,
             fingerprintCalculator,
             null,
-            null,
             affectedNodeDetector,
             snapshotStore
         );
@@ -482,7 +479,6 @@ public class IncrementalExecutionTests
             cacheStore,
             fingerprintCalculator,
             null,
-            null,
             affectedNodeDetector,
             snapshotStore
         );
@@ -520,7 +516,6 @@ public class IncrementalExecutionTests
             services,
             cacheStore,
             fingerprintCalculator,
-            null,
             null,
             affectedNodeDetector,
             snapshotStore

@@ -35,13 +35,6 @@ public enum EdgeRetryExhaustedBehaviorConfig
     SkipNode
 }
 
-public sealed record SuspensionOptionsConfig
-{
-    public TimeSpan ActiveWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
-    public bool EmitEvents { get; init; } = true;
-    public bool SaveCheckpointFirst { get; init; } = true;
-}
-
 public sealed record ErrorPropagationPolicyConfig
 {
     public required PropagationModeConfig Mode { get; init; }
@@ -67,7 +60,6 @@ public enum CloningPolicyConfig
 
 public sealed record IterationOptionsConfig
 {
-    public int MaxIterations { get; init; } = 10;
     public bool StopOnConvergence { get; init; }
     public TimeSpan? IterationTimeout { get; init; }
 }

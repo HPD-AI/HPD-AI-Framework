@@ -156,7 +156,6 @@
     <Project Path="test/HPD-Agent.Audio.VoiceActivity.AotSmoke/HPD-Agent.Audio.VoiceActivity.AotSmoke.csproj" />
     <Project Path="../HPD-Extract.Framework/test/HPD-Extract.Tests/HPD-Extract.Tests.csproj" />
     <Project Path="../HPD-Extract.Framework/test/HPD-Extract.Pdf.Tests/HPD-Extract.Pdf.Tests.csproj" />
-    <Project Path="test/HPD-Agent.Workflows.Tests/HPD-Agent.Workflows.Tests.csproj" />
     <Project Path="test/HPD-Agent.Workflows.AspNetCore.Tests/HPD-Agent.Workflows.AspNetCore.Tests.csproj" />
     <Project Path="test/HPD-Agent.Workflows.HpdBase.Tests/HPD-Agent.Workflows.HpdBase.Tests.csproj" />
     <Project Path="test/HPD-Agent.OpenApi.Tests/HPD-Agent.OpenApi.Tests.csproj" />

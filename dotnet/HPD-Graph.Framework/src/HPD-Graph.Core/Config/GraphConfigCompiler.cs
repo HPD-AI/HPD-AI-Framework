@@ -122,7 +122,6 @@ public sealed class GraphConfigCompiler
             Timeout = config.Timeout,
             RetryPolicy = CompileRetryPolicy(config.RetryPolicy),
             ErrorPolicy = CompileErrorPolicy(config.ErrorPolicy),
-            SuspensionOptions = CompileSuspensionOptions(config.SuspensionOptions),
             InputTemplate = config.InputTemplate,
             Approval = config.Approval is { } approval
                 ? new NodeApproval
@@ -282,21 +281,6 @@ public sealed class GraphConfigCompiler
             AffectedNodes = config.AffectedNodes,
             ExhaustionMode = config.ExhaustionMode is null ? null : Enum.Parse<PropagationMode>(config.ExhaustionMode.Value.ToString()),
             FallbackNodeId = config.FallbackNodeId
-        };
-    }
-
-    private static SuspensionOptions? CompileSuspensionOptions(SuspensionOptionsConfig? config)
-    {
-        if (config is null)
-        {
-            return null;
-        }
-
-        return new SuspensionOptions
-        {
-            ActiveWaitTimeout = config.ActiveWaitTimeout,
-            EmitEvents = config.EmitEvents,
-            SaveCheckpointFirst = config.SaveCheckpointFirst
         };
     }
 
@@ -802,7 +786,6 @@ public sealed class GraphConfigCompiler
 
         return new IterationOptions
         {
-            MaxIterations = config.MaxIterations,
             EnableAutoConvergence = config.StopOnConvergence
         };
     }

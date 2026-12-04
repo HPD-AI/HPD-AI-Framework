@@ -14,12 +14,13 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.Workflows.AspNetCore</PackageId>
-    <Description>ASP.NET Core projection API for durable HPD multi-agent graph activations.</Description>
-    <PackageTags>ai;agent;multi-agent;aspnetcore;workflow;graph</PackageTags>
+    <Description>ASP.NET Core routes for the workflows of a hosted HPD agent runtime.</Description>
+    <PackageTags>ai;agent;aspnetcore;workflow;graph</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../HPD-Agent.Workflows/HPD-Agent.Workflows.csproj" />
+    <ProjectReference Include="../HPD-Agent.Hosting/HPD-Agent.Hosting.csproj" />
   </ItemGroup>
 
   <ItemGroup>

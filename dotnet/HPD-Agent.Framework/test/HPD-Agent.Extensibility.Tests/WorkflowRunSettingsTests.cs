@@ -52,11 +52,16 @@ public sealed class WorkflowRunSettingsTests
     {
         var researcher = ContentClient.Text("facts");
         var writer = ContentClient.Text("report");
-        var workflow = Chain(node => node.WithRunSettings(new AgentRunSettings
+        var workflow = Chain(node => node.WithRunConfig(new AgentRunConfig
             {
-                Temperature = 0.2, Instructions = "Write plainly."
+                Clients = { Chat = new ChatClientConfig { Temperature = 0.2 } },
+                SystemInstructions = new SystemInstructionsRunConfig { Append = "Write plainly." }
             }))
-            .WithRunSettings(new AgentRunSettings { Temperature = 0.9, TopP = 0.5, Instructions = "Be brief." });
+            .WithRunConfig(new AgentRunConfig
+            {
+                Clients = { Chat = new ChatClientConfig { Temperature = 0.9, TopP = 0.5 } },
+                SystemInstructions = new SystemInstructionsRunConfig { Append = "Be brief." }
+            });
         await using var runtime = await Builder(("researcher", researcher), ("writer", writer))
             .AddWorkflow("report", workflow)
             .BuildAsync();
@@ -194,11 +199,11 @@ public sealed class WorkflowRunSettingsTests
                 name: one
                 start: [write]
                 config:
-                  run: { temperature: 0.4, maxOutputTokens: 50, stopSequences: [END] }
+                  run: { clients: { chat: { temperature: 0.4, maxOutputTokens: 50, stopSequences: [END] } } }
                 nodes:
                   write:
                     agentId: writer
-                    run: { model: bigger, instructions: Be formal. }
+                    run: { clients: { chat: { modelName: bigger } }, systemInstructions: { append: Be formal. } }
                 """))
             .BuildAsync();
 
@@ -213,11 +218,36 @@ public sealed class WorkflowRunSettingsTests
         Assert.Contains("Be formal.", call.Instructions);
     }
 
+    [Fact]
+    public async Task AFileSetsAnythingARunConfigHas()
+    {
+        var writer = ContentClient.Text("report");
+        await using var runtime = await Builder(("writer", writer))
+            .AddWorkflow("one", File("""
+                graphId: one
+                name: one
+                start: [write]
+                nodes:
+                  write:
+                    agentId: writer
+                    run:
+                      security: { approval: 1 }   # AutoApprove, written as core writes it
+                      allowUserQuestions: false
+                      clients: { chat: { temperature: 0.1 } }
+                """))
+            .BuildAsync();
+
+        var result = await runtime.RunWorkflowAsync("one", "go").Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(0.1f, writer.Calls.Single().Options!.Temperature);
+    }
+
     [Theory]
-    [InlineData("security: { approval: AutoApprove }")]
-    [InlineData("endpoint: https://elsewhere.example")]
-    [InlineData("temperature: hot")]
-    public async Task AFileCannotSetAnythingElse(string setting)
+    [InlineData("temperature: 0.1", "'temperature' could not be mapped")]
+    [InlineData("clients: { chat: { temperatur: 0.1 } }", "temperatur")]
+    [InlineData("clients: { chat: { temperature: hot } }", "run config is not valid")]
+    public async Task AMistakeInARunConfigIsNamed(string setting, string expected)
     {
         var error = await Assert.ThrowsAsync<WorkflowInvalidException>(async () => await Builder(
                 ("writer", ContentClient.Text("x")))
@@ -232,7 +262,7 @@ public sealed class WorkflowRunSettingsTests
                 """))
             .BuildAsync());
 
-        Assert.Contains("cannot be set in a workflow's run settings", error.Message);
+        Assert.True(error.Message.Contains(expected, StringComparison.Ordinal), error.Message);
     }
 
     [Fact]

@@ -60,6 +60,9 @@ public sealed record GraphCheckpoint
     /// </summary>
     public CheckpointMetadata? Metadata { get; init; }
 
+    /// <summary>The run's state, from which it carries on as if it had not stopped.</summary>
+    public GraphRunState? State { get; init; }
+
     /// <summary>
     /// Schema version used to validate checkpoint shape during resume.
     /// </summary>
@@ -132,13 +135,6 @@ public sealed record CheckpointMetadata
     /// Used to correlate checkpoint with approval response.
     /// </summary>
     public string? SuspendToken { get; init; }
-
-    /// <summary>
-    /// Current outcome of the suspension.
-    /// Pending = waiting for response.
-    /// Approved/Denied/TimedOut = terminal states.
-    /// </summary>
-    public SuspensionOutcome? SuspensionOutcome { get; init; }
 }
 
 /// <summary>

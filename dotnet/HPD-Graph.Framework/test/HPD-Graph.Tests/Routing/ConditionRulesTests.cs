@@ -93,6 +93,41 @@ public class ConditionRulesTests
     }
 
     [Fact]
+    public void ContainsAnyAndAllTakeASingleValueAsAListOfOne()
+    {
+        Holds(ConditionType.FieldContainsAll, "tags", "a").Should().BeTrue();
+        Holds(ConditionType.FieldContainsAll, "tags", "zzz").Should().BeFalse();
+        Holds(ConditionType.FieldContainsAny, "tags", "a").Should().BeTrue();
+        Holds(ConditionType.FieldContainsAny, "tags", "zzz").Should().BeFalse();
+        Holds(ConditionType.FieldContainsAny, "text", JsonSerializer.SerializeToElement("Ready")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(9007199254740993L, 9007199254740992L, 1)]
+    [InlineData(long.MaxValue, long.MaxValue - 1, 1)]
+    [InlineData(9007199254740993L, 9007199254740992d, 1)]
+    [InlineData(9007199254740992d, 9007199254740993L, -1)]
+    [InlineData(9007199254740992L, 9007199254740992d, 0)]
+    [InlineData(ulong.MaxValue, 18446744073709551614UL, 1)]
+    [InlineData(5, 5.0, 0)]
+    [InlineData(5, 5.5, -1)]
+    [InlineData(0.1, 0.1, 0)]
+    [InlineData(1e300, 5, 1)]
+    public void NumbersCompareWithoutLosingPrecision(object field, object value, int order)
+    {
+        foreach (var actual in new[] { field, JsonSerializer.SerializeToElement(field, field.GetType()) })
+        {
+            var outputs = new Dictionary<string, object> { ["n"] = actual };
+            bool Number(ConditionType type) => ConditionEvaluator.Evaluate(
+                new EdgeCondition { Type = type, Field = "n", Value = value }, outputs, null, null);
+
+            Number(ConditionType.FieldEquals).Should().Be(order == 0);
+            Number(ConditionType.FieldGreaterThan).Should().Be(order > 0);
+            Number(ConditionType.FieldLessThan).Should().Be(order < 0);
+        }
+    }
+
+    [Fact]
     public void MembershipBooleanAndEmptiness()
     {
         Holds(ConditionType.In, "text", new[] { "Draft", "Ready" }).Should().BeTrue();

@@ -16,6 +16,12 @@ public interface IAgentRuntimeFeature : IAsyncDisposable
     /// shared middleware starts. A failure fails the build. The context stays usable for the runtime's lifetime.
     /// </summary>
     ValueTask OnBuildingAsync(AgentRuntimeFeatureContext context, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs once the runtime has started and can run agents, which is when a feature may begin work of its own. For a
+    /// feature added to a running runtime it runs right after <see cref="OnBuildingAsync"/>.
+    /// </summary>
+    ValueTask OnStartedAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 /// <summary>What a runtime gives one of its features.</summary>
@@ -68,6 +74,19 @@ public sealed class AgentRuntimeFeatureContext
             ? Serialization.HpdAgentConfigSerializer.Deserialize(json, providers)
             : Serialization.HpdAgentConfigSerializer.Deserialize(json);
         return config ?? throw new System.Text.Json.JsonException("An agent definition cannot be null.");
+    }
+
+    /// <summary>The providers the runtime binds provider settings with, when it has a composition.</summary>
+    public Providers.ProviderComposition? Providers => _runtime.ProviderComposition;
+
+    /// <summary>Reads a run configuration written as JSON, binding its provider settings as agents' are.</summary>
+    public AgentRunConfig ParseRunConfig(string json)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(json);
+        var config = _runtime.ProviderComposition is { } providers
+            ? Serialization.HpdAgentConfigSerializer.DeserializeRunConfig(json, providers)
+            : Serialization.HpdAgentConfigSerializer.DeserializeRunConfig(json);
+        return config ?? throw new System.Text.Json.JsonException("A run configuration cannot be null.");
     }
 
     /// <summary>Reads an agent definition file, with the directory its relative paths start from.</summary>

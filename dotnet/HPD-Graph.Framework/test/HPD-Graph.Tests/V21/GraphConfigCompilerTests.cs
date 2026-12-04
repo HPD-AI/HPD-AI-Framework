@@ -42,7 +42,6 @@ public sealed class GraphConfigCompilerTests
         graph.ExecutionTimeout.Should().Be(TimeSpan.FromMinutes(5));
         graph.CloningPolicy.Should().Be(CloningPolicy.AlwaysClone);
         graph.IterationOptions.Should().NotBeNull();
-        graph.IterationOptions!.MaxIterations.Should().Be(9);
         graph.IterationOptions.EnableAutoConvergence.Should().BeTrue();
         graph.Metadata.Should().Contain("owner", "platform");
     }
@@ -92,7 +91,6 @@ public sealed class GraphConfigCompilerTests
         node.RetryPolicy.MaxDelay.Should().Be(TimeSpan.FromSeconds(10));
         node.ErrorPolicy!.Mode.Should().Be(PropagationMode.ExecuteFallback);
         node.ErrorPolicy.FallbackNodeId.Should().Be("fallback");
-        node.SuspensionOptions!.ActiveWaitTimeout.Should().Be(TimeSpan.Zero);
         node.EnableCheckpointing.Should().BeFalse();
         node.MaxExecutions.Should().Be(5);
         node.MaxParallelExecutions.Should().Be(2);

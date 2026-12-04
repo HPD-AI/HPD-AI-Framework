@@ -7,12 +7,6 @@ namespace HPD.Graph.Abstractions.Graph;
 public sealed record IterationOptions
 {
     /// <summary>
-    /// Maximum iterations before forced stop.
-    /// Overrides Graph.MaxIterations when specified.
-    /// </summary>
-    public int MaxIterations { get; init; } = 25;
-
-    /// <summary>
     /// Enable automatic convergence detection.
     /// Stops iteration when no outputs change between iterations.
     /// </summary>

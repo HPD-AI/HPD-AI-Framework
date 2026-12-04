@@ -8,6 +8,7 @@ using HPD.Graph.Abstractions.Execution;
 using HPD.Graph.Abstractions.Graph;
 using HPD.Graph.Abstractions.Handlers;
 using HPD.Graph.Abstractions.Routing;
+using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Context;
 using HPD.Graph.Core.Orchestration;
 using Microsoft.Extensions.AI;
@@ -40,7 +41,10 @@ internal sealed class WorkflowExecution(
 
     public int Depth { get; init; }
 
-    private readonly string _runId = Guid.NewGuid().ToString("N");
+    /// <summary>Where the run is saved so that it can be resumed; null for one that cannot be.</summary>
+    public RunRecord? Record { get; init; }
+
+    private string _runId = string.Empty;
     private readonly ConcurrentDictionary<string, string> _threads = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _creating = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, WorkflowNodeThread> _used = new(StringComparer.Ordinal);
@@ -59,6 +63,8 @@ internal sealed class WorkflowExecution(
     {
         var stopwatch = Stopwatch.StartNew();
         _request = input;
+        _runId = Record?.RunId ?? Guid.NewGuid().ToString("N");
+        var resumed = Record?.Resumed;
         // An agent a node names can have been deleted since the workflow was checked.
         var missing = new List<string>();
         foreach (var (nodeId, agentId) in workflow.Referenced)
@@ -80,12 +86,31 @@ internal sealed class WorkflowExecution(
             throw new KeyNotFoundException($"Session '{sessionId}' not found.");
         }
 
-        var rootId = await context.Runtime.CreateThreadAsync(
+        var rootId = resumed?.Saved.RootThreadId ?? await context.Runtime.CreateThreadAsync(
                 sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         _root = new ThreadKey(sessionId, rootId);
         if (Parent is { } parent)
             context.LinkThread(_root, parent);
+        if (resumed is not null)
+        {
+            await FindTemporaryThreadsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else if (Record is not null)
+        {
+            Record.Claim = await Record.Store.TryClaimExecutionAsync(_runId, cancellationToken).ConfigureAwait(false);
+            await Record.Store.SaveExecutionAsync(
+                new GraphExecutionRecord
+                {
+                    ExecutionId = _runId,
+                    GraphId = workflow.Id,
+                    OwnerKey = sessionId,
+                    Payload = Saved(rootId, input).Write(),
+                    StartedAt = DateTimeOffset.UtcNow
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
         started.TrySetResult(new WorkflowRunStart(_runId, sessionId, rootId));
 
         var outcome = WorkflowOutcome.Failed;
@@ -113,11 +138,12 @@ internal sealed class WorkflowExecution(
                     EventCoordinator = progress.Coordinator
                 };
                 graphContext.Channels["input:request"].Set(input);
-                await new GraphOrchestrator<GraphContext>(
-                        services,
-                        // A code step that suspends cannot be answered until runs can be resumed, so it stops at once.
-                        defaultSuspensionOptions: SuspensionOptions.ImmediateSuspend)
-                    .ExecuteAsync(graphContext, cancellationToken)
+                var orchestrator = new GraphOrchestrator<GraphContext>(
+                    services,
+                    checkpointStore: Record is null ? null : new RunCheckpoints(Record.Store, _runId));
+                await (resumed is null
+                        ? orchestrator.ExecuteAsync(graphContext, cancellationToken)
+                        : orchestrator.ResumeAsync(graphContext, cancellationToken))
                     .ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -146,7 +172,17 @@ internal sealed class WorkflowExecution(
         }
         finally
         {
-            await DeleteTemporaryThreadsAsync().ConfigureAwait(false);
+            // A run the runtime stopped is left as it is, to be resumed. Any other ending is final.
+            var kept = Record is not null && outcome == WorkflowOutcome.Cancelled &&
+                       (_runtimeStopping || feature.IsStopping);
+            if (!kept)
+            {
+                await DeleteTemporaryThreadsAsync().ConfigureAwait(false);
+                await ForgetAsync().ConfigureAwait(false);
+            }
+
+            if (Record is { Resumed: null, Claim: { } claim })
+                await claim.DisposeAsync().ConfigureAwait(false);
             // Every ending publishes one final event, so a reader knows when to stop.
             await PublishAsync(new WorkflowCompletedEvent
             {
@@ -223,7 +259,9 @@ internal sealed class WorkflowExecution(
                         AgentId = plan.AgentId,
                         Messages = [new ChatMessage(ChatRole.User, message)],
                         RunConfig = await RunConfigAsync(plan, shape, cancellationToken).ConfigureAwait(false),
-                        SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents
+                        // The most specific list wins: what the run was given, then the node's, then the workflow's.
+                        SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents ??
+                                             plan.SubAgentRuns ?? workflow.SubAgentRuns
                     },
                     new AgentRunOptions { EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
                     cancellationToken).ConfigureAwait(false);
@@ -283,8 +321,8 @@ internal sealed class WorkflowExecution(
     {
         var settings = runSettings.Nodes[plan.NodeId];
         var config = AgentRunConfig.Layer(
-            workflow.Run?.ToRunConfig(),
-            plan.Run?.ToRunConfig(),
+            workflow.Run,
+            plan.Run,
             settings.Config,
             new AgentRunConfig { FeatureRunConfigs = runSettings.Inherited },
             shape.RunConfig());
@@ -492,6 +530,50 @@ internal sealed class WorkflowExecution(
         return threadId;
     }
 
+    private SavedRun Saved(string rootId, string input)
+    {
+        var entries = runSettings.Inherited?.OfType<WorkflowRunConfig>().ToList() ?? [];
+        var data = entries.Count == 0 ? null : RunConfigData.TryWrite(entries, context.Providers);
+        return new SavedRun(rootId, input, workflow.Stored?.Revision, workflow.Stored?.Config)
+        {
+            RunConfigs = data,
+            RunConfigsInCode = entries.Count > 0 && data is null
+        };
+    }
+
+    private async Task ForgetAsync()
+    {
+        if (Record is null)
+            return;
+        try
+        {
+            await Record.Store.DeleteExecutionAsync(_runId).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            context.LoggerFactory?.CreateLogger("HPD.Agent.Workflows").Log(
+                Microsoft.Extensions.Logging.LogLevel.Warning,
+                default,
+                exception.Message,
+                exception,
+                (_, e) => $"Could not remove the record of finished workflow run '{_runId}': {e?.Message}");
+        }
+    }
+
+    // The threads an earlier process made for this run only, which are deleted when it ends.
+    private async Task FindTemporaryThreadsAsync(CancellationToken cancellationToken)
+    {
+        var (prefix, suffix) = ($"wf.{workflow.Id}.", $".{_runId}");
+        await foreach (var thread in context.SessionStore
+                           .ListThreadsAsync(Record!.Resumed!.Value.SessionId, new ThreadListRequest(), cancellationToken)
+                           .ConfigureAwait(false))
+        {
+            var id = thread.Key.ThreadId;
+            if (id.StartsWith(prefix, StringComparison.Ordinal) && id.EndsWith(suffix, StringComparison.Ordinal))
+                _threads[id[prefix.Length..^suffix.Length]] = id;
+        }
+    }
+
     private async Task DeleteTemporaryThreadsAsync()
     {
         foreach (var (name, threadId) in _threads)
@@ -617,8 +699,22 @@ internal sealed class WorkflowExecution(
             await PublishAsync(progress, CancellationToken.None).ConfigureAwait(false);
     }
 
+    // Every event says which run it belongs to; those of a node have already said which node, too.
     private async ValueTask PublishAsync(AgentEvent evt, CancellationToken cancellationToken) =>
-        await context.PublishAsync(_root, evt, cancellationToken).ConfigureAwait(false);
+        await context.PublishAsync(
+                _root,
+                evt.Labels is null
+                    ? evt with
+                    {
+                        Labels = new Dictionary<string, string>
+                        {
+                            ["workflow.id"] = workflow.Id,
+                            ["workflow.run"] = _runId
+                        }
+                    }
+                    : evt,
+                cancellationToken)
+            .ConfigureAwait(false);
 
     private Dictionary<string, string> ReadOutputs(GraphContext graph)
     {

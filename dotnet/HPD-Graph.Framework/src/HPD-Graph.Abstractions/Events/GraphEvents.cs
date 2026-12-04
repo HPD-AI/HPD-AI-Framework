@@ -160,7 +160,6 @@ public sealed record NodeExecutionCompletedEvent : GraphEvent
 
     /// <summary>
     /// Outputs from the completed node (null if not included).
-    /// Controlled by StreamingOptions.IncludeOutputs.
     /// </summary>
     public IReadOnlyDictionary<string, object>? Outputs { get; init; }
 

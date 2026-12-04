@@ -103,6 +103,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
                     throw new ObjectDisposedException(nameof(AgentRuntime));
                 }
 
+                await feature.OnStartedAsync(CancellationToken.None).ConfigureAwait(false);
                 adding.SetResult(feature);
             }
             catch (Exception exception)

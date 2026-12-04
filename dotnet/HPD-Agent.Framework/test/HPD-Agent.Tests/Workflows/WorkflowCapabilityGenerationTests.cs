@@ -32,8 +32,18 @@ public class WorkflowCapabilityGenerationTests
         code.Should().Contain("\"CreateResearchWorkflow\"");
         code.Should().Contain("global::HPD.Agent.AgentInvocationModePolicy.SynchronousOnly");
         code.Should().Contain("() => global::System.Threading.Tasks.Task.FromResult(MyToolHarness.CreateResearchWorkflow())");
-        code.Should().Contain("global::System.TimeSpan.FromSeconds(300)");
+        code.Should().Contain("global::System.Threading.Timeout.InfiniteTimeSpan");
         code.Should().Contain("[\"IsWorkflow\"] = true");
+    }
+
+    [Fact]
+    public void GeneratedCode_PassesATimeoutThatIsSet()
+    {
+        var capability = MakeCapability();
+        capability.TimeoutSeconds = 45;
+
+        capability.GenerateRegistrationCode(MakeToolHarness())
+            .Should().Contain("global::System.TimeSpan.FromSeconds(45)");
     }
 
     [Fact]

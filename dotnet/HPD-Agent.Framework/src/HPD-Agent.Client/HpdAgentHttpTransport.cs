@@ -48,6 +48,27 @@ public sealed class HpdAgentHttpTransport
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
+    // A request with headers of its own, such as an idempotency key.
+    internal async Task<T> SendJsonWithHeadersAsync<T>(
+        HttpMethod method,
+        string path,
+        JsonElement body,
+        IReadOnlyDictionary<string, string> headers,
+        bool replaySafe,
+        JsonTypeInfo<T> typeInfo,
+        CancellationToken cancellationToken)
+    {
+        using var response = await SendWithRetryAsync(
+                method, path, query: null, body, replaySafe, cancellationToken, headers)
+            .ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return await JsonSerializer.DeserializeAsync(stream, typeInfo, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new JsonException($"HPD Agent response '{typeof(T)}' was null.");
+    }
+
     public async Task<T> SendJsonAsync<T>(
         HttpMethod method,
         string path,
@@ -289,15 +310,25 @@ public sealed class HpdAgentHttpTransport
         IReadOnlyDictionary<string, string?>? query,
         JsonElement? body,
         bool replaySafe,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
+        var sent = _defaultHeaders;
+        if (headers is { Count: > 0 })
+        {
+            var merged = new Dictionary<string, string>(_defaultHeaders, StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, value) in headers)
+                merged[name] = value;
+            sent = merged;
+        }
+
         var canRetry = replaySafe || IsIdempotent(method);
         var attempts = canRetry ? _retry.MaxRetries + 1 : 1;
         Exception? lastException = null;
         for (var attempt = 0; attempt < attempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var request = CreateRequest(method, path, query, _defaultHeaders, body);
+            using var request = CreateRequest(method, path, query, sent, body);
             try
             {
                 var response = await _httpClient.SendAsync(

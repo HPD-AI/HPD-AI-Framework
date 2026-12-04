@@ -7,13 +7,6 @@ namespace HPD.Graph.Abstractions.Execution;
 public enum SuspendReason
 {
     /// <summary>
-    /// Human-in-the-loop approval required.
-    /// Waits indefinitely until manual resume.
-    /// Example: Manual review before deploying to production.
-    /// </summary>
-    HumanApproval,
-
-    /// <summary>
     /// Polling for condition (sensor pattern).
     /// Reschedules periodically until condition met or timeout.
     /// Requires RetryAfter to be set.

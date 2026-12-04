@@ -31,7 +31,6 @@ public sealed class GraphConfigExporterTests
         config.MaxIterations.Should().Be(12);
         config.ExecutionTimeout.Should().Be(TimeSpan.FromMinutes(3));
         config.CloningPolicy.Should().Be(CloningPolicyConfig.NeverClone);
-        config.IterationOptions!.MaxIterations.Should().Be(7);
         config.IterationOptions.StopOnConvergence.Should().BeFalse();
         config.Metadata.Should().Contain("owner", "runtime");
     }
@@ -64,7 +63,6 @@ public sealed class GraphConfigExporterTests
         node.RetryPolicy.RetryableExceptionTypeNames.Should().Contain(t => t.Contains("TimeoutException"));
         node.ErrorPolicy!.Mode.Should().Be(PropagationModeConfig.ExecuteFallback);
         node.ErrorPolicy.FallbackNodeId.Should().Be("fallback");
-        node.SuspensionOptions!.ActiveWaitTimeout.Should().Be(TimeSpan.Zero);
         node.EnableCheckpointing.Should().BeFalse();
         node.MaxExecutions.Should().Be(3);
         node.MaxParallelExecutions.Should().Be(2);
@@ -362,7 +360,6 @@ public sealed class GraphConfigExporterTests
             CloningPolicy = CloningPolicy.NeverClone,
             IterationOptions = new IterationOptions
             {
-                MaxIterations = 7,
                 EnableAutoConvergence = false
             },
             Metadata = new Dictionary<string, string> { ["owner"] = "runtime" },
@@ -448,12 +445,6 @@ public sealed class GraphConfigExporterTests
             ExhaustionMode = PropagationMode.Isolate
         },
         OutputContract = AnswerContract(),
-        SuspensionOptions = new SuspensionOptions
-        {
-            ActiveWaitTimeout = TimeSpan.Zero,
-            EmitEvents = true,
-            SaveCheckpointFirst = true
-        },
         MaxExecutions = 3,
         MaxParallelExecutions = 2,
         OutputPortCount = 2,

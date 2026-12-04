@@ -1,4 +1,5 @@
 using HPD.Graph.Abstractions.Config;
+using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Storage;
 using HPD.Graph.Core.Config;
 using HPD.Graph.Core.Storage;
@@ -59,7 +60,8 @@ internal sealed partial class WorkflowFeature
     public async Task<CompiledWorkflow> CheckStoredAsync(
         string id,
         GraphConfig config,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? revision = null)
     {
         var context = _context ?? throw new InvalidOperationException("The runtime is not built.");
         HPD.Graph.Abstractions.Graph.Graph graph;
@@ -73,8 +75,8 @@ internal sealed partial class WorkflowFeature
         }
 
         return await WorkflowCompiler.CheckAsync(
-                id, graph, new Dictionary<string, AgentConfig>(), directory: null,
-                WorkflowDefinitions.RevisionOf(config), HandlerNames(), context, cancellationToken)
+                id, graph, new Dictionary<string, AgentConfig>(), directories: null,
+                revision ?? WorkflowDefinitions.RevisionOf(config), HandlerNames(), context, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -97,15 +99,9 @@ internal sealed partial class WorkflowFeature
             }
 
             var revision = WorkflowDefinitions.RevisionOf(stored.Config);
-            if (!_revisions.TryGetValue((id, revision), out var loaded))
-            {
-                var workflow = await CheckStoredAsync(id, stored.Config, cancellationToken).ConfigureAwait(false);
-                await WorkflowCompiler.RegisterAsync(workflow, _context!, cancellationToken).ConfigureAwait(false);
-                _revisions[(id, revision)] = loaded = new LoadedRevision(workflow);
-            }
-
+            var loaded = await LoadAsync(id, revision, stored.Config, current: true, cancellationToken)
+                .ConfigureAwait(false);
             await SupersedeAsync(id, revision).ConfigureAwait(false);
-            loaded.Superseded = false;
             loaded.Users++;
             return new WorkflowLease(loaded.Workflow, () => ReleaseAsync(id, revision));
         }
@@ -113,6 +109,31 @@ internal sealed partial class WorkflowFeature
         {
             _revising.Release();
         }
+    }
+
+    // Called while holding _revising. A revision that is not the store's current one goes when its last run ends.
+    private async Task<LoadedRevision> LoadAsync(
+        string id,
+        string revision,
+        GraphConfig config,
+        bool current,
+        CancellationToken cancellationToken)
+    {
+        if (!_revisions.TryGetValue((id, revision), out var loaded))
+        {
+            var workflow = await CheckStoredAsync(id, config, cancellationToken, revision).ConfigureAwait(false);
+            await WorkflowCompiler.RegisterAsync(workflow, _context!, cancellationToken).ConfigureAwait(false);
+            _revisions[(id, revision)] = loaded = new LoadedRevision(workflow with
+            {
+                Stored = (revision, GraphConfigSerializer.SerializeConfig(config))
+            }) { Superseded = !current };
+        }
+        else if (current)
+        {
+            loaded.Superseded = false;
+        }
+
+        return loaded;
     }
 
     /// <summary>Lets go of every revision of a workflow that no run is using.</summary>

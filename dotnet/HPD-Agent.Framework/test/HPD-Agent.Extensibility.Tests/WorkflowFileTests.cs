@@ -58,7 +58,7 @@ public sealed class WorkflowFileTests : IDisposable
               - { from: list, to: each }
             """);
         await using var runtime = await Builder()
-            .AddWorkflowFile("post", file)
+            .AddWorkflow("post", AgentWorkflow.FromFile(file))
             .BuildAsync();
 
         var result = await runtime.RunWorkflowAsync("post", "go").Completion.WaitAsync(Wait);
@@ -73,28 +73,63 @@ public sealed class WorkflowFileTests : IDisposable
     }
 
     [Fact]
-    public async Task AnAgentFileThatCannotBeLoadedNamesTheNodeAndThePath()
+    public void AnAgentFileThatCannotBeLoadedNamesTheNodeAndThePath()
     {
         var file = Write("broken.yaml", """
-            graphId: broken
-            name: broken
             start: [a]
             nodes:
               a: { agentFile: agents/absent.yaml }
+            """);
+
+        var error = Assert.Throws<WorkflowInvalidException>(() => AgentWorkflow.FromFile(file));
+
+        Assert.Contains("Node 'a': cannot load the agent file", error.Message);
+        Assert.Contains(Path.Combine(_root, "agents", "absent.yaml"), error.Message);
+    }
+
+    [Fact]
+    public async Task ANodeThatIsWrittenWrongStopsTheBuild()
+    {
+        var file = Write("broken.yaml", """
+            start: [b]
+            nodes:
               b: { agentId: host, agentFile: agents/absent.yaml }
               c: { agent: { name: c, temperature: 1 } }
             edges:
-              - { from: a, to: b }
               - { from: b, to: c }
             """);
 
         var error = await Assert.ThrowsAsync<WorkflowInvalidException>(
-            () => Builder().AddWorkflowFile("broken", file).BuildAsync());
+            () => Builder().AddWorkflow("broken", AgentWorkflow.FromFile(file)).BuildAsync());
 
-        Assert.Contains("Node 'a': cannot load the agent file", error.Message);
-        Assert.Contains(Path.Combine(_root, "agents", "absent.yaml"), error.Message);
         Assert.Contains("Node 'b':", error.Message);
         Assert.Contains("Node 'c': its agent is not valid.", error.Message);
+    }
+
+    [Fact]
+    public async Task ALoadedFileCanBeSaved_WithItsAgentFilesAsPartOfIt()
+    {
+        var agent = Write("agents/editor.yaml", """
+            name: editor
+            systemInstructions: You are the editor.
+            clients: { chat: { provider: { key: test }, modelName: m } }
+            """);
+        var file = Write("saved.yaml", """
+            start: [edit]
+            nodes:
+              edit: { agentFile: agents/editor.yaml }
+            """);
+        await using var runtime = await Builder().BuildAsync();
+
+        await runtime.Workflows.CreateAsync("saved", AgentWorkflow.FromFile(file));
+        File.Delete(agent);
+        var result = await runtime.RunWorkflowAsync("saved", "go").Completion.WaitAsync(Wait);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("You are the editor.", _model.Calls.Single().Options!.Instructions!.Trim());
+        Assert.Equal(
+            ["edit"],
+            AgentWorkflow.Parse("start: [edit]\nnodes:\n  edit: { agentId: host }").Nodes.Keys);
     }
 
     [Fact]
@@ -114,7 +149,7 @@ public sealed class WorkflowFileTests : IDisposable
         var error = await Assert.ThrowsAsync<WorkflowInvalidException>(
             () => Builder().AddWorkflow("w", config).BuildAsync());
 
-        Assert.Contains("register the workflow with AddWorkflowFile", error.Message);
+        Assert.Contains("AgentWorkflow.FromFile", error.Message);
     }
 
     [Fact]
@@ -130,7 +165,7 @@ public sealed class WorkflowFileTests : IDisposable
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => Builder()
             .AddAgent("wf.w.a", new AgentConfig { Name = "taken" })
-            .AddWorkflowFile("w", file)
+            .AddWorkflow("w", AgentWorkflow.FromFile(file))
             .BuildAsync());
 
         Assert.Contains("wf.w.a", error.Message);

@@ -10,14 +10,13 @@
 
     <!-- Package metadata -->
     <PackageId>HPD-Agent.Workflows</PackageId>
-    <Description>Fluent multi-agent orchestration library built on HPD-Graph. Zero-ceremony agent workflows with unified event streaming.</Description>
+    <Description>Agent workflows on the HPD agent runtime, built on HPD-Graph.</Description>
     <PackageTags>multi-agent;orchestration;workflow;agents;llm;ai;graph</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Core dependencies -->
     <ProjectReference Include="../HPD-Agent/HPD-Agent.csproj" />
-    <ProjectReference Include="../HPD-Agent.Audio/HPD-Agent.Audio/HPD-Agent.Audio.csproj" />
     <ProjectReference Include="../../../HPD-Graph.Framework/src/HPD-Graph.Core/HPD-Graph.Core.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <ProjectReference Include="../../../shared/src/HPD-Events/HPD-Events.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <ProjectReference Include="../../../shared/src/HPD-Serialization/HPD-Serialization.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
@@ -30,10 +29,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
   </ItemGroup>
 
-  <!-- Expose internals to test project -->
   <ItemGroup>
-    <InternalsVisibleTo Include="HPD-Agent.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Workflows.Tests" />
     <ProjectReference Include="../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

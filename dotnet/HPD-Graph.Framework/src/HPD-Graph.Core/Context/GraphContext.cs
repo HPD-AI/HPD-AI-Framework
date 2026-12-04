@@ -29,6 +29,16 @@ public class GraphContext : IGraphContext
     // Iteration tracking for cyclic graphs
     private int _currentIteration;
 
+    // What a checkpoint needs that no channel holds.
+    internal ConcurrentDictionary<string, int> ExecutionCounts => _nodeExecutionCounts;
+
+    internal Abstractions.Checkpointing.LoopPosition? Loop { get; set; }
+
+    internal ConcurrentDictionary<string, IReadOnlyDictionary<int, Dictionary<string, object>>> AwaitingApproval
+    {
+        get;
+    } = new();
+
     // Partitioning (Phase 2: Data Orchestration Primitives)
     private PartitionKey? _currentPartition;
 

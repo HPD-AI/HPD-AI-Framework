@@ -18,13 +18,13 @@ public sealed partial record HpdBaseWorkflowDefinition
         MaximumUtf8Bytes = 512)]
     public required string WorkflowId { get; init; }
 
-    [BaseField("version")]
+    [BaseField("workflow-version")]
     public required string Version { get; init; }
 
-    [BaseField("payload")]
+    [BaseField("workflow-payload")]
     public required string Payload { get; init; }
 
-    [BaseField("updated-at")]
+    [BaseField("workflow-updated-at")]
     [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]
     public required DateTimeOffset UpdatedAt { get; init; }
 }
@@ -34,4 +34,8 @@ public sealed partial record HpdBaseWorkflowDefinition
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(HpdBaseWorkflowDefinition))]
+[JsonSerializable(typeof(HpdBaseWorkflowRun))]
+[JsonSerializable(typeof(HpdBaseWorkflowJob))]
+[JsonSerializable(typeof(QueuedWorkflowRun))]
+[JsonSerializable(typeof(HPD.Graph.Abstractions.Storage.GraphExecutionRecord))]
 internal sealed partial class HpdWorkflowStoreJsonContext : JsonSerializerContext;

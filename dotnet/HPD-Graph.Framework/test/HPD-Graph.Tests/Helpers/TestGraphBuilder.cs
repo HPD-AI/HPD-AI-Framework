@@ -74,8 +74,7 @@ public class TestGraphBuilder
         string id,
         string handlerName,
         string? name = null,
-        Dictionary<string, object>? config = null,
-        HPD.Graph.Abstractions.Execution.SuspensionOptions? suspensionOptions = null)
+        Dictionary<string, object>? config = null)
     {
         _nodes.Add(new Node
         {
@@ -83,8 +82,7 @@ public class TestGraphBuilder
             Name = name ?? id,
             Type = NodeType.Handler,
             HandlerName = handlerName,
-            Config = config is null ? null : JsonSerializer.SerializeToElement(config),
-            SuspensionOptions = suspensionOptions
+            Config = config is null ? null : JsonSerializer.SerializeToElement(config)
         });
         return this;
     }

@@ -12,22 +12,15 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Agent.Workflows.HpdBase</PackageId>
-    <Description>HPD Base adapter for durable HPD multi-agent graph activations.</Description>
-    <PackageTags>ai;agent;multi-agent;aspnetcore;workflow;graph;hpd-base</PackageTags>
+    <Description>HPD Base-backed workflow store and queue.</Description>
+    <PackageTags>ai;agent;workflow;graph;hpd-base</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../HPD-Agent.Workflows.AspNetCore/HPD-Agent.Workflows.AspNetCore.csproj" />
-    <ProjectReference Include="../../../HPD-Graph.Framework/src/HPD-Graph.Base/HPD-Graph.Base.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
-    <ProjectReference Include="../../../HPD-Base.Framework/src/HPD.Base.AspNetCore/HPD.Base.AspNetCore.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
+    <ProjectReference Include="../../../HPD-Base.Framework/src/HPD.Base/HPD.Base.csproj" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
     <ProjectReference Include="../HPD-Agent.Workflows/HPD-Agent.Workflows.csproj" />
     <ProjectReference Include="../../../HPD-Base.Framework/src/HPD.Base.Generators/HPD.Base.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Condition="'$(UsePublishedHpdDependencies)' != 'true'" />
-    <PackageReference Include="HPD-Graph.Base" Version="$(HPDGraphVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
-    <PackageReference Include="HPD-Base.AspNetCore" Version="$(HPDBaseVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="HPD-Base" Version="$(HPDBaseVersion)" Condition="'$(UsePublishedHpdDependencies)' == 'true'" />
   </ItemGroup>
 
 </Project>

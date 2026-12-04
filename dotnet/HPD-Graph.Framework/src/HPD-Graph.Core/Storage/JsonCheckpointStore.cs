@@ -169,7 +169,8 @@ internal sealed class JsonCheckpointStore : IGraphCheckpointBuffer
         Metadata = checkpoint.Metadata is null ? null : ToJsonMetadata(checkpoint.Metadata),
         SchemaVersion = checkpoint.SchemaVersion,
         CurrentIteration = checkpoint.CurrentIteration,
-        PendingDirtyNodes = checkpoint.PendingDirtyNodes.ToHashSet(StringComparer.Ordinal)
+        PendingDirtyNodes = checkpoint.PendingDirtyNodes.ToHashSet(StringComparer.Ordinal),
+        State = checkpoint.State
     };
 
     internal static GraphCheckpoint FromJsonCheckpoint(JsonGraphCheckpoint checkpoint) => new()
@@ -188,7 +189,8 @@ internal sealed class JsonCheckpointStore : IGraphCheckpointBuffer
         Metadata = checkpoint.Metadata is null ? null : FromJsonMetadata(checkpoint.Metadata),
         SchemaVersion = checkpoint.SchemaVersion,
         CurrentIteration = checkpoint.CurrentIteration,
-        PendingDirtyNodes = checkpoint.PendingDirtyNodes
+        PendingDirtyNodes = checkpoint.PendingDirtyNodes,
+        State = checkpoint.State
     };
 
     private static JsonCheckpointMetadata ToJsonMetadata(CheckpointMetadata metadata) => new()
@@ -199,8 +201,7 @@ internal sealed class JsonCheckpointStore : IGraphCheckpointBuffer
         CustomMetadata = metadata.CustomMetadata is null ? null : ToJsonElementDictionary(metadata.CustomMetadata),
         IterationIndex = metadata.IterationIndex,
         SuspendedNodeId = metadata.SuspendedNodeId,
-        SuspendToken = metadata.SuspendToken,
-        SuspensionOutcome = metadata.SuspensionOutcome
+        SuspendToken = metadata.SuspendToken
     };
 
     private static CheckpointMetadata FromJsonMetadata(JsonCheckpointMetadata metadata) => new()
@@ -214,8 +215,7 @@ internal sealed class JsonCheckpointStore : IGraphCheckpointBuffer
             StringComparer.Ordinal),
         IterationIndex = metadata.IterationIndex,
         SuspendedNodeId = metadata.SuspendedNodeId,
-        SuspendToken = metadata.SuspendToken,
-        SuspensionOutcome = metadata.SuspensionOutcome
+        SuspendToken = metadata.SuspendToken
     };
 
     private static Dictionary<string, JsonElement> ToJsonElementDictionary(IReadOnlyDictionary<string, object> values) =>

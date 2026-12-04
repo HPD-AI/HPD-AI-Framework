@@ -55,7 +55,6 @@ public sealed class GraphConfigExporter
             Timeout = node.Timeout,
             RetryPolicy = ExportRetryPolicy(node.RetryPolicy),
             ErrorPolicy = ExportErrorPolicy(node.ErrorPolicy),
-            SuspensionOptions = ExportSuspensionOptions(node.SuspensionOptions),
             InputTemplate = node.InputTemplate,
             Approval = node.Approval is { } approval
                 ? new NodeApprovalConfig
@@ -371,21 +370,6 @@ public sealed class GraphConfigExporter
         };
     }
 
-    private static SuspensionOptionsConfig? ExportSuspensionOptions(SuspensionOptions? options)
-    {
-        if (options is null)
-        {
-            return null;
-        }
-
-        return new SuspensionOptionsConfig
-        {
-            ActiveWaitTimeout = options.ActiveWaitTimeout,
-            EmitEvents = options.EmitEvents,
-            SaveCheckpointFirst = options.SaveCheckpointFirst
-        };
-    }
-
     private static ConditionConfig? ExportCondition(EdgeCondition? condition)
     {
         if (condition is null)
@@ -511,7 +495,6 @@ public sealed class GraphConfigExporter
 
         return new IterationOptionsConfig
         {
-            MaxIterations = options.MaxIterations,
             StopOnConvergence = options.EnableAutoConvergence
         };
     }

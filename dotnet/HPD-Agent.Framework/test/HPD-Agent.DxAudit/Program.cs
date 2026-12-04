@@ -38,9 +38,9 @@ using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var results = apiOnly ? [] : await AuditSuite.RunAsync(cancellation.Token);
 var surface = ApiSurfaceSnapshot.Capture(typeof(AgentRuntime).Assembly);
 var multiAgentSurface = ApiSurfaceSnapshot.Capture(
-    typeof(AgentWorkflowInstance).Assembly,
-    typeof(IHPDMultiAgentWorkflowBackend).Assembly,
-    typeof(HPDMultiAgentHpdBaseServiceCollectionExtensions).Assembly);
+    typeof(WorkflowRun).Assembly,
+    typeof(HPDWorkflowEndpointOptions).Assembly,
+    typeof(HpdBaseWorkflowStore).Assembly);
 var evaluationSurface = ApiSurfaceSnapshot.Capture(
     typeof(HPD.Agent.Evaluations.Eval).Assembly,
     typeof(HPDAgentEvaluationServiceCollectionExtensions).Assembly);

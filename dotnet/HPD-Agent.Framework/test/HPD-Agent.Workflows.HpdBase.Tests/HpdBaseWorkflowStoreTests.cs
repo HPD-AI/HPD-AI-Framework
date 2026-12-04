@@ -1,6 +1,8 @@
+using HPD.Agent.Stores.HpdBase;
 using HPD.Agent.Workflows.HpdBase;
 using HPD.Base;
 using HPD.Base.Sqlite;
+using HPD.Graph.Abstractions.Checkpointing;
 using HPD.Graph.Abstractions.Config;
 using HPD.Graph.Abstractions.Serialization;
 using HPD.Graph.Abstractions.Storage;
@@ -47,6 +49,101 @@ public sealed class HpdBaseWorkflowStoreTests
         }
     }
 
+    [Fact]
+    public async Task WorkflowStore_KeepsRunsAndCheckpoints_AndOneClaimAtATime()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            var store = services.GetRequiredService<IGraphDefinitionStore>();
+            await store.SaveExecutionAsync(new GraphExecutionRecord
+                { ExecutionId = "r", GraphId = "post", OwnerKey = "s", Payload = "{}", StartedAt = DateTimeOffset.UtcNow });
+            // Far more than a small record holds.
+            var large = new string('x', 300_000);
+            await store.SaveCheckpointAsync(new GraphCheckpoint
+            {
+                CheckpointId = "c", ExecutionId = "r", GraphId = "post", CreatedAt = DateTimeOffset.UtcNow,
+                CompletedNodes = new HashSet<string> { "write" }, NodeOutputs = new Dictionary<string, object>(),
+                ContextJson = large
+            });
+
+            (await store.ListExecutionsAsync("s")).Select(run => run.ExecutionId).Should().Equal("r");
+            (await store.ListExecutionsAsync("other")).Should().BeEmpty();
+            (await store.LoadLatestCheckpointAsync("r"))!.ContextJson.Should().Be(large);
+            IAsyncDisposable claim = (await store.TryClaimExecutionAsync("r"))!;
+            (await store.TryClaimExecutionAsync("r")).Should().BeNull();
+            await claim.DisposeAsync();
+            await using IAsyncDisposable? again = await store.TryClaimExecutionAsync("r");
+            again.Should().NotBeNull();
+            await store.DeleteExecutionAsync("r");
+            (await store.LoadExecutionAsync("r")).Should().BeNull();
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    private sealed class Runner(Func<QueuedWorkflowRun, CancellationToken, Task> run) : IWorkflowJobRunner
+    {
+        public Task RunAsync(QueuedWorkflowRun job, CancellationToken cancellationToken) => run(job, cancellationToken);
+    }
+
+    [Fact]
+    public async Task WorkflowQueue_GivesADueJobToOneWorker_HonoursKeys_AndCancels()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider services = await CreateProviderAsync(database);
+            HpdBaseWorkflowQueue Queue() => new(services.GetRequiredService<IBaseSessionFactory>())
+                { PollInterval = TimeSpan.FromMilliseconds(50) };
+            var queue = Queue();
+            static QueuedWorkflowRun Job(string id, string? key = null, string hash = "h", DateTimeOffset? due = null) =>
+                new()
+                {
+                    RunId = id, WorkflowId = "post", SessionId = "s", RootThreadId = "t",
+                    IdempotencyKey = key, RequestHash = hash, DueAt = due
+                };
+
+            (await queue.EnqueueAsync(Job("a", "k"))).RunId.Should().Be("a");
+            (await queue.EnqueueAsync(Job("b", "k"))).RunId.Should().Be("a");
+            (await queue.FindAsync("k", "h"))!.RunId.Should().Be("a");
+            await Assert.ThrowsAsync<WorkflowIdempotencyConflictException>(() => queue.FindAsync("k", "other"));
+            await queue.EnqueueAsync(Job("later", due: DateTimeOffset.UtcNow.AddHours(1)));
+            await queue.EnqueueAsync(Job("long"));
+            (await queue.CancelAsync("later")).Should().BeTrue();
+            (await queue.CancelAsync("later")).Should().BeFalse();
+
+            var ran = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var started = new TaskCompletionSource();
+            var cancelled = new TaskCompletionSource();
+            var runner = new Runner(async (job, token) =>
+            {
+                ran.Enqueue(job.RunId);
+                if (job.RunId != "long")
+                    return;
+                started.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) { cancelled.TrySetResult(); throw; }
+            });
+            // Two workers stand for two processes.
+            await using IAsyncDisposable first = await queue.StartAsync(runner);
+            await using IAsyncDisposable second = await Queue().StartAsync(runner);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            (await queue.CancelAsync("long")).Should().BeTrue();
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.Delay(500);
+
+            ran.Order().Should().Equal("a", "long");
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static StoredGraph Graph(string version) => new()
     {
         GraphId = "post",
@@ -69,6 +166,7 @@ public sealed class HpdBaseWorkflowStoreTests
     {
         var services = new ServiceCollection().AddLogging();
         services.AddHPDBase(builder => builder
+            .AddHpdAgentStores()
             .AddHpdWorkflowStore()
             .ConfigureSchema(options =>
                 options.PlanProtectionKey = Enumerable.Repeat((byte)0x71, 32).ToArray())

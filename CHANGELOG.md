@@ -21,9 +21,17 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 A workflow tool call returns the output node's answer, not every node's text. A workflow is registered with `AddWorkflow` or returned by a `[Workflow]` method, and run with `RunWorkflowAsync`.
 
-A workflow file is an HPD-Graph file, registered with `AddWorkflowFile`. A node names a registered agent (`agentId`), writes its own (`agent`), or names a file beside the workflow file (`agentFile`).
+A workflow file is an HPD-Graph file, read with `AgentWorkflow.FromFile`. A node names a registered agent (`agentId`), writes its own (`agent`), or names a file beside the workflow file (`agentFile`).
 
 `runtime.Workflows` creates, reads, updates, and deletes saved workflows, and `RunWorkflowAsync` runs them. They live in an HPD-Graph definition store, given with `WithWorkflowStore`; `HPD-Agent.Workflows.HpdBase` has a durable one. A run keeps the revision it started with. `IGraphDefinitionStore` gains `CreateAsync`, `SaveIfUnchangedAsync`, and `PersistenceCapability`.
+
+A workflow run that the application stopped can be resumed: `runtime.WorkflowRuns` lists, resumes, and cancels runs. A run keeps its run configs. A workflow and its nodes take subagent run configs as well as run configs. Graph checkpoints carry the whole run state, and `IGraphDefinitionStore` now also keeps executions, checkpoints, and claims, so custom stores must implement them.
+
+`QueueWorkflowAsync` runs a workflow later or in the background, with a due time and an idempotency key, and `runtime.WorkflowRuns.CancelAsync` cancels it. The queue is in memory unless `WithWorkflowQueue` gives another; `HPD-Agent.Workflows.HpdBase` has a durable one.
+
+**Breaking.** The hosted multi-agent API is replaced. `MapHPDMultiAgentApi`, `IHPDMultiAgentWorkflowBackend`, its types, and `AddHPDMultiAgentHpdBase` are removed. `MapHPDWorkflowApi` maps the workflow routes of a hosted runtime, with `HpdWorkflowClient` for .NET and `WorkflowClient` for TypeScript.
+
+The old multi-agent types are removed, with their configuration files, conversation policies, router agents, and `WorkflowHostBinding`. `WorkflowTracing` replaces `WorkflowTracingObserver`; `MetricsObserver` and `WorkflowMetrics` have no replacement.
 
 ### HPD-Graph
 
@@ -32,6 +40,10 @@ A workflow file is an HPD-Graph file, registered with `AddWorkflowFile`. A node 
 Comparisons are case-sensitive unless a condition says otherwise, values of different kinds do not compare, and a default edge is followed only when no other conditional edge from its node is.
 
 A map node writes its results as the `results` output, not as a bare list, and runs every item at once unless `maxParallel` limits it. A sub-graph or map item returns its output nodes' outputs, and starts without the outer graph's node results.
+
+**Breaking.** A node asks a person only through `RequiresApproval`. `Suspended.ForHumanApproval`, `SuspendReason.HumanApproval`, `NodeApprovalTimeoutEvent`, `SuspensionOutcome`, and `SuspensionOptions` (with `WithSuspensionOptions`, `WithActiveWait`, `WithImmediateSuspend`, and the `suspensionOptions` document key) are removed. A node that suspends for an external task saves its checkpoint and stops the run; it no longer waits in process for an answer, and a checkpoint that cannot be saved fails the run. `ExecuteStreamingAsync` and `StreamingOptions` are removed; subscribe to the context's event coordinator.
+
+**Breaking.** HPD-Graph sets no limits of its own: no iteration limit (it was 10, or 25 with iteration options), no limit on nodes running at once (it was four per processor), and no polling wait limit (it was an hour). `IterationOptions.MaxIterations` is removed. A limit that is set must allow something to happen. `[Workflow]` tools have no timeout unless `TimeoutSeconds` is set (it was 300). A loop whose condition never fails now runs until it is cancelled.
 
 ## HPD-Agent 0.9.7 - 2026-11-21
 

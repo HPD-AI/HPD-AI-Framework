@@ -5,7 +5,7 @@ namespace HPD.Graph.Core.Storage;
 /// <summary>
 /// In-memory graph definition store for development and tests.
 /// </summary>
-public sealed class InMemoryGraphDefinitionStore : IGraphDefinitionStore
+public sealed partial class InMemoryGraphDefinitionStore : IGraphDefinitionStore
 {
     private readonly Dictionary<string, StoredGraph> _graphs = new(StringComparer.Ordinal);
     private readonly object _lock = new();

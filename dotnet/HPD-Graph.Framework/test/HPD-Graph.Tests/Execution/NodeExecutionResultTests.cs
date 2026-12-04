@@ -244,7 +244,7 @@ public class NodeExecutionResultTests
     public void Suspended_WithToken_StoresCorrectly()
     {
         // Arrange & Act
-        var result = NodeExecutionResult.Suspended.ForHumanApproval(
+        var result = NodeExecutionResult.Suspended.ForExternalTask(
             suspendToken: "suspend-token-123",
             message: "Waiting for approval"
         );
@@ -262,8 +262,9 @@ public class NodeExecutionResultTests
         var resumeValue = new { approved = true, approver = "Alice" };
 
         // Act
-        var result = NodeExecutionResult.Suspended.ForHumanApproval(
+        var result = NodeExecutionResult.Suspended.Create(
             suspendToken: "token-456",
+            reason: SuspendReason.ExternalTaskWait,
             resumeValue: resumeValue
         );
 
@@ -276,7 +277,7 @@ public class NodeExecutionResultTests
     public void Suspended_PatternMatching_Works()
     {
         // Arrange
-        NodeExecutionResult result = NodeExecutionResult.Suspended.ForHumanApproval("token");
+        NodeExecutionResult result = NodeExecutionResult.Suspended.ForExternalTask("token");
 
         // Act & Assert
         var matched = result switch
@@ -350,7 +351,7 @@ public class NodeExecutionResultTests
             NodeExecutionResult.Success.Single(new Dictionary<string, object>(), TimeSpan.Zero, new NodeExecutionMetadata()),
             new NodeExecutionResult.Failure(new Exception(), ErrorSeverity.Fatal, false, TimeSpan.Zero),
             new NodeExecutionResult.Skipped(SkipReason.ConditionNotMet),
-            NodeExecutionResult.Suspended.ForHumanApproval("token"),
+            NodeExecutionResult.Suspended.ForExternalTask("token"),
             new NodeExecutionResult.Cancelled(CancellationReason.UserRequested)
         };
 

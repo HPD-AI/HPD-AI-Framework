@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using HPD.Agent.Workflows.Internal;
 using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Workflows;
@@ -62,13 +61,24 @@ internal sealed class AnswerShape
         {
             config.SystemInstructions = new SystemInstructionsRunConfig
             {
-                Append = HandoffToolGenerator.CreateHandoffSystemPrompt(
+                Append = HandoffInstructions(
                     targets.ToDictionary(pair => pair.Key, pair => pair.Value))
             };
         }
 
         return config;
     }
+
+    private static string HandoffInstructions(IReadOnlyDictionary<string, string> targets) => string.Join("\n",
+    [
+        "",
+        "## Available Handoffs",
+        "You MUST use one of the following handoff functions to route this request to the appropriate handler:",
+        "",
+        .. targets.Select(target => $"- **{HandoffPrefix}{target.Key}()**: {target.Value}"),
+        "",
+        "Analyze the user's request and call the appropriate handoff function."
+    ]);
 
     /// <summary>The node's outputs from a finished turn.</summary>
     public Dictionary<string, object> Read(string nodeId, AgentTurnResult turn)

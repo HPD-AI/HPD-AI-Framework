@@ -317,13 +317,6 @@ public sealed record Node
 
     // ===== SUSPENSION OPTIONS (Layered Suspension) =====
 
-    /// <summary>
-    /// Options for suspension behavior when this node returns Suspended.
-    /// Controls checkpointing, event emission, and active waiting.
-    /// Null = use orchestrator defaults (30s active wait, events enabled, checkpoint first).
-    /// </summary>
-    public SuspensionOptions? SuspensionOptions { get; init; }
-
     /// <summary>An approval the node's outputs need before the graph uses them.</summary>
     public NodeApproval? Approval { get; init; }
 

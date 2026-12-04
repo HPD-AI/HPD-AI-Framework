@@ -36,7 +36,7 @@ public static class WorkflowTools
             new WorkflowLease(await feature.ForToolAsync(ToolId(harness, member), async () =>
             {
                 var builder = await define().ConfigureAwait(false);
-                return (builder.Build(), AgentNodes.InlineAgents(builder));
+                return (builder.Build(), AgentNodes.InlineAgents(builder), NodeRunConfigs.Of(builder));
             }, token).ConfigureAwait(false)));
 
     public static Task<object?> InvokeAsync(
@@ -52,7 +52,8 @@ public static class WorkflowTools
             new WorkflowLease(await feature.ForToolAsync(ToolId(harness, member), async () =>
             {
                 var config = await define().ConfigureAwait(false);
-                return (WorkflowFeature.Compile(config), new Dictionary<string, AgentConfig>());
+                return (WorkflowFeature.Compile(config), new Dictionary<string, AgentConfig>(),
+                    (Dictionary<string, NodeCode>?)null);
             }, token).ConfigureAwait(false)));
 
     public static Task<object?> InvokeAsync(

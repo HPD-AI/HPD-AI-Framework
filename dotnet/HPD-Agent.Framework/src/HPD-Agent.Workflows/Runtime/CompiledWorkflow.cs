@@ -12,8 +12,13 @@ internal sealed record CompiledWorkflow(
     IReadOnlyDictionary<string, WorkflowNodePlan> Agents,
     IReadOnlyList<string> OutputNodes)
 {
+    /// <summary>For a stored workflow, the revision and its graph, which a run saves to be resumed with.</summary>
+    public (string Revision, string Config)? Stored { get; init; }
+
     /// <summary>The workflow's run settings for every agent node.</summary>
-    public AgentRunSettings? Run { get; init; }
+    public AgentRunConfig? Run { get; init; }
+
+    public IReadOnlyList<SubAgentRunConfig>? SubAgentRuns { get; init; }
 
     /// <summary>The agents nodes name, which must exist each time the workflow runs.</summary>
     public IReadOnlyList<(string NodeId, string AgentId)> Referenced { get; init; } = [];
@@ -27,7 +32,9 @@ internal sealed record WorkflowNodePlan(string NodeId, string AgentId, string Th
 {
     public AgentNodeOutput? Output { get; init; }
 
-    public AgentRunSettings? Run { get; init; }
+    public AgentRunConfig? Run { get; init; }
+
+    public IReadOnlyList<SubAgentRunConfig>? SubAgentRuns { get; init; }
 
     public bool IncludeRequest { get; init; } = true;
 
@@ -42,13 +49,14 @@ internal static class WorkflowCompiler
         string id,
         GraphDefinition graph,
         IReadOnlyDictionary<string, AgentConfig> inline,
-        string? directory,
+        IReadOnlyDictionary<string, string>? directories,
         IReadOnlySet<string> handlers,
         AgentRuntimeFeatureContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, NodeCode>? runs = null)
     {
         var workflow = await CheckAsync(
-                id, graph, inline, directory, revision: null, handlers, context, cancellationToken)
+                id, graph, inline, directories, revision: null, handlers, context, cancellationToken, runs)
             .ConfigureAwait(false);
         await RegisterAsync(workflow, context, cancellationToken).ConfigureAwait(false);
         return workflow;
@@ -73,17 +81,22 @@ internal static class WorkflowCompiler
         string id,
         GraphDefinition graph,
         IReadOnlyDictionary<string, AgentConfig> inline,
-        string? directory,
+        IReadOnlyDictionary<string, string>? directories,
         string? revision,
         IReadOnlySet<string> handlers,
         AgentRuntimeFeatureContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, NodeCode>? runs = null)
     {
         var errors = new List<string>();
         var validation = GraphValidator.Validate(graph);
         errors.AddRange(validation.Errors.Select(error => error.Message));
 
-        var (threads, run) = ReadSettings(graph.Config, errors);
+        var (threads, written, writtenSubAgents) = ReadSettings(graph.Config, errors);
+        var run = runs?.GetValueOrDefault(string.Empty)?.Run ??
+            (written is { } shared ? NodeRunConfigs.Read("Workflow", shared, context, errors) : null);
+        var subAgentRuns = runs?.GetValueOrDefault(string.Empty)?.SubAgents ??
+            (writtenSubAgents is { } list ? NodeRunConfigs.ReadSubAgents("Workflow", list, context, errors) : null);
         var agents = new Dictionary<string, WorkflowNodePlan>(StringComparer.Ordinal);
         var owned = new List<(string AgentId, AgentConfig Config, string? Directory)>();
         var referenced = new List<(string NodeId, string AgentId)>();
@@ -94,7 +107,7 @@ internal static class WorkflowCompiler
         if (errors.Count > 0)
             throw new WorkflowInvalidException(id, errors);
 
-        return new CompiledWorkflow(id, graph, agents, outputs) { Run = run, Referenced = referenced, Owned = owned };
+        return new CompiledWorkflow(id, graph, agents, outputs) { Run = run, SubAgentRuns = subAgentRuns, Referenced = referenced, Owned = owned };
 
         // Nodes inside maps and sub-graphs are named by their path, such as "review/item".
         async Task CheckNodesAsync(GraphDefinition current, string prefix, bool inMap)
@@ -146,7 +159,7 @@ internal static class WorkflowCompiler
                     errors.Add($"Node '{path}': a thread inside a map cannot be reused between runs.");
 
                 AgentConfig? own = null;
-                var source = directory;
+                var source = directories?.GetValueOrDefault(node.Id) ?? directories?.GetValueOrDefault(string.Empty);
                 if (config.Inline)
                 {
                     if (!inline.TryGetValue(path, out own))
@@ -170,31 +183,23 @@ internal static class WorkflowCompiler
                         continue;
                     }
                 }
-                else if (config.File is { } file)
+                else if (config.File is not null)
                 {
-                    if (directory is null)
-                    {
-                        errors.Add($"Node '{path}': 'agentFile' is relative to a workflow file; register the workflow with AddWorkflowFile.");
-                        continue;
-                    }
-
-                    var full = Path.GetFullPath(file, directory);
-                    try
-                    {
-                        (own, source) = context.ReadAgentFile(full);
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    {
-                        errors.Add($"Node '{path}': cannot load the agent file '{full}'. {exception.Message}");
-                        continue;
-                    }
+                    errors.Add($"Node '{path}': 'agentFile' is read when a workflow is loaded with AgentWorkflow.FromFile.");
+                    continue;
                 }
 
                 var agentId = own is null ? config.AgentId! : prefixOfAgents + path.Replace('/', '.');
                 var plan = new WorkflowNodePlan(path, agentId, threadName, retention)
                 {
                     Output = config.Output,
-                    Run = config.Run,
+                    // A run config built in code is the object itself; one written as data is read here.
+                    SubAgentRuns = (prefix.Length == 0 ? runs?.GetValueOrDefault(node.Id)?.SubAgents : null) ??
+                        (config.SubAgentRuns is { } nodeSubAgents
+                            ? NodeRunConfigs.ReadSubAgents($"Node '{path}'", nodeSubAgents, context, errors)
+                            : null),
+                    Run = (prefix.Length == 0 ? runs?.GetValueOrDefault(node.Id)?.Run : null) ??
+                        (config.Run is { } nodeRun ? NodeRunConfigs.Read($"Node '{path}'", nodeRun, context, errors) : null),
                     IncludeRequest = config.IncludeRequest,
                     Input = node.InputTemplate
                 };
@@ -365,28 +370,38 @@ internal static class WorkflowCompiler
         }
     }
 
-    private static (Dictionary<string, ThreadRetention> Threads, AgentRunSettings? Run) ReadSettings(
+    private static (Dictionary<string, ThreadRetention> Threads, JsonElement? Run, JsonElement? SubAgentRuns) ReadSettings(
         JsonElement? settings,
         List<string> errors)
     {
         var threads = new Dictionary<string, ThreadRetention>(StringComparer.Ordinal);
-        AgentRunSettings? run = null;
+        JsonElement? run = null;
+        JsonElement? subAgentRuns = null;
         if (settings is not { } value || value.ValueKind == JsonValueKind.Null)
-            return (threads, run);
+            return (threads, run, subAgentRuns);
         if (value.ValueKind != JsonValueKind.Object)
         {
             errors.Add("The graph's settings must be an object.");
-            return (threads, run);
+            return (threads, run, subAgentRuns);
         }
 
         foreach (var setting in value.EnumerateObject())
         {
+            if (setting.Name == "subAgentRuns")
+            {
+                if (NodeRunConfigs.IsSubAgentData(setting.Value))
+                    subAgentRuns = setting.Value.Clone();
+                else
+                    errors.Add("Workflow: its subagent run configs must be a list.");
+                continue;
+            }
+
             if (setting.Name == "run")
             {
-                if (AgentRunSettings.TryRead(setting.Value, out var read, out var problem))
-                    run = read;
+                if (NodeRunConfigs.IsData(setting.Value))
+                    run = setting.Value.Clone();
                 else
-                    errors.Add($"Workflow {problem}");
+                    errors.Add("Workflow: its run config must be an object.");
                 continue;
             }
 
@@ -409,6 +424,6 @@ internal static class WorkflowCompiler
             }
         }
 
-        return (threads, run);
+        return (threads, run, subAgentRuns);
     }
 }

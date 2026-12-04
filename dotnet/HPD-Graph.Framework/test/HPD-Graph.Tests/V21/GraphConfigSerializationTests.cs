@@ -36,7 +36,7 @@ internal static class GraphConfigSerializationTests
         MaxIterations = 42,
         ExecutionTimeout = TimeSpan.FromMinutes(5),
         CloningPolicy = CloningPolicyConfig.AlwaysClone,
-        IterationOptions = new IterationOptionsConfig { MaxIterations = 9, StopOnConvergence = true },
+        IterationOptions = new IterationOptionsConfig { StopOnConvergence = true },
         Nodes = new Dictionary<string, NodeConfig>
         {
             ["read"] = new()
@@ -62,12 +62,6 @@ internal static class GraphConfigSerializationTests
                     ExhaustionMode = PropagationModeConfig.Isolate,
                 },
                 OutputContract = AnswerContract(),
-                SuspensionOptions = new SuspensionOptionsConfig
-                {
-                    ActiveWaitTimeout = TimeSpan.Zero,
-                    EmitEvents = true,
-                    SaveCheckpointFirst = true,
-                },
                 EnableCheckpointing = false,
                 MaxExecutions = 5,
                 MaxParallelExecutions = 2,

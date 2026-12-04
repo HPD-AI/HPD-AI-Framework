@@ -101,21 +101,16 @@ public sealed class GeneratedAgentCapabilityInvocationTests
                         }
                     }
                 };
-                await using var workflow = await AgentWorkflow.Create()
-                    .WithName("GeneratedWorkflow")
-                    .AddAgent("child", childAgent)
-                    .From("START").To("child")
-                    .From("child").To("END")
-                    .BuildAsync();
+                await using var runtime = await new AgentRuntimeBuilder()
+                    .AddAgent("child", childAgent, isDefault: true)
+                    .AddWorkflow("generated", AgentWorkflow.Create("generated")
+                        .AddAgent("child", "child")
+                        .Start("child"))
+                    .BuildAsync(cancellationToken);
 
-                var text = new System.Text.StringBuilder();
-                await foreach (var evt in workflow.ExecuteStreamingAsync(input, cancellationToken))
-                {
-                    if (evt is TextDeltaEvent delta)
-                        text.Append(delta.Text);
-                }
-
-                return text.ToString();
+                var run = await runtime.RunWorkflowAsync("generated", input, cancellationToken: cancellationToken)
+                    .Completion;
+                return run.Output ?? run.Error ?? string.Empty;
             },
             new HPDAIFunctionFactoryOptions
             {

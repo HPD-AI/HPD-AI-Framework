@@ -667,6 +667,7 @@ public sealed partial class AgentRuntimeBuilder
         try
         {
             await runtime.StartAsync(cancellationToken).ConfigureAwait(false);
+            await runtime.StartFeaturesAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {

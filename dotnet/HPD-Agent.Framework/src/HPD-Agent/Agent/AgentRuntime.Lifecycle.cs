@@ -11,6 +11,12 @@ public sealed partial class AgentRuntime
     private AgentMiddlewarePipeline? _sharedPipeline;
     private readonly CancellationTokenSource _runtimeCancellation = new();
 
+    internal async Task StartFeaturesAsync(CancellationToken cancellationToken)
+    {
+        foreach (var feature in _features)
+            await feature.OnStartedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Starts the runtime: runs the shared middleware's <c>BeforeStart</c> and <c>AfterStarted</c> hooks once, with a
     /// runtime context whose input runs through <see cref="RunAsync(AgentInputEvent, CancellationToken)"/>. Agents

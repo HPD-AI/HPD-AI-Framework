@@ -7,7 +7,7 @@ namespace HPD.Graph.Core.Storage;
 /// <summary>
 /// File-backed graph definition store using one JSON file per graph.
 /// </summary>
-public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
+public sealed partial class JsonGraphDefinitionStore : IGraphDefinitionStore
 {
     private readonly string _definitionsDirectory;
     private readonly HpdConfigFormat _storageFormat;
@@ -17,6 +17,8 @@ public sealed class JsonGraphDefinitionStore : IGraphDefinitionStore
         ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
         _definitionsDirectory = Path.Combine(rootDirectory, "definitions");
         _storageFormat = storageFormat;
+        _checkpoints = new JsonCheckpointStore(rootDirectory);
+        _executionsDirectory = Path.Combine(rootDirectory, "executions");
     }
 
     public GraphStorePersistenceCapability PersistenceCapability => GraphStorePersistenceCapability.RestartDurable;

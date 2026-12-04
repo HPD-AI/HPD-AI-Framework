@@ -36,13 +36,14 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     private readonly INodeCacheStore? _cacheStore;
     private readonly INodeFingerprintCalculator? _fingerprintCalculator;
     private readonly Abstractions.Checkpointing.IGraphCheckpointBuffer? _checkpointStore;
+    // Nodes of one layer may save at once; the newest state must be the one saved last.
+    private readonly SemaphoreSlim _saving = new(1, 1);
     private readonly IAffectedNodeDetector? _affectedNodeDetector;
     private readonly IGraphSnapshotStore? _snapshotStore;
     private readonly IArtifactRegistry? _artifactRegistry;
     private readonly IGraphHandlerRegistry? _handlerRegistry;
 
     // Default suspension options for nodes that don't specify their own
-    private readonly Abstractions.Execution.SuspensionOptions _defaultSuspensionOptions;
 
     // Artifact index for O(1) producer lookups (built at graph initialization)
     private readonly ArtifactIndex? _artifactIndex;
@@ -59,6 +60,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
     // Maximum concurrent nodes per layer (prevents thread pool starvation)
     // Defaults to 4x CPU cores, can be overridden via constructor
+    // -1 means no limit, as ParallelOptions reads it.
     private readonly int _maxLayerConcurrency;
 
     private static string NodeOutputChannelName(string nodeId, int port = 0) =>
@@ -93,19 +95,17 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
     /// <param name="cacheStore">Optional cache store for content-addressable caching.</param>
     /// <param name="fingerprintCalculator">Optional fingerprint calculator for cache keys.</param>
     /// <param name="checkpointStore">Optional execution-local checkpoint buffer.</param>
-    /// <param name="defaultSuspensionOptions">Default suspension options for nodes.</param>
     /// <param name="affectedNodeDetector">Optional detector for incremental execution.</param>
     /// <param name="snapshotStore">Optional snapshot store for incremental execution.</param>
     /// <param name="artifactRegistry">Optional artifact registry for data orchestration (Phase 1).</param>
     /// <param name="graphRegistry">Optional graph registry for multi-graph scenarios.</param>
-    /// <param name="maxLayerConcurrency">Maximum concurrent nodes per layer. Defaults to 4x CPU cores if not specified.</param>
+    /// <param name="maxLayerConcurrency">Maximum concurrent nodes per layer. Without it there is no limit.</param>
 
     public GraphOrchestrator(
         IServiceProvider serviceProvider,
         INodeCacheStore? cacheStore = null,
         INodeFingerprintCalculator? fingerprintCalculator = null,
         Abstractions.Checkpointing.IGraphCheckpointBuffer? checkpointStore = null,
-        Abstractions.Execution.SuspensionOptions? defaultSuspensionOptions = null,
         IAffectedNodeDetector? affectedNodeDetector = null,
         IGraphSnapshotStore? snapshotStore = null,
         IArtifactRegistry? artifactRegistry = null,
@@ -122,8 +122,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         _artifactRegistry = artifactRegistry;
         _graphRegistry = graphRegistry;
         _handlerRegistry = handlerRegistry;
-        _defaultSuspensionOptions = defaultSuspensionOptions ?? Abstractions.Execution.SuspensionOptions.Default;
-        _maxLayerConcurrency = maxLayerConcurrency ?? (Environment.ProcessorCount * 4);
+        if (maxLayerConcurrency is { } concurrency)
+            ArgumentOutOfRangeException.ThrowIfLessThan(concurrency, 1, nameof(maxLayerConcurrency));
+        _maxLayerConcurrency = maxLayerConcurrency ?? -1;
 
         // Build artifact index if registry is provided
         _artifactIndex = artifactRegistry != null ? new ArtifactIndex() : null;
@@ -358,9 +359,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         DateTimeOffset executionStartTime,
         CancellationToken cancellationToken)
     {
-        // Use IterationOptions.MaxIterations if available, otherwise fall back to Graph.MaxIterations
-        var options = context.Graph.IterationOptions;
-        var maxIterations = options?.MaxIterations ?? context.Graph.MaxIterations;
+        var maxIterations = context.Graph.MaxIterations;
         var iteration = 0;
         var converged = false;
 
@@ -424,10 +423,17 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             }
         }
 
+        // A resumed run takes up the pass it was on.
+        if (context is Context.GraphContext { Loop: { } position })
+        {
+            iteration = position.Iteration;
+            dirtyNodes = position.Nodes.ToHashSet(StringComparer.Ordinal);
+        }
+
         // Emit graph started event
         EmitGraphStartedEvent(context, layerCount: 0); // Updated per-iteration
 
-        while (dirtyNodes.Count > 0 && iteration < maxIterations)
+        while (dirtyNodes.Count > 0 && (maxIterations is null || iteration < maxIterations))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -460,9 +466,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Handle max iterations reached (only if not converged)
-        if (!converged && iteration >= maxIterations && dirtyNodes.Count > 0)
+        if (!converged && maxIterations is { } limit && iteration >= limit && dirtyNodes.Count > 0)
         {
-            HandleMaxIterationsReached(context, maxIterations, dirtyNodes, backEdges);
+            HandleMaxIterationsReached(context, limit, dirtyNodes, backEdges);
         }
 
         // Save snapshot for next incremental execution
@@ -487,7 +493,16 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         var options = context.Graph.IterationOptions;
 
         // Snapshot output hashes before execution (for convergence detection)
-        var preIterationHashes = context.InternalOutputHashes.ToDictionary(x => x.Key, x => x.Value);
+        var preIterationHashes =
+            context is Context.GraphContext { Loop: { PreviousHashes: { } previous } resumed } &&
+            resumed.Iteration == iteration
+                ? previous.ToDictionary(x => x.Key, x => x.Value)
+                : context.InternalOutputHashes.ToDictionary(x => x.Key, x => x.Value);
+        if (context is Context.GraphContext running)
+        {
+            running.Loop = new Abstractions.Checkpointing.LoopPosition(
+                iteration, dirtyNodes.ToList(), preIterationHashes.ToDictionary(x => x.Key, x => x.Value));
+        }
 
         // Clear ephemeral channels between iterations (not on first)
         if (iteration > 0)
@@ -496,7 +511,8 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Invalidate output channels for dirty nodes
-        InvalidateOutputChannels(context, dirtyNodes);
+        // A resumed pass keeps what its completed nodes produced.
+        InvalidateOutputChannels(context, dirtyNodes.Where(nodeId => !context.IsNodeComplete(nodeId)).ToHashSet());
 
         // Compute layers from dirty nodes only
         var layers = ComputeLayersFromDirtyNodes(dirtyNodes, context.Graph, backEdges);
@@ -531,6 +547,20 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             if (context.Managed is ManagedContext managed)
             {
                 managed.IncrementStep();
+            }
+
+            // As between the layers of a graph without loops, so a pass does not start over when resumed.
+            if (_checkpointStore != null && context is Context.GraphContext layered)
+            {
+                try
+                {
+                    await SaveCheckpointAsync(
+                        layered, i, Abstractions.Checkpointing.CheckpointTrigger.LayerCompleted, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    context.Log("Orchestrator", $"Failed to record checkpoint: {ex.Message}", LogLevel.Warning, exception: ex);
+                }
             }
         }
 
@@ -613,6 +643,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             NodesToReExecute = nextDirtyNodes.ToList(),
             GraphContext = CreateGraphExecutionContext(context)
         });
+
+        if (context is Context.GraphContext finished)
+            finished.Loop = new Abstractions.Checkpointing.LoopPosition(iteration + 1, nextDirtyNodes.ToList());
 
         // Record the execution-local checkpoint before returning the iteration.
         if (_checkpointStore != null && context is Context.GraphContext ctxGraph)
@@ -1385,6 +1418,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphId = context.Graph.Id,
             CreatedAt = DateTimeOffset.UtcNow,
             CompletedNodes = context.CompletedNodes,
+            State = RunStateSnapshot.Capture(context),
             NodeOutputs = nodeOutputs,
             NodeStateMetadata = nodeStateMetadata,
             CurrentIteration = iteration,
@@ -1470,6 +1504,15 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
                     if (!checkpoint.NodeStateMetadata.TryGetValue(completedNodeId, out var savedState))
                     {
+                        // A node that was skipped or failed has no output to check.
+                        if (checkpoint.State is { } known &&
+                            !known.Channels.ContainsKey(NodeOutputChannelName(completedNodeId)))
+                        {
+                            graphContext.MarkNodeComplete(completedNodeId);
+                            restoredNodes++;
+                            continue;
+                        }
+
                         throw new InvalidOperationException(
                             $"Cannot resume checkpoint '{checkpoint.CheckpointId}': completed node '{completedNodeId}' is missing node state metadata.");
                     }
@@ -1532,6 +1575,9 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                             ex);
                     }
                 }
+
+                if (checkpoint.State is { } state)
+                    RunStateSnapshot.Restore(graphContext, state);
 
                 context.Log("Orchestrator",
                     $"Restored {restoredNodes} node(s) from checkpoint.",
@@ -1691,7 +1737,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
 
         // Check max executions (loop/cycle protection)
-        // Use per-node MaxExecutions if set, otherwise fall back to graph-level MaxIterations
+        // The node's own limit, or else the graph's; with neither it runs as often as the graph sends it round.
         var maxExecutions = node.MaxExecutions ?? context.Graph.MaxIterations;
         var executionCount = context.GetNodeExecutionCount(node.Id);
         if (executionCount >= maxExecutions)
@@ -1838,8 +1884,17 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 }
             }
 
-            var result = await InvokeAttemptAsync(context, node, inputs, cancellationToken, attempt);
-            RecordAttempt(context, node.Id, node.Id, attempt, false, result);
+            NodeExecutionResult result;
+            if (context is Context.GraphContext held && held.AwaitingApproval.TryGetValue(node.Id, out var produced))
+            {
+                result = new NodeExecutionResult.Success(produced, TimeSpan.Zero, new NodeExecutionMetadata());
+            }
+            else
+            {
+                result = await InvokeAttemptAsync(context, node, inputs, cancellationToken, attempt);
+                RecordAttempt(context, node.Id, node.Id, attempt, false, result);
+            }
+
             result = await ApproveAsync(context, node, result, cancellationToken);
 
             // Handle result using pattern matching
@@ -1875,6 +1930,10 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 default:
                     throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}");
             }
+
+            // The answer is saved at once, so that it is not asked for again.
+            if (context is Context.GraphContext answered && answered.AwaitingApproval.TryRemove(node.Id, out _))
+                await SaveStateAsync(answered, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -1909,6 +1968,14 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         if (approval.When is { } when &&
             !ConditionEvaluator.Evaluate(when, outputs, context, new Edge { From = node.Id, To = node.Id }))
             return result;
+
+        // The node has run. What it produced is saved before anyone is asked, so that a run resumed while waiting asks
+        // again without running it again.
+        if (_checkpointStore != null && context is Context.GraphContext waiting)
+        {
+            waiting.AwaitingApproval[node.Id] = success.PortOutputs;
+            await SaveStateAsync(waiting, cancellationToken);
+        }
 
         var approver = _serviceProvider.GetService(typeof(INodeApprover)) as INodeApprover
             ?? new EventCoordinatorApprover();
@@ -2048,7 +2115,8 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         context.AddTag($"node_state:{primary.Id}", NodeState.Recovering.ToString());
         EmitRecovery(context, recovery, "started");
         var gate = context.ExecutionLedger.RecoveryConcurrency.GetOrAdd(target.Id,
-            _ => new SemaphoreSlim(target.MaxParallelExecutions ?? _maxLayerConcurrency));
+            _ => new SemaphoreSlim(
+                target.MaxParallelExecutions ?? (_maxLayerConcurrency < 0 ? int.MaxValue : _maxLayerConcurrency)));
         var acquired = false;
         try
         {
@@ -2781,160 +2849,20 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             return await HandleSensorPollingAsync(context, node, suspended, ct);
         }
 
-        // HITL suspension or external task wait
+        // Waiting on something outside the graph: save where it got to and stop. Resuming runs the node again.
         context.AddTag($"node_state:{node.Id}", Abstractions.Execution.NodeState.Suspended.ToString());
-
-        var options = node.SuspensionOptions ?? _defaultSuspensionOptions;
-
         context.Log("Orchestrator",
             $"Node {node.Id} suspended for external input: {suspended.Message}",
             LogLevel.Information, nodeId: node.Id);
-
-        // Store suspension info in context (always, for resume capability)
         context.AddTag("suspended_nodes", node.Id);
         context.AddTag($"suspend_token:{node.Id}", suspended.SuspendToken);
-        context.AddTag($"suspend_outcome:{node.Id}", Abstractions.Execution.SuspensionOutcome.Pending.ToString());
-
         if (suspended.ResumeValue != null)
         {
             context.Channels[$"suspend_resume:{node.Id}"].Set(suspended.ResumeValue);
         }
 
-        // LAYER 1: Durability - Save checkpoint first (if store available)
-        if (options.SaveCheckpointFirst && _checkpointStore != null)
-        {
-            try
-            {
-                await SaveSuspensionCheckpointAsync(context, node, suspended, ct);
-                context.Log("Orchestrator",
-                    $"Checkpoint saved for suspended node {node.Id}",
-                    LogLevel.Information, nodeId: node.Id);
-            }
-            catch (Exception ex)
-            {
-                // Log but don't fail - suspension should still work
-                context.Log("Orchestrator",
-                    $"Failed to save checkpoint for suspended node {node.Id}: {ex.Message}",
-                    LogLevel.Warning, nodeId: node.Id, exception: ex);
-            }
-        }
-        else if (options.SaveCheckpointFirst && _checkpointStore == null)
-        {
-            context.Log("Orchestrator",
-                $"No checkpoint store configured; skipping checkpoint for suspended node {node.Id}",
-                LogLevel.Debug, nodeId: node.Id);
-        }
-
-        // LAYER 2 & 3: Reactivity and Waiting (if coordinator available)
-        if (options.EmitEvents && context.EventCoordinator != null)
-        {
-            // REUSE EXISTING EVENT TYPE - map SuspendToken to RequestId
-            var requestEvent = new Abstractions.Events.NodeApprovalRequestEvent
-            {
-                RequestId = suspended.SuspendToken,
-                SourceName = $"GraphOrchestrator:{context.ExecutionId}",
-                NodeId = node.Id,
-                Message = suspended.Message ?? $"Node {node.Id} requires approval",
-                Description = $"Suspended at {DateTimeOffset.UtcNow:O}",
-                Metadata = suspended.ResumeValue != null
-                    ? new Dictionary<string, object?> { ["ResumeValue"] = suspended.ResumeValue }
-                    : null
-            };
-
-            if (options.ActiveWaitTimeout > TimeSpan.Zero)
-            {
-                try
-                {
-                    var response = await context.EventCoordinator.RequestAsync<
-                        Abstractions.Events.NodeApprovalRequestEvent,
-                        Abstractions.Events.NodeApprovalResponseEvent>(
-                        requestEvent,
-                        options.ActiveWaitTimeout,
-                        ct);
-
-                    if (response.Approved)
-                    {
-                        context.Log("Orchestrator",
-                            $"Node {node.Id} suspension approved",
-                            LogLevel.Information, nodeId: node.Id);
-
-                        // Update outcome
-                        context.AddTag($"suspend_outcome:{node.Id}", Abstractions.Execution.SuspensionOutcome.Approved.ToString());
-
-                        // Store resume data if provided
-                        if (response.ResumeData != null)
-                        {
-                            context.Channels[$"suspend_response:{node.Id}"].Set(response.ResumeData);
-                        }
-
-                        // Clear suspension token (use empty string since RemoveTag may not exist)
-                        context.AddTag($"suspend_token:{node.Id}", "");
-
-                        // Mark node complete so execution continues to NEXT node
-                        context.MarkNodeComplete(node.Id);
-
-                        return true; // Continue to next node
-                    }
-                    else
-                    {
-                        context.Log("Orchestrator",
-                            $"Node {node.Id} suspension denied: {response.Reason}",
-                            LogLevel.Warning, nodeId: node.Id);
-
-                        // Update outcome
-                        context.AddTag($"suspend_outcome:{node.Id}", Abstractions.Execution.SuspensionOutcome.Denied.ToString());
-
-                        return false; // Halt execution
-                    }
-                }
-                catch (TimeoutException)
-                {
-                    context.Log("Orchestrator",
-                        $"Node {node.Id} suspension timed out after {options.ActiveWaitTimeout}",
-                        LogLevel.Information, nodeId: node.Id);
-
-                    // Update outcome
-                    context.AddTag($"suspend_outcome:{node.Id}", Abstractions.Execution.SuspensionOutcome.TimedOut.ToString());
-
-                    // Emit timeout event for observability
-                    context.EventCoordinator.Emit(new Abstractions.Events.NodeApprovalTimeoutEvent
-                    {
-                        RequestId = suspended.SuspendToken,
-                        SourceName = $"GraphOrchestrator:{context.ExecutionId}",
-                        NodeId = node.Id,
-                        WaitedFor = options.ActiveWaitTimeout
-                    });
-
-                    // LAYER 4: Fallback - checkpoint already saved, halt cleanly
-                    return false;
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    // External cancellation - different from timeout
-                    context.Log("Orchestrator",
-                        $"Node {node.Id} suspension wait cancelled",
-                        LogLevel.Information, nodeId: node.Id);
-
-                    // Keep as Pending - can be resumed
-                    throw; // Re-throw cancellation
-                }
-            }
-            else
-            {
-                // No active wait - publish and track a detached request session.
-                context.EventCoordinator.StartRequest<
-                    Abstractions.Events.NodeApprovalRequestEvent,
-                    Abstractions.Events.NodeApprovalResponseEvent>(requestEvent);
-            }
-        }
-        else if (options.EmitEvents && context.EventCoordinator == null)
-        {
-            context.Log("Orchestrator",
-                $"No EventCoordinator available; cannot emit suspension event for node {node.Id}",
-                LogLevel.Warning, nodeId: node.Id);
-        }
-
-        // Halt execution
+        // A suspension that cannot be saved could never be resumed, so a failure here fails the run.
+        await SaveSuspensionCheckpointAsync(context, node, suspended, ct);
         return false;
     }
 
@@ -2970,7 +2898,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
 
         var startTime = pollingState?.StartTime ?? DateTimeOffset.UtcNow;
         var currentAttempt = pollingState?.AttemptNumber ?? 0;
-        var maxWaitTime = suspended.MaxWaitTime ?? TimeSpan.FromHours(1);
+        var maxWaitTime = suspended.MaxWaitTime ?? TimeSpan.MaxValue;
         var maxRetries = suspended.MaxRetries ?? int.MaxValue;
 
         context.Log("Orchestrator",
@@ -3389,6 +3317,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphId = context.Graph.Id,
             CreatedAt = DateTimeOffset.UtcNow,
             CompletedNodes = context.CompletedNodes,
+            State = RunStateSnapshot.Capture(graphContext),
             NodeOutputs = nodeOutputs,
             NodeStateMetadata = nodeStateMetadata,
             ContextJson = System.Text.Json.JsonSerializer.Serialize(
@@ -3408,8 +3337,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 Trigger = Abstractions.Checkpointing.CheckpointTrigger.Suspension,
                 CompletedLayer = graphContext.CurrentLayerIndex,
                 SuspendedNodeId = node.Id,
-                SuspendToken = suspended.SuspendToken,
-                SuspensionOutcome = Abstractions.Execution.SuspensionOutcome.Pending
+                SuspendToken = suspended.SuspendToken
             }
         };
 
@@ -3744,12 +3672,11 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                 _cacheStore,
                 _fingerprintCalculator,
                 _checkpointStore,
-                _defaultSuspensionOptions,
                 _affectedNodeDetector,
                 _snapshotStore,
                 _artifactRegistry,
                 _graphRegistry,
-                _maxLayerConcurrency
+                _maxLayerConcurrency < 0 ? null : _maxLayerConcurrency
             );
             await orchestrator.ExecuteAsync(subGraphContextWithGraph, cancellationToken);
 
@@ -3861,7 +3788,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             Name = $"{node.Name} (Partitioned)",
             Type = NodeType.Map,
             MapProcessorGraph = CreateSingleNodeGraph(node),
-            MaxParallelMapTasks = node.MaxParallelExecutions ?? Environment.ProcessorCount,
+            MaxParallelMapTasks = node.MaxParallelExecutions,
             MapErrorMode = MapErrorMode.FailFast
         };
 
@@ -4235,12 +4162,11 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
                                     _cacheStore,
                                     _fingerprintCalculator,
                                     _checkpointStore,
-                                    _defaultSuspensionOptions,
                                     _affectedNodeDetector,
                                     _snapshotStore,
                                     _artifactRegistry,
                                     _graphRegistry,
-                                    _maxLayerConcurrency
+                                    _maxLayerConcurrency < 0 ? null : _maxLayerConcurrency
                                 );
                                 await orchestrator.ExecuteAsync(mapContextWithGraph, ct);
 
@@ -4576,181 +4502,29 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
         }
     }
 
-    public async IAsyncEnumerable<Event> ExecuteStreamingAsync(
-        TContext context,
-        StreamingOptions? options = null,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        options ??= new StreamingOptions();
-
-        context.Log("Orchestrator", $"Starting streaming graph execution: {context.Graph.Name}", LogLevel.Information);
-
-        Exception? errorToYield = null;
-
-        // Get execution layers (topological sort)
-        IReadOnlyList<ExecutionLayer> layers;
-        try
-        {
-            layers = context.Graph.GetExecutionLayers();
-
-            if (context is Context.GraphContext graphContext)
-            {
-                graphContext.SetTotalLayers(layers.Count);
-            }
-
-            context.Log("Orchestrator", $"Graph has {layers.Count} execution layers", LogLevel.Debug);
-
-        }
-        catch (Exception ex)
-        {
-            errorToYield = ex;
-            yield break;
-        }
-
-        // Calculate total nodes for progress tracking
-        var totalNodes = layers.SelectMany(l => l.NodeIds).Count();
-        var completedNodes = 0;
-
-        // Execute each layer
-        for (int i = 0; i < layers.Count; i++)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                break;
-
-            var layer = layers[i];
-            context.CurrentLayerIndex = i;
-
-            context.Log("Orchestrator", $"Executing layer {i} with {layer.NodeIds.Count} node(s)", LogLevel.Debug);
-
-            // Get nodes to execute in this layer
-            var nodesToExecute = layer.NodeIds
-                .Where(nodeId => !context.IsNodeComplete(nodeId))
-                .Select(nodeId => context.Graph.GetNode(nodeId))
-                .Where(node => node != null && !node.RecoveryOnly && (node.Type == NodeType.Handler || node.Type == NodeType.Router || node.Type == NodeType.SubGraph))
-                .ToList();
-
-            if (nodesToExecute.Count == 0)
-            {
-                continue;
-            }
-
-            // Execute nodes and yield results
-            if (options.EmissionMode == PartialResultEmissionMode.EveryNode)
-            {
-                // Emit result after each node
-                foreach (var node in nodesToExecute)
-                {
-                    var startTime = DateTimeOffset.UtcNow;
-
-                    try
-                    {
-                        await ExecuteNodeAsync(context, node!, cancellationToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        errorToYield = ex;
-                        break;
-                    }
-
-                    var duration = DateTimeOffset.UtcNow - startTime;
-                    completedNodes++;
-                    var progress = (float)completedNodes / totalNodes;
-
-                    yield return new NodeExecutionCompletedEvent
-                    {
-                        NodeId = node!.Id,
-                        HandlerName = node.HandlerName ?? node.Type.ToString(),
-                        LayerIndex = i,
-                        Progress = progress,
-                        Outputs = options.IncludeOutputs
-                            ? context.Channels[NodeOutputChannelName(node!.Id)].Get<Dictionary<string, object>>()
-                            : null,
-                        Duration = duration,
-                        Result = NodeExecutionResult.Success.Single(
-                            output: new Dictionary<string, object>(),
-                            duration: duration,
-                            metadata: new NodeExecutionMetadata()
-                        )
-                    };
-                }
-
-                if (errorToYield != null)
-                    break;
-            }
-            else
-            {
-                // Execute layer and emit result at end
-                var layerStartTime = DateTimeOffset.UtcNow;
-
-                try
-                {
-                    if (nodesToExecute.Count == 1)
-                    {
-                        await ExecuteNodeAsync(context, nodesToExecute[0]!, cancellationToken);
-                    }
-                    else
-                    {
-                        await ExecuteNodesInParallelAsync(context, nodesToExecute!, cancellationToken);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    errorToYield = ex;
-                    break;
-                }
-
-                var layerDuration = DateTimeOffset.UtcNow - layerStartTime;
-                completedNodes += nodesToExecute.Count;
-
-                // Emit layer completion event
-                yield return new LayerExecutionCompletedEvent
-                {
-                    LayerIndex = i,
-                    Duration = layerDuration,
-                    SuccessfulNodes = nodesToExecute.Count
-                };
-            }
-
-            // Clear ephemeral channels after layer execution
-            ClearEphemeralChannels(context);
-
-            // Update managed context
-            if (context.Managed is ManagedContext managed)
-            {
-                managed.IncrementStep();
-            }
-        }
-
-        if (errorToYield == null && context is Context.GraphContext gc)
-        {
-            gc.MarkComplete();
-            context.Log("Orchestrator", "Streaming graph execution completed successfully", LogLevel.Information);
-        }
-        else if (errorToYield is OperationCanceledException)
-        {
-            if (context is Context.GraphContext gc2)
-            {
-                gc2.MarkCancelled();
-            }
-            context.Log("Orchestrator", "Streaming graph execution cancelled", LogLevel.Warning);
-        }
-        else if (errorToYield != null)
-        {
-            context.Log("Orchestrator", $"Streaming graph execution failed: {errorToYield.Message}", LogLevel.Error, exception: errorToYield);
-        }
-
-        // Throw error after iterator completes
-        if (errorToYield != null)
-        {
-            throw errorToYield;
-        }
-    }
-
     /// <summary>
     /// Saves checkpoint for the current execution state.
     /// Called after each layer completion (fire-and-forget pattern).
     /// </summary>
+    private Task SaveStateAsync(Context.GraphContext context, CancellationToken cancellationToken) =>
+        SaveCheckpointAsync(
+            context, context.CurrentLayerIndex, Abstractions.Checkpointing.CheckpointTrigger.NodeCompleted,
+            cancellationToken);
+
     private async Task SaveCheckpointAsync(Context.GraphContext context, int completedLayerIndex, Abstractions.Checkpointing.CheckpointTrigger trigger, CancellationToken cancellationToken)
+    {
+        await _saving.WaitAsync(cancellationToken);
+        try
+        {
+            await WriteCheckpointAsync(context, completedLayerIndex, trigger, cancellationToken);
+        }
+        finally
+        {
+            _saving.Release();
+        }
+    }
+
+    private async Task WriteCheckpointAsync(Context.GraphContext context, int completedLayerIndex, Abstractions.Checkpointing.CheckpointTrigger trigger, CancellationToken cancellationToken)
     {
         if (_checkpointStore == null)
             return;
@@ -4803,6 +4577,7 @@ public class GraphOrchestrator<TContext> : IGraphOrchestrator<TContext>
             GraphId = context.Graph.Id,
             CreatedAt = DateTimeOffset.UtcNow,
             CompletedNodes = context.CompletedNodes,
+            State = RunStateSnapshot.Capture(context),
             NodeOutputs = nodeOutputs,
             NodeStateMetadata = nodeStateMetadata,
             ContextJson = System.Text.Json.JsonSerializer.Serialize(

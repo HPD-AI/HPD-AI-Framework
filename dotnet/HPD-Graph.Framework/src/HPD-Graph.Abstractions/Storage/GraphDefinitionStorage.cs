@@ -2,7 +2,7 @@ using HPD.Graph.Abstractions.Config;
 
 namespace HPD.Graph.Abstractions.Storage;
 
-public interface IGraphDefinitionStore
+public interface IGraphDefinitionStore : IGraphExecutionStore
 {
     /// <summary>Gets whether stored graphs survive a process restart.</summary>
     GraphStorePersistenceCapability PersistenceCapability => GraphStorePersistenceCapability.Ephemeral;

@@ -590,7 +590,7 @@ internal static class CapabilityAnalyzer
         var multiAgentAttr = attrs.FirstOrDefault(a => a.Name.ToString().Contains("Workflow"));
         string? description = null;
         string? customName = null;
-        int timeoutSeconds = 300;
+        int timeoutSeconds = 0;
         string invocationModePolicy = "SynchronousOnly";
 
         if (multiAgentAttr?.ArgumentList != null)
@@ -1316,7 +1316,7 @@ internal static class CapabilityAnalyzer
             {
                 Name = Setting("Name") as string ?? method.Name, MethodName = method.Name,
                 IsStatic = method.IsStatic, IsAsync = asyncWorkflow, RequiresPermission = true,
-                TimeoutSeconds = Setting("TimeoutSeconds") as int? ?? 300,
+                TimeoutSeconds = Setting("TimeoutSeconds") as int? ?? 0,
                 InvocationModePolicy = EnumSetting("InvocationModePolicy", "SynchronousOnly")
             },
             CapabilityType.MCPServer => new MCPServerCapability
@@ -1335,13 +1335,13 @@ internal static class CapabilityAnalyzer
             _ => null
         };
         if (capability is null) return null;
-        if (capability is WorkflowCapability workflow && workflow.TimeoutSeconds <= 0)
+        if (capability is WorkflowCapability workflow && workflow.TimeoutSeconds < 0)
         {
             diagnostics.Add(Diagnostic.Create(
                 new DiagnosticDescriptor(
                     "HPDHIN008",
                     "Invalid workflow timeout",
-                    "Workflow '{0}' must declare a positive timeout.",
+                    "Workflow '{0}' cannot have a negative timeout.",
                     "HPD.Inheritance",
                     DiagnosticSeverity.Error,
                     isEnabledByDefault: true),

@@ -105,23 +105,6 @@ public abstract record NodeExecutionResult
         }
 
         /// <summary>
-        /// Create a suspension for human approval (HITL pattern).
-        /// </summary>
-        public static Suspended ForHumanApproval(
-            string suspendToken,
-            object? resumeValue = null,
-            string? message = null)
-        {
-            return new Suspended
-            {
-                SuspendToken = suspendToken,
-                Reason = SuspendReason.HumanApproval,
-                ResumeValue = resumeValue,
-                Message = message
-            };
-        }
-
-        /// <summary>
         /// Create a suspension for external task wait (webhook, callback).
         /// </summary>
         public static Suspended ForExternalTask(

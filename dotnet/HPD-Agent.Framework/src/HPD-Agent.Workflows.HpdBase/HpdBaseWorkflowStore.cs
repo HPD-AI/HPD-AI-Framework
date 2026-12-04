@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace HPD.Agent.Workflows.HpdBase;
 
 /// <summary>Keeps saved workflows in HPD Base collections.</summary>
-public sealed class HpdBaseWorkflowStore : IGraphDefinitionStore
+public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 {
     private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
@@ -159,7 +159,10 @@ public static class HpdBaseWorkflowStoreExtensions
     public static HPDBaseBuilder AddHpdWorkflowStore(this HPDBaseBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.AddCollection(HpdBaseWorkflowDefinition.Collection);
+        return builder
+            .AddCollection(HpdBaseWorkflowDefinition.Collection)
+            .AddCollection(HpdBaseWorkflowRun.Collection)
+            .AddCollection(HpdBaseWorkflowJob.Collection);
     }
 
     /// <summary>

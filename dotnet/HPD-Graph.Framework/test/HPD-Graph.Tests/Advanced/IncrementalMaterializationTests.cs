@@ -38,7 +38,6 @@ public class IncrementalMaterializationTests
             cacheStore: new InMemoryNodeCacheStore(),
             fingerprintCalculator: new HierarchicalFingerprintCalculator(),
             checkpointStore: null,
-            defaultSuspensionOptions: null,
             affectedNodeDetector: new AffectedNodeDetector(new HierarchicalFingerprintCalculator()),
             snapshotStore: snapshotStore,
             artifactRegistry: artifactRegistry,

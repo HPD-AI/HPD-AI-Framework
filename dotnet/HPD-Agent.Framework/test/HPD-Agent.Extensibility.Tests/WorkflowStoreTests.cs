@@ -132,7 +132,7 @@ public sealed class WorkflowStoreTests
             () => runtime.Workflows.CreateAsync("w", Registered("ghost")));
         Assert.Single(invalid.Errors);
         Assert.Contains(
-            "AddWorkflowFile",
+            "AgentWorkflow.FromFile",
             Assert.Single(await runtime.Workflows.ValidateAsync(
                 "w", Config("graphId: w\nname: w\nstart: [a]\nnodes:\n  a: { agentFile: a.yaml }\n"))));
 

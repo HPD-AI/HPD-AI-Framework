@@ -15,7 +15,7 @@ public sealed record GraphConfig
     public string? Description { get; init; }
     public string EntryNodeId { get; init; } = "START";
     public string ExitNodeId { get; init; } = "END";
-    public int MaxIterations { get; init; } = 10;
+    public int? MaxIterations { get; init; }
 
     /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
     public IReadOnlyList<string>? OutputNodes { get; init; }
@@ -44,7 +44,6 @@ public sealed record NodeConfig
     public TimeSpan? Timeout { get; init; }
     public RetryPolicyConfig? RetryPolicy { get; init; }
     public ErrorPropagationPolicyConfig? ErrorPolicy { get; init; }
-    public SuspensionOptionsConfig? SuspensionOptions { get; init; }
     public NodeApprovalConfig? Approval { get; init; }
     public string? InputTemplate { get; init; }
     public bool EnableCheckpointing { get; init; } = true;

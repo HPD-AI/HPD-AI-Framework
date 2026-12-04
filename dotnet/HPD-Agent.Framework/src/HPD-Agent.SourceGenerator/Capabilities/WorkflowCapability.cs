@@ -39,7 +39,7 @@ internal class WorkflowCapability : BaseCapability
     /// <summary>
     /// Timeout for workflow execution in seconds. Default: 300 (5 min).
     /// </summary>
-    public int TimeoutSeconds { get; set; } = 300;
+    public int TimeoutSeconds { get; set; }
 
     /// <summary>
     /// Invocation mode policy declared by the [Workflow] attribute.
@@ -89,7 +89,9 @@ internal class WorkflowCapability : BaseCapability
         sb.AppendLine("            input,");
         sb.AppendLine($"            global::HPD.Agent.AgentInvocationModePolicy.{InvocationModePolicy},");
         sb.AppendLine($"            {define},");
-        sb.AppendLine($"            global::System.TimeSpan.FromSeconds({TimeoutSeconds}),");
+        sb.AppendLine(TimeoutSeconds == 0
+            ? "            global::System.Threading.Timeout.InfiniteTimeSpan,"
+            : $"            global::System.TimeSpan.FromSeconds({TimeoutSeconds}),");
         sb.AppendLine("            cancellationToken).ConfigureAwait(false);");
         sb.AppendLine("    },");
         sb.AppendLine("    new HPDAIFunctionFactoryOptions");

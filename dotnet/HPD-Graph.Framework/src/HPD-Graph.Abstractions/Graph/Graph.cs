@@ -52,7 +52,7 @@ public sealed record Graph
     /// Maximum iterations for cyclic graphs (cycle protection).
     /// Note: When IterationOptions is set, IterationOptions.MaxIterations takes precedence.
     /// </summary>
-    public int MaxIterations { get; init; } = 10;
+    public int? MaxIterations { get; init; }
 
     /// <summary>The nodes whose outputs are the graph's result, when it names them.</summary>
     public IReadOnlyList<string>? OutputNodes { get; init; }
@@ -430,7 +430,6 @@ public sealed record Graph
         // Include iteration options if present
         if (IterationOptions != null)
         {
-            structureBuilder.AppendLine($"IterationOptions.MaxIterations:{IterationOptions.MaxIterations}");
             structureBuilder.AppendLine($"IterationOptions.EnableAutoConvergence:{IterationOptions.EnableAutoConvergence}");
         }
 

@@ -19,6 +19,7 @@ public static class GraphValidator
 
         // Check basic structure
         ValidateBasicStructure(graph, errors);
+        ValidateLimits(graph, errors);
 
         // Check for cycles
         ValidateCycles(graph, errors, warnings);
@@ -51,6 +52,29 @@ public static class GraphValidator
         }
 
         return GraphValidationResult.Success(warnings);
+    }
+
+    // A limit is optional, and one that is set has to allow something to happen.
+    private static void ValidateLimits(GraphDefinition graph, List<GraphValidationError> errors)
+    {
+        void Check(bool valid, string message, string? nodeId = null)
+        {
+            if (!valid)
+                errors.Add(new GraphValidationError { Code = "INVALID_LIMIT", Message = message, NodeId = nodeId });
+        }
+
+        Check(graph.MaxIterations is null or >= 1, "MaxIterations must be at least 1.");
+        Check(graph.ExecutionTimeout is not { } run || run > TimeSpan.Zero, "ExecutionTimeout must be positive.");
+        foreach (var node in graph.Nodes)
+        {
+            Check(node.MaxExecutions is null or >= 1, $"Node '{node.Id}': MaxExecutions must be at least 1.", node.Id);
+            Check(node.MaxParallelExecutions is null or >= 1,
+                $"Node '{node.Id}': MaxParallelExecutions must be at least 1.", node.Id);
+            Check(node.MaxParallelMapTasks is null or >= 0,
+                $"Node '{node.Id}': MaxParallelMapTasks cannot be negative.", node.Id);
+            Check(node.Timeout is not { } limit || limit > TimeSpan.Zero,
+                $"Node '{node.Id}': Timeout must be positive.", node.Id);
+        }
     }
 
     private static void ValidateBasicStructure(GraphDefinition graph, List<GraphValidationError> errors)
@@ -146,7 +170,7 @@ public static class GraphValidator
                 warnings.Add(new GraphValidationWarning
                 {
                     Code = "CYCLE_DETECTED",
-                    Message = $"Cycle detected involving node: {node.Id}. Ensure MaxIterations is set appropriately.",
+                    Message = $"Cycle detected involving node: {node.Id}. Without MaxIterations it ends only when its loop condition does.",
                     NodeId = node.Id
                 });
             }
