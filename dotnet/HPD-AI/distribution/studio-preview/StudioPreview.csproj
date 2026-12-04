@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><TargetFrameworks></TargetFrameworks><PublishAot>false</PublishAot><IsPackable>false</IsPackable><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../HPD-AI.Platform/HPD-AI.Platform.csproj" />
+    <ProjectReference Include="../../../HPD-Base.Framework/src/HPD.Base.Studio/HPD.Base.Studio.csproj" />
+    <ProjectReference Include="../../../HPD-Graph.Framework/src/HPD-Graph.Studio/HPD-Graph.Studio.csproj" />
+    <ProjectReference Include="../../../HPD-Agent.Framework/src/HPD-Agent.Studio/HPD-Agent.Studio.csproj" />
+  </ItemGroup>
+</Project>
