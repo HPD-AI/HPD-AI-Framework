@@ -86,7 +86,6 @@ internal static class RunConfigData
             Tools = from.Tools,
             Context = from.Context,
             Workspace = from.Workspace,
-            BackgroundResponses = from.BackgroundResponses,
             Streaming = from.Streaming,
             UploadStrategy = from.UploadStrategy,
             Audio = from.Audio,

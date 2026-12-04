@@ -63,32 +63,23 @@ public sealed class AgentContextSnapshotTests
     }
 
     [Fact]
-    public void Capture_CopiesCustomValuesAndToolMetadata()
+    public void Capture_CopiesCustomValues()
     {
         var metadata = new Metadata { Value = "original" };
         var source = Config(metadata);
-        source.Context!.ToolInstances = new Dictionary<string, IToolMetadata> { ["tool"] = metadata };
         var first = AgentRunConfigSnapshot.Capture(source, null)!;
         var second = AgentRunConfigSnapshot.Capture(source, null)!;
         Assert.IsType<Metadata>(first.Context!.Properties!["value"]).Value = "changed";
-        Assert.IsType<Metadata>(first.Context.ToolInstances!["tool"]).Value = "changed tool";
         Assert.Equal("original", Assert.IsType<Metadata>(second.Context!.Properties!["value"]).Value);
-        Assert.Equal("original", Assert.IsType<Metadata>(second.Context.ToolInstances!["tool"]).Value);
         Assert.Equal("original", metadata.Value);
     }
 
     [Fact]
-    public void Capture_PreservesImmutableAndExplicitSharedToolIdentity()
+    public void Capture_PreservesImmutableValueIdentity()
     {
         var immutable = new ImmutableValue("read");
-        var tool = new Metadata();
-        var source = Config(immutable);
-        source.Context!.ToolInstances = new Dictionary<string, IToolMetadata> { ["service"] = tool };
-        source.Context.SharedToolInstances = new HashSet<string> { "service" };
-        var snapshot = AgentRunConfigSnapshot.Capture(source, null)!;
+        var snapshot = AgentRunConfigSnapshot.Capture(Config(immutable), null)!;
         Assert.Same(immutable, snapshot.Context!.Properties!["value"]);
-        Assert.Same(tool, snapshot.Context.ToolInstances!["service"]);
-        Assert.NotSame(source.Context.SharedToolInstances, snapshot.Context.SharedToolInstances);
     }
 
     [Fact]

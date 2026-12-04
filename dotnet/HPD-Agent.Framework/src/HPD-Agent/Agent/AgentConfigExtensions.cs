@@ -54,35 +54,6 @@ public static class AgentConfigExtensions
         return config;
     }
 
-    /// <summary>Allows or disallows background responses by default for every run.</summary>
-    /// <param name="config">The definition.</param>
-    /// <param name="enabled">Whether to allow background responses by default.</param>
-    /// <returns>The same definition.</returns>
-    /// <remarks>
-    /// Providers that support background mode can return immediately with a continuation token instead of
-    /// blocking until completion. A run overrides this with <see cref="AgentRunConfig.AllowBackgroundResponses"/>.
-    /// </remarks>
-    public static AgentConfig WithBackgroundResponses(this AgentConfig config, bool enabled = true)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        config.BackgroundResponses ??= new BackgroundResponsesConfig();
-        config.BackgroundResponses.DefaultAllow = enabled;
-        return config;
-    }
-
-    /// <summary>Configures background responses.</summary>
-    /// <param name="config">The definition.</param>
-    /// <param name="configure">Updates the background responses settings.</param>
-    /// <returns>The same definition.</returns>
-    public static AgentConfig WithBackgroundResponses(this AgentConfig config, Action<BackgroundResponsesConfig> configure)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(configure);
-        config.BackgroundResponses ??= new BackgroundResponsesConfig();
-        configure(config.BackgroundResponses);
-        return config;
-    }
-
     /// <summary>Sets a callback that adjusts <see cref="ChatOptions"/> before each model call.</summary>
     /// <param name="config">The definition.</param>
     /// <param name="configureOptions">Modifies the chat options of each request.</param>

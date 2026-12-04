@@ -23,7 +23,6 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.Tools),
         nameof(AgentRunConfig.Context),
         nameof(AgentRunConfig.Workspace),
-        nameof(AgentRunConfig.BackgroundResponses),
         nameof(AgentRunConfig.Streaming),
         nameof(AgentRunConfig.RuntimeMiddleware),
         nameof(AgentRunConfig.FeatureRunConfigs),
@@ -97,7 +96,6 @@ internal static class AgentRunConfigSnapshot
             Tools = core.Tools,
             Context = core.Context,
             Workspace = core.Workspace,
-            BackgroundResponses = core.BackgroundResponses,
             Streaming = core.Streaming,
             RuntimeMiddleware = core.RuntimeMiddleware,
             FeatureRunConfigs = core.FeatureRunConfigs,
@@ -144,13 +142,6 @@ internal static class AgentRunConfigSnapshot
         },
         Context = AgentContextSnapshot.Capture(source.Context),
         Workspace = source.Workspace,
-        BackgroundResponses = source.BackgroundResponses is null ? null : new BackgroundResponsesRunConfig
-        {
-            Allow = source.BackgroundResponses.Allow,
-            ContinuationToken = source.BackgroundResponses.ContinuationToken,
-            PollingInterval = source.BackgroundResponses.PollingInterval,
-            Timeout = source.BackgroundResponses.Timeout
-        },
         Streaming = source.Streaming is null ? null : new StreamingRunConfig
         {
             CoalesceDeltas = source.Streaming.CoalesceDeltas,

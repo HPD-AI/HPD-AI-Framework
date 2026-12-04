@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:94c1f11f08bd7a216c86ce7a47d55eb8acc32de5170edb6f6e760dbf99874f49",
+  "sourceOpenApiSha256": "sha256:001c10e4519c7388d8cfb715ffe6267a85fd1b07b8c30892f7ab39a20d285446",
   "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -2692,27 +2692,6 @@
             }
           },
           {
-            "name": "backgroundResponses",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/BackgroundResponsesConfig"
-                }
-              ]
-            }
-          },
-          {
             "name": "audio",
             "required": false,
             "type": {
@@ -3057,15 +3036,6 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/ObservabilityConfig"
-            }
-          },
-          {
-            "name": "backgroundResponses",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/BackgroundResponsesConfig"
             }
           },
           {
@@ -3842,27 +3812,6 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/AgentWorkspaceReference"
-                }
-              ]
-            }
-          },
-          {
-            "name": "backgroundResponses",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "anyOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/BackgroundResponsesRunConfig"
                 }
               ]
             }
@@ -4732,114 +4681,6 @@
         "requiredProperties": [
           "compaction",
           "trigger"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "BackgroundResponsesConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "defaultAllow",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "defaultPollingInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "defaultTimeout",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "autoPollToCompletion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "maxPollAttempts",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "BackgroundResponsesRunConfig",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "allow",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "pollingInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "timeout",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          }
         ],
         "objectModel": true
       }
@@ -162595,15 +162436,6 @@
             }
           },
           {
-            "name": "backgroundResponses",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/Inline_SubAgentRunConfigCollection_Item_backgroundResponses"
-            }
-          },
-          {
             "name": "streaming",
             "required": false,
             "type": {
@@ -163064,49 +162896,6 @@
               "kind": "primitive",
               "primitive": "boolean",
               "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "Inline_SubAgentRunConfigCollection_Item_backgroundResponses",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "allow",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "pollingInterval",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "timeout",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
             }
           }
         ],

@@ -172,7 +172,6 @@ internal static class SubAgentRunConfigurations
         merged.Tools = exact.Tools ?? merged.Tools;
         merged.Context = exact.Context ?? merged.Context;
         merged.Workspace = exact.Workspace ?? merged.Workspace;
-        merged.BackgroundResponses = exact.BackgroundResponses ?? merged.BackgroundResponses;
         merged.Streaming = exact.Streaming ?? merged.Streaming;
         merged.UploadStrategy = exact.UploadStrategy != UploadStrategy.Auto
             ? exact.UploadStrategy

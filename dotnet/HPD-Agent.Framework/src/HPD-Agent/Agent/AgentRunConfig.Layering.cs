@@ -41,7 +41,6 @@ public partial class AgentRunConfig
         result.Tools = LayerTools(result.Tools, layer.Tools);
         result.Context = layer.Context ?? result.Context;
         result.Workspace = layer.Workspace ?? result.Workspace;
-        result.BackgroundResponses = layer.BackgroundResponses ?? result.BackgroundResponses;
         result.Streaming = layer.Streaming ?? result.Streaming;
         if (layer.RuntimeMiddleware is { Count: > 0 } middleware)
             result.RuntimeMiddleware = [.. result.RuntimeMiddleware ?? [], .. middleware];

@@ -19,8 +19,6 @@ public sealed record SubAgentRunDefaults
     {
         SubAgentCompactionConfiguration.Validate(HandoffCompaction);
         SubAgentCompactionConfiguration.Validate(Compaction?.Automatic?.Compaction);
-        if (Context?.ToolInstances is { Count: > 0 })
-            throw new InvalidOperationException("subagent_defaults_not_portable");
         return JsonSerializer.Deserialize(JsonSerializer.Serialize(this,
             AgentEventJsonContext.Default.SubAgentRunDefaults), AgentEventJsonContext.Default.SubAgentRunDefaults)!;
     }

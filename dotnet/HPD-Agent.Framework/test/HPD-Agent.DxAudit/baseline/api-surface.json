@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1624,
-  "MethodCount": 6340,
-  "ConstructorCount": 1047,
-  "PropertyCount": 5500,
+  "TypeCount": 1622,
+  "MethodCount": 6338,
+  "ConstructorCount": 1045,
+  "PropertyCount": 5484,
   "FieldCount": 1174,
   "EventCount": 1,
-  "Fingerprint": "f822bceeb5fd0572c53b0246ddd25d7bc2d48f4a50335a02a7468a2c2db8bc82",
+  "Fingerprint": "997d4724f89b265a928cdc644f617bb6237708ce0c4b480445877d7360a4b2d4",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -1285,7 +1285,6 @@
         "System.String[]HPD.Agent.AgentShutdownOptions Shutdown { get; set; }",
         "System.String[]HPD.Agent.AgenticLoopConfig? AgenticLoop { get; set; }",
         "System.String[]HPD.Agent.AudioConfig? Audio { get; set; }",
-        "System.String[]HPD.Agent.BackgroundResponsesConfig? BackgroundResponses { get; set; }",
         "System.String[]HPD.Agent.CollapsingConfig Collapsing { get; set; }",
         "System.String[]HPD.Agent.CompactionConfig? Compaction { get; set; }",
         "System.String[]HPD.Agent.ErrorHandlingConfig? ErrorHandling { get; set; }",
@@ -1347,8 +1346,6 @@
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseRealtimeClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.IRealtimeClient,System.IServiceProvider,Microsoft.Extensions.AI.IRealtimeClient\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseSpeechToTextClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.ISpeechToTextClient,System.IServiceProvider,Microsoft.Extensions.AI.ISpeechToTextClient\u003E middleware)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig UseTextToSpeechClientMiddleware(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.ITextToSpeechClient,System.IServiceProvider,Microsoft.Extensions.AI.ITextToSpeechClient\u003E middleware)",
-        "System.String[]System.String[]static HPD.Agent.AgentConfig WithBackgroundResponses(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Action\u003CHPD.Agent.BackgroundResponsesConfig\u003E configure)",
-        "System.String[]System.String[]static HPD.Agent.AgentConfig WithBackgroundResponses(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Boolean enabled = true)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithChatClient(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.AI.IChatClient client)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithDistributedCaching(System.String[]HPD.Agent.AgentConfig config,System.String[]Microsoft.Extensions.Caching.Distributed.IDistributedCache? storage = null,System.String[]System.Action\u003CMicrosoft.Extensions.AI.DistributedCachingChatClient\u003E? configure = null)",
         "System.String[]System.String[]static HPD.Agent.AgentConfig WithErrorDetector(System.String[]HPD.Agent.AgentConfig config,System.String[]System.Func\u003CMicrosoft.Extensions.AI.FunctionResultContent,System.Boolean\u003E detector)",
@@ -1537,10 +1534,8 @@
       ],
       "Methods": [],
       "Properties": [
-        "System.String[]System.Collections.Generic.IDictionary\u003CSystem.String,HPD.Agent.IToolMetadata\u003E? ToolInstances { get; set; }",
         "System.String[]System.Collections.Generic.IDictionary\u003CSystem.String,System.Object\u003E? Properties { get; set; }",
-        "System.String[]System.Collections.Generic.IReadOnlySet\u003CSystem.String\u003E? SharedProperties { get; set; }",
-        "System.String[]System.Collections.Generic.IReadOnlySet\u003CSystem.String\u003E? SharedToolInstances { get; set; }"
+        "System.String[]System.Collections.Generic.IReadOnlySet\u003CSystem.String\u003E? SharedProperties { get; set; }"
       ],
       "Fields": [],
       "Events": []
@@ -3885,7 +3880,6 @@
         "System.String[]HPD.Agent.AgentToolsRunConfig? Tools { get; set; }",
         "System.String[]HPD.Agent.AgentWorkspaceReference? Workspace { get; set; }",
         "System.String[]HPD.Agent.AudioRunConfig? Audio { get; set; }",
-        "System.String[]HPD.Agent.BackgroundResponsesRunConfig? BackgroundResponses { get; set; }",
         "System.String[]HPD.Agent.CollapsingRunPolicy? Collapsing { get; set; }",
         "System.String[]HPD.Agent.CompactionRunPolicy? Compaction { get; set; }",
         "System.String[]HPD.Agent.Goals.GoalRunConfig? Goals { get; set; }",
@@ -10378,43 +10372,6 @@
         "System.String[]HPD.Agent.CompactionContinuation Continuation { get; init; }",
         "System.String[]HPD.Agent.CompactionSpecification Compaction { get; init; }",
         "System.String[]HPD.Agent.CompactionTrigger Trigger { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.BackgroundResponsesConfig",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]System.Boolean AutoPollToCompletion { get; set; }",
-        "System.String[]System.Boolean DefaultAllow { get; set; }",
-        "System.String[]System.Int32 MaxPollAttempts { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? DefaultTimeout { get; set; }",
-        "System.String[]System.TimeSpan DefaultPollingInterval { get; set; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.BackgroundResponsesRunConfig",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]Microsoft.Extensions.AI.ResponseContinuationToken? ContinuationToken { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? Allow { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? PollingInterval { get; set; }",
-        "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? Timeout { get; set; }"
       ],
       "Fields": [],
       "Events": []
@@ -31950,7 +31907,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioTransportConfig\u003E AudioTransportConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AuthorityAttemptValuationProvenance\u003E AuthorityAttemptValuationProvenance { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AutomaticCompactionPolicy\u003E AutomaticCompactionPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BackgroundResponsesRunConfig\u003E BackgroundResponsesRunConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BoundedSubAgentClientPropagation\u003E BoundedSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CapabilityId\u003E CapabilityId { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ChatClientConfig\u003E ChatClientConfig { get; }",
@@ -39062,7 +39018,6 @@
         "[JsonSerializableAttribute(typeof(HPD.Agent.AudioRunConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AudioSessionInputResult))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.AutomaticCompactionPolicy))]",
-        "[JsonSerializableAttribute(typeof(HPD.Agent.BackgroundResponsesConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.BoundedSubAgentClientPropagation))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ChatClientConfig))]",
         "[JsonSerializableAttribute(typeof(HPD.Agent.ClientTools.AgentClientInput))]",
@@ -39405,8 +39360,6 @@
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioSessionUpdateDisposition\u003E AudioSessionUpdateDisposition { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AudioTransportConfig\u003E AudioTransportConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.AutomaticCompactionPolicy\u003E AutomaticCompactionPolicy { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BackgroundResponsesConfig\u003E BackgroundResponsesConfig { get; }",
-        "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BackgroundResponsesRunConfig\u003E BackgroundResponsesRunConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.BoundedSubAgentClientPropagation\u003E BoundedSubAgentClientPropagation { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.ChatClientConfig\u003E ChatClientConfig { get; }",
         "System.String[]System.Text.Json.Serialization.Metadata.JsonTypeInfo\u003CHPD.Agent.CircuitBreakerPolicy\u003E CircuitBreakerPolicy { get; }",

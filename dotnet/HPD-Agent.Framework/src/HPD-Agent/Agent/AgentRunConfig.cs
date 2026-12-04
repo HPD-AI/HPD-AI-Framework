@@ -200,9 +200,6 @@ public partial class AgentRunConfig
     /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
     public AgentWorkspaceReference? Workspace { get; set; }
 
-    /// <summary>Gets or sets per-run background-response behavior.</summary>
-    public BackgroundResponsesRunConfig? BackgroundResponses { get; set; }
-
     /// <summary>Gets or sets per-run streaming behavior.</summary>
     public StreamingRunConfig? Streaming { get; set; }
 

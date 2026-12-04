@@ -18,15 +18,7 @@ internal static class AgentContextSnapshot
                     ? pair.Value
                     : Copy(pair.Value, "Context.Properties[" + pair.Key + "]", active)!,
                 source.Properties is Dictionary<string, object> properties ? properties.Comparer : StringComparer.Ordinal),
-            ToolInstances = source.ToolInstances?.ToDictionary(
-                pair => pair.Key,
-                pair => source.SharedToolInstances?.Contains(pair.Key) == true
-                    ? pair.Value
-                    : Copy(pair.Value, "Context.ToolInstances[" + pair.Key + "]", active) as IToolMetadata
-                        ?? throw Invalid("Context.ToolInstances[" + pair.Key + "]"),
-                source.ToolInstances is Dictionary<string, IToolMetadata> tools ? tools.Comparer : StringComparer.Ordinal),
-            SharedProperties = source.SharedProperties is null ? null : new HashSet<string>(source.SharedProperties, StringComparer.Ordinal),
-            SharedToolInstances = source.SharedToolInstances is null ? null : new HashSet<string>(source.SharedToolInstances, StringComparer.Ordinal)
+            SharedProperties = source.SharedProperties is null ? null : new HashSet<string>(source.SharedProperties, StringComparer.Ordinal)
         };
     }
 

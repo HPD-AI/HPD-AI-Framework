@@ -296,7 +296,6 @@ using Microsoft.Extensions.AI;
 [JsonSerializable(typeof(HPD.Agent.ClientTools.ClientToolProviderOperationDescriptor))]
 
 // --- Background Responses types ---
-[JsonSerializable(typeof(BackgroundResponsesConfig))]
 [JsonSerializable(typeof(ThreadExecutionError))]
 [JsonSerializable(typeof(AgentInputResult))]
 [JsonSerializable(typeof(AgentInputResult.Completed))]

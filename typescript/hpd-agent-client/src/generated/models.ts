@@ -359,7 +359,6 @@ export interface AgentConfig {
   mcp?: null | AgentMcpConfig;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: null | ObservabilityConfig;
-  backgroundResponses?: null | BackgroundResponsesConfig;
   audio?: null | AudioConfig;
   imageHandling?: null | ImageHandlingConfig;
   includeReasoningInModelHistory?: boolean | null;
@@ -396,7 +395,6 @@ export interface AgentConfigUpdate {
   mcp?: AgentMcpConfig | null;
   middlewares?: Array<MiddlewareReference> | null;
   observability?: ObservabilityConfig | null;
-  backgroundResponses?: BackgroundResponsesConfig | null;
   audio?: AudioConfig | null;
   imageHandling?: ImageHandlingConfig | null;
   includeReasoningInModelHistory?: boolean | null;
@@ -483,7 +481,6 @@ export interface AgentRunConfig {
   tools?: null | AgentToolsRunConfig;
   context?: null | AgentContextRunConfig;
   workspace?: null | AgentWorkspaceReference;
-  backgroundResponses?: null | BackgroundResponsesRunConfig;
   streaming?: null | StreamingRunConfig;
   uploadStrategy?: number | null;
   audio?: null | AudioRunConfig;
@@ -582,20 +579,6 @@ export interface AutomaticCompactionPolicy {
   trigger: InlineAutomaticCompactionPolicyTriggerAnyOf0 | InlineAutomaticCompactionPolicyTriggerAnyOf1 | InlineAutomaticCompactionPolicyTriggerAnyOf2;
   compaction: InlineAutomaticCompactionPolicyCompaction;
   continuation?: number | null;
-}
-
-export interface BackgroundResponsesConfig {
-  defaultAllow?: boolean | null;
-  defaultPollingInterval?: string | null;
-  defaultTimeout?: string | null;
-  autoPollToCompletion?: boolean | null;
-  maxPollAttempts?: number | null;
-}
-
-export interface BackgroundResponsesRunConfig {
-  allow?: boolean | null;
-  pollingInterval?: string | null;
-  timeout?: string | null;
 }
 
 export interface CapabilityActionDto {
@@ -18958,7 +18941,6 @@ export interface InlineSubAgentRunConfigCollectionItem {
   tools?: InlineSubAgentRunConfigCollectionItemTools | null;
   context?: InlineSubAgentRunConfigCollectionItemContext | null;
   workspace?: InlineSubAgentRunConfigCollectionItemWorkspace | null;
-  backgroundResponses?: InlineSubAgentRunConfigCollectionItemBackgroundResponses | null;
   streaming?: InlineSubAgentRunConfigCollectionItemStreaming | null;
   uploadStrategy?: number | null;
   audio?: InlineSubAgentRunConfigCollectionItemAudio | null;
@@ -19020,12 +19002,6 @@ export interface InlineSubAgentRunConfigCollectionItemAudioPacingFirst {
   minCharacters?: number | null;
   maxCharacters?: number | null;
   emitFirstSafeSentenceImmediately?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemBackgroundResponses {
-  allow?: boolean | null;
-  pollingInterval?: string | null;
-  timeout?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemClientInheritance {

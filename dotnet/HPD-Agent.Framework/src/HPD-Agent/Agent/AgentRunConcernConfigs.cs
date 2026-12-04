@@ -33,26 +33,17 @@ public sealed class AgentToolsRunConfig
     public IReadOnlyList<ClientTools.ClientAppProviderReference>? ClientAppProviders { get; set; }
 }
 
-/// <summary>Per-run middleware properties and context-backed tool instances.</summary>
+/// <summary>Per-run middleware properties.</summary>
 public sealed class AgentContextRunConfig
 {
     /// <summary>Gets or sets properties exposed to middleware. Data is recursively captured;
     /// custom values must implement <see cref="IAgentContextSnapshotValue"/> or be explicitly shared.</summary>
     public IDictionary<string, object>? Properties { get; set; }
 
-    /// <summary>Gets or sets runtime-only context-backed tool metadata.</summary>
-    [JsonIgnore]
-    public IDictionary<string, IToolMetadata>? ToolInstances { get; set; }
-
     /// <summary>Host-owned property keys deliberately shared across captures. Values must be
     /// concurrency-safe and must not contain mutable per-node authority. The host owns disposal.</summary>
     [JsonIgnore]
     public IReadOnlySet<string>? SharedProperties { get; set; }
-
-    /// <summary>Host-owned tool keys deliberately shared across captures. Instances must be
-    /// concurrency-safe and must not contain mutable per-node authority. The host owns disposal.</summary>
-    [JsonIgnore]
-    public IReadOnlySet<string>? SharedToolInstances { get; set; }
 }
 
 /// <summary>A custom context data value with explicit capture ownership.</summary>
@@ -69,23 +60,6 @@ public interface IAgentContextSnapshotValue
 /// <remarks>Implementing this interface asserts immutability, including nested collections.
 /// Read-only collection interfaces and records alone do not establish this guarantee.</remarks>
 public interface IAgentImmutableContextValue { }
-
-/// <summary>Per-run background-response behavior.</summary>
-public sealed class BackgroundResponsesRunConfig
-{
-    /// <summary>Gets or sets whether background responses are allowed.</summary>
-    public bool? Allow { get; set; }
-
-    /// <summary>Gets or sets a runtime-only continuation token.</summary>
-    [JsonIgnore]
-    public ResponseContinuationToken? ContinuationToken { get; set; }
-
-    /// <summary>Gets or sets the polling interval.</summary>
-    public TimeSpan? PollingInterval { get; set; }
-
-    /// <summary>Gets or sets the background-response timeout.</summary>
-    public TimeSpan? Timeout { get; set; }
-}
 
 /// <summary>Per-run streaming behavior.</summary>
 public sealed class StreamingRunConfig
