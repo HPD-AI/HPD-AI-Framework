@@ -493,21 +493,8 @@ export interface AgentRunConfig {
   structuredOutput?: null | StructuredOutputOptions;
 }
 
-export interface AgentSandboxConfiguration {
-  filesystem?: Array<InlineAgentSandboxConfigurationFilesystemItem> | null;
-  network?: InlineAgentSandboxConfigurationNetwork | null;
-  interactive?: InlineAgentSandboxConfigurationInteractive | null;
-}
-
-export interface AgentSandboxPathGrant {
-  access: number;
-  path: string;
-}
-
 export interface AgentSandboxRunConfig {
-  mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineAgentSandboxRunConfigCapabilities | null;
 }
 
 export interface AgentSecurityRunConfig {
@@ -4703,51 +4690,6 @@ export interface HPDAgentUserQuestionRequestEvent {
   exchangeTimestampNs?: number | null;
 }
 
-export interface HPDEnvironmentContractsContentType {
-  value?: string | null;
-}
-
-export interface HPDEnvironmentContractsDomainRule {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface HPDEnvironmentContractsNetworkEgressPolicy {
-  mode: number;
-  allowedDomains?: Array<InlineHPDEnvironmentContractsNetworkEgressPolicyAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineHPDEnvironmentContractsNetworkEgressPolicyDeniedDomainsItem> | null;
-  parentProxy?: InlineHPDEnvironmentContractsNetworkEgressPolicyParentProxy | null;
-  requestFilter?: InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface HPDEnvironmentContractsParentProxyPolicy {
-  proxyUri?: string | null;
-  credential?: InlineHPDEnvironmentContractsParentProxyPolicyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface HPDEnvironmentContractsProcessInteractivePolicy {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface HPDEnvironmentContractsProviderId {
-  value?: string | null;
-}
-
-export interface HPDEnvironmentContractsRequestFilterPolicy {
-  policyName?: string | null;
-  providerRuleSet?: InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSet | null;
-}
-
-export interface HPDEnvironmentContractsSchemaId {
-  value?: string | null;
-}
-
 export interface HarnessRunOverride {
   name?: string | null;
   config?: unknown;
@@ -5259,146 +5201,6 @@ export interface InlineAgentClientsConfigVoiceActivityProviderAuthenticationAnyO
   type: "anonymous";
 }
 
-export interface InlineAgentSandboxConfigurationFilesystemItem {
-  access: number;
-  path: string;
-}
-
-export interface InlineAgentSandboxConfigurationInteractive {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetwork {
-  mode: number;
-  allowedDomains?: Array<InlineAgentSandboxConfigurationNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineAgentSandboxConfigurationNetworkDeniedDomainsItem> | null;
-  parentProxy?: InlineAgentSandboxConfigurationNetworkParentProxy | null;
-  requestFilter?: InlineAgentSandboxConfigurationNetworkRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkDeniedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineAgentSandboxConfigurationNetworkParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxConfigurationNetworkRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilities {
-  filesystem?: Array<InlineAgentSandboxRunConfigCapabilitiesFilesystemItem> | null;
-  network?: InlineAgentSandboxRunConfigCapabilitiesNetwork | null;
-  interactive?: InlineAgentSandboxRunConfigCapabilitiesInteractive | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesFilesystemItem {
-  access: number;
-  path: string;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesInteractive {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetwork {
-  mode: number;
-  allowedDomains?: Array<InlineAgentSandboxRunConfigCapabilitiesNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineAgentSandboxRunConfigCapabilitiesNetworkDeniedDomainsItem> | null;
-  parentProxy?: InlineAgentSandboxRunConfigCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkDeniedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineAgentSandboxRunConfigCapabilitiesNetworkParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineAgentSandboxRunConfigCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
-}
-
 export interface InlineAgentSecurityRunConfigPermissionOverridesItem {
   selector: InlineAgentSecurityRunConfigPermissionOverridesItemSelector;
   requiresPermission: boolean;
@@ -5411,82 +5213,7 @@ export interface InlineAgentSecurityRunConfigPermissionOverridesItemSelector {
 }
 
 export interface InlineAgentSecurityRunConfigSandbox {
-  mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineAgentSecurityRunConfigSandboxCapabilities | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilities {
-  filesystem?: Array<InlineAgentSecurityRunConfigSandboxCapabilitiesFilesystemItem> | null;
-  network?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetwork | null;
-  interactive?: InlineAgentSecurityRunConfigSandboxCapabilitiesInteractive | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesFilesystemItem {
-  access: number;
-  path: string;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesInteractive {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetwork {
-  mode: number;
-  allowedDomains?: Array<InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkDeniedDomainsItem> | null;
-  parentProxy?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkDeniedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineAgentSecurityRunConfigSandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
 }
 
 export interface InlineAgentToolsRunConfigClientInput {
@@ -19061,75 +18788,6 @@ export interface InlineHPDAgentUserQuestionRequestEventQuestionsItemOptionsItem 
   description?: string | null;
 }
 
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyDeniedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineHPDEnvironmentContractsNetworkEgressPolicyParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSet {
-  providerId?: InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsNetworkEgressPolicyRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsParentProxyPolicyCredential {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSet {
-  providerId?: InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetProviderId | null;
-  schemaId?: InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetSchemaId | null;
-  contentType?: InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineHPDEnvironmentContractsRequestFilterPolicyProviderRuleSetSchemaId {
-  value?: string | null;
-}
-
 export interface InlineHostedFilesClientConfigProvider {
   key: string;
   backend?: string | null;
@@ -20114,82 +19772,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecurity
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandbox {
-  mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilities | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilities {
-  filesystem?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem> | null;
-  network?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetwork | null;
-  interactive?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesInteractive | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesFilesystemItem {
-  access: number;
-  path: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesInteractive {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetwork {
-  mode: number;
-  allowedDomains?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem> | null;
-  parentProxy?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkDeniedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsToolOutputs {
@@ -20429,76 +20012,7 @@ export interface InlineSubAgentRunConfigCollectionItemSecurityPermissionOverride
 }
 
 export interface InlineSubAgentRunConfigCollectionItemSecuritySandbox {
-  mode?: number | null;
   escape?: number | null;
-  capabilities?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilities | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilities {
-  filesystem?: Array<InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesFilesystemItem> | null;
-  network?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetwork | null;
-  interactive?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesInteractive | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesFilesystemItem {
-  access: number;
-  path: string;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesInteractive {
-  allowPty?: boolean | null;
-  allowStdin?: boolean | null;
-  allowLocalBinding?: boolean | null;
-  allowedMachLookups?: Array<string> | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetwork {
-  mode: number;
-  allowedDomains?: Array<InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkAllowedDomainsItem> | null;
-  deniedDomains?: Array<unknown> | null;
-  parentProxy?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxy | null;
-  requestFilter?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilter | null;
-  requireProxyMediation?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkAllowedDomainsItem {
-  pattern: string;
-  kind?: number | null;
-  reason?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxy {
-  proxyUri?: string | null;
-  credential?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxyCredential | null;
-  allowEnvironmentProxy?: boolean | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkParentProxyCredential {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilter {
-  policyName?: string | null;
-  providerRuleSet?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSet {
-  providerId?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId | null;
-  schemaId?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId | null;
-  contentType?: InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType | null;
-  payload?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetContentType {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetProviderId {
-  value?: string | null;
-}
-
-export interface InlineSubAgentRunConfigCollectionItemSecuritySandboxCapabilitiesNetworkRequestFilterProviderRuleSetSchemaId {
-  value?: string | null;
 }
 
 export interface InlineSubAgentRunConfigCollectionItemStreaming {
