@@ -96,6 +96,7 @@ internal static class AgentRunConfigSnapshot
             SystemInstructions = core.SystemInstructions,
             Tools = core.Tools,
             Context = core.Context,
+            Workspace = core.Workspace,
             BackgroundResponses = core.BackgroundResponses,
             Streaming = core.Streaming,
             RuntimeMiddleware = core.RuntimeMiddleware,

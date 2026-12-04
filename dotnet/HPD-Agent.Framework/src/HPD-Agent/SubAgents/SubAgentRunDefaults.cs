@@ -28,14 +28,18 @@ public sealed record SubAgentRunDefaults
     internal SubAgentRunConfig CreateRun()
     {
         var copy = Snapshot();
-        return new SubAgentRunConfig
+        var run = new SubAgentRunConfig
         {
             AllowUserQuestions = copy.AllowUserQuestions,
             Harnesses = copy.Harnesses.Select(static value => value.Capture()).ToList(),
             ToolOutputs = copy.ToolOutputs,
             Context = copy.Context, Collapsing = copy.Collapsing,
-            Compaction = copy.Compaction, HandoffCompaction = copy.HandoffCompaction, Security = copy.Security,
+            Compaction = copy.Compaction, HandoffCompaction = copy.HandoffCompaction,
             DescendantDefaults = copy
         };
+        // Defaults that chose no security must not stop a descendant inheriting its parent's.
+        if (!SubAgentRuntime.IsDefaultSecurity(copy.Security))
+            run.Security = copy.Security;
+        return run;
     }
 }

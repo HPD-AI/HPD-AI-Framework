@@ -1033,8 +1033,22 @@ internal static class SubAgentRuntime
             : new SubAgentInvocationFailedEvent(executionId, exception.GetType().Name, exception.Message);
 
     /// <summary>
+    /// Keeps a child inside its controlling parent's run: the parent's workspace and security apply unless the
+    /// child's run configuration chose its own.
+    /// </summary>
+    internal static void InheritControllerBoundary(AgentRunConfig child, AgentRunConfig? parent)
+    {
+        if (parent is null)
+            return;
+        child.Workspace ??= parent.Workspace;
+        if (!child.SecurityAssigned)
+            child.Security = parent.Security;
+    }
+
+    /// <summary>
     /// Runs one child input whose configuration is resolved now: the runtime, then the child's definition,
-    /// then the controlling parent's current subagent run configuration for this capability.
+    /// then the controlling parent's workspace and security, then the parent's current subagent run
+    /// configuration for this capability.
     /// </summary>
     private static async ValueTask ExecuteChildAsync(
         Agent childAgent,
@@ -1051,6 +1065,7 @@ internal static class SubAgentRuntime
             : ResolveChildRunConfiguration(capabilityId, controllingContext);
         var runConfig = AgentRunConfigSnapshot.Capture((AgentRunConfig?)childRun, childAgent.ProviderComposition)
             ?? new AgentRunConfig();
+        InheritControllerBoundary(runConfig, controllingContext?.RunConfig);
         runConfig.HarnessOverridePath = "subAgentRunConfig.harnesses";
         runConfig.Compaction ??= new CompactionRunPolicy();
         SubAgentCompactionConfiguration.Validate(runConfig.Compaction.Automatic?.Compaction);

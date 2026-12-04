@@ -65,7 +65,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
     }
 
     /// <summary>A provider whose every chat client is the shared scripted client.</summary>
-    private static class ScriptedProvider
+    internal static class ScriptedProvider
     {
         internal const string Key = "scripted";
 
