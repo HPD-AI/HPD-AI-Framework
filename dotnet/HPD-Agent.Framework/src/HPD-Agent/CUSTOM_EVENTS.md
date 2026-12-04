@@ -127,16 +127,15 @@ the catalog digest.
 - Missing source-generated JSON metadata fails compilation with `HPDAEVT002`.
 - An invalid or duplicate discriminator fails with `HPDAEVT005`.
 - An event absent from the active codec is rejected before publication.
-- A live event with an unknown wire discriminator throws
-  `UnknownAgentEventDiscriminatorException`.
-- An unknown persisted durable event throws
-  `UnknownDurableAgentEventException` with session, thread, generation, sequence,
-  discriminator, and codec digest. The exception intentionally omits the raw
-  payload.
+- Decoding an unknown wire discriminator returns `UnrecognizedAgentEvent`. It
+  keeps the envelope readable and carries every other field in `Payload`, and
+  the codec writes it back under the same discriminator.
+- A stored thread that contains unknown events loads, forks, and replays. The
+  session store logs a warning for each unknown discriminator.
 
-Fail-closed replay prevents an application from silently rewriting history.
-Generate a new deployment with the old event module, or perform an explicit
-migration, before reading that journal.
+An unrecognized event has no effect on messages or thread state. A known event
+that rejects unmapped fields, such as `THREAD_CREATED`, still fails to decode
+when it carries one.
 
 Clients should still preserve unknown output events as raw JSON. A newer server
 may add an optional or application-specific event after a client SDK was

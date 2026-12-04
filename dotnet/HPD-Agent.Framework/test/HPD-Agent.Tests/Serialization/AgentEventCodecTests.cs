@@ -396,12 +396,25 @@ public sealed partial class AgentEventCodecTests
     }
 
     [Fact]
-    public void UnknownDiscriminator_FailsClosedWithCodecDigest()
+    public void UnknownDiscriminator_KeepsEnvelopeAndWritesEveryFieldBack()
     {
-        var action = () => CoreCodec.DeserializeEvent("{\"version\":\"1.0\",\"type\":\"MISSING_EVENT\"}");
-        var exception = action.Should().Throw<UnknownAgentEventDiscriminatorException>().Which;
-        exception.Discriminator.Should().Be("MISSING_EVENT");
-        exception.CodecDigest.Should().Be(CoreCodec.Digest);
+        const string json = """
+            {"version":"1.0","type":"MISSING_EVENT","eventId":"e1","sessionId":"s","threadId":"t",
+             "threadSequenceNumber":7,"detail":{"count":2},"note":"kept"}
+            """;
+
+        var value = CoreCodec.DeserializeEvent(json).Should().BeOfType<UnrecognizedAgentEvent>().Which;
+
+        value.Discriminator.Should().Be("MISSING_EVENT");
+        (value.EventId, value.SessionId, value.ThreadId, value.ThreadSequenceNumber).Should().Be(("e1", "s", "t", 7L));
+        CoreCodec.RequireDurable(value).Discriminator.Should().Be("MISSING_EVENT");
+
+        using var written = JsonDocument.Parse(CoreCodec.Serialize(value with { ThreadId = "other" }));
+        var root = written.RootElement;
+        root.GetProperty("type").GetString().Should().Be("MISSING_EVENT");
+        root.GetProperty("threadId").GetString().Should().Be("other");
+        root.GetProperty("note").GetString().Should().Be("kept");
+        root.GetProperty("detail").GetProperty("count").GetInt32().Should().Be(2);
     }
 
     [Fact]
@@ -488,6 +501,8 @@ public sealed partial class AgentEventCodecTests
         var concreteOutputs = typeof(AgentEvent).Assembly.GetTypes()
             .Where(type => typeof(AgentEvent).IsAssignableFrom(type))
             .Where(type => !typeof(AgentInputEvent).IsAssignableFrom(type))
+            // Produced only by decoding an unregistered discriminator, so no module declares it.
+            .Where(type => type != typeof(UnrecognizedAgentEvent))
             .Where(type => !type.IsAbstract && !type.ContainsGenericParameters)
             .ToArray();
 

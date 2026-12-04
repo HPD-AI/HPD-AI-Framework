@@ -39,7 +39,7 @@ public static class AgentConfigExtensions
     }
 
     /// <summary>
-    /// Sets the maximum number of turns the agent can take to call functions before requiring continuation permission.
+    /// Sets the maximum number of turns the agent can take to call functions before the turn ends.
     /// </summary>
     /// <param name="config">The definition.</param>
     /// <param name="maxTurns">Maximum number of function-calling turns (default: 10).</param>
@@ -51,20 +51,6 @@ public static class AgentConfigExtensions
             throw new ArgumentOutOfRangeException(nameof(maxTurns), "Maximum function call turns must be greater than 0");
 
         config.MaxAgenticIterations = maxTurns;
-        return config;
-    }
-
-    /// <summary>Sets how many additional turns to allow when the user chooses to continue beyond the limit.</summary>
-    /// <param name="config">The definition.</param>
-    /// <param name="extensionAmount">Additional turns to allow (default: 3).</param>
-    /// <returns>The same definition.</returns>
-    public static AgentConfig WithContinuationExtensionAmount(this AgentConfig config, int extensionAmount)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        if (extensionAmount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(extensionAmount), "Continuation extension amount must be greater than 0");
-
-        config.ContinuationExtensionAmount = extensionAmount;
         return config;
     }
 

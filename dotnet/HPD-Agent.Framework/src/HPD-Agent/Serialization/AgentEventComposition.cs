@@ -265,60 +265,6 @@ public sealed class AgentEventDurabilityPolicy
     }
 }
 
-/// <summary>Thrown when a codec cannot resolve an event wire discriminator.</summary>
-public sealed class UnknownAgentEventDiscriminatorException : JsonException
-{
-    /// <summary>Creates a safe unknown-discriminator failure.</summary>
-    public UnknownAgentEventDiscriminatorException(string discriminator, string codecDigest)
-        : base($"Agent event discriminator '{discriminator}' is not present in codec '{codecDigest}'.")
-    {
-        Discriminator = discriminator;
-        CodecDigest = codecDigest;
-    }
-
-    /// <summary>Gets the unknown wire discriminator.</summary>
-    public string Discriminator { get; }
-
-    /// <summary>Gets the digest of the codec that rejected it.</summary>
-    public string CodecDigest { get; }
-}
-
-/// <summary>Reports an unknown persisted event with safe journal coordinates and no payload data.</summary>
-public sealed class UnknownDurableAgentEventException : Exception
-{
-    /// <summary>Creates a safe durable hydration failure.</summary>
-    public UnknownDurableAgentEventException(
-        string discriminator,
-        string sessionId,
-        string threadId,
-        long sequenceNumber,
-        string codecDigest,
-        Exception innerException)
-        : base($"Unknown durable agent event '{discriminator}' at session '{sessionId}', thread '{threadId}', sequence {sequenceNumber}; codec '{codecDigest}'.", innerException)
-    {
-        Discriminator = discriminator;
-        SessionId = sessionId;
-        ThreadId = threadId;
-        SequenceNumber = sequenceNumber;
-        CodecDigest = codecDigest;
-    }
-
-    /// <summary>Gets the rejected discriminator.</summary>
-    public string Discriminator { get; }
-
-    /// <summary>Gets the owning session ID.</summary>
-    public string SessionId { get; }
-
-    /// <summary>Gets the owning thread ID.</summary>
-    public string ThreadId { get; }
-
-    /// <summary>Gets the persisted sequence number, or zero when unavailable.</summary>
-    public long SequenceNumber { get; }
-
-    /// <summary>Gets the rejecting codec digest.</summary>
-    public string CodecDigest { get; }
-}
-
 /// <summary>Thrown when a live-only event is submitted to a durable journal operation.</summary>
 public sealed class LiveOnlyAgentEventAppendException : InvalidOperationException
 {
@@ -364,8 +310,7 @@ public sealed class AgentEventCodec
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (!_byType.TryGetValue(value.GetType(), out var descriptor))
-            throw new JsonException($"Agent event type '{value.GetType().FullName}' is not present in codec '{Digest}'.");
+        var descriptor = Describe(value);
 
         var eventJson = JsonSerializer.Serialize(value, descriptor.JsonTypeInfo);
         var prefix = $"\"version\":{JsonSerializer.Serialize(AgentEventWireFormat.Version, AgentEventJsonContext.Default.String)}," +
@@ -396,16 +341,23 @@ public sealed class AgentEventCodec
 
         var discriminator = typeProperty.GetString()!;
         if (!_byDiscriminator.TryGetValue(discriminator, out var descriptor))
-            throw new UnknownAgentEventDiscriminatorException(discriminator, Digest);
+            return DeserializeUnrecognized(document.RootElement, discriminator);
 
         using var payload = StripEnvelope(document.RootElement, descriptor.JsonTypeInfo);
         return payload.RootElement.Deserialize(descriptor.JsonTypeInfo) as AgentEvent
             ?? throw new JsonException($"Agent event '{discriminator}' hydrated to an invalid value.");
     }
 
-    /// <summary>Looks up a descriptor by concrete event type.</summary>
-    public bool TryGetByType(Type eventType, out AgentEventDescriptor descriptor) =>
-        _byType.TryGetValue(eventType, out descriptor!);
+    /// <summary>
+    /// Looks up a descriptor by concrete event type. <see cref="UnrecognizedAgentEvent"/> is always admitted as durable.
+    /// </summary>
+    public bool TryGetByType(Type eventType, out AgentEventDescriptor descriptor)
+    {
+        if (eventType != typeof(UnrecognizedAgentEvent))
+            return _byType.TryGetValue(eventType, out descriptor!);
+        descriptor = DescribeUnrecognized("UNRECOGNIZED");
+        return true;
+    }
 
     /// <summary>Looks up a descriptor by stable wire discriminator.</summary>
     public bool TryGetByDiscriminator(string discriminator, out AgentEventDescriptor descriptor) =>
@@ -415,14 +367,41 @@ public sealed class AgentEventCodec
     public AgentEventDescriptor RequireDurable(AgentEvent value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!_byType.TryGetValue(value.GetType(), out var descriptor))
-            throw new JsonException($"Agent event type '{value.GetType().FullName}' is not present in codec '{Digest}'.");
+        var descriptor = Describe(value);
         if (descriptor.Durability != AgentEventDurability.Durable)
             throw new LiveOnlyAgentEventAppendException(descriptor);
         return descriptor;
     }
 
-    private static JsonDocument StripEnvelope(JsonElement root, JsonTypeInfo typeInfo)
+    private AgentEventDescriptor Describe(AgentEvent value)
+    {
+        if (value is UnrecognizedAgentEvent unrecognized)
+            return DescribeUnrecognized(unrecognized.Discriminator);
+        return _byType.TryGetValue(value.GetType(), out var descriptor)
+            ? descriptor
+            : throw new JsonException($"Agent event type '{value.GetType().FullName}' is not present in codec '{Digest}'.");
+    }
+
+    // Unrecognized events only come from decoding, so writing one back preserves history rather than adding to it.
+    private static AgentEventDescriptor DescribeUnrecognized(string discriminator) => new()
+    {
+        Discriminator = discriminator,
+        EventType = typeof(UnrecognizedAgentEvent),
+        JsonTypeInfo = AgentEventJsonContext.Default.UnrecognizedAgentEvent,
+        Durability = AgentEventDurability.Durable,
+        ModuleId = UnrecognizedAgentEvent.ModuleId
+    };
+
+    private static UnrecognizedAgentEvent DeserializeUnrecognized(JsonElement root, string discriminator)
+    {
+        var typeInfo = AgentEventJsonContext.Default.UnrecognizedAgentEvent;
+        using var payload = StripEnvelope(root, typeInfo, keepUnknown: true);
+        var value = payload.RootElement.Deserialize(typeInfo)
+            ?? throw new JsonException($"Agent event '{discriminator}' hydrated to an invalid value.");
+        return value with { Discriminator = discriminator };
+    }
+
+    private static JsonDocument StripEnvelope(JsonElement root, JsonTypeInfo typeInfo, bool keepUnknown = false)
     {
         var knownProperties = typeInfo.Properties.Select(static property => property.Name)
             .ToHashSet(StringComparer.Ordinal);
@@ -434,7 +413,7 @@ public sealed class AgentEventCodec
             {
                 if (property.NameEquals("version") || property.NameEquals("type"))
                     continue;
-                if (knownProperties.Contains(property.Name))
+                if (keepUnknown || knownProperties.Contains(property.Name))
                     property.WriteTo(writer);
                 else if (typeInfo.UnmappedMemberHandling == System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)
                     throw new JsonException(

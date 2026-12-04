@@ -216,25 +216,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
             }
         }
 
-        if (commandId == AgentStudioExperimentContracts.ContinuationRespond)
-        {
-            if (!TryInputText(input, "requestId", out string? requestId) ||
-                !TryInputText(input, "sourceName", out string? sourceName) ||
-                !TryInputBool(input, "approved", out bool _) ||
-                !TryInputInt(input, "extensionAmount", out int extensionAmount) ||
-                extensionAmount is < 0 or > 1_000 ||
-                scopedServices.GetService<IAgentStreamingService>() is not { } streaming)
-                return false;
-            AgentServiceResult<ThreadRuntimeStateDto> state =
-                await streaming.GetThreadStateAsync(sessionId!, threadId!, cancellationToken)
-                    .ConfigureAwait(false);
-            return state.Status == AgentServiceStatus.Success &&
-                state.Value?.PendingRequests.Select(static value => value.Request)
-                    .OfType<ContinuationRequestEvent>()
-                    .Any(value => StringComparer.Ordinal.Equals(value.RequestId, requestId) &&
-                        StringComparer.Ordinal.Equals(value.SourceName, sourceName)) == true;
-        }
-
         if (commandId == AgentStudioExperimentContracts.ClientToolRespond)
         {
             if (!TryInputText(input, "requestId", out string? requestId) ||
@@ -384,27 +365,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 AgentRespondResult answer = result.Value;
                 return CommandResult.Success(
                     $"question.respond\n{requestId}\n{outcome}\n{answer.RequestId}\n{answer.Status}",
-                    ResponseFields(answer));
-            }
-            case AgentStudioExperimentContracts.ContinuationRespond:
-            {
-                if (!TryInputText(preview.Input, "sessionId", out string? sessionId) ||
-                    !TryInputText(preview.Input, "threadId", out string? threadId) ||
-                    !TryInputText(preview.Input, "requestId", out string? requestId) ||
-                    !TryInputText(preview.Input, "sourceName", out string? sourceName) ||
-                    !TryInputBool(preview.Input, "approved", out bool approved) ||
-                    !TryInputInt(preview.Input, "extensionAmount", out int extensionAmount) ||
-                    scopedServices.GetService<IAgentMiddlewareResponseService>() is not { } responses)
-                    return CommandResult.Rejected;
-                AgentServiceResult<AgentRespondResult> result = await responses.AnswerRequestAsync(
-                    sessionId!, threadId!,
-                    new ContinuationResponseEvent(requestId!, sourceName!, approved, extensionAmount),
-                    cancellationToken).ConfigureAwait(false);
-                if (result.Status != AgentServiceStatus.Success || result.Value?.Accepted != true)
-                    return CommandResult.Rejected;
-                AgentRespondResult answer = result.Value;
-                return CommandResult.Success(
-                    $"continuation.respond\n{requestId}\n{approved}\n{extensionAmount}\n{answer.Status}",
                     ResponseFields(answer));
             }
             case AgentStudioExperimentContracts.ClientToolRespond:
@@ -597,23 +557,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
         return member.ValueKind == JsonValueKind.String;
     }
 
-    private static bool TryInputBool(JsonElement input, string name, out bool value)
-    {
-        value = default;
-        if (!input.TryGetProperty(name, out JsonElement member) ||
-            member.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            return false;
-        value = member.GetBoolean();
-        return true;
-    }
-
-    private static bool TryInputInt(JsonElement input, string name, out int value)
-    {
-        value = default;
-        return input.TryGetProperty(name, out JsonElement member) &&
-            member.ValueKind == JsonValueKind.Number && member.TryGetInt32(out value);
-    }
-
     private static bool Exact(JsonElement value, params string[] names) =>
         value.ValueKind == JsonValueKind.Object &&
         value.EnumerateObject().Select(static item => item.Name).Order(StringComparer.Ordinal)
@@ -658,7 +601,6 @@ internal sealed class AgentStudioExperimentCommandProducer(IServiceProvider serv
                 ["name", "sessionId", "sourceThreadId", "threadId"],
             AgentStudioExperimentContracts.PermissionRespond or
                 AgentStudioExperimentContracts.QuestionRespond or
-                AgentStudioExperimentContracts.ContinuationRespond or
                 AgentStudioExperimentContracts.ClientToolRespond =>
                 ["message", "requestId", "status"],
             AgentStudioExperimentContracts.SubmitInput =>

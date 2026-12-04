@@ -173,8 +173,6 @@ import type {
   HPDAgentContentCaptureFinalizedEvent,
   HPDAgentContentReadEvent,
   HPDAgentContentScopeCleanedEvent,
-  HPDAgentContinuationRequestEvent,
-  HPDAgentContinuationResponseEvent,
   HPDAgentDeltaSendingActivatedEvent,
   HPDAgentDocumentProcessedEvent,
   HPDAgentEventDroppedEvent,

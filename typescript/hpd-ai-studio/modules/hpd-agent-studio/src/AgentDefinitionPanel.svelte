@@ -22,7 +22,6 @@
     ["Chat model", chatModelLabel(model)],
     ["Maximum iterations", config.maxAgenticIterations ?? "Framework default"],
     ["Maximum subagent depth", config.maxSubAgentDepth ?? "Framework default"],
-    ["Continuation extension", config.continuationExtensionAmount ?? "Framework default"],
     ["User questions", config.allowUserQuestions ? "Allowed" : "Off"],
     ["Plan mode", config.planMode?.enabled === false || !config.planMode ? "Off" : "On"],
     ["Goals", config.goals?.enabled ? "On" : "Off"],

@@ -178,7 +178,7 @@ public class StateSnapshotTests : AgentTestBase
     /// <summary>
     /// Test 4: State when max iterations is reached.
     /// Verifies iteration counter reaches max and termination is triggered.
-    /// Uses MockPermissionHandler to handle ContinuationRequestEvent.
+    /// The loop itself stops at the limit.
     /// </summary>
     [Fact]
     public async Task StateSnapshot_MaxIterations_ReachesLimit()
@@ -210,17 +210,14 @@ public class StateSnapshotTests : AgentTestBase
         var agent = CreateAgentWithMiddlewares(
             config: config,
             client: fakeLLM,
-            middlewares: [new ContinuationPermissionMiddleware(maxIterations: config.MaxAgenticIterations)],
             tools: [dummyTool]);
 
         var messages = CreateSimpleConversation("Use the tool repeatedly");
 
-        // Act - Use MockPermissionHandler to handle continuation requests
-        // Configure to deny continuation requests so agent terminates at the limit
+        // Act - Run to the limit
         var eventStream = (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream)
-            .AutoDenyContinuation(); // Deny continuation to terminate at limit
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream);
 
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
 

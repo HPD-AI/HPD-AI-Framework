@@ -1,3 +1,4 @@
+using HPD.Agent.Serialization;
 using HPD.Agent.Tests.Infrastructure;
 
 namespace HPD.Agent.Tests.Session;
@@ -88,6 +89,30 @@ public sealed class ThreadCreationTests
         var conflict = await Assert.ThrowsAsync<InvalidOperationException>(
             () => agent.ForkThreadAsync(session, "main", "alt", null, options with { Name = "Second" }));
         Assert.Equal("thread_fork_operation_payload_conflict", conflict.Message);
+    }
+
+    [Fact]
+    public async Task ForkCopiesAnUnrecognizedEvent()
+    {
+        await using var agent = await BuildAsync();
+        var session = await agent.CreateSessionAsync();
+        var unknown = TestEventApplication.Codec.DeserializeEvent(
+            """{"version":"1.0","type":"MISSING_EVENT","note":"kept"}""");
+        foreach (var evt in new AgentEvent[]
+        {
+            new TextMessageStartEvent("m1", "assistant"),
+            new TextDeltaEvent("hello", "m1"),
+            unknown,
+            new TextMessageEndEvent("m1")
+        })
+            await agent.SessionStore.AppendThreadEventAsync(session, "main", evt);
+
+        var result = await agent.ForkThreadAsync(session, "main", "alt", "m1");
+
+        var copy = Assert.Single((await ReadEventsAsync(agent, result.Target)).OfType<UnrecognizedAgentEvent>());
+        Assert.Equal("MISSING_EVENT", copy.Discriminator);
+        Assert.Equal("alt", copy.ThreadId);
+        Assert.Equal("kept", copy.Payload!["note"].GetString());
     }
 
     private static async Task<List<AgentEvent>> ReadEventsAsync(AgentRuntime agent, ThreadKey thread)

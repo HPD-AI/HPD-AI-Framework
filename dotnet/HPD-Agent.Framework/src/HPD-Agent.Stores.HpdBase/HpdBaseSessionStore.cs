@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 // Copyright 2026 Einstein Essibu
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
@@ -27,11 +28,17 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private readonly BaseSession _session;
     private long _lastDeltaOrdinal = DateTimeOffset.UtcNow.UtcTicks;
 
+    private readonly ILogger<HpdBaseSessionStore>? _logger;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _reportedUnrecognized =
+        new(StringComparer.Ordinal);
+
     /// <summary>Creates an HPD Base-backed session store.</summary>
     public HpdBaseSessionStore(
         IBaseSessionFactory sessions,
-        AgentEventCodec eventCodec)
+        AgentEventCodec eventCodec,
+        ILogger<HpdBaseSessionStore>? logger = null)
     {
+        _logger = logger;
         ArgumentNullException.ThrowIfNull(sessions);
         EventCodec = eventCodec ?? throw new ArgumentNullException(nameof(eventCodec));
         _session = sessions.For(StorePrincipal);
@@ -1156,22 +1163,16 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         for (var index = 0; index < payloads.Length; index++)
         {
             long expected = block.FirstSequence + index;
-            try
+            AgentEvent evt = events[index] = EventCodec.DeserializeEvent(payloads[index]);
+            if (evt is UnrecognizedAgentEvent unrecognized &&
+                _reportedUnrecognized.TryAdd(unrecognized.Discriminator, 0))
             {
-                events[index] = EventCodec.DeserializeEvent(payloads[index]);
-            }
-            catch (UnknownAgentEventDiscriminatorException exception)
-            {
-                throw new UnknownDurableAgentEventException(
-                    exception.Discriminator,
-                    thread.SessionId,
-                    thread.ThreadId,
-                    expected,
-                    exception.CodecDigest,
-                    exception);
+                _logger?.LogWarning(
+                    "Unrecognized agent event '{Discriminator}' at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
+                    "It is kept in the journal and has no effect on messages or thread state.",
+                    unrecognized.Discriminator, thread.SessionId, thread.ThreadId, expected);
             }
 
-            AgentEvent evt = events[index];
             if (evt.ThreadSequenceNumber != expected ||
                 evt.ThreadSequenceNumber < block.FirstSequence ||
                 evt.ThreadSequenceNumber > block.LastSequence)

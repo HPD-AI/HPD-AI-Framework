@@ -32,6 +32,7 @@ namespace HPD.Agent.Serialization;
     WriteIndented = false
 )]
 // Base types
+[JsonSerializable(typeof(UnrecognizedAgentEvent))]
 [JsonSerializable(typeof(PermissionResolvedEvent))]
 [JsonSerializable(typeof(AgentMetadata))]
 [JsonSerializable(typeof(AgentEventCatalog))]

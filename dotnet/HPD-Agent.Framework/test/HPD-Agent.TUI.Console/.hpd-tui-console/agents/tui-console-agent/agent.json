@@ -5,7 +5,6 @@
     "name": "TUI Console Agent",
     "systemInstructions": "You are a server-hosted HPD Agent. Be concise and helpful.",
     "maxAgenticIterations": 10,
-    "continuationExtensionAmount": 3,
     "clients": {
       "chat": {
         "providerKey": "openrouter",

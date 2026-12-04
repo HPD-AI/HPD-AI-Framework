@@ -187,7 +187,8 @@ public sealed partial class AgentRuntimeBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         EnsureSessionStoreFactoryCanBeSelected();
-        _sessionStoreFactory = composition => new FileSessionStore(path, composition.Codec);
+        _sessionStoreFactory = composition => new FileSessionStore(
+            path, composition.Codec, logger: _loggerFactory?.CreateLogger<FileSessionStore>());
         _implicitContentStoreFactory = () => new LocalFileContentStore(Path.Combine(path, "content"));
         _sessionStoreOptions = new SessionStoreOptions { PersistAfterTurn = true };
         return this;

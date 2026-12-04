@@ -251,10 +251,6 @@ export function createBridge(
                 outcome: 'Answered', answers });
             })().catch(rejectInteraction);
           },
-          CONTINUATION_REQUEST: ({ event }) => {
-            void respond({ type: 'CONTINUATION_RESPONSE', continuationId: event.continuationId,
-              sourceName: event.sourceName, approved: true }).catch(rejectInteraction);
-          },
           THREAD_EXECUTION_FINISHED: ({ event }) => {
             finishExecution({ id: event.threadExecutionId, outcome: event.outcome });
           },

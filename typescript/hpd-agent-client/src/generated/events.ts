@@ -30,8 +30,6 @@ import type {
   HPDAgentContentCaptureFinalizedEvent,
   HPDAgentContentReadEvent,
   HPDAgentContentScopeCleanedEvent,
-  HPDAgentContinuationRequestEvent,
-  HPDAgentContinuationResponseEvent,
   HPDAgentDeltaSendingActivatedEvent,
   HPDAgentDocumentProcessedEvent,
   HPDAgentEventDroppedEvent,
@@ -149,7 +147,6 @@ import type {
 
 export type HpdAgentResponseInput =
   | HPDAgentClientToolsClientToolInvokeOutcomeEvent
-  | HPDAgentContinuationResponseEvent
   | HPDAgentPermissionResponseEvent
   | HPDAgentQuestionResponseEvent;
 
@@ -180,8 +177,6 @@ export type HpdAgentEvent =
   | HPDAgentContentCaptureFinalizedEvent
   | HPDAgentContentReadEvent
   | HPDAgentContentScopeCleanedEvent
-  | HPDAgentContinuationRequestEvent
-  | HPDAgentContinuationResponseEvent
   | HPDAgentDeltaSendingActivatedEvent
   | HPDAgentDocumentProcessedEvent
   | HPDAgentEventDroppedEvent
@@ -333,8 +328,6 @@ export const EventTypes = {
   CONTENT_SCOPE_CLEANED: "CONTENT_SCOPE_CLEANED",
   CONTENT_UPLOADED: "CONTENT_UPLOADED",
   CONTENT_UPLOAD_FAILED: "CONTENT_UPLOAD_FAILED",
-  CONTINUATION_REQUEST: "CONTINUATION_REQUEST",
-  CONTINUATION_RESPONSE: "CONTINUATION_RESPONSE",
   DELTA_SENDING_ACTIVATED: "DELTA_SENDING_ACTIVATED",
   DOCUMENT_PROCESSED: "DOCUMENT_PROCESSED",
   EVENT_DROPPED: "EVENT_DROPPED",

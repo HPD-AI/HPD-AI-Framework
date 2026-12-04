@@ -3529,9 +3529,7 @@ internal sealed partial class Agent : IAsyncDisposable
             effectiveMessages = sharedMessages;
 
             // MAIN AGENTIC LOOP (Hybrid: Pure Decisions + Inline Execution)
-            // NOTE: Iteration limit enforcement is handled by ContinuationPermissionMiddleware.
-            // The middleware checks the limit and requests user permission to continue.
-            // This allows clean separation: loop continues until middleware signals termination.
+            // The decision engine ends the turn once MaxAgenticIterations model calls have run.
 
             while (!state.IsTerminated)
             {
@@ -3564,7 +3562,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 // Emit state snapshot for testing/debugging
                 yield return new StateSnapshotEvent(
                     CurrentIteration: state.Iteration,
-                    MaxIterations: state.MiddlewareState.ContinuationPermission()?.CurrentExtendedLimit ?? config.MaxIterations,
+                    MaxIterations: config.MaxIterations,
                     IsTerminated: state.IsTerminated,
                     TerminationReason: state.TerminationReason,
                     ConsecutiveErrorCount: state.MiddlewareState.ErrorTracking()?.ConsecutiveFailures ?? 0,
@@ -4527,7 +4525,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         yield return terminalAttempt;
                     }
 
-                    // Check for early termination from BeforeIteration middleware (e.g., ContinuationPermissionMiddleware)
+                    // Check for early termination from BeforeIteration middleware
                     if (state.IsTerminated)
                     {
                         break;
@@ -6025,7 +6023,7 @@ internal sealed partial class Agent : IAsyncDisposable
             // ═══════════════════════════════════════════════════════════════
             // PASS-THROUGH: All request events (built-in + custom)
             // Uses interface check - supports PermissionRequestEvent,
-            // ContinuationRequestEvent, UserQuestionRequestEvent, and any
+            // UserQuestionRequestEvent, and any
             // custom events implementing IAgentRequestEvent
             // ═══════════════════════════════════════════════════════════════
             if (evt is IAgentRequestEvent)
@@ -8799,6 +8797,13 @@ internal sealed class AgentDecisionEngine
         // Check: Already terminated by external source (e.g., permission Middleware, manual termination)
         if (state.IsTerminated)
             return new AgentDecision.Terminate(state.TerminationReason ?? "Terminated");
+
+        // Iterations are zero-based, so a limit of N allows N model calls. A response without tool calls
+        // still completes normally.
+        var completes = lastResponse is not null &&
+            !lastResponse.Messages.Any(m => m.Contents.OfType<FunctionCallContent>().Any());
+        if (!completes && state.Iteration >= config.MaxIterations)
+            return new AgentDecision.Terminate($"Maximum iterations ({config.MaxIterations}) reached");
 
         // If no response yet, must call LLM
 

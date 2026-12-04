@@ -1362,43 +1362,6 @@ public sealed record PermissionResolvedEvent(string PermissionId, string CallId,
 }
 
 /// <summary>
-/// Middleware requests permission to continue beyond max iterations.
-/// </summary>
-[HPD.Agent.Serialization.DurableEvent(Required = true)]
-[HPD.Agent.Serialization.EventType("CONTINUATION_REQUEST")]
-public record ContinuationRequestEvent(
-    string ContinuationId,
-    string SourceName,
-    int CurrentIteration,
-    int MaxIterations) : AgentEvent, IAgentRequestEvent<ContinuationResponseEvent>
-{
-    public override EventChannel Channel { get; init; } = EventChannel.Interactive;
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
-
-    /// <summary>Explicit interface implementation - maps ContinuationId to RequestId</summary>
-    public string RequestId => ContinuationId;
-}
-
-/// <summary>
-/// Response to continuation request.
-/// </summary>
-[HPD.Agent.Serialization.DurableEvent(Required = true)]
-[HPD.Agent.Serialization.EventType("CONTINUATION_RESPONSE")]
-public record ContinuationResponseEvent(
-    string ContinuationId,
-    string SourceName,
-    bool Approved,
-    int ExtensionAmount = 0) : AgentEvent, IAgentResponseEvent
-{
-    public override EventChannel Channel { get; init; } = EventChannel.Interactive;
-    public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Control;
-    public override EventDirection Direction { get; init; } = EventDirection.Upstream;
-
-    /// <summary>Explicit interface implementation - maps ContinuationId to RequestId</summary>
-    public string RequestId => ContinuationId;
-}
-
-/// <summary>
 /// Middleware reports an error (one-way, no response needed).
 /// This is not a request event - it's just informational.
 /// </summary>

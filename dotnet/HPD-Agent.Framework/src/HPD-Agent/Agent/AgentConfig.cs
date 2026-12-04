@@ -82,19 +82,13 @@ public class AgentConfig
     public string SystemInstructions { get; set; } = "You are a helpful assistant.";
 
     /// <summary>
-    /// Maximum number of turns the agent can take to call functions before requiring continuation permission.
+    /// Maximum number of turns the agent can take to call functions before the turn ends.
     /// Each turn allows the LLM to analyze previous results and decide whether to call more functions or provide a final response.
     /// </summary>
     public int MaxAgenticIterations { get; set; } = 10;
 
     /// <summary>Maximum nested subagent depth. Root agents are depth zero.</summary>
     public int MaxSubAgentDepth { get; set; } = 4;
-
-    /// <summary>
-    /// How many additional turns to allow when user chooses to continue beyond the limit.
-    /// This includes extra iterations for the LLM to complete its task and generate a final response.
-    /// </summary>
-    public int ContinuationExtensionAmount { get; set; } = 3;
 
     /// <summary>Gets or sets bounded asynchronous shutdown behavior.</summary>
     public AgentShutdownOptions Shutdown { get; set; } = new();

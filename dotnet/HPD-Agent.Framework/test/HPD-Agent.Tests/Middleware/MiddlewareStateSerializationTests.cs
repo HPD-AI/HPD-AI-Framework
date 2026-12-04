@@ -30,8 +30,6 @@ public class MiddlewareStateSerializationTests
             .RecordToolCall("ReadFile", "ReadFile(path=/foo/bar.txt)")
             .RecordToolCall("ReadFile", "ReadFile(path=/foo/bar.txt)")
             .RecordToolCall("ReadFile", "ReadFile(path=/foo/bar.txt)");
-        var permState = ContinuationPermissionStateData.WithInitialLimit(20)
-            .ExtendLimit(10); // User approved continuation
 
         var runtimeState = AgentLoopState.InitialSafe(
             messages: new[] { new ChatMessage(ChatRole.User, "Test message") },
@@ -43,13 +41,11 @@ public class MiddlewareStateSerializationTests
                 MiddlewareState = new MiddlewareState()
                     .WithErrorTracking(errorState)
                     .WithCircuitBreaker(cbState)
-                    .WithContinuationPermission(permState)
             };
 
         // Verify runtime state is correct
         Assert.Equal(3, runtimeState.MiddlewareState.ErrorTracking()?.ConsecutiveFailures);
         Assert.Equal(3, runtimeState.MiddlewareState.CircuitBreaker()?.ConsecutiveCountPerTool["ReadFile"]);
-        Assert.Equal(30, runtimeState.MiddlewareState.ContinuationPermission()?.CurrentExtendedLimit);
 
         //      
         // PHASE 2: Serialize to durable storage
@@ -71,8 +67,6 @@ public class MiddlewareStateSerializationTests
         Assert.Contains("\"HPD.Agent.ErrorTrackingStateData\"", json);
         Assert.Contains("\"consecutiveFailures\": 3", json);  // camelCase property (note: space after colon due to WriteIndented)
         Assert.Contains("\"HPD.Agent.CircuitBreakerStateData\"", json);
-        Assert.Contains("\"HPD.Agent.ContinuationPermissionStateData\"", json);
-        Assert.Contains("\"currentExtendedLimit\": 30", json);  // camelCase property (note: space after colon due to WriteIndented)
 
         //      
         // PHASE 3: Deserialize from durable storage
@@ -96,11 +90,6 @@ public class MiddlewareStateSerializationTests
         Assert.Equal(3, deserializedCbState.ConsecutiveCountPerTool["ReadFile"]);
         Assert.Equal("ReadFile(path=/foo/bar.txt)", deserializedCbState.LastSignaturePerTool["ReadFile"]);
 
-        // First access: JsonElement → ContinuationPermissionStateData (with caching)
-        var deserializedPermState = deserializedState.MiddlewareState.ContinuationPermission();
-        Assert.NotNull(deserializedPermState);
-        Assert.Equal(30, deserializedPermState.CurrentExtendedLimit);
-
         //      
         // PHASE 5: CACHE VERIFICATION - Second access uses cache
         //      
@@ -110,9 +99,6 @@ public class MiddlewareStateSerializationTests
 
         var cachedCbState = deserializedState.MiddlewareState.CircuitBreaker();
         Assert.Same(deserializedCbState, cachedCbState);
-
-        var cachedPermState = deserializedState.MiddlewareState.ContinuationPermission();
-        Assert.Same(deserializedPermState, cachedPermState);
 
         //      
         // PHASE 6: STATE UPDATE - Middleware can modify state
@@ -149,7 +135,6 @@ public class MiddlewareStateSerializationTests
         Assert.NotNull(deserialized);
         Assert.Null(deserialized.MiddlewareState.ErrorTracking());
         Assert.Null(deserialized.MiddlewareState.CircuitBreaker());
-        Assert.Null(deserialized.MiddlewareState.ContinuationPermission());
     }
 
     /// <summary>
@@ -167,7 +152,7 @@ public class MiddlewareStateSerializationTests
             {
                 MiddlewareState = new MiddlewareState()
                     .WithErrorTracking(new ErrorTrackingStateData { ConsecutiveFailures = 1 })
-                // Note: CircuitBreaker and ContinuationPermission NOT set
+                // Note: CircuitBreaker NOT set
             };
 
         var json = JsonSerializer.Serialize(state, AIJsonUtilities.DefaultOptions);
@@ -177,7 +162,6 @@ public class MiddlewareStateSerializationTests
         Assert.NotNull(deserialized.MiddlewareState.ErrorTracking());
         Assert.Equal(1, deserialized.MiddlewareState.ErrorTracking().ConsecutiveFailures);
         Assert.Null(deserialized.MiddlewareState.CircuitBreaker());
-        Assert.Null(deserialized.MiddlewareState.ContinuationPermission());
     }
 
     /// <summary>

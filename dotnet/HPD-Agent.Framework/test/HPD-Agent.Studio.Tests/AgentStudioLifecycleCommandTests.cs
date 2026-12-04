@@ -27,7 +27,6 @@ public sealed class AgentStudioLifecycleCommandTests
           "systemInstructions": "You are a helpful assistant.",
           "maxAgenticIterations": 10,
           "maxSubAgentDepth": 4,
-          "continuationExtensionAmount": 3,
           "allowUserQuestions": false,
           "includeReasoningInModelHistory": false,
           "coalesceDeltas": false,

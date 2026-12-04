@@ -56,25 +56,6 @@ public class MiddlewareResponseEndpointsTests : IClassFixture<TestWebApplication
     }
 
     [Fact]
-    public async Task Respond_AcceptsContinuationResponseEvent()
-    {
-        // Arrange
-        var sessionId = await CreateTestSession();
-        var evt = new ContinuationResponseEvent(
-            ContinuationId: "cont-123",
-            SourceName: "TestSource",
-            Approved: true);
-
-        // Act
-        var response = await PostEventAsync(
-             $"/sessions/{sessionId}/threads/main/responses",
-            evt);
-
-        // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    [Fact]
     public async Task Respond_AcceptsQuestionResponseEvent()
     {
         // Arrange

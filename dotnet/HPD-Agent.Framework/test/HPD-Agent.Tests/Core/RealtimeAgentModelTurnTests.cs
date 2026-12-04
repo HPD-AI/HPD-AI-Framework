@@ -718,7 +718,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
     }
 
     [Fact]
-    public async Task RunAsync_RealtimeTransport_MaxIterationContinuationDeniedStopsBeforeNextRealtimeResponse()
+    public async Task RunAsync_RealtimeTransport_MaxIterationsStopsBeforeNextRealtimeResponse()
     {
         var session = new ScriptedRealtimeSession(
             [
@@ -729,15 +729,8 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
         config.MaxAgenticIterations = 1;
         var agent = TestAgentFactory.CreateWithMiddlewares(
             config,
-            middlewares: [new ContinuationPermissionMiddleware(maxIterations: config.MaxAgenticIterations)],
             circuitBreakerThreshold: 10);
         var capture = SubscribeEvents(agent);
-        using var continuationResponder = agent.Subscribe<ContinuationRequestEvent>(async ValueTask (ContinuationRequestEvent request) =>
-        {
-            await (await agent.GetAgentAsync()).AnswerRequestAsync(
-                new ContinuationResponseEvent(request.ContinuationId, request.SourceName, Approved: false),
-                TestCancellationToken);
-        });
 
         try
         {
@@ -754,8 +747,7 @@ public sealed class RealtimeAgentModelTurnTests : AgentTestBase
 
         var capturedEvents = capture.Snapshot();
         Assert.Single(SentContents<FunctionResultContent>(session), result => result.CallId == "call-add-1");
-        Assert.Contains(capturedEvents.OfType<ContinuationRequestEvent>(), evt => evt.MaxIterations == 1);
-        Assert.Contains(capturedEvents.OfType<TextDeltaEvent>(), evt => evt.Text.Contains("Maximum iteration limit", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(capturedEvents.OfType<MessageTurnFinishedEvent>(), evt => evt.TerminationReason == "Maximum iterations (1) reached");
     }
 
     [Fact]

@@ -14,13 +14,10 @@ public sealed class MockPermissionHandler : IDisposable
     private readonly List<AgentEvent> _capturedEvents = new();
     private readonly Queue<PermissionResponse> _queuedResponses = new();
     private readonly HashSet<string> _handledPermissionRequests = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _handledContinuationRequests = new(StringComparer.Ordinal);
     private readonly HashSet<string> _capturedMiddlewareEvents = new(StringComparer.Ordinal);
     private readonly object _lock = new();
     private bool _autoApprove = false;
     private bool _autoDeny = false;
-    private bool _autoApproveContinuation = true; // Default: auto-approve continuations
-    private bool _autoDenyContinuation = false;
 
     /// <summary>
     /// Permission response configuration.
@@ -44,8 +41,6 @@ public sealed class MockPermissionHandler : IDisposable
         _subscriptions.Add(agent.EventCoordinator.Subscribe<InterruptionHandledEvent>(
             evt => new ValueTask(HandleEventAsync(evt))));
         _subscriptions.Add(agent.EventCoordinator.Subscribe<PermissionResolvedEvent>(
-            evt => new ValueTask(HandleEventAsync(evt))));
-        _subscriptions.Add(agent.EventCoordinator.Subscribe<ContinuationRequestEvent>(
             evt => new ValueTask(HandleEventAsync(evt))));
         _handlerTask = Task.Run(async () => await HandleEventsAsync(eventStream));
     }
@@ -100,20 +95,6 @@ public sealed class MockPermissionHandler : IDisposable
         {
             _autoApprove = false;
             _autoDeny = true;
-        }
-        return this;
-    }
-
-    /// <summary>
-    /// Configures handler to automatically deny continuation requests.
-    /// This causes the agent to terminate when the iteration limit is reached.
-    /// </summary>
-    public MockPermissionHandler AutoDenyContinuation()
-    {
-        lock (_lock)
-        {
-            _autoApproveContinuation = false;
-            _autoDenyContinuation = true;
         }
         return this;
     }
@@ -212,22 +193,6 @@ public sealed class MockPermissionHandler : IDisposable
                 permissionRequest.SourceName,
                 response.ChoiceId ?? permissionRequest.Choices.First(choice => choice.Kind == (response.Approved ? HPD.Agent.Permissions.PermissionDecisionKind.Allow : HPD.Agent.Permissions.PermissionDecisionKind.Deny)).Id,
                 response.DenialReason));
-        }
-        else if (evt is ContinuationRequestEvent continuationRequest)
-        {
-            bool approved;
-            lock (_lock)
-            {
-                if (!_handledContinuationRequests.Add(continuationRequest.ContinuationId))
-                    return;
-
-                approved = _autoApproveContinuation && !_autoDenyContinuation;
-            }
-
-            await _agent.AnswerRequestAsync(new ContinuationResponseEvent(
-                continuationRequest.ContinuationId,
-                "MockPermissionHandler",
-                approved));
         }
     }
 

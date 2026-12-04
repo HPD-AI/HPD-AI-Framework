@@ -160,13 +160,6 @@ public sealed class DefaultAgentStudioInspectionAuthority(IServiceProvider servi
                 }
                 writer.WriteEndArray();
                 break;
-            case ContinuationRequestEvent continuation:
-                writer.WriteString("kind", "continuation");
-                writer.WriteString("requestId", continuation.RequestId);
-                writer.WriteString("sourceName", continuation.SourceName);
-                writer.WriteNumber("currentIteration", continuation.CurrentIteration);
-                writer.WriteNumber("maxIterations", continuation.MaxIterations);
-                break;
             case ClientToolInvokeRequestEvent clientTool:
                 writer.WriteString("kind", "clientTool");
                 writer.WriteString("requestId", clientTool.RequestId);

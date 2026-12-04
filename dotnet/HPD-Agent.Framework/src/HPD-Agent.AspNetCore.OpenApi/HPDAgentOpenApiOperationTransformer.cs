@@ -37,7 +37,6 @@ internal sealed class HPDAgentOpenApiOperationTransformer : IOpenApiOperationTra
     private static readonly (Type Type, string Discriminator)[] PublicResponseTypes =
     [
         (typeof(HPD.Agent.PermissionResponseEvent), EventTypes.Permission.PERMISSION_RESPONSE),
-        (typeof(HPD.Agent.ContinuationResponseEvent), EventTypes.Permission.CONTINUATION_RESPONSE),
         (typeof(HPD.Agent.QuestionResponseEvent), EventTypes.Clarification.CLARIFICATION_RESPONSE),
         (typeof(HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent), EventTypes.ClientTool.CLIENT_TOOL_INVOKE_OUTCOME)
     ];

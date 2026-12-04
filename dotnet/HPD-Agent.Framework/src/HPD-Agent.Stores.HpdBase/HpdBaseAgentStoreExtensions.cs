@@ -43,7 +43,8 @@ public static class HpdBaseAgentStoreExtensions
         services.TryAddSingleton<ISessionStore>(
             provider => new HpdBaseSessionStore(
                 provider.GetRequiredService<IBaseSessionFactory>(),
-                eventCodec));
+                eventCodec,
+                provider.GetService<Microsoft.Extensions.Logging.ILogger<HpdBaseSessionStore>>()));
         return services;
     }
 }

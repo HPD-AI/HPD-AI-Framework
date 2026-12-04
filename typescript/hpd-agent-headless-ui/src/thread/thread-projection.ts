@@ -228,15 +228,6 @@ class ThreadProjectionImpl implements ThreadProjection {
       case EventTypes.CLIENT_TOOL_INVOKE_OUTCOME:
         this.removeClientToolRequest(known.requestId);
         break;
-      case EventTypes.CONTINUATION_REQUEST:
-        this.addCustomRequest({
-          ...known,
-          requestId: known.continuationId,
-        });
-        break;
-      case EventTypes.CONTINUATION_RESPONSE:
-        this.removePendingRequest(known.continuationId);
-        break;
       case EventTypes.AGENT_REQUEST_TERMINATED:
         this.removePendingRequest(known.requestId);
         break;

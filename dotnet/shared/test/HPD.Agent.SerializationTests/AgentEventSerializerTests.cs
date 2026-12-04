@@ -1103,8 +1103,6 @@ public class AgentEventSerializerFromJsonTests
         new PermissionResponseEvent("p1", "S", true),
         new ClarificationRequestEvent("r1", "S", "Q?"),
         new ClarificationResponseEvent("r1", "S", "Q?", "A"),
-        new ContinuationRequestEvent("cont-1", "S", 5, 10),
-        new ContinuationResponseEvent("cont-1", "S", true),
         new MiddlewareErrorEvent("MW", "oops"),
         new CircuitBreakerTriggeredEvent("A", "F", 3, 1, DateTimeOffset.UtcNow),
         new IterationStartEvent("A", 1, 10, 5, 3, 2, 1),
@@ -1181,36 +1179,6 @@ public class AgentEventSerializerFromJsonTests
         var content = Assert.Single(result.Content);
         var text = Assert.IsType<TextContent>(content);
         Assert.Equal("Tool execution succeeded", text.Text);
-    }
-
-    [Fact]
-    public void FromJson_ContinuationRequestEvent_RoundTrips()
-    {
-        // Arrange
-        var evt = new ContinuationRequestEvent("cont-1", "CircuitBreaker", 8, 10);
-
-        // Act
-        var result = RoundTrip<ContinuationRequestEvent>(evt);
-
-        // Assert
-        Assert.Equal("cont-1", result.ContinuationId);
-        Assert.Equal(8, result.CurrentIteration);
-        Assert.Equal(10, result.MaxIterations);
-    }
-
-    [Fact]
-    public void FromJson_ContinuationResponseEvent_RoundTrips()
-    {
-        // Arrange
-        var evt = new ContinuationResponseEvent("cont-1", "CircuitBreaker", true, ExtensionAmount: 5);
-
-        // Act
-        var result = RoundTrip<ContinuationResponseEvent>(evt);
-
-        // Assert
-        Assert.Equal("cont-1", result.ContinuationId);
-        Assert.True(result.Approved);
-        Assert.Equal(5, result.ExtensionAmount);
     }
 
     #endregion

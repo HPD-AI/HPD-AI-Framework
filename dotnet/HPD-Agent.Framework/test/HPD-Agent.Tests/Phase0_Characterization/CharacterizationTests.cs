@@ -176,7 +176,7 @@ public class CharacterizationTests : AgentTestBase
 
     /// <summary>
     /// Test 4: Max iterations limit prevents infinite loops.
-    /// Uses MockPermissionHandler to handle ContinuationRequestEvent (auto-denies to terminate at limit).
+    /// The loop itself stops at the limit.
     /// </summary>
     [Fact]
     public async Task CurrentBehavior_MaxIterations_TerminatesWhenLimitReached()
@@ -208,17 +208,14 @@ public class CharacterizationTests : AgentTestBase
         var agent = CreateAgentWithMiddlewares(
             config: config,
             client: fakeLLM,
-            middlewares: [new ContinuationPermissionMiddleware(maxIterations: config.MaxAgenticIterations)],
             tools: [dummyTool]);
 
         var messages = CreateSimpleConversation("Use the tool repeatedly");
 
-        // Act - Use MockPermissionHandler to handle continuation requests
-        // Configure to deny continuation requests so agent terminates at the limit
+        // Act - Run to the limit
         var eventStream = (await agent.GetAgentAsync()).RunAgenticLoopAsync(messages, cancellationToken: TestCancellationToken);
 
-        using var permissionHandler = new MockPermissionHandler(agent, eventStream)
-            .AutoDenyContinuation(); // Deny continuation to terminate at limit
+        using var permissionHandler = new MockPermissionHandler(agent, eventStream);
 
         await permissionHandler.WaitForCompletionAsync(TimeSpan.FromSeconds(10));
 
@@ -229,7 +226,6 @@ public class CharacterizationTests : AgentTestBase
         var agentTurnStarts = capturedEvents.OfType<AgentTurnStartedEvent>().ToList();
         agentTurnStarts.Should().HaveCountLessThanOrEqualTo(6, "should respect MaxAgenticIterations limit (loop uses <=)");
 
-        // NOTE: Iteration limits are now enforced by ContinuationPermissionMiddleware
         var agentTurns = agentTurnStarts;
         agentTurns.Max(t => t.Iteration).Should().BeLessThanOrEqualTo(5, "should not exceed configured max iterations");
 

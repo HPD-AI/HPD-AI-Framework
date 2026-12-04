@@ -18,13 +18,12 @@ public sealed class RequestInteractionTests
     {
         var registry = new HpdAgentTuiBuilder()
             .AddAgentTuiDefaults()
-            .AddInteractionHandler<ContinuationRequestEvent>("hpd.continuation", new ContinuationRequestInteractionHandler())
             .AddInteractionHandler<UserQuestionRequestEvent>("hpd.questions", new UserQuestionInteractionHandler())
             .Build();
 
         registry.InteractionHandlers.Select(handler => handler.Key)
             .Should()
-            .Contain(["hpd.permission", "hpd.continuation", "hpd.questions"]);
+            .Contain(["hpd.permission", "hpd.questions"]);
         registry.TryFindInteractionHandler(
             PermissionRequest("permission-1", "permissions", "shell.exec", null, "call-1", null),
             new AgentTuiRuntimeScope("agent", "session", "main"),
@@ -269,26 +268,6 @@ public sealed class RequestInteractionTests
                 evt.PermissionId == "permission-1" &&
                 evt.ChoiceId == "feedback" &&
                 evt.Feedback == "Permission dialog was canceled.");
-    }
-
-    [Fact]
-    public async Task ContinuationHandler_ReturnsSelectedExtensionResponse()
-    {
-        var dialogs = new TestDialogService { SelectIndex = 0 };
-        var handler = new ContinuationRequestInteractionHandler();
-
-        var result = await handler.HandleAsync(
-            CreateContext(
-                dialogs,
-                new ContinuationRequestEvent("continue-1", "iteration", 50, 50)),
-            CancellationToken.None);
-
-        result.Kind.Should().Be(AgentTuiInteractionResultKind.AnswerRequest);
-        result.Response.Should().BeOfType<ContinuationResponseEvent>()
-            .Which.Should().Match<ContinuationResponseEvent>(evt =>
-                evt.ContinuationId == "continue-1" &&
-                evt.Approved &&
-                evt.ExtensionAmount == 10);
     }
 
     [Fact]

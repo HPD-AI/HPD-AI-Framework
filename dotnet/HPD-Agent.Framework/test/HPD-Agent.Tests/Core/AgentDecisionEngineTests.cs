@@ -28,10 +28,9 @@ public class AgentDecisionEngineTests
     }
 
     [Fact]
-    public void DecideNextAction_MaxIterationsReached_DecisionEngineDoesNotCheck()
+    public void DecideNextAction_MaxIterationsReached_Terminates()
     {
         // Arrange: State at max iterations
-        // NOTE: Max iterations is now enforced by loop condition, not decision engine
         var state = AgentLoopState.InitialSafe(new List<ChatMessage>(), "test-run-id", "test-conversation-id", "TestAgent")
             .NextIteration()  // iteration = 1
             .NextIteration()  // iteration = 2
@@ -39,12 +38,12 @@ public class AgentDecisionEngineTests
 
         var config = AgentConfiguration.Default(maxIterations: 3);
 
-        // Act: Decision engine should NOT check max iterations (loop handles it)
+        // Act
         var decision = _engine.DecideNextAction(state, lastResponse: null, config);
 
-        // Assert: Without a response, should return CallLLM (not Terminate)
-        // Iteration limiting is loop-level concern, not decision engine concern
-        Assert.IsType<AgentDecision.CallLLM>(decision);
+        // Assert: no further model call is made at the limit
+        var terminate = Assert.IsType<AgentDecision.Terminate>(decision);
+        Assert.Equal("Maximum iterations (3) reached", terminate.Reason);
     }
 
     [Fact]

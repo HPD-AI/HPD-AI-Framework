@@ -63,8 +63,6 @@ HPD.Agent.ClientTools.ClientToolInvokeOutcomeEvent
 HPD.Agent.ClientTools.ClientToolInvokeRequestEvent
 HPD.Agent.CompactionEvent
 HPD.Agent.ContentAddedEvent
-HPD.Agent.ContinuationRequestEvent
-HPD.Agent.ContinuationResponseEvent
 HPD.Agent.Evaluations.Integration.AnnotationRequestedEvent
 HPD.Agent.Evaluations.Integration.AnnotationResponseEvent
 HPD.Agent.Evaluations.Integration.EvalFailedEvent

@@ -70,8 +70,6 @@ public static class AgentStudioModuleRegistry
                 actionDiscover, actionExecute, actionPreview, inspect),
             ExperimentCommand(AgentStudioExperimentContracts.QuestionRespond, StudioActionClass.Routine,
                 actionDiscover, actionExecute, actionPreview, inspect),
-            ExperimentCommand(AgentStudioExperimentContracts.ContinuationRespond, StudioActionClass.Routine,
-                actionDiscover, actionExecute, actionPreview, inspect),
             ExperimentCommand(AgentStudioExperimentContracts.ClientToolRespond, StudioActionClass.Routine,
                 actionDiscover, actionExecute, actionPreview, inspect),
             ExperimentCommand(AgentStudioExperimentContracts.SubmitInput, StudioActionClass.Routine,
@@ -131,7 +129,6 @@ public static class AgentStudioModuleRegistry
                 "agent.workspace" when index == 1 =>
                 [
                     AgentStudioExperimentContracts.ClientToolRespond,
-                    AgentStudioExperimentContracts.ContinuationRespond,
                     AgentStudioExperimentContracts.CancelExecution,
                     AgentStudioExperimentContracts.SubmitInput,
                     AgentStudioExperimentContracts.PermissionRespond,

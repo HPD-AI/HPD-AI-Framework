@@ -148,8 +148,6 @@ public static partial class EventTypes
     {
         public const string PERMISSION_REQUEST = "PERMISSION_REQUEST";
         public const string PERMISSION_RESPONSE = "PERMISSION_RESPONSE";
-        public const string CONTINUATION_REQUEST = "CONTINUATION_REQUEST";
-        public const string CONTINUATION_RESPONSE = "CONTINUATION_RESPONSE";
     }
 
     #endregion

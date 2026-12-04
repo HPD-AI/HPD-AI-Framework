@@ -23,7 +23,6 @@ public sealed class AgentConfigSerializationTests
         name: YAML Agent
         systemInstructions: Answer carefully.
         maxAgenticIterations: 4
-        continuationExtensionAmount: 2
         """);
 
         try
@@ -34,7 +33,6 @@ public sealed class AgentConfigSerializationTests
             config!.Name.Should().Be("YAML Agent");
             config.SystemInstructions.Should().Be("Answer carefully.");
             config.MaxAgenticIterations.Should().Be(4);
-            config.ContinuationExtensionAmount.Should().Be(2);
         }
         finally
         {

@@ -1553,11 +1553,6 @@ internal sealed partial class AgentInstanceBuilder
         _runtimeOptions.ExplicitlyRegisteredToolHarnesses = _explicitlyRegisteredToolHarnesses
             .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // NOTE: ContinuationPermissionMiddleware is NO LONGER auto-registered.
-        // To enable iteration limits with user permission requests, explicitly call:
-        //   agentBuilder.WithMiddleware(new ContinuationPermissionMiddleware(maxIterations: 15))
-        // This gives users full control over whether to ask for permission at iteration limits.
-
         // One content lifecycle owns attachment publication and provider-boundary materialization.
         _middlewares.Add(new Middleware.ContentLifecycleMiddleware(_contentStore));
 

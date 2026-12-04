@@ -103,8 +103,6 @@ public sealed class AgentStudioRuntimeContributionFactory(
                 "{\"kind\":\"string\",\"minLength\":2,\"maxLength\":65536,\"format\":\"plain\"}");
             StudioNamedTypeContract questionOutcome = Type("agent.studio.question-outcome",
                 "{\"kind\":\"enum\",\"values\":[\"answered\",\"discuss\",\"dismissed\"]}");
-            StudioNamedTypeContract extensionCount = Type("agent.studio.extension-count",
-                "{\"kind\":\"integer\",\"minimum\":\"0\",\"maximum\":\"1000\",\"wire\":\"number\"}");
             StudioNamedTypeContract clientToolOutcome = Type("agent.studio.client-tool-outcome",
                 "{\"kind\":\"enum\",\"values\":[\"acceptedBackground\",\"completed\",\"failed\",\"rejected\"]}");
             StudioNamedTypeContract experimentMode = Type("agent.studio.experiment-mode",
@@ -112,14 +110,13 @@ public sealed class AgentStudioRuntimeContributionFactory(
             StudioNamedTypeContract emptyAcknowledgements = Type("agent.studio.experiment-empty-acknowledgements",
                 "{\"kind\":\"array\",\"elementTypeId\":\"agent.studio.text\",\"minItems\":0,\"maxItems\":0}");
             types.AddRange([answersJson, boolean, clientToolOutcome, emptyAcknowledgements,
-                experimentMode, extensionCount, messageText, questionOutcome, threadName]);
+                experimentMode, messageText, questionOutcome, threadName]);
             StudioNamedTypeContract agent = types.Single(value => value.TypeId == "agent.studio.resource.agent");
 
             string[] experimentCommandIds =
             [
                 AgentStudioExperimentContracts.CancelExecution,
                 AgentStudioExperimentContracts.ClientToolRespond,
-                AgentStudioExperimentContracts.ContinuationRespond,
                 AgentStudioExperimentContracts.CreateSession,
                 AgentStudioExperimentContracts.CreateThread,
                 AgentStudioExperimentContracts.ForkThread,

@@ -10,7 +10,6 @@ internal static class AgentStudioExperimentContracts
     internal const string CreateThread = "agent.thread.create";
     internal const string ForkThread = "agent.thread.fork";
     internal const string ClientToolRespond = "agent.client-tool.respond";
-    internal const string ContinuationRespond = "agent.continuation.respond";
     internal const string PermissionRespond = "agent.permission.respond";
     internal const string QuestionRespond = "agent.question.respond";
     internal const string SubmitInput = "agent.input.submit";
@@ -37,10 +36,6 @@ internal static class AgentStudioExperimentContracts
             P("sourceName", "agent.studio.text"), P("threadId", "agent.studio.text")));
     private static readonly StudioNamedTypeContract QuestionRespondInput = Node("agent.experiment.question-respond-input",
         Obj(P("answersJson", "agent.studio.answers-json"), P("outcome", "agent.studio.question-outcome"),
-            P("requestId", "agent.studio.text"), P("sessionId", "agent.studio.text"),
-            P("sourceName", "agent.studio.text"), P("threadId", "agent.studio.text")));
-    private static readonly StudioNamedTypeContract ContinuationRespondInput = Node("agent.experiment.continuation-respond-input",
-        Obj(P("approved", "agent.studio.boolean"), P("extensionAmount", "agent.studio.extension-count"),
             P("requestId", "agent.studio.text"), P("sessionId", "agent.studio.text"),
             P("sourceName", "agent.studio.text"), P("threadId", "agent.studio.text")));
     private static readonly StudioNamedTypeContract ClientToolRespondInput = Node("agent.experiment.client-tool-respond-input",
@@ -79,10 +74,6 @@ internal static class AgentStudioExperimentContracts
         "agent.experiment.question-respond-result",
         PN("message", "agent.studio.optional-text"), PN("requestId", "agent.studio.optional-text"),
         PN("status", "agent.studio.optional-text"));
-    private static readonly StudioNamedTypeContract ContinuationRespondResult = ResultNode(
-        "agent.experiment.continuation-respond-result",
-        PN("message", "agent.studio.optional-text"), PN("requestId", "agent.studio.optional-text"),
-        PN("status", "agent.studio.optional-text"));
     private static readonly StudioNamedTypeContract ClientToolRespondResult = ResultNode(
         "agent.experiment.client-tool-respond-result",
         PN("message", "agent.studio.optional-text"), PN("requestId", "agent.studio.optional-text"),
@@ -103,7 +94,6 @@ internal static class AgentStudioExperimentContracts
         CreateSession => EmptyInput,
         CreateThread => CreateThreadInput,
         ForkThread => ForkThreadInput,
-        ContinuationRespond => ContinuationRespondInput,
         ClientToolRespond => ClientToolRespondInput,
         PermissionRespond => PermissionRespondInput,
         QuestionRespond => QuestionRespondInput,
@@ -119,7 +109,6 @@ internal static class AgentStudioExperimentContracts
         CreateSession => CreateSessionResult,
         CreateThread => CreateThreadResult,
         ForkThread => ForkThreadResult,
-        ContinuationRespond => ContinuationRespondResult,
         ClientToolRespond => ClientToolRespondResult,
         PermissionRespond => PermissionRespondResult,
         QuestionRespond => QuestionRespondResult,

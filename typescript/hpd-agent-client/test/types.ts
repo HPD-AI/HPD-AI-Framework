@@ -45,7 +45,6 @@ await thread.state({ agentId: 'assistant' });
 const pendingRequest = state.pendingRequests[0]?.request;
 if (pendingRequest) {
   const type: 'CLIENT_TOOL_INVOKE_REQUEST'
-    | 'CONTINUATION_REQUEST'
     | 'PARENT_QUESTION_REQUEST'
     | 'PERMISSION_REQUEST'
     | 'USER_QUESTION_REQUEST' = pendingRequest.type;

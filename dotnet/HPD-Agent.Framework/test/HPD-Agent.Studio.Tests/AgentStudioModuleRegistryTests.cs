@@ -37,9 +37,9 @@ public sealed class AgentStudioModuleRegistryTests
             module.Resources.Select(static value => value.Kind));
         Assert.Equal(6, module.Links.Length);
         Assert.Equal(StudioFrameworkClientProtocol.FrameworkGeneratedContractV1, module.Clients.Single().Protocol);
-        Assert.Equal(11, module.Commands.Length);
+        Assert.Equal(10, module.Commands.Length);
         Assert.Equal(
-            ["agent.client-tool.respond", "agent.continuation.respond",
+            ["agent.client-tool.respond",
              "agent.execution.cancel", "agent.input.submit",
              "agent.permission.respond", "agent.question.respond", "agent.session.create",
              "agent.session.delete", "agent.thread.create", "agent.thread.delete", "agent.thread.fork"],
@@ -55,8 +55,6 @@ public sealed class AgentStudioModuleRegistryTests
         Assert.Equal(StudioActionClass.Routine,
             module.Commands.Single(value => value.CommandId == "agent.question.respond").ActionClass);
         Assert.Equal(StudioActionClass.Routine,
-            module.Commands.Single(value => value.CommandId == "agent.continuation.respond").ActionClass);
-        Assert.Equal(StudioActionClass.Routine,
             module.Commands.Single(value => value.CommandId == "agent.client-tool.respond").ActionClass);
         Assert.Equal(StudioActionClass.Destructive,
             module.Commands.Single(value => value.CommandId == "agent.session.delete").ActionClass);
@@ -67,7 +65,7 @@ public sealed class AgentStudioModuleRegistryTests
         using ServiceProvider runtimeServices = new ServiceCollection().BuildServiceProvider();
         StudioModuleRuntimeContribution runtime = new AgentStudioRuntimeContributionFactory(
             runtimeServices, new Inspection()).Create(module);
-        Assert.Equal(31, runtime.Producers.Length);
+        Assert.Equal(29, runtime.Producers.Length);
         Assert.Contains(runtime.Methods, value =>
             value.RegisteredMethodId == "agent.studio.resolve.application" &&
             value.Kind == StudioMethodKind.Resolve);

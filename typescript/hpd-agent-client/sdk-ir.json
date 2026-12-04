@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:f32e3bc4adbedb8efd1a38fa3ebf790ee1c23e1d4c671231ed01d3a02308c7b0",
-  "eventDigest": "45038aca8113a3fc55c44792ad52d286b2a0208b23c6745dd3843fe2e5f07b28",
+  "sourceOpenApiSha256": "sha256:6768d8ef7329ebb921080a9840457e406fe23f09e58fca9fccbc91f738625c06",
+  "eventDigest": "aeee6e7ed28da976fb646107a7425c04ea431e9d1e880ef05f3536cc82fcdf44",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -2336,19 +2336,6 @@
             }
           },
           {
-            "name": "continuationExtensionAmount",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
             "name": "shutdown",
             "required": false,
             "type": {
@@ -2828,19 +2815,6 @@
           },
           {
             "name": "maxSubAgentDepth",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "continuationExtensionAmount",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -17280,512 +17254,6 @@
           "x-hpd-event-durability": "LiveOnly",
           "x-hpd-event-module": "hpd.agent.core",
           "x-hpd-event-requires-durable": false
-        }
-      }
-    },
-    {
-      "componentId": "HPD.Agent.ContinuationRequestEvent",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "continuationId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "sourceName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "currentIteration",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "maxIterations",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "channel",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "kind",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requestId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "eventId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadSequenceNumber",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadExecutionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/AgentMetadata"
-            }
-          },
-          {
-            "name": "labels",
-            "required": false,
-            "type": {
-              "kind": "map",
-              "nullable": true,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              },
-              "objectModel": true
-            }
-          },
-          {
-            "name": "traceId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "spanId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "parentSpanId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "direction",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "eventFlowId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "canInterrupt",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "timestamp",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "exchangeTimestampNs",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "CONTINUATION_REQUEST"
-              ]
-            }
-          }
-        ],
-        "requiredProperties": [
-          "continuationId",
-          "currentIteration",
-          "maxIterations",
-          "sourceName",
-          "type"
-        ],
-        "objectModel": true,
-        "annotations": {
-          "x-hpd-event-contract-digest": "47c1faf46a5bd0c164f67d0cdd898b77821a064c6c154674aea2dc15392da90b",
-          "x-hpd-event-discriminator": "CONTINUATION_REQUEST",
-          "x-hpd-event-durability": "Durable",
-          "x-hpd-event-module": "hpd.agent.core",
-          "x-hpd-event-requires-durable": true
-        }
-      }
-    },
-    {
-      "componentId": "HPD.Agent.ContinuationResponseEvent",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "continuationId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "sourceName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "approved",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "extensionAmount",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "default": 0,
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "channel",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "kind",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "direction",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "nullable": true
-            }
-          },
-          {
-            "name": "requestId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "eventId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadSequenceNumber",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadExecutionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/AgentMetadata"
-            }
-          },
-          {
-            "name": "labels",
-            "required": false,
-            "type": {
-              "kind": "map",
-              "nullable": true,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              },
-              "objectModel": true
-            }
-          },
-          {
-            "name": "traceId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "spanId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "parentSpanId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "eventFlowId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "canInterrupt",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "timestamp",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "exchangeTimestampNs",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int64",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "type",
-            "required": true,
-            "type": {
-              "kind": "enum",
-              "nullable": false,
-              "enumValues": [
-                "CONTINUATION_RESPONSE"
-              ]
-            }
-          }
-        ],
-        "requiredProperties": [
-          "approved",
-          "continuationId",
-          "sourceName",
-          "type"
-        ],
-        "objectModel": true,
-        "annotations": {
-          "x-hpd-event-contract-digest": "f3f111f8d8ea22c3877b1734642c856f4442da42f52e539bafdf32e5f178f69d",
-          "x-hpd-event-discriminator": "CONTINUATION_RESPONSE",
-          "x-hpd-event-durability": "Durable",
-          "x-hpd-event-module": "hpd.agent.core",
-          "x-hpd-event-requires-durable": true
         }
       }
     },
@@ -178466,16 +177934,6 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.ContinuationRequestEvent"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.ContinuationResponseEvent"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
                   "reference": "#/components/schemas/HPD.Agent.DeltaSendingActivatedEvent"
                 },
                 {
@@ -183292,11 +182750,6 @@
                   "kind": "reference",
                   "nullable": false,
                   "reference": "#/components/schemas/HPD.Agent.ClientTools.ClientToolInvokeRequestEvent"
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/HPD.Agent.ContinuationRequestEvent"
                 },
                 {
                   "kind": "reference",
@@ -194222,11 +193675,6 @@
             {
               "kind": "reference",
               "nullable": false,
-              "reference": "#/components/schemas/HPD.Agent.ContinuationResponseEvent"
-            },
-            {
-              "kind": "reference",
-              "nullable": false,
               "reference": "#/components/schemas/HPD.Agent.QuestionResponseEvent"
             },
             {
@@ -194592,15 +194040,6 @@
           }
         },
         {
-          "componentId": "HPD.Agent.ContinuationResponseEvent",
-          "discriminator": "CONTINUATION_RESPONSE",
-          "type": {
-            "kind": "reference",
-            "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.ContinuationResponseEvent"
-          }
-        },
-        {
           "componentId": "HPD.Agent.PermissionResponseEvent",
           "discriminator": "PERMISSION_RESPONSE",
           "type": {
@@ -194893,24 +194332,6 @@
             "kind": "reference",
             "nullable": false,
             "reference": "#/components/schemas/HPD.Agent.Middleware.ContentUploadFailedEvent"
-          }
-        },
-        {
-          "componentId": "HPD.Agent.ContinuationRequestEvent",
-          "discriminator": "CONTINUATION_REQUEST",
-          "type": {
-            "kind": "reference",
-            "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.ContinuationRequestEvent"
-          }
-        },
-        {
-          "componentId": "HPD.Agent.ContinuationResponseEvent",
-          "discriminator": "CONTINUATION_RESPONSE",
-          "type": {
-            "kind": "reference",
-            "nullable": false,
-            "reference": "#/components/schemas/HPD.Agent.ContinuationResponseEvent"
           }
         },
         {

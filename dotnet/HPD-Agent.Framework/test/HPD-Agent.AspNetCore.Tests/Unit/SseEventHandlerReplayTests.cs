@@ -64,6 +64,32 @@ public sealed class SseEventHandlerReplayTests
     }
 
     [Fact]
+    public async Task StreamEventsAsync_ReplaysAnUnrecognizedEventAsItWasWritten()
+    {
+        var store = await CreateStoreWithThreadAsync();
+        await store.AppendThreadEventAsync(
+            "session-1",
+            "main",
+            TestEventApplication.Codec.DeserializeEvent(
+                """{"version":"1.0","type":"MISSING_EVENT","note":"kept"}"""));
+        var coordinator = new EventCoordinator();
+        await using var observation = new ThreadEventObservationLease(
+            store,
+            new ThreadKey("session-1", "main"),
+            AgentEventHierarchy.ExactThread,
+            AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
+        var context = CreateContext(after: "0");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
+
+        await WaitForBodyAsync(context, "MISSING_EVENT", timeout.Token);
+        await timeout.CancelAsync();
+        await streamTask;
+
+        (await ReadBodyAsync(context)).Should().Contain("\"note\":\"kept\"");
+    }
+
+    [Fact]
     public async Task StreamEventsAsync_DeliversStatelessRuntimeEventsWithoutAJournalCursor()
     {
         var store = await CreateStoreWithThreadAsync();

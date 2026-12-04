@@ -232,7 +232,7 @@ public class SessionStoreTests : AgentTestBase
     }
 
     [Fact]
-    public async Task FileStore_UnknownDurableEvent_ReportsSafeTypedCoordinates()
+    public async Task FileStore_UnknownDurableEvent_LoadsAndStaysInTheJournal()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hpd-session-store-{Guid.NewGuid():N}");
         try
@@ -240,9 +240,9 @@ public class SessionStoreTests : AgentTestBase
             var codec = HPD.Agent.Tests.TestEventApplication.Codec;
             var store = new FileSessionStore(directory, codec);
             await store.AppendThreadEventAsync(
-                "session-safe",
+                "session-unknown",
                 "main",
-                new TextDeltaEvent("secret-payload", "message-1"));
+                new TextDeltaEvent("kept-payload", "message-1"));
             var segment = Directory.EnumerateFiles(directory, "segment-*.events", SearchOption.AllDirectories).Single();
             var journal = await File.ReadAllTextAsync(segment);
             await File.WriteAllTextAsync(segment, journal.Replace(
@@ -251,14 +251,16 @@ public class SessionStoreTests : AgentTestBase
                 StringComparison.Ordinal));
 
             var reopened = new FileSessionStore(directory, codec);
-            Func<Task> action = async () =>
-                await reopened.CollectThreadEventsAsync("session-safe", "main");
+            await reopened.AppendThreadEventAsync(
+                "session-unknown",
+                "main",
+                new TextDeltaEvent("after", "message-2"));
+            var events = (await reopened.CollectThreadEventsAsync("session-unknown", "main"))!;
 
-            var exception = await Assert.ThrowsAsync<UnknownDurableAgentEventException>(action);
-            Assert.Equal("UNKNOWN_DURABLE_FIXTURE", exception.Discriminator);
-            Assert.Equal("session-safe", exception.SessionId);
-            Assert.Equal("main", exception.ThreadId);
-            Assert.DoesNotContain("secret-payload", exception.Message);
+            var unknown = Assert.Single(events.OfType<UnrecognizedAgentEvent>());
+            Assert.Equal("UNKNOWN_DURABLE_FIXTURE", unknown.Discriminator);
+            Assert.Equal("kept-payload", unknown.Payload!["text"].GetString());
+            Assert.Contains(events, evt => evt is TextDeltaEvent { Text: "after" });
         }
         finally
         {

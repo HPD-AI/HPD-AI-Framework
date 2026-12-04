@@ -35,8 +35,8 @@
   const sections: readonly { id: SectionId; label: string; summary: string; roots: readonly string[] }[] = Object.freeze([
     { id: "identity", label: "Identity", summary: "Id, display name, and instructions.", roots: ["id", "name", "systemInstructions"] },
     { id: "model", label: "Model", summary: "Provider, model, endpoint, and sampling.", roots: ["clients", "providerProfiles", "providerDefaults"] },
-    { id: "runtime", label: "Runtime", summary: "Loop limits, continuation, subagents, and history.",
-      roots: ["maxAgenticIterations", "maxSubAgentDepth", "continuationExtensionAmount", "agenticLoop", "enableParentCommunication",
+    { id: "runtime", label: "Runtime", summary: "Loop limits, subagents, and history.",
+      roots: ["maxAgenticIterations", "maxSubAgentDepth", "agenticLoop", "enableParentCommunication",
         "allowUserQuestions", "includeReasoningInModelHistory", "coalesceDeltas"] },
     { id: "capabilities", label: "Capabilities", summary: "Harnesses, middleware, collapsing, skills, and tool output.",
       roots: ["toolHarnesses", "middlewares", "collapsing", "toolSelection", "toolOutputs", "skills", "mcp"] },
@@ -370,7 +370,7 @@
           </StudioNotice>
         {/if}
       {:else if section === "runtime"}
-        <StudioPanel title="Agent loop" description="Bound model turns, delegation depth, continuation, and history behavior.">
+        <StudioPanel title="Agent loop" description="Bound model turns, delegation depth, and history behavior.">
           <div class="grid gap-4 md:grid-cols-2">
             <label class="grid gap-1"><span class="studio-label">Maximum iterations</span>
               <input class="studio-input" type="number" min="1" value={numberText(get("maxAgenticIterations"))} aria-invalid={at("maxAgenticIterations").length > 0}
@@ -381,10 +381,6 @@
               <input class="studio-input" type="number" min="0" value={numberText(get("maxSubAgentDepth"))}
                 oninput={event => setNumber("maxSubAgentDepth", event.currentTarget.value)} />
               {@render fieldErrors("maxSubAgentDepth")}
-            </label>
-            <label class="grid gap-1"><span class="studio-label">Continuation extension</span>
-              <input class="studio-input" type="number" min="0" value={numberText(get("continuationExtensionAmount"))}
-                oninput={event => setNumber("continuationExtensionAmount", event.currentTarget.value)} />
             </label>
             <label class="grid gap-1"><span class="studio-label">Parallel functions</span>
               <input class="studio-input" type="number" min="1" value={numberText(get("agenticLoop.maxParallelFunctions"))}

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -225,11 +226,16 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
             Directory.Delete(directory);
     }
 
+    private readonly ILogger<FileSessionStore>? _logger;
+    private readonly ConcurrentDictionary<string, byte> _reportedUnrecognized = new(StringComparer.Ordinal);
+
     public FileSessionStore(
         string basePath,
         AgentEventCodec eventCodec,
-        FileSessionStoreOptions? options = null)
+        FileSessionStoreOptions? options = null,
+        ILogger<FileSessionStore>? logger = null)
     {
+        _logger = logger;
         ArgumentException.ThrowIfNullOrWhiteSpace(basePath);
         EventCodec = eventCodec ?? throw new ArgumentNullException(nameof(eventCodec));
         _options = options ?? new FileSessionStoreOptions();
@@ -641,20 +647,16 @@ public sealed class FileSessionStore : ISessionStore, IThreadDeltaStore
 
     private AgentEvent DeserializeDurableEvent(string json, ThreadKey thread, long sequence)
     {
-        try
+        var value = EventCodec.DeserializeEvent(json);
+        if (value is UnrecognizedAgentEvent unrecognized &&
+            _reportedUnrecognized.TryAdd(unrecognized.Discriminator, 0))
         {
-            return EventCodec.DeserializeEvent(json);
+            _logger?.LogWarning(
+                "Unrecognized agent event '{Discriminator}' at session '{SessionId}', thread '{ThreadId}', sequence {Sequence}. " +
+                "It is kept in the journal and has no effect on messages or thread state.",
+                unrecognized.Discriminator, thread.SessionId, thread.ThreadId, sequence);
         }
-        catch (UnknownAgentEventDiscriminatorException exception)
-        {
-            throw new UnknownDurableAgentEventException(
-                exception.Discriminator,
-                thread.SessionId,
-                thread.ThreadId,
-                sequence,
-                exception.CodecDigest,
-                exception);
-        }
+        return value;
     }
 
     private string SerializeFrame(IEnumerable<AgentEvent> events) =>

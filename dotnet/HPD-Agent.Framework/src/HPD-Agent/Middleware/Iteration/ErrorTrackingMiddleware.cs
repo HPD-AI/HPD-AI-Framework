@@ -120,12 +120,8 @@ public class ErrorTrackingMiddleware : IAgentMiddleware
         // This captures the state AFTER error tracking has updated the count
         try
         {
-            // MaxIterations comes from continuation permission (if extended) or default config
-            // Extract both values using Analyze to ensure fresh reads
-            var (maxIterations, completedFunctions) = context.Analyze(s => (
-                s.MiddlewareState.ContinuationPermission()?.CurrentExtendedLimit ?? 50,
-                s.CompletedFunctions.ToList()
-            ));
+            var completedFunctions = context.Analyze(s => s.CompletedFunctions.ToList());
+            var maxIterations = context.Base.AgentConfig?.MaxAgenticIterations ?? 10;
 
             var snapshot = new StateSnapshotEvent(
                 CurrentIteration: context.Iteration,
