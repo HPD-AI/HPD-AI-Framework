@@ -17,11 +17,20 @@ public sealed record StreamTextRequest(
     string? AgentId = null);
 
 /// <summary>Describes hosted admission of a semantic agent input.</summary>
+/// <param name="Disposition">
+/// <c>started</c>, <c>steered</c>, <c>queued</c> (waits behind <paramref name="ActiveThreadExecutionId"/> and starts
+/// after it; its own execution appears on the thread's event stream), or a control disposition.
+/// </param>
+/// <param name="ThreadExecutionId">The input's own execution, once it has one.</param>
+/// <param name="StartedAt">When the input's execution started.</param>
+/// <param name="Result">The result of input that completes within the request.</param>
+/// <param name="ActiveThreadExecutionId">For <c>queued</c>: the execution the input waits behind.</param>
 public sealed record InputSubmissionDto(
     string Disposition,
     string? ThreadExecutionId = null,
     DateTimeOffset? StartedAt = null,
-    AgentInputResult? Result = null);
+    AgentInputResult? Result = null,
+    string? ActiveThreadExecutionId = null);
 
 public sealed record ThreadRuntimeStateDto(
     ThreadJournalCursor ObservedCursor,

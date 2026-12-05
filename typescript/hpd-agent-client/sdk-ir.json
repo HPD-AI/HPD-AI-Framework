@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:001c10e4519c7388d8cfb715ffe6267a85fd1b07b8c30892f7ab39a20d285446",
+  "sourceOpenApiSha256": "sha256:9a32f51fbfee7edb7ec6d464cf883a03d046a7fddbb4d8a3dc8bb1f07143652d",
   "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
@@ -175930,6 +175930,15 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "name": "activeThreadExecutionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           }
         ],

@@ -263,7 +263,7 @@ internal sealed class WorkflowExecution(
                         SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents ??
                                              plan.SubAgentRuns ?? workflow.SubAgentRuns
                     },
-                    new AgentRunOptions { EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
+                    new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue, EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
                     cancellationToken).ConfigureAwait(false);
             }
             finally

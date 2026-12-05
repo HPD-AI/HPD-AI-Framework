@@ -1791,18 +1791,15 @@ internal sealed partial class Agent : IAsyncDisposable
         var controller = ThreadExecutionControllerRegistry.For(executionStore);
         using var admittedScope = AgentEventRoutes.EnterExecution(
             _eventCoordinator, input.Scope, input.ThreadExecutionId);
-        var acquired = await controller.TryAcquireAsync(
+        // Waits behind any execution on the thread, whichever agent runs it, and reports that it waits.
+        var lease = await controller.AcquireAsync(
             new ThreadExecutionStartRequest(
                 new ThreadKey(executionSessionId, executionThreadId),
                 input.ThreadExecutionId,
                 this),
+            active => input.RunStart?.Queued(active),
             cancellationToken).ConfigureAwait(false);
-        if (!acquired.Acquired || acquired.Lease is null)
-        {
-            input.RunStart?.Busy(acquired.ActiveThreadExecutionId);
-            throw new InvalidOperationException($"thread_execution_busy:{acquired.ActiveThreadExecutionId}");
-        }
-        input.RunStart?.Started(input.ThreadExecutionId, acquired.Lease.StartedAt);
+        input.RunStart?.Started(input.ThreadExecutionId, lease.StartedAt);
 
         try
         {
@@ -1810,7 +1807,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     input, registration, eventCoordinator, activeInput, cancellationToken)
                 .ConfigureAwait(false);
             await controller.ReleaseAsync(
-                acquired.Lease,
+                lease,
                 new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded),
                 CancellationToken.None).ConfigureAwait(false);
             if (input is AgentOperationNotificationInputEvent notification)
@@ -1824,7 +1821,7 @@ internal sealed partial class Agent : IAsyncDisposable
         catch (Exception exception)
         {
             await controller.ReleaseAsync(
-                acquired.Lease,
+                lease,
                 new ThreadExecutionTerminalResult(
                     exception is OperationCanceledException
                         ? ThreadExecutionOutcome.Cancelled
@@ -2487,7 +2484,7 @@ internal sealed partial class Agent : IAsyncDisposable
             input with
             {
                 RunStart = signal,
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -2549,11 +2546,23 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             var registration = _inputDispatcher.GetRegistration(input.GetType());
 
-            if (input is UserMessagesInputEvent message && TryJoinRunningTurn(message) is { } joined)
+            // Only Join adds a message to the running turn; Queue, Interrupt and Reject want a turn of their own.
+            if (input.WhenBusy == AgentBusyBehavior.Join &&
+                input is UserMessagesInputEvent message &&
+                TryJoinRunningTurn(message) is { } joined)
                 return joined;
 
             if (registration.RoutingClass == AgentInputRoutingClass.Work)
                 input = await AdmitWorkScopeAsync(input, cancellationToken).ConfigureAwait(false);
+
+            if (registration.RoutingClass == AgentInputRoutingClass.Work &&
+                input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
+            {
+                if (input.WhenBusy == AgentBusyBehavior.Interrupt)
+                    await InterruptActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
+                else if (input.WhenBusy != AgentBusyBehavior.Reject)
+                    await ReportQueuedBehindActiveExecutionAsync(input, cancellationToken).ConfigureAwait(false);
+            }
 
             CoordinatorWorkReservation? rejectable = null;
             if (registration.RoutingClass == AgentInputRoutingClass.Work &&
@@ -2602,6 +2611,40 @@ internal sealed partial class Agent : IAsyncDisposable
             _activeRunCompletions.TryRemove(runId, out _);
             completion.TrySetResult();
         }
+    }
+
+    /// <summary>
+    /// Cancels the execution running on the input's thread, whichever agent runs it, so the input runs next.
+    /// The input still waits for the thread: the cancelled turn releases it once it has stopped.
+    /// </summary>
+    private async ValueTask InterruptActiveExecutionAsync(AgentInputEvent input, CancellationToken cancellationToken)
+    {
+        if (RuntimeOptions.SessionStore is not { } store ||
+            input.SessionId is not { Length: > 0 } sessionId ||
+            input.ThreadId is not { Length: > 0 } threadId)
+            return;
+        var controller = ThreadExecutionControllerRegistry.For(store);
+        var thread = new ThreadKey(sessionId, threadId);
+        var active = await controller.FindActiveAsync(thread, cancellationToken).ConfigureAwait(false);
+        if (active.ThreadExecutionId is { } activeExecutionId)
+            await controller.CancelAsync(thread, activeExecutionId, "interrupted", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reports that the input waits when its thread already runs an execution, so a caller does not wait on
+    /// <see cref="AgentRun.Started"/> for a turn that has to finish first.
+    /// </summary>
+    private async ValueTask ReportQueuedBehindActiveExecutionAsync(AgentInputEvent input, CancellationToken cancellationToken)
+    {
+        if (input.RunStart is not { } runStart ||
+            RuntimeOptions.SessionStore is not { } store ||
+            input.SessionId is not { Length: > 0 } sessionId ||
+            input.ThreadId is not { Length: > 0 } threadId)
+            return;
+        var active = await ThreadExecutionControllerRegistry.For(store)
+            .FindActiveAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
+        if (active.ThreadExecutionId is { } activeExecutionId)
+            runStart.Queued(activeExecutionId);
     }
 
     /// <summary>

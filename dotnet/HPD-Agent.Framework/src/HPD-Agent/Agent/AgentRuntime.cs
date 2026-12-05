@@ -292,7 +292,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             input with
             {
                 RunStart = signal,
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
                 Scope = AgentRunScope.From(options) ?? input.Scope,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
@@ -406,7 +406,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return RunStructuredAsync<T>(
             input with
             {
-                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Wait,
+                WhenBusy = options?.WhenBusy ?? AgentBusyBehavior.Join,
                 Scope = AgentRunScope.From(options) ?? input.Scope
             },
             cancellationToken);

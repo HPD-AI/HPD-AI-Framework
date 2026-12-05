@@ -56,7 +56,7 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
     }
 
     [Fact]
-    public async Task BusyThread_RejectsOtherWorkWithTheActiveExecutionThroughBothEntryPoints()
+    public async Task BusyThread_OtherWorkIsRejectedDirectlyWhenAskedAndQueuedOverHttp()
     {
         _factory.FakeChatClient.Clear();
         var gate = new TaskCompletionSource();
@@ -72,8 +72,9 @@ public sealed class EntryPointParityTests : IClassFixture<TestWebApplicationFact
 
         var busy = Assert.IsType<AgentRunStart.Busy>(await direct.Started.WaitAsync(TimeSpan.FromSeconds(10)));
         busy.ActiveThreadExecutionId.Should().Be(active.ThreadExecutionId);
-        hosted.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await hosted.Content.ReadAsStringAsync()).Should().Contain(active.ThreadExecutionId);
+        hosted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var body = await hosted.Content.ReadAsStringAsync();
+        body.Should().Contain("queued").And.Contain(active.ThreadExecutionId);
 
         gate.TrySetResult();
         await first.Completion.WaitAsync(TimeSpan.FromSeconds(10));

@@ -71,7 +71,9 @@ public enum AgentInputDisposition
     /// <summary>The active input cannot accept the requested control.</summary>
     ActiveInputNotSteerable,
     /// <summary>The active execution has closed control-input acceptance.</summary>
-    ExecutionFinishing
+    ExecutionFinishing,
+    /// <summary>The input waits behind an execution it cannot join, and starts after it.</summary>
+    Queued
 }
 
 /// <summary>Represents the result of submitting a semantic <see cref="AgentInputEvent"/>.</summary>

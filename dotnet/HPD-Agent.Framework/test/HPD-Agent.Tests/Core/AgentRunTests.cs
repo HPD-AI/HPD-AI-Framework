@@ -45,7 +45,7 @@ public sealed class AgentRunTests
     }
 
     [Fact]
-    public async Task Wait_StartsAfterTheActiveExecutionFinishes()
+    public async Task BusyWork_IsQueuedAndRunsAfterTheActiveExecutionFinishes()
     {
         var client = new GatedChatClient();
         await using var agent = await BuildAsync(client);
@@ -55,12 +55,12 @@ public sealed class AgentRunTests
         await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         var second = agent.RunAsync(Compaction(sessionId));
+        var queued = Assert.IsType<AgentRunStart.Queued>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(firstStart.ThreadExecutionId, queued.ActiveThreadExecutionId);
         await Task.Delay(100);
-        Assert.False(second.Started.IsCompleted);
+        Assert.False(second.Completion.IsCompleted);
 
         client.Release.TrySetResult();
-        var secondStart = Assert.IsType<AgentRunStart.Started>(await second.Started.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.NotEqual(firstStart.ThreadExecutionId, secondStart.ThreadExecutionId);
         await Task.WhenAll(first.Completion, second.Completion).WaitAsync(TimeSpan.FromSeconds(10));
     }
 

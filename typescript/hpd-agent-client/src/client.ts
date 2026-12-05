@@ -270,8 +270,14 @@ export interface ThreadObserveOptions extends ObserveOptions {
   };
 }
 
-/** A message joins the running turn (`steered`) or starts one (`started`); it is never refused for being busy. */
-export type SendResult = { status: 'started' | 'steered'; execution: Execution };
+/**
+ * A message joins the running turn (`steered`), starts one (`started`), or waits behind a turn it cannot join, such as
+ * another agent's (`queued`), and starts after it; its execution then appears on the thread's events. It is never
+ * refused for being busy.
+ */
+export type SendResult =
+  | { status: 'started' | 'steered'; execution: Execution }
+  | { status: 'queued'; activeExecutionId: string };
 export type ThreadRuntimeState = Awaited<
   ReturnType<EndpointClient['agentRuntime']['getAgentThreadRuntimeState']>
 >;
@@ -414,6 +420,9 @@ export class Thread {
       { ...this.threadScope(), input: messageInput(input, options.runConfig, agentId) },
       options);
     const status = result.disposition;
+    if (status === 'queued' && result.activeThreadExecutionId) {
+      return { status, activeExecutionId: result.activeThreadExecutionId };
+    }
     if ((status !== 'started' && status !== 'steered') || !result.threadExecutionId) {
       throw new HpdStreamError('Unexpected message admission result');
     }

@@ -651,3 +651,17 @@ test('model authoring helper returns one generated chat configuration fragment',
   assert.throws(() => model(' ', 'gpt-5-mini'), /provider/);
   assert.throws(() => model('openai', ' '), /modelName/);
 });
+
+test('a message for a thread another agent is running is queued behind it', async () => {
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async url => url.pathname === '/sessions'
+      ? Response.json({ id: 's' })
+      : Response.json({ disposition: 'queued', activeThreadExecutionId: 'other-agent-turn' }, { status: 202 }),
+  });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
+  const result = await thread.send('check the refund');
+  assert.equal(result.status, 'queued');
+  assert.equal(result.activeExecutionId, 'other-agent-turn');
+  assert.equal(result.execution, undefined);
+});

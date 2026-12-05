@@ -804,6 +804,16 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
             return new AgentTuiSubmitResult(AgentInputDisposition.Started, started.ThreadExecutionId, next);
         }
 
+        if (start is AgentRunStart.Queued)
+        {
+            // Another agent's turn holds the thread; this message runs after it, seen on the thread's events.
+            _ = run.Completion.ContinueWith(static task => task.Exception, TaskScheduler.Default);
+            AgentTuiThreadExecution? running;
+            lock (_gate)
+                running = _activeExecution;
+            return new AgentTuiSubmitResult(AgentInputDisposition.Queued, null, running);
+        }
+
         var result = await run.ConfigureAwait(false);
         var steered = result as AgentInputResult.Steered
             ?? throw new InvalidOperationException($"A message for a running thread returned '{result.GetType().Name}'.");

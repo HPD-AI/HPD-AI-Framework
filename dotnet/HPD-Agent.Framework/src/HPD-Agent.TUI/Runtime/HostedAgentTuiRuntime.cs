@@ -922,6 +922,7 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
         "active_execution_mismatch" => AgentInputDisposition.ActiveExecutionMismatch,
         "active_input_not_steerable" => AgentInputDisposition.ActiveInputNotSteerable,
         "execution_finishing" => AgentInputDisposition.ExecutionFinishing,
+        "queued" => AgentInputDisposition.Queued,
         _ => throw new InvalidOperationException($"Unknown input disposition '{value}'.")
     };
 

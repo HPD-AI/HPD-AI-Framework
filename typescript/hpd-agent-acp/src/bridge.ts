@@ -265,6 +265,11 @@ export function createBridge(
           resetClientState: true,
         } } },
       });
+      if (result.status === 'queued') {
+        // Another agent's turn holds the thread. Matching the queued prompt to its execution needs the turn's
+        // client input IDs on THREAD_EXECUTION_STARTED (C1 Phase 2); until then the prompt is not tracked.
+        throw new Error(`The thread is busy with execution ${result.activeExecutionId}; the prompt runs after it.`);
+      }
       session.execution = result.execution;
       if (controller.signal.aborted) {
         await result.execution.cancel();

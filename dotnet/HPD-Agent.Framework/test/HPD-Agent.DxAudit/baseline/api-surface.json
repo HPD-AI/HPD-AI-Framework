@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1622,
-  "MethodCount": 6338,
-  "ConstructorCount": 1045,
-  "PropertyCount": 5484,
-  "FieldCount": 1174,
+  "TypeCount": 1606,
+  "MethodCount": 6279,
+  "ConstructorCount": 1035,
+  "PropertyCount": 5461,
+  "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "997d4724f89b265a928cdc644f617bb6237708ce0c4b480445877d7360a4b2d4",
+  "Fingerprint": "b2ad4f28706aa20956c108d124e15f7e74fa18baa79e853a5587acaf7feb1915",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -807,8 +807,10 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.AgentBusyBehavior Reject = 1",
-        "System.String[]const HPD.Agent.AgentBusyBehavior Wait = 0"
+        "System.String[]const HPD.Agent.AgentBusyBehavior Interrupt = 2",
+        "System.String[]const HPD.Agent.AgentBusyBehavior Join = 0",
+        "System.String[]const HPD.Agent.AgentBusyBehavior Queue = 1",
+        "System.String[]const HPD.Agent.AgentBusyBehavior Reject = 3"
       ],
       "Events": []
     },
@@ -2134,6 +2136,7 @@
         "System.String[]const HPD.Agent.AgentInputDisposition Completed = 0",
         "System.String[]const HPD.Agent.AgentInputDisposition ExecutionFinishing = 6",
         "System.String[]const HPD.Agent.AgentInputDisposition NoActiveExecution = 3",
+        "System.String[]const HPD.Agent.AgentInputDisposition Queued = 7",
         "System.String[]const HPD.Agent.AgentInputDisposition Started = 1"
       ],
       "Events": []
@@ -4027,6 +4030,32 @@
         "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BNoExecution \u003CClone\u003E$()"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.AgentRunStart\u002BQueued",
+      "Attributes": [],
+      "BaseType": "HPD.Agent.AgentRunStart",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u002BQueued\u003E",
+        "System.IEquatable\u003CHPD.Agent.AgentRunStart\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String ActiveThreadExecutionId)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart\u002BQueued? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ActiveThreadExecutionId)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.AgentRunStart? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()",
+        "System.String[]System.String[]virtual HPD.Agent.AgentRunStart\u002BQueued \u003CClone\u003E$()"
+      ],
+      "Properties": [
+        "System.String[]System.String ActiveThreadExecutionId { get; init; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -19520,165 +19549,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Middleware.AgentControlEnvelope",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.OperationId envelopeId,System.String[]System.Nullable\u003CHPD.Agent.Authority.SessionAuthorityStampV1\u003E? session,System.String[]HPD.Agent.Middleware.AgentControlKind kind,System.String[]System.ReadOnlyMemory\u003CSystem.Byte\u003E versionedPayload,System.String[]HPD.Agent.Authority.BoundedAscii payloadType,System.String[]System.UInt16 schemaVersion,System.String[]System.Nullable\u003CHPD.Agent.Authority.JournalPositionV1\u003E? causalPosition = null)"
-      ],
-      "Methods": [],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii PayloadType { get; }",
-        "System.String[]HPD.Agent.Authority.OperationId EnvelopeId { get; }",
-        "System.String[]HPD.Agent.Middleware.AgentControlKind Kind { get; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Authority.JournalPositionV1\u003E? CausalPosition { get; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.Authority.SessionAuthorityStampV1\u003E? Session { get; }",
-        "System.String[]System.ReadOnlyMemory\u003CSystem.Byte\u003E VersionedPayload { get; }",
-        "System.String[]System.UInt16 SchemaVersion { get; }"
-      ],
-      "Fields": [
-        "System.String[]const System.Int32 MaximumPayloadBytes = 65536"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlKind",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.UInt16 value__",
-        "System.String[]const HPD.Agent.Middleware.AgentControlKind RuntimeLifecycle = 1",
-        "System.String[]const HPD.Agent.Middleware.AgentControlKind SemanticAdmission = 2",
-        "System.String[]const HPD.Agent.Middleware.AgentControlKind ToolObservation = 3"
-      ],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlObservationResult",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.Middleware.AgentControlObservationResult \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlObservationResult\u002BNotHandled",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentControlObservationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u002BNotHandled\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult\u002BNotHandled? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentControlObservationResult\u002BNotHandled \u003CClone\u003E$()"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlObservationResult\u002BObserved",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentControlObservationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u002BObserved\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult\u002BObserved? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentControlObservationResult\u002BObserved \u003CClone\u003E$()"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlObservationResult\u002BRejected",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentControlObservationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u002BRejected\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii safeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult\u002BRejected? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlObservationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentControlObservationResult\u002BRejected \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii SafeCode { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentControlParticipant",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentControlParticipant\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii key,System.String[]System.Int32 order,System.String[]HPD.Agent.Middleware.IAgentControlHook hook)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Middleware.AgentControlParticipant \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentControlParticipant? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii Key { get; }",
-        "System.String[]HPD.Agent.Middleware.IAgentControlHook Hook { get; }",
-        "System.String[]System.Int32 Order { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Middleware.AgentInputTranscriptStage",
       "Attributes": [],
       "BaseType": "System.Enum",
@@ -19965,169 +19835,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationProof",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]static System.Boolean Matches(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationRequest request,System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BAuthorized authorization)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationRequest",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationRequest\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.OperationId operationId,System.String[]HPD.Agent.Authority.JournalPositionV1 ownerClaimPosition,System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 authority,System.String[]HPD.Agent.Authority.Hash256 dispatchFingerprint,System.String[]HPD.Agent.Authority.BoundedAscii functionName)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Middleware.AgentToolAuthorizationRequest \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationRequest? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii FunctionName { get; }",
-        "System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 Authority { get; }",
-        "System.String[]HPD.Agent.Authority.Hash256 DispatchFingerprint { get; }",
-        "System.String[]HPD.Agent.Authority.JournalPositionV1 OwnerClaimPosition { get; }",
-        "System.String[]HPD.Agent.Authority.OperationId OperationId { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationResult",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E"
-      ],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract HPD.Agent.Middleware.AgentToolAuthorizationResult \u003CClone\u003E$()",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult? other)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BAuthorized",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentToolAuthorizationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u002BAuthorized\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.OperationId operationId,System.String[]HPD.Agent.Authority.Hash256 dispatchFingerprint,System.String[]HPD.Agent.Authority.JournalPositionV1 ownerClaimPosition,System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 authority,System.String[]HPD.Agent.Authority.JournalPositionV1 authorizationPosition)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BAuthorized? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BAuthorized \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.ExpectedAuthorityVectorV1 Authority { get; }",
-        "System.String[]HPD.Agent.Authority.Hash256 DispatchFingerprint { get; }",
-        "System.String[]HPD.Agent.Authority.JournalPositionV1 AuthorizationPosition { get; }",
-        "System.String[]HPD.Agent.Authority.JournalPositionV1 OwnerClaimPosition { get; }",
-        "System.String[]HPD.Agent.Authority.OperationId OperationId { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BDenied",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentToolAuthorizationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u002BDenied\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii safeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BDenied? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BDenied \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii SafeCode { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BOutcomeUnknown",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentToolAuthorizationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u002BOutcomeUnknown\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii safeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BOutcomeUnknown? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BOutcomeUnknown \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii SafeCode { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BUnavailable",
-      "Attributes": [],
-      "BaseType": "HPD.Agent.Middleware.AgentToolAuthorizationResult",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u002BUnavailable\u003E",
-        "System.IEquatable\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Authority.BoundedAscii safeCode)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BUnavailable? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationResult? other)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()",
-        "System.String[]System.String[]virtual HPD.Agent.Middleware.AgentToolAuthorizationResult\u002BUnavailable \u003CClone\u003E$()"
-      ],
-      "Properties": [
-        "System.String[]HPD.Agent.Authority.BoundedAscii SafeCode { get; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Middleware.AgentToolCallUpdate",
       "Attributes": [],
       "BaseType": "HPD.Agent.Middleware.AgentModelUpdate",
@@ -20387,25 +20094,6 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.FunctionCallContent\u003E ToolCalls { get; }"
       ],
       "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.CompositeAgentControlHook",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "HPD.Agent.Middleware.IAgentControlHook"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.Collections.Generic.IEnumerable\u003CHPD.Agent.Middleware.AgentControlParticipant\u003E participants)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E ObserveAsync(System.String[]HPD.Agent.Middleware.AgentControlEnvelope envelope,System.String[]System.Threading.CancellationToken waitCancellation = null)"
-      ],
-      "Properties": [],
-      "Fields": [
-        "System.String[]const System.Int32 MaximumParticipants = 32"
-      ],
       "Events": []
     },
     {
@@ -20962,19 +20650,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Middleware.IAgentControlHook",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Middleware.AgentControlObservationResult\u003E ObserveAsync(System.String[]HPD.Agent.Middleware.AgentControlEnvelope envelope,System.String[]System.Threading.CancellationToken waitCancellation = null)"
-      ],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Middleware.IAgentInteractiveModelTurnExecutor",
       "Attributes": [],
       "BaseType": null,
@@ -21044,19 +20719,6 @@
       ],
       "Constructors": [],
       "Methods": [],
-      "Properties": [],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Middleware.IAgentToolAuthorizationGate",
-      "Attributes": [],
-      "BaseType": null,
-      "Interfaces": [],
-      "Constructors": [],
-      "Methods": [
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Middleware.AgentToolAuthorizationResult\u003E AuthorizeAsync(System.String[]HPD.Agent.Middleware.AgentToolAuthorizationRequest request,System.String[]System.Threading.CancellationToken waitCancellation = null)"
-      ],
       "Properties": [],
       "Fields": [],
       "Events": []

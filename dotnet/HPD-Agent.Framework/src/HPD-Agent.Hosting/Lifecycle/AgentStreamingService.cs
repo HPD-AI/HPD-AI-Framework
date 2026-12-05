@@ -72,14 +72,14 @@ public sealed class AgentStreamingService : IAgentStreamingService
         if (route.Status != AgentServiceStatus.Success)
             return new AgentServiceResult<InputSubmissionDto>(route.Status, default, route.ErrorCode, route.ErrorMessage, route.ErrorMessages);
 
-        // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins
-        // the running turn or starts the next one, and other work on a busy thread is a conflict.
+        // Work outlives the request, and HTTP does not wait on a busy thread: a user message joins the
+        // running turn or starts; anything that cannot do either is queued and starts after the active turn.
         // Control input completes within the request.
         var work = AgentInputEvent.GetRoutingClass(input.GetType()) == AgentInputRoutingClass.Work;
         var message = input is UserMessagesInputEvent;
         var run = _host.Runtime.RunAsync(
             ApplyRouteScope(input, sessionId, threadId),
-            work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject } : null,
+            work && !message ? new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue } : null,
             work ? CancellationToken.None : cancellationToken);
         if (work)
             _ = ObserveExecutionAsync(run);
@@ -102,6 +102,8 @@ public sealed class AgentStreamingService : IAgentStreamingService
         {
             AgentRunStart.Started started => AgentServiceResult<InputSubmissionDto>.Success(
                 new InputSubmissionDto("started", started.ThreadExecutionId, started.StartedAt)),
+            AgentRunStart.Queued queued => AgentServiceResult<InputSubmissionDto>.Success(
+                new InputSubmissionDto("queued", ActiveThreadExecutionId: queued.ActiveThreadExecutionId)),
             AgentRunStart.Busy busy => AgentServiceResult<InputSubmissionDto>.ConflictWith(
                 "ThreadExecutionActive",
                 $"Thread '{threadId}' in session '{sessionId}' already has an active execution '{busy.ActiveThreadExecutionId}'."),
@@ -137,6 +139,7 @@ public sealed class AgentStreamingService : IAgentStreamingService
         AgentInputDisposition.ActiveExecutionMismatch => "active_execution_mismatch",
         AgentInputDisposition.ActiveInputNotSteerable => "active_input_not_steerable",
         AgentInputDisposition.ExecutionFinishing => "execution_finishing",
+        AgentInputDisposition.Queued => "queued",
         _ => throw new ArgumentOutOfRangeException(nameof(disposition), disposition, null)
     };
 

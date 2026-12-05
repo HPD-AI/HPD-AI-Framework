@@ -5,8 +5,23 @@ namespace HPD.Agent;
 /// <summary>What a run does when its thread already has an active execution.</summary>
 public enum AgentBusyBehavior
 {
-    /// <summary>Wait for the thread, then run.</summary>
-    Wait,
+    /// <summary>
+    /// A user message joins the running turn when that turn is the same agent's and still accepts input; messages the
+    /// turn never reads run as one follow-up turn. Otherwise the run behaves as <see cref="Queue"/>. The default.
+    /// </summary>
+    Join,
+
+    /// <summary>
+    /// Wait for the thread, behind any execution of any agent, then run as a turn of its own.
+    /// <see cref="AgentRun.Started"/> reports <see cref="AgentRunStart.Queued"/> while it waits.
+    /// </summary>
+    Queue,
+
+    /// <summary>
+    /// Cancel the running execution, whichever agent runs it, then run once the thread is free. The host or channel
+    /// chooses this, never a remote client: it ends another caller's turn.
+    /// </summary>
+    Interrupt,
 
     /// <summary>Do not run. <see cref="AgentRun.Started"/> reports <see cref="AgentRunStart.Busy"/>.</summary>
     Reject
@@ -15,8 +30,8 @@ public enum AgentBusyBehavior
 /// <summary>Options for one <see cref="Agent.RunAsync(AgentInputEvent, AgentRunOptions?, CancellationToken)"/> call.</summary>
 public sealed record AgentRunOptions
 {
-    /// <summary>What the run does when its thread is busy. Defaults to <see cref="AgentBusyBehavior.Wait"/>.</summary>
-    public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Wait;
+    /// <summary>What the run does when its thread is busy. Defaults to <see cref="AgentBusyBehavior.Join"/>.</summary>
+    public AgentBusyBehavior WhenBusy { get; init; } = AgentBusyBehavior.Join;
 
     /// <summary>
     /// A thread this run's events are also routed beneath, so observing it and its descendants sees them. Pending
@@ -44,6 +59,12 @@ public abstract record AgentRunStart
 
     /// <summary>The thread was busy and the run was rejected.</summary>
     public sealed record Busy(string? ActiveThreadExecutionId) : AgentRunStart;
+
+    /// <summary>
+    /// The thread is busy with an execution the run cannot join, so the run waits for it and then starts.
+    /// Its own execution appears on the thread's event stream when it does.
+    /// </summary>
+    public sealed record Queued(string ActiveThreadExecutionId) : AgentRunStart;
 
     /// <summary>The input is a control, not work, so it starts no execution.</summary>
     public sealed record NoExecution : AgentRunStart;
@@ -87,6 +108,9 @@ internal sealed class AgentRunStartSignal
 
     internal void Busy(string? activeThreadExecutionId) =>
         _start.TrySetResult(new AgentRunStart.Busy(activeThreadExecutionId));
+
+    internal void Queued(string activeThreadExecutionId) =>
+        _start.TrySetResult(new AgentRunStart.Queued(activeThreadExecutionId));
 
     /// <summary>Settles a start the pipeline never reported, from the run's outcome.</summary>
     internal void Settle(Task<AgentInputResult> completion)

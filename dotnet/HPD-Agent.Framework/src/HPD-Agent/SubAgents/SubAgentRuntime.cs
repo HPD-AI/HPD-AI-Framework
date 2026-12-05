@@ -1103,10 +1103,8 @@ internal static class SubAgentRuntime
         ThreadExecutionLease? lease = null;
         reservation.BindPromotion(async token =>
         {
-            var acquired = await controller.TryAcquireAsync(new(thread, executionId, agent), token).ConfigureAwait(false);
-            lease = acquired.Lease;
-            if (!acquired.Acquired || lease is null)
-                throw new InvalidOperationException($"thread_execution_busy:{acquired.ActiveThreadExecutionId}");
+            // Waits behind any execution on the child thread, whichever agent runs it.
+            lease = await controller.AcquireAsync(new(thread, executionId, agent), cancellationToken: token).ConfigureAwait(false);
         }, async (outcome, error, token) =>
         {
             if (lease is not null)

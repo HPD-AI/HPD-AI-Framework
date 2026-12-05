@@ -162,22 +162,40 @@ public sealed class AgentStreamingServiceLifecycleTests : IClassFixture<TestWebA
     }
 
     [Fact]
-    public async Task SubmitInputAsync_MessageConflictsWithExecutionHeldOutsideThisRuntime()
+    public async Task SubmitInputAsync_MessageIsQueuedBehindAnExecutionItCannotJoin()
     {
         _factory.FakeChatClient.Clear();
+        _factory.FakeChatClient.EnqueueTextResponse("after the other execution");
         const string agentId = "test-agent";
         var sessionId = await CreateSessionAsync("sc4-session");
 
-        // A lease taken directly on the controller is not a turn this runtime can join or wait for.
-        await AcquireExecutionAsync(agentId, sessionId);
+        // A lease taken directly on the controller is not a turn this runtime's agent can join.
+        var held = await AcquireExecutionAsync(agentId, sessionId);
 
         var submitted = await SubmitAgentInputAsync(sessionId, InputCodec.Serialize(new UserMessagesInputEvent
         {
             Messages = [new ChatMessage(ChatRole.User, "hello")]
         }));
 
-        submitted.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await submitted.Content.ReadAsStringAsync()).Should().Contain("ThreadExecutionActive");
+        submitted.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var submission = await submitted.Content.ReadFromJsonAsync<InputSubmissionDto>();
+        submission!.Disposition.Should().Be("queued");
+        submission.ThreadExecutionId.Should().BeNull();
+        submission.ActiveThreadExecutionId.Should().Be(held.ThreadExecutionId);
+
+        await ThreadExecutionControllerRegistry.For(_host.Store)
+            .ReleaseAsync(held, new ThreadExecutionTerminalResult(ThreadExecutionOutcome.Succeeded));
+        var thread = new ThreadKey(sessionId, Thread);
+        await WaitUntilAsync(() => StartedExecutionsAsync(thread).GetAwaiter().GetResult() == 2);
+        await WaitUntilAsync(() => !IsExecutionActiveAsync(sessionId).GetAwaiter().GetResult());
+    }
+
+    private async Task<int> StartedExecutionsAsync(ThreadKey thread)
+    {
+        var count = 0;
+        await foreach (var batch in _host.Store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+            count += batch.Events.OfType<ThreadExecutionStartedEvent>().Count();
+        return count;
     }
 
     [Fact]
