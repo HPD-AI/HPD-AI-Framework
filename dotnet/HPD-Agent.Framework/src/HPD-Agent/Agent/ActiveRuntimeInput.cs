@@ -10,9 +10,11 @@ internal enum ActiveRuntimeInputState
     Finished
 }
 
+/// <summary>Input a running turn accepted, with the run scope it was sent with.</summary>
 internal sealed record AcceptedTurnContinuation(
     IReadOnlyList<ChatMessage> Messages,
     string? ClientInputId,
+    AgentRunScope? Scope,
     AgentOperationNotificationInputEvent? OperationNotification = null);
 
 internal sealed class ActiveRuntimeInput

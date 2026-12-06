@@ -58,7 +58,8 @@ public sealed partial class AgentRuntime
                 RuntimeEventOwner = _eventCoordinator,
                 ClientOverrides = ClientOverrides,
                 Inputs = Inputs,
-                RuntimeStopping = Stopping
+                RuntimeStopping = Stopping,
+                Channels = ChannelRegistry
             },
             Services,
             _eventCoordinator,

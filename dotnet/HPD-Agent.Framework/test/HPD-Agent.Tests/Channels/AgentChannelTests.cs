@@ -444,6 +444,54 @@ public sealed class AgentChannelTests
     }
 
     [Fact]
+    public async Task SayAsync_WritesAGreetingToTheBindingsThread_ByItsAgent_WithTheChannelLabels()
+    {
+        await using var runtime = await BuildAsync(new ChannelClient());
+        var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions
+        {
+            Binding = new ChannelBinding.Agent("other", "support")
+        });
+
+        await channel.Context.SayAsync("Hello, how can I help?");
+
+        var thread = new ThreadKey(channel.Scope.SessionId, "support");
+        var started = Assert.Single(await StartsAsync(runtime, thread));
+        Assert.Equal("other", started.AgentId);
+        Assert.Equal("slack:T1/C1/1712.55", started.Labels![ChannelLabels.Key]);
+        var history = await runtime.SessionStore.ProjectThreadAsync(
+            thread.SessionId, thread.ThreadId, ThreadProjectionPurpose.ThreadHistory);
+        var said = Assert.Single(history!.Messages);
+        Assert.Equal(ChatRole.Assistant, said.Role);
+        Assert.Equal("Hello, how can I help?", said.Text);
+    }
+
+    [Fact]
+    public async Task ReplaceMessageAsync_ReplacesAnAssistantMessageOfTheConversation_WithTheChannelLabels()
+    {
+        await using var runtime = await BuildAsync(new ChannelClient());
+        var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
+        await channel.SayAsync("The full reply the caller only half heard.");
+        var history = await runtime.SessionStore.ProjectThreadAsync(
+            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        var messageId = Assert.Single(history!.Messages).MessageId!;
+
+        await channel.ReplaceMessageAsync(messageId, "The full reply", "heard");
+
+        history = await runtime.SessionStore.ProjectThreadAsync(
+            channel.Scope.SessionId, "main", ThreadProjectionPurpose.ThreadHistory);
+        var replaced = Assert.Single(history!.Messages);
+        Assert.Equal(messageId, replaced.MessageId);
+        Assert.Equal(ChatRole.Assistant, replaced.Role);
+        Assert.Equal("The full reply", replaced.Text);
+        var events = await runtime.SessionStore.CollectThreadEventsAsync(Main(channel)) ?? [];
+        var replacement = Assert.Single(events.OfType<ThreadMessageReplacedEvent>());
+        Assert.Equal("heard", replacement.Reason);
+        Assert.Equal("slack:T1/C1/1712.55", replacement.Labels![ChannelLabels.Key]);
+        await Assert.ThrowsAsync<ThreadMessageNotFoundException>(async () =>
+            await channel.ReplaceMessageAsync("missing", "x", "heard"));
+    }
+
+    [Fact]
     public async Task TheUserMessage_KeepsItsSender_AndARepeatedInputIsADuplicate()
     {
         await using var runtime = await BuildAsync(new ChannelClient());

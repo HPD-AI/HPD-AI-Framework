@@ -1117,10 +1117,8 @@ internal sealed partial class Agent : IAsyncDisposable
         }
 
         var replacements = replacementMessages
-            .Select(message => (AgentEvent)new ThreadMessageReplacedEvent(
-                message.MessageId!,
-                CloneMessageForThread(message),
-                "after-message-turn-finalization"))
+            .Select(message => MessageReplacedEvent(
+                new ThreadKey(thread.SessionId, thread.Id), message, "after-message-turn-finalization", null))
             .ToArray();
         var appendedEvents = appendedMessages
             .SelectMany(message =>
@@ -1504,7 +1502,7 @@ internal sealed partial class Agent : IAsyncDisposable
             return null;
 
         // A follow-up of joined inputs joins as those inputs, so the turn that reads them still knows each one.
-        var continuations = input.JoinedInputs ?? [new AcceptedTurnContinuation(input.Messages, input.ClientInputId)];
+        var continuations = input.JoinedInputs ?? [new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)];
         lock (_runtimeLock)
         {
             // The writer completes only under this lock, so every write succeeds or the first one fails.
@@ -1539,7 +1537,7 @@ internal sealed partial class Agent : IAsyncDisposable
             if (activeInput.Input is not (UserMessagesInputEvent or AgentOperationNotificationInputEvent))
                 return ControlResult(AgentInputDisposition.ActiveInputNotSteerable, activeInput.ThreadExecutionId);
             if (activeInput.State != ActiveRuntimeInputState.Accepting ||
-                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
+                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId, input.Scope)))
                 return ControlResult(AgentInputDisposition.ExecutionFinishing, activeInput.ThreadExecutionId);
             return ControlResult(AgentInputDisposition.Accepted, activeInput.ThreadExecutionId);
         }
@@ -1569,7 +1567,11 @@ internal sealed partial class Agent : IAsyncDisposable
                 ThreadId = endedInput.ThreadId,
                 RunConfig = endedInput.RunConfig,
                 Messages = joined.SelectMany(static item => item.Messages).ToArray(),
-                JoinedInputs = joined
+                JoinedInputs = joined,
+                // The follow-up answers the joined inputs, so it runs in the scope they were sent with, such as
+                // their channel's; inputs sent without one continue the ended turn's.
+                Scope = joined.Select(static item => item.Scope).FirstOrDefault(static scope => scope is not null)
+                    ?? endedInput.Scope
             });
         }
 
@@ -1646,6 +1648,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 return activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(
                     continuation.Messages,
                     continuation.ClientInputId,
+                    admitted.Scope,
                     admitted));
             });
     }
@@ -1932,9 +1935,66 @@ internal sealed partial class Agent : IAsyncDisposable
             CancelAsync = CancelTargetAsync,
             SaidOutput = saidOutput,
             CommitSaidAsync = (input, said, cancellationToken) =>
-                CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken)
+                CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken),
+            ReplaceMessageAsync = (input, cancellationToken) =>
+                ReplaceThreadMessageAsync(input, eventCoordinator, cancellationToken)
         };
     }
+
+    /// <summary>
+    /// Replaces a committed message of the input's thread, as an event of the input's execution. The replacement
+    /// keeps the message's ID, and its creation time when it sets none.
+    /// </summary>
+    /// <exception cref="SessionNotFoundException">The thread does not exist.</exception>
+    /// <exception cref="ThreadMessageNotFoundException">The thread has no such message.</exception>
+    private async ValueTask ReplaceThreadMessageAsync(
+        ReplaceMessageInputEvent input,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        var store = RuntimeOptions.SessionStore
+            ?? throw new InvalidOperationException("Replacing a thread message requires the agent's session store.");
+        if (input.SessionId is not { Length: > 0 } sessionId || input.ThreadId is not { Length: > 0 } threadId)
+            throw new InvalidOperationException("A message is replaced on the input's thread, and the input has none.");
+        var key = new ThreadKey(sessionId, threadId);
+        var thread = await store.ProjectThreadAsync(
+                sessionId, threadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new SessionNotFoundException(sessionId, threadId);
+        var original = thread.Messages.FirstOrDefault(message =>
+                string.Equals(message.MessageId, input.MessageId, StringComparison.Ordinal))
+            ?? throw new ThreadMessageNotFoundException(key, input.MessageId);
+        var replacement = CloneMessageForThread(input.Replacement);
+        replacement.MessageId = input.MessageId;
+        replacement.CreatedAt ??= original.CreatedAt;
+        AgentMessagePolicy.StampDefaults(replacement);
+        await CreateEventPublisher(store, eventCoordinator)
+            .CommitAndPublishAsync(
+                key,
+                [MessageReplacedEvent(key, replacement, input.Reason, input.ThreadExecutionId)],
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The event that replaces a committed message of <paramref name="thread"/> with <paramref name="replacement"/>,
+    /// which carries the replaced message's ID. A null <paramref name="threadExecutionId"/> uses the thread's running
+    /// execution.
+    /// </summary>
+    private AgentEvent MessageReplacedEvent(
+        ThreadKey thread,
+        ChatMessage replacement,
+        string reason,
+        string? threadExecutionId) =>
+        EnrichOutputEvent(new ThreadMessageReplacedEvent(
+            replacement.MessageId ?? throw new InvalidOperationException("A replacement keeps the replaced message's ID."),
+            CloneMessageForThread(replacement),
+            reason)
+        {
+            SessionId = thread.SessionId,
+            ThreadId = thread.ThreadId,
+            ThreadExecutionId = threadExecutionId
+        });
 
     /// <summary>
     /// Commits text said in an input's execution outside its turn: the input ran no turn, or a hook said it after the
@@ -2691,6 +2751,12 @@ internal sealed partial class Agent : IAsyncDisposable
                 await FindDuplicateAsync(input, cancellationToken).ConfigureAwait(false) is { } duplicate)
                 return NotRun(input, duplicate);
 
+            // A new user message may not reuse a message ID its thread holds. Checked after the ClientInputId, so a
+            // resent input still answers Duplicate, and before the join, so nothing of it is committed.
+            if (input is UserMessagesInputEvent userMessages &&
+                input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
+                await ThrowIfMessageIdTakenAsync(userMessages, cancellationToken).ConfigureAwait(false);
+
             // Only Join adds a message to the running turn; Queue, Interrupt and Reject want a turn of their own.
             if (whenBusy == AgentBusyBehavior.Join &&
                 input is UserMessagesInputEvent message &&
@@ -2802,6 +2868,56 @@ internal sealed partial class Agent : IAsyncDisposable
     }
 
     private const string ClientInputReceiptPrefix = "client-input:";
+
+    /// <summary>
+    /// Refuses a user message whose caller-set <c>MessageId</c> its thread already holds, or that another message of
+    /// the same input carries. Messages without an ID get a new one later and are never refused. An input without a
+    /// session yet starts a new one, so it holds nothing; one without a thread runs on main.
+    /// </summary>
+    /// <exception cref="ThreadMessageExistsException">The message ID is taken.</exception>
+    private async ValueTask ThrowIfMessageIdTakenAsync(
+        UserMessagesInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        var messageIds = input.Messages
+            .Select(static message => message?.MessageId)
+            .Where(static id => !string.IsNullOrEmpty(id))
+            .Select(static id => id!)
+            .ToArray();
+        if (messageIds.Length == 0)
+            return;
+
+        ThreadKey key;
+        IEnumerable<ChatMessage> history;
+        if (input.Thread is { } attached)
+        {
+            key = new ThreadKey(input.Session?.Id ?? attached.SessionId, attached.Id);
+            history = attached.Messages;
+        }
+        else if (RuntimeOptions.SessionStore is { } store && input.SessionId is { Length: > 0 } sessionId)
+        {
+            key = new ThreadKey(sessionId, input.ThreadId is { Length: > 0 } threadId ? threadId : MainThreadId);
+            history = (await store.ProjectThreadAsync(
+                        key.SessionId, key.ThreadId, ThreadProjectionPurpose.ThreadHistory, cancellationToken)
+                    .ConfigureAwait(false))?.Messages
+                ?? [];
+        }
+        else
+        {
+            key = new ThreadKey(input.SessionId ?? string.Empty, input.ThreadId ?? MainThreadId);
+            history = [];
+        }
+
+        var taken = history
+            .Select(static message => message.MessageId)
+            .Where(static id => id is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var messageId in messageIds)
+        {
+            if (!taken.Add(messageId))
+                throw new ThreadMessageExistsException(key, messageId);
+        }
+    }
 
     private static AgentInputResult.NotRun NotRun(AgentInputEvent input, AgentAdmission admission) =>
         input.Admission?.NotRun(admission) ?? new AgentInputResult.NotRun(admission);

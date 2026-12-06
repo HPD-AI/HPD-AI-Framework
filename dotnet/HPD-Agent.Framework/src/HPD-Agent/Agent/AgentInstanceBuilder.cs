@@ -290,7 +290,8 @@ internal sealed partial class AgentInstanceBuilder
             RuntimeEventOwner = runtime.EventCoordinator,
             ClientOverrides = runtime.ClientOverrides,
             Inputs = runtime.Inputs,
-            RuntimeStopping = runtime.Stopping
+            RuntimeStopping = runtime.Stopping,
+            Channels = runtime.ChannelRegistry
         };
         // An agent known by its id carries that name unless its definition names it.
         if (_config.Name == new AgentConfig().Name)

@@ -665,6 +665,10 @@ public sealed class AgentContext
     /// <summary>Text said in the running execution, or null when the context belongs to none.</summary>
     internal ExecutionSaidOutput? SaidOutput { get; }
 
+    /// <summary>The channel the execution's run answers, or null when no channel started it.</summary>
+    internal Channels.IChannelContext? Channel =>
+        Channels.RunChannelContext.Of(_runtimeOptions, _events, ThreadExecutionId, SaidOutput);
+
     internal BeforeMessageTurnContext AsBeforeMessageTurn(
         IReadOnlyList<ChatMessage> inputMessages,
         List<ChatMessage> conversationHistory,

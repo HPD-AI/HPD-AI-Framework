@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1643,
-  "MethodCount": 6477,
-  "ConstructorCount": 1058,
-  "PropertyCount": 5563,
+  "TypeCount": 1646,
+  "MethodCount": 6483,
+  "ConstructorCount": 1060,
+  "PropertyCount": 5576,
   "FieldCount": 1174,
   "EventCount": 1,
-  "Fingerprint": "dcfd274d168cc8afd8eb05ef3f2e7c02861b39e84434489ff39391c0359066b5",
+  "Fingerprint": "b3bc9daedccf860cb16f3d0eb0f06d71182b34ce3136014147e6db97212bcab4",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4232,8 +4232,9 @@
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CT\u003E RunStructuredAsync\u003CT\u003E where T : class(System.String[]System.String userMessage,System.String[]System.String? sessionId = null,System.String[]System.String? threadId = null,System.String[]System.String? agentId = null,System.String[]HPD.Agent.AgentRunConfig? runConfig = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.Task\u003CTFeature\u003E GetOrAddFeatureAsync\u003CTFeature\u003E where TFeature : class,HPD.Agent.IAgentRuntimeFeature(System.String[]System.Func\u003CTFeature\u003E create,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask ReplaceMessageAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String messageId,System.String[]Microsoft.Extensions.AI.ChatMessage replacement,System.String[]System.String reason,System.String[]HPD.Agent.AgentRunOptions? options = null,System.String[]System.String? agentId = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask RunAsync\u003CTEvent\u003E where TEvent : struct,HPD.Agent.AgentStructEvent(System.String[]TEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String text,System.String[]HPD.Agent.AgentRunOptions? options = null,System.String[]System.String? agentId = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SupplyOperationInputAsync(System.String[]System.String operationId,System.String[]HPD.Agent.AgentOperationInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityInspectionSnapshot\u003E InspectCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentCapabilityRefreshResult\u003E RefreshCapabilitiesAsync(System.String[]System.String agentId,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -10840,14 +10841,18 @@
       ],
       "Constructors": [],
       "Methods": [
+        "System.String[]System.String[]System.IDisposable AddCapability\u003CT\u003E where T : class(System.String[]T capability)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask ReplaceMessageAsync(System.String[]System.String messageId,System.String[]System.String text,System.String[]System.String reason,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelInput input,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelResolution\u003E ResolveAsync(System.String[]HPD.Agent.Channels.ChannelInput? input,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
         "System.String[]HPD.Agent.Channels.ChannelKey Key { get; }",
         "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; }",
+        "System.String[]HPD.Agent.Channels.IChannelContext Context { get; }",
         "System.String[]System.Threading.Tasks.Task Completion { get; }"
       ],
       "Fields": [],
@@ -11289,6 +11294,24 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E SendAsync(System.String[]HPD.Agent.Channels.ChannelBinding binding,System.String[]HPD.Agent.Channels.ChannelSendContext context,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],
       "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.IChannelContext",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract T? GetCapability\u003CT\u003E where T : class()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelKey Key { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelParticipant? Sender { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -20104,6 +20127,7 @@
         "System.String[]HPD.Agent.AgentInputCancellation? Cancellation { get; }",
         "System.String[]HPD.Agent.AgentInputEvent Input { get; }",
         "System.String[]HPD.Agent.AgentTurnResult Result { get; }",
+        "System.String[]HPD.Agent.Channels.IChannelContext? Channel { get; }",
         "System.String[]HPD.Agent.IAgentStore? AgentStore { get; }",
         "System.String[]HPD.Agent.ISessionStore? SessionStore { get; }",
         "System.String[]HPD.Agent.Serialization.AgentEventComposition? EventComposition { get; }",
@@ -20688,6 +20712,7 @@
       "Properties": [
         "System.String[]HPD.Agent.AgentConfig AgentConfig { get; }",
         "System.String[]HPD.Agent.AgentInputEvent Input { get; private set; }",
+        "System.String[]HPD.Agent.Channels.IChannelContext? Channel { get; }",
         "System.String[]HPD.Agent.IAgentStore? AgentStore { get; }",
         "System.String[]HPD.Agent.ISessionStore? SessionStore { get; }",
         "System.String[]HPD.Agent.Serialization.AgentEventComposition? EventComposition { get; }",
@@ -21147,6 +21172,7 @@
       "Properties": [
         "System.String[]HPD.Agent.AgentInvocationMode ResolvedInvocationMode { get; }",
         "System.String[]HPD.Agent.AgentRunConfig RunConfig { get; }",
+        "System.String[]HPD.Agent.Channels.IChannelContext? Channel { get; }",
         "System.String[]HPD.Agent.ConfigBinding? ComponentConfig { get; private set; }",
         "System.String[]HPD.Agent.FunctionContentOutputs Outputs { get; }",
         "System.String[]HPD.Agent.IAgentEventPublisher? ThreadEvents { get; }",
@@ -21161,6 +21187,7 @@
         "System.String[]HPD.Events.IEventFlowRegistry? EventFlows { get; }",
         "System.String[]HPD.Events.Struct.IStructEventHub? StructEvents { get; }",
         "System.String[]System.Boolean CanStartOperations { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Labels { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.SubAgentRunConfig\u003E? SubAgentRunConfigs { get; }",
         "System.String[]System.IServiceProvider? Services { get; }",
         "System.String[]System.Nullable\u003CSystem.Int32\u003E? ToolCallIndex { get; }",
@@ -21296,6 +21323,7 @@
       "Properties": [
         "System.String[]HPD.Agent.AgentClientSet? ClientSet { get; }",
         "System.String[]HPD.Agent.AgentConfig? AgentConfig { get; }",
+        "System.String[]HPD.Agent.Channels.IChannelContext? Channel { get; }",
         "System.String[]HPD.Agent.ConfigBinding? ComponentConfig { get; }",
         "System.String[]HPD.Agent.IAgentStore? AgentStore { get; }",
         "System.String[]HPD.Agent.IContentStore? ContentStore { get; }",
@@ -37441,6 +37469,42 @@
       ],
       "Properties": [
         "System.String[]System.Int32 MaxCount { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadMessageExistsException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String messageId)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; }",
+        "System.String[]System.String MessageId { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.ThreadMessageNotFoundException",
+      "Attributes": [],
+      "BaseType": "System.InvalidOperationException",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]HPD.Agent.ThreadKey thread,System.String[]System.String messageId)"
+      ],
+      "Methods": [],
+      "Properties": [
+        "System.String[]HPD.Agent.ThreadKey Thread { get; }",
+        "System.String[]System.String MessageId { get; }"
       ],
       "Fields": [],
       "Events": []

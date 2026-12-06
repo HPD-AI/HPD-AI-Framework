@@ -10,7 +10,11 @@ public sealed class BeforeInputContext
     {
         Input = input ?? throw new ArgumentNullException(nameof(input));
         Handling = handling ?? throw new ArgumentNullException(nameof(handling));
+        _threadExecutionId = handling.ActiveInput?.ThreadExecutionId ?? input.ThreadExecutionId;
     }
+
+    // Taken from the input as admitted, before a hook can replace it.
+    private readonly string? _threadExecutionId;
 
     public AgentInputEvent Input { get; private set; }
     internal AgentInputHandlingContext Handling { get; }
@@ -24,6 +28,12 @@ public sealed class BeforeInputContext
     public IAgentStore? AgentStore => Handling.RuntimeOptions.AgentStore;
     public AgentEventComposition? EventComposition => Handling.RuntimeOptions.EventComposition;
     public IServiceProvider? Services => Handling.Services;
+
+    /// <summary>
+    /// The channel the input's run answers: its key, scope, sender and capabilities. Null when no channel sent it.
+    /// </summary>
+    public Channels.IChannelContext? Channel =>
+        Channels.RunChannelContext.Of(Handling.RuntimeOptions, Handling.EventCoordinator, _threadExecutionId, Handling.SaidOutput);
 
     public void ReplaceInput(AgentInputEvent input)
     {
@@ -72,7 +82,10 @@ public sealed class AfterInputContext
         Cancelled = cancelled;
         Duration = duration;
         Cancellation = cancelled ? cancellation ?? handling.ActiveInput?.CancellationInfo : null;
+        _threadExecutionId = handling.ActiveInput?.ThreadExecutionId ?? input.ThreadExecutionId;
     }
+
+    private readonly string? _threadExecutionId;
 
     public AgentInputEvent Input { get; }
     internal AgentInputHandlingContext Handling { get; }
@@ -101,4 +114,10 @@ public sealed class AfterInputContext
     public IAgentStore? AgentStore => Handling.RuntimeOptions.AgentStore;
     public AgentEventComposition? EventComposition => Handling.RuntimeOptions.EventComposition;
     public IServiceProvider? Services => Handling.Services;
+
+    /// <summary>
+    /// The channel the input's run answers: its key, scope, sender and capabilities. Null when no channel sent it.
+    /// </summary>
+    public Channels.IChannelContext? Channel =>
+        Channels.RunChannelContext.Of(Handling.RuntimeOptions, Handling.EventCoordinator, _threadExecutionId, Handling.SaidOutput);
 }

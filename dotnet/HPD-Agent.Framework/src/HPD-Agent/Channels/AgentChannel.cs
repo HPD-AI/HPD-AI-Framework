@@ -28,6 +28,8 @@ public sealed class AgentChannel : IAsyncDisposable
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _runsGate = new();
     private readonly HashSet<Task<AgentInputResult>> _runs = [];
+    private readonly object _capabilitiesGate = new();
+    private readonly Dictionary<Type, object> _capabilities = [];
     private TaskCompletionSource? _closing;
 
     internal AgentChannel(
@@ -47,6 +49,7 @@ public sealed class AgentChannel : IAsyncDisposable
             [ChannelLabels.Kind] = key.Kind,
             [ChannelLabels.Key] = key.ToString()
         };
+        Context = new OwnContext(this);
     }
 
     /// <summary>The key the channel was opened with.</summary>
@@ -54,6 +57,12 @@ public sealed class AgentChannel : IAsyncDisposable
 
     /// <summary>Where the channel's conversation lives: its session, or the thread it is attached to.</summary>
     public ChannelScope Scope { get; }
+
+    /// <summary>
+    /// The channel as tools and middleware see it, for code outside a run. Its <see cref="IChannelContext.Sender"/>
+    /// is null.
+    /// </summary>
+    public IChannelContext Context { get; }
 
     /// <summary>Completes when the channel closes.</summary>
     public Task Completion => _completion.Task;
@@ -93,7 +102,12 @@ public sealed class AgentChannel : IAsyncDisposable
             throw new ArgumentException("A channel input needs Text or Contents.", nameof(input));
         var resolution = await ResolveAsync(input, cancellationToken).ConfigureAwait(false);
         var whenBusy = input.WhenBusy ?? _options.WhenBusy;
-        var runOptions = new AgentRunOptions { WhenBusy = whenBusy, Labels = _labels };
+        var runOptions = new AgentRunOptions
+        {
+            WhenBusy = whenBusy,
+            Labels = _labels,
+            Channel = new AgentRunChannel(Key, input.Sender)
+        };
         return resolution.Binding switch
         {
             ChannelBinding.None => new AgentAdmission.NoExecution(),
@@ -129,6 +143,82 @@ public sealed class AgentChannel : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var binding = await ChooseBindingAsync(input).ConfigureAwait(false);
         return new ChannelResolution(binding, new ThreadKey(Scope.SessionId, ThreadOf(binding)));
+    }
+
+    /// <summary>
+    /// Writes <paramref name="text"/> to the channel's conversation as an assistant message, without a model call,
+    /// such as a greeting. It goes to the thread <see cref="ResolveAsync"/> chooses with no input, written by the
+    /// binding's agent (the default agent for other bindings), and waits behind any running turn. Readers get it as
+    /// ordinary text. Returns when the message is committed.
+    /// </summary>
+    /// <remarks>Inside a run of this channel, use <c>context.Channel.SayAsync</c> instead: this waits for that run to end.</remarks>
+    /// <param name="text">The text to write.</param>
+    /// <param name="cancellationToken">Cancels waiting for the thread and writing.</param>
+    /// <exception cref="ObjectDisposedException">The channel is closed.</exception>
+    public async ValueTask SayAsync(string text, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var (thread, agentId) = await OutputTargetAsync(cancellationToken).ConfigureAwait(false);
+        await _runtime.SayAsync(thread, text, OutputOptions(), agentId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Replaces the text of an assistant message already written to the channel's conversation, such as the part of a
+    /// spoken reply the caller actually heard. The model sees the new text on the next turn, and readers get
+    /// <c>TextReplaced</c>. It waits behind any running turn and returns when the replacement is committed.
+    /// </summary>
+    /// <param name="messageId">The assistant message to replace, on the thread <see cref="ResolveAsync"/> chooses with no input.</param>
+    /// <param name="text">The message's new text.</param>
+    /// <param name="reason">Why it was replaced, such as <c>heard</c>; recorded on the event.</param>
+    /// <param name="cancellationToken">Cancels waiting for the thread and writing.</param>
+    /// <exception cref="ObjectDisposedException">The channel is closed.</exception>
+    /// <exception cref="ThreadMessageNotFoundException">The conversation thread has no message <paramref name="messageId"/>.</exception>
+    public async ValueTask ReplaceMessageAsync(
+        string messageId,
+        string text,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
+        ArgumentNullException.ThrowIfNull(text);
+        var (thread, agentId) = await OutputTargetAsync(cancellationToken).ConfigureAwait(false);
+        await _runtime.ReplaceMessageAsync(
+                thread,
+                messageId,
+                new ChatMessage(ChatRole.Assistant, text),
+                reason,
+                OutputOptions(),
+                agentId,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds a capability the channel's adapter provides, such as call control, for tools and middleware of the
+    /// channel's runs: <see cref="IChannelContext.GetCapability{T}"/> returns it until the returned handle is disposed.
+    /// </summary>
+    /// <typeparam name="T">The type tools and middleware ask for.</typeparam>
+    /// <param name="capability">The capability.</param>
+    /// <returns>A handle that removes the capability when disposed.</returns>
+    /// <exception cref="InvalidOperationException">The channel already has a capability of type <typeparamref name="T"/>.</exception>
+    public IDisposable AddCapability<T>(T capability) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(capability);
+        lock (_capabilitiesGate)
+        {
+            if (!_capabilities.TryAdd(typeof(T), capability))
+                throw new InvalidOperationException(
+                    $"Channel '{Key}' already has a capability of type '{typeof(T).Name}'. Dispose the handle " +
+                    "AddCapability returned for it before adding another.");
+        }
+        return new CapabilityHandle(this, typeof(T), capability);
+    }
+
+    /// <summary>The capability of type <typeparamref name="T"/>, or null when the channel has none.</summary>
+    internal T? GetCapability<T>() where T : class
+    {
+        lock (_capabilitiesGate)
+            return _capabilities.TryGetValue(typeof(T), out var capability) ? (T)capability : null;
     }
 
     /// <summary>
@@ -239,6 +329,18 @@ public sealed class AgentChannel : IAsyncDisposable
             return await run.Started.ConfigureAwait(false);
     }
 
+    // Output sent without an input: the conversation thread and, for an agent binding, the agent that writes it.
+    private async ValueTask<(ThreadKey Thread, string? AgentId)> OutputTargetAsync(CancellationToken cancellationToken)
+    {
+        var resolution = await ResolveAsync(null, cancellationToken).ConfigureAwait(false);
+        var agentId = resolution.Binding is ChannelBinding.Agent agent ? agent.AgentId : null;
+        if (Scope is ChannelScope.Session)
+            await EnsureThreadAsync(resolution.Thread, cancellationToken).ConfigureAwait(false);
+        return (resolution.Thread, agentId);
+    }
+
+    private AgentRunOptions OutputOptions() => new() { Labels = _labels, Channel = new AgentRunChannel(Key, null) };
+
     private async ValueTask EnsureThreadAsync(ThreadKey thread, CancellationToken cancellationToken)
     {
         if (await _runtime.SessionStore.GetThreadAsync(thread, cancellationToken).ConfigureAwait(false) is not null)
@@ -269,6 +371,35 @@ public sealed class AgentChannel : IAsyncDisposable
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private void RemoveCapability(Type type, object capability)
+    {
+        lock (_capabilitiesGate)
+        {
+            if (_capabilities.TryGetValue(type, out var current) && ReferenceEquals(current, capability))
+                _capabilities.Remove(type);
+        }
+    }
+
+    private sealed class CapabilityHandle(AgentChannel channel, Type type, object capability) : IDisposable
+    {
+        public void Dispose() => channel.RemoveCapability(type, capability);
+    }
+
+    // The channel's own view, outside any run: no sender.
+    private sealed class OwnContext(AgentChannel channel) : IChannelContext
+    {
+        public ChannelKey Key => channel.Key;
+
+        public ChannelScope Scope => channel.Scope;
+
+        public ChannelParticipant? Sender => null;
+
+        public T? GetCapability<T>() where T : class => channel.GetCapability<T>();
+
+        public ValueTask SayAsync(string text, CancellationToken cancellationToken = default) =>
+            channel.SayAsync(text, cancellationToken);
     }
 
     private void ThrowIfClosed()

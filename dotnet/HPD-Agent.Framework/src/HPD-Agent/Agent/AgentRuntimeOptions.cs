@@ -54,4 +54,7 @@ internal sealed class AgentRuntimeOptions
 
     /// <summary>Cancelled when the runtime begins to stop: an input waiting for a busy thread leaves the line.</summary>
     public CancellationToken RuntimeStopping { get; set; }
+
+    /// <summary>The runtime's open channels, where a run finds the channel that started it.</summary>
+    public Channels.AgentChannels? Channels { get; set; }
 }

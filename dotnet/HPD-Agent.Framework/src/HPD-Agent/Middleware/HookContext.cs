@@ -63,6 +63,12 @@ public abstract class HookContext : IConfigContext
     public string? ThreadExecutionId => Base.ThreadExecutionId;
 
     /// <summary>
+    /// The channel the run answers: its key, scope, sender and capabilities. Null when no channel started the run.
+    /// A child agent run during a channel turn sees its parent's channel.
+    /// </summary>
+    public Channels.IChannelContext? Channel => Base.Channel;
+
+    /// <summary>
     /// Agent configuration for middleware that needs agent-level client-family defaults.
     /// </summary>
     public AgentConfig? AgentConfig => Base.AgentConfig;

@@ -50,6 +50,36 @@ public sealed class ThreadHasChildrenException(ThreadKey thread, IReadOnlyList<s
     public IReadOnlyList<string> ChildThreadIds { get; } = childThreadIds;
 }
 
+/// <summary>Raised when a message is replaced that its thread does not hold.</summary>
+public sealed class ThreadMessageNotFoundException(ThreadKey thread, string messageId)
+    : InvalidOperationException(
+        $"Thread '{thread.ThreadId}' in session '{thread.SessionId}' has no message '{messageId}'. " +
+        "Replace a message the thread holds; its history lists their IDs.")
+{
+    /// <summary>The thread that was searched.</summary>
+    public ThreadKey Thread { get; } = thread;
+
+    /// <summary>The message ID it does not hold.</summary>
+    public string MessageId { get; } = messageId;
+}
+
+/// <summary>
+/// Raised when a user message carries a <c>MessageId</c> its thread already holds, or that another message of the
+/// same input carries.
+/// </summary>
+public sealed class ThreadMessageExistsException(ThreadKey thread, string messageId)
+    : InvalidOperationException(
+        $"Thread '{thread.ThreadId}' in session '{thread.SessionId}' already has message '{messageId}'. " +
+        "Give each new message its own MessageId, or leave it empty so one is assigned. " +
+        "To resend an input safely, repeat its ClientInputId instead.")
+{
+    /// <summary>The thread that holds the message.</summary>
+    public ThreadKey Thread { get; } = thread;
+
+    /// <summary>The message ID that is taken.</summary>
+    public string MessageId { get; } = messageId;
+}
+
 /// <summary>Raised when an operation needs a thread with no live execution, and one is running.</summary>
 public sealed class ThreadExecutionActiveException(ThreadKey thread, string threadExecutionId)
     : InvalidOperationException($"Thread '{thread.ThreadId}' has the live execution '{threadExecutionId}'.")

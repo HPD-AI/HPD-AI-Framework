@@ -156,9 +156,9 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
     // The workflows of [Workflow] tools, each defined once, the first time it is called.
     private readonly ConcurrentDictionary<string, Task<CompiledWorkflow>> _tools = new(StringComparer.Ordinal);
 
-    // The running node threads: how many workflow tools deep each is, so that a workflow cannot call itself forever,
-    // and the root thread of its run.
-    private readonly ConcurrentDictionary<ThreadKey, (int Depth, ThreadKey Root)> _nodes = new();
+    // The running workflow runs by run id: how many workflow tools deep each is, so that a workflow cannot call itself
+    // forever, and its root thread. Node turns find their run by the workflow.run label they carry.
+    private readonly ConcurrentDictionary<string, (int Depth, ThreadKey Root)> _runs = new(StringComparer.Ordinal);
 
     private const int MaxToolDepth = 4;
 
@@ -193,13 +193,14 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
         return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // A node thread belongs to its run only for as long as each turn, so what a run started from one needs is taken
-    // at once: how deep it is, and the root to go beneath, which keeps the whole chain visible to whoever started the
-    // first.
-    public ToolLineage LineageOf(ThreadKey caller)
+    // A tool call inside a node's turn, or inside a child agent of one, belongs to the run its labels name, whichever
+    // run holds the node thread. What a run started from it needs is taken at once: how deep it is, and the root to go
+    // beneath, which keeps the whole chain visible to whoever started the first.
+    public ToolLineage LineageOf(ThreadKey caller, IReadOnlyDictionary<string, string>? labels)
     {
-        var lineage = _nodes.TryGetValue(caller, out var node)
-            ? new ToolLineage(node.Root, node.Depth + 1)
+        var lineage = labels?.TryGetValue("workflow.run", out var runId) == true &&
+                      _runs.TryGetValue(runId, out var run)
+            ? new ToolLineage(run.Root, run.Depth + 1)
             : new ToolLineage(caller, 1);
         return lineage.Depth <= MaxToolDepth
             ? lineage
@@ -207,12 +208,9 @@ internal sealed partial class WorkflowFeature : IAgentRuntimeFeature
                 $"Workflows called as tools cannot go more than {MaxToolDepth} deep.");
     }
 
-    public void Enter(ThreadKey nodeThread, int depth, ThreadKey root) => _nodes[nodeThread] = (depth, root);
+    public void Enter(string runId, int depth, ThreadKey root) => _runs[runId] = (depth, root);
 
-    public void Leave(ThreadKey nodeThread) => _nodes.TryRemove(nodeThread, out _);
-
-    /// <summary>One turn at a time on each thread, across all runs.</summary>
-    public ConcurrentDictionary<ThreadKey, SemaphoreSlim> ThreadTurns { get; } = new();
+    public void Leave(string runId) => _runs.TryRemove(runId, out _);
 
     public AgentRuntimeBuilder Add(
         AgentRuntimeBuilder builder,

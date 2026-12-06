@@ -52,6 +52,12 @@ public sealed record AgentRunOptions
     /// this run only; child agents do not inherit it. The turn's text is then in that form.
     /// </summary>
     public Microsoft.Extensions.AI.ChatResponseFormat? ResponseFormat { get; init; }
+
+    /// <summary>
+    /// The channel the run answers, and who sent its input. Only <see cref="Channels.AgentChannel"/> sets it, so a
+    /// client cannot claim a channel. Child agents inherit it.
+    /// </summary>
+    internal Channels.AgentRunChannel? Channel { get; init; }
 }
 
 /// <summary>How the runtime admitted a run's input.</summary>

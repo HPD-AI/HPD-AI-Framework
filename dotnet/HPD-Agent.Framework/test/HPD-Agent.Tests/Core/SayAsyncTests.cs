@@ -208,6 +208,91 @@ public sealed class SayAsyncTests
     }
 
     [Fact]
+    public async Task RuntimeSay_WithLabelsAndAnEventRoot_EveryEventOfItsExecutionCarriesThem()
+    {
+        await using var runtime = await BuildAsync(new FakeChatClient());
+        var session = await runtime.CreateSessionAsync();
+        var thread = new ThreadKey(session, "main");
+        var labels = new Dictionary<string, string> { ["channel.kind"] = "test", ["channel.key"] = "room-1" };
+
+        await runtime.SayAsync(
+                thread,
+                "Hello.",
+                new AgentRunOptions { Labels = labels, WhenBusy = AgentBusyBehavior.Reject })
+            .AsTask().WaitAsync(Timeout);
+
+        var events = await runtime.SessionStore.CollectThreadEventsAsync(thread);
+        var started = Assert.Single(events!.OfType<ThreadExecutionStartedEvent>());
+        var execution = events!.Where(evt => evt.ThreadExecutionId == started.ThreadExecutionId).ToList();
+        Assert.Contains(execution, evt => evt is TextDeltaEvent { Text: "Hello." });
+        Assert.Contains(execution, evt => evt is ThreadExecutionFinishedEvent);
+        Assert.All(execution, evt =>
+        {
+            Assert.NotNull(evt.Labels);
+            Assert.Equal("test", evt.Labels!["channel.kind"]);
+            Assert.Equal("room-1", evt.Labels!["channel.key"]);
+        });
+    }
+
+    [Fact]
+    public async Task RuntimeSay_OnABusyThread_QueuesEvenWhenTheOptionsAskToReject()
+    {
+        var client = new GatedChatClient();
+        await using var runtime = await BuildAsync(client);
+        var session = await runtime.CreateSessionAsync();
+        var turn = runtime.RunAsync("hold", sessionId: session);
+        await client.Entered.Task.WaitAsync(Timeout);
+
+        var say = runtime.SayAsync(
+                new ThreadKey(session, "main"),
+                "Still here.",
+                new AgentRunOptions { WhenBusy = AgentBusyBehavior.Reject })
+            .AsTask();
+        await Task.Delay(200);
+        Assert.False(say.IsCompleted);
+
+        client.Release.TrySetResult();
+        await Task.WhenAll(turn, say).WaitAsync(Timeout);
+        Assert.Equal(
+            ["user", "assistant:ok", "assistant:Still here."],
+            (await MessagesAsync(runtime, session)).Select(Describe));
+    }
+
+    [Fact]
+    public async Task RuntimeSay_WithAnAgentId_RunsOnThatAgent()
+    {
+        AgentConfig Config(string name) => new()
+        {
+            Name = name,
+            Clients = new AgentClientsConfig { Chat = TestChatProviderComposition.Chat() }
+        };
+        await using var runtime = await new AgentRuntimeBuilder(TestChatProviderComposition.Create(new FakeChatClient()))
+            .WithEventComposition(TestEventApplication.Composition)
+            .AddAgent("say", Config("say"), isDefault: true)
+            .AddAgent("greeter", Config("greeter"))
+            .BuildAsync();
+        var session = await runtime.CreateSessionAsync();
+        var thread = new ThreadKey(session, "main");
+
+        await runtime.SayAsync(thread, "Welcome.", agentId: "greeter").AsTask().WaitAsync(Timeout);
+
+        var events = await runtime.SessionStore.CollectThreadEventsAsync(thread);
+        Assert.Equal("greeter", Assert.Single(events!.OfType<ThreadExecutionStartedEvent>()).AgentId);
+        Assert.Equal("assistant:Welcome.", Describe(Assert.Single(await MessagesAsync(runtime, session))));
+    }
+
+    [Fact]
+    public async Task RuntimeSay_WithAnUnknownAgentId_Throws()
+    {
+        await using var runtime = await BuildAsync(new FakeChatClient());
+        var session = await runtime.CreateSessionAsync();
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(
+            () => runtime.SayAsync(new ThreadKey(session, "main"), "Hi.", agentId: "nobody").AsTask().WaitAsync(Timeout));
+        Assert.Empty(await MessagesAsync(runtime, session));
+    }
+
+    [Fact]
     public async Task FunctionSay_AfterItsExecutionEnded_Throws()
     {
         var client = new FakeChatClient();
