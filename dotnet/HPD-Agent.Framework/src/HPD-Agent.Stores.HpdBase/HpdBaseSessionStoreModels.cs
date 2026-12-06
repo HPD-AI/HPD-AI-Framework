@@ -254,6 +254,14 @@ public sealed partial record HpdBaseInputReceipt
         Nullability = BaseFieldNullability.NonNullable)]
     [JsonConverter(typeof(BaseUtcDateTimeJsonConverter))]
     public required DateTimeOffset ReceivedAt { get; init; }
+
+    [BaseField(
+        "input-receipt.result",
+        Operators = BaseFieldOperator.None,
+        Presence = BaseFieldPresence.Optional,
+        Nullability = BaseFieldNullability.NonNullable,
+        MaximumUtf8Bytes = 1024)]
+    public string? Result { get; init; }
 }
 
 [BaseCollection(

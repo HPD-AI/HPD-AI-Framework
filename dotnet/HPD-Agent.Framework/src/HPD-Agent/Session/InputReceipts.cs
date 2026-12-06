@@ -3,7 +3,8 @@ namespace HPD.Agent;
 /// <summary>A key a session received, kept so a repeat of it is recognized.</summary>
 /// <param name="Key">The key, such as an input's <c>ClientInputId</c>.</param>
 /// <param name="ReceivedAt">When the key was first received.</param>
-public sealed record InputReceipt(string Key, DateTimeOffset ReceivedAt);
+/// <param name="Result">What the first input came to, such as a cancel's disposition, so a repeat can answer the same.</param>
+public sealed record InputReceipt(string Key, DateTimeOffset ReceivedAt, string? Result = null);
 
 /// <summary>How long a session remembers the keys of the inputs it received.</summary>
 /// <param name="Window">Receipts older than this are forgotten.</param>

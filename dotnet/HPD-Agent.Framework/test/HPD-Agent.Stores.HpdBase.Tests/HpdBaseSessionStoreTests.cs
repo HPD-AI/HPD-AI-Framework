@@ -103,16 +103,19 @@ public sealed class HpdBaseSessionStoreTests
             await using (ServiceProvider first = await CreateProviderAsync(database))
             {
                 ISessionStore store = first.GetRequiredService<ISessionStore>();
-                (await store.RecordInputReceiptAsync("s", new InputReceipt("k1", t0), retention)).Recorded.Should().BeTrue();
+                (await store.RecordInputReceiptAsync("s", new InputReceipt("k1", t0, "Accepted"), retention)).Recorded.Should().BeTrue();
                 InputReceiptRecording repeat = await store.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(1)), retention);
                 repeat.Recorded.Should().BeFalse();
                 repeat.Receipt.ReceivedAt.Should().Be(t0);
+                repeat.Receipt.Result.Should().Be("Accepted");
                 (await store.RecordInputReceiptAsync("other", new InputReceipt("k1", t0), retention)).Recorded.Should().BeTrue();
             }
 
             await using ServiceProvider restarted = await CreateProviderAsync(database);
             ISessionStore reopened = restarted.GetRequiredService<ISessionStore>();
-            (await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(2)), retention)).Recorded.Should().BeFalse();
+            InputReceiptRecording afterRestart = await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(2)), retention);
+            afterRestart.Recorded.Should().BeFalse();
+            afterRestart.Receipt.Result.Should().Be("Accepted");
 
             // Outside the window the key is new again.
             (await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddHours(2)), retention)).Recorded.Should().BeTrue();

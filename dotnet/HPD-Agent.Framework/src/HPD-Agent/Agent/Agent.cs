@@ -2954,7 +2954,32 @@ internal sealed partial class Agent : IAsyncDisposable
         return Pending(active) || (!ReferenceEquals(active, _eventCoordinator) && Pending(_eventCoordinator));
     }
 
+    // A cancel names one execution or operation, so repeating it cannot stop anything else. Only its answer would
+    // differ: a retry after the first cancel landed finds nothing active. A cancel with a ClientInputId therefore
+    // records its disposition, and a repeat answers with the first one.
     private async ValueTask<AgentInputDisposition> CancelTargetAsync(
+        CancelInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        var disposition = await CancelTargetOnceAsync(input, cancellationToken).ConfigureAwait(false);
+        if (input.ClientInputId is not { Length: > 0 } clientInputId ||
+            RuntimeOptions.SessionStore is not { } store ||
+            input.SessionId is not { Length: > 0 } sessionId)
+            return disposition;
+        var recording = await store.RecordInputReceiptAsync(
+                sessionId,
+                new InputReceipt(CancelReceiptPrefix + clientInputId, DateTimeOffset.UtcNow, disposition.ToString()),
+                RuntimeOptions.SessionStoreOptions?.InputReceipts ?? InputReceiptRetention.Default,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return !recording.Recorded && Enum.TryParse<AgentInputDisposition>(recording.Receipt.Result, out var first)
+            ? first
+            : disposition;
+    }
+
+    private const string CancelReceiptPrefix = "cancel:";
+
+    private async ValueTask<AgentInputDisposition> CancelTargetOnceAsync(
         CancelInputEvent input,
         CancellationToken cancellationToken)
     {

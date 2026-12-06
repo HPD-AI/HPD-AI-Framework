@@ -515,13 +515,14 @@ public sealed class ThreadJournalStoreContractTests
             var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
             var retention = new InputReceiptRetention(TimeSpan.FromHours(1), 100);
 
-            var first = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0), retention);
-            var repeat = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0.AddMinutes(5)), retention);
+            var first = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0, "Accepted"), retention);
+            var repeat = await store.RecordInputReceiptAsync("session-a", new InputReceipt("k1", t0.AddMinutes(5), "NoActiveExecution"), retention);
             var otherSession = await store.RecordInputReceiptAsync("session-b", new InputReceipt("k1", t0.AddMinutes(5)), retention);
 
             Assert.True(first.Recorded);
             Assert.False(repeat.Recorded);
             Assert.Equal(t0, repeat.Receipt.ReceivedAt);
+            Assert.Equal("Accepted", repeat.Receipt.Result);
             Assert.True(otherSession.Recorded);
 
             await store.DeleteSessionAsync("session-a");
@@ -557,13 +558,14 @@ public sealed class ThreadJournalStoreContractTests
         {
             var t0 = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
             var first = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
-            await first.RecordInputReceiptAsync("s", new InputReceipt("k1", t0), InputReceiptRetention.Default);
+            await first.RecordInputReceiptAsync("s", new InputReceipt("k1", t0, "Accepted"), InputReceiptRetention.Default);
 
             var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
             var repeat = await reopened.RecordInputReceiptAsync("s", new InputReceipt("k1", t0.AddMinutes(1)), InputReceiptRetention.Default);
 
             Assert.False(repeat.Recorded);
             Assert.Equal(t0, repeat.Receipt.ReceivedAt);
+            Assert.Equal("Accepted", repeat.Receipt.Result);
         }
         finally
         {

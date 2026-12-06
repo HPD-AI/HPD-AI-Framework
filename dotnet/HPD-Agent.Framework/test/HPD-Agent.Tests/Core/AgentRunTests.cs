@@ -141,6 +141,33 @@ public sealed class AgentRunTests
         }
     }
 
+    [Fact]
+    public async Task RepeatedCancel_AnswersWithTheFirstDisposition()
+    {
+        var client = new GatedChatClient();
+        await using var agent = await BuildAsync(client);
+        var sessionId = await agent.CreateSessionAsync();
+        var run = agent.RunAsync(Message(sessionId, "long"));
+        var started = Assert.IsType<AgentAdmission.Started>(await run.Started.WaitAsync(TimeSpan.FromSeconds(10)));
+        await client.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        CancelInputEvent Cancel(string? clientInputId) => new()
+        {
+            SessionId = sessionId,
+            ThreadId = "main",
+            ThreadExecutionId = started.ThreadExecutionId,
+            ClientInputId = clientInputId
+        };
+
+        var first = Assert.IsType<AgentInputResult.Control>(await agent.RunAsync(Cancel("stop-1")));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        var repeat = Assert.IsType<AgentInputResult.Control>(await agent.RunAsync(Cancel("stop-1")));
+        var fresh = Assert.IsType<AgentInputResult.Control>(await agent.RunAsync(Cancel("stop-2")));
+
+        Assert.Equal(AgentInputDisposition.Accepted, first.Disposition);
+        Assert.Equal(AgentInputDisposition.Accepted, repeat.Disposition);
+        Assert.Equal(AgentInputDisposition.NoActiveExecution, fresh.Disposition);
+    }
+
     // A message joins the running turn; compaction is work that waits for it or is rejected.
     private static CompactThreadInputEvent Compaction(string sessionId) => new()
     {

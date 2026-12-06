@@ -2,10 +2,10 @@
   "TypeCount": 1611,
   "MethodCount": 6313,
   "ConstructorCount": 1040,
-  "PropertyCount": 5489,
+  "PropertyCount": 5490,
   "FieldCount": 1171,
   "EventCount": 1,
-  "Fingerprint": "f0f085d740def66edb19b8211957a3e78afdbfd8ab0a17e0fa7a4bb80488e22f",
+  "Fingerprint": "6ca55801e4f8f0febd433c6edf9a4d1808a8061f8df69fe9e57d4c8c55c85a56",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -18511,19 +18511,20 @@
         "System.IEquatable\u003CHPD.Agent.InputReceipt\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String Key,System.String[]System.DateTimeOffset ReceivedAt)"
+        "System.String[].ctor(System.String[]System.String Key,System.String[]System.DateTimeOffset ReceivedAt,System.String[]System.String? Result = null)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.InputReceipt \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.InputReceipt? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Key,System.String[]out System.DateTimeOffset ReceivedAt)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Key,System.String[]out System.DateTimeOffset ReceivedAt,System.String[]out System.String? Result)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
         "System.String[]System.DateTimeOffset ReceivedAt { get; init; }",
-        "System.String[]System.String Key { get; init; }"
+        "System.String[]System.String Key { get; init; }",
+        "System.String[]System.String? Result { get; init; }"
       ],
       "Fields": [],
       "Events": []

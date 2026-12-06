@@ -207,7 +207,12 @@ public abstract record AgentInputEvent
     internal AgentBusyBehavior WhenBusy { get; init; }
     internal AgentRunScope? Scope { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }
-    /// <summary>Client-owned correlation identifier for reconciling submitted input with admitted transcript messages.</summary>
+    /// <summary>
+    /// Client-owned identifier for one input. It reconciles submitted input with admitted transcript messages, and
+    /// makes a retry safe: work that repeats a <c>ClientInputId</c> the session already received is admitted as
+    /// <see cref="AgentAdmission.Duplicate"/>, and a repeated <see cref="CancelInputEvent"/> answers with the first
+    /// cancel's disposition. The session store keeps them for <see cref="SessionStoreOptions.InputReceipts"/>.
+    /// </summary>
     public string? ClientInputId { get; init; }
 
     /// <summary>Session scope for the input event.</summary>

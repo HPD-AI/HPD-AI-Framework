@@ -24,7 +24,9 @@ public sealed record RespondInputEvent : AgentInputEvent
 /// Set exactly one target: <see cref="AgentInputEvent.ThreadExecutionId"/> together with
 /// <see cref="AgentInputEvent.SessionId"/> and <see cref="AgentInputEvent.ThreadId"/> for an
 /// execution, or <see cref="OperationId"/> for an operation. The caller of the run can also cancel
-/// it with the cancellation token it passed to <c>RunAsync</c>.
+/// it with the cancellation token it passed to <c>RunAsync</c>. Give a cancel that may be retried a
+/// <see cref="AgentInputEvent.ClientInputId"/> and a <see cref="AgentInputEvent.SessionId"/>: a repeat answers with the first
+/// cancel's disposition.
 /// </remarks>
 public sealed record CancelInputEvent : AgentInputEvent
 {

@@ -332,7 +332,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(retention);
         retention.Validate();
         var id = InputReceiptRecordId(sessionId, receipt.Key);
-        var value = new HpdBaseInputReceipt { SessionId = sessionId, Key = receipt.Key, ReceivedAt = receipt.ReceivedAt };
+        var value = new HpdBaseInputReceipt { SessionId = sessionId, Key = receipt.Key, ReceivedAt = receipt.ReceivedAt, Result = receipt.Result };
         var cutoff = receipt.ReceivedAt - retention.Window;
         var collection = _session.Collection(HpdBaseInputReceipt.Collection);
 
@@ -344,7 +344,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 created.RequireValue();
             var existing = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false);
             if (existing is not null && existing.Value.ReceivedAt >= cutoff)
-                return new InputReceiptRecording(false, new InputReceipt(existing.Value.Key, existing.Value.ReceivedAt));
+                return new InputReceiptRecording(false, new InputReceipt(existing.Value.Key, existing.Value.ReceivedAt, existing.Value.Result));
 
             // The first receipt is past the window: take its place, unless another writer does first.
             BaseResult<BaseRecord<HpdBaseInputReceipt>> replaced = existing is null
@@ -354,7 +354,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             {
                 var winner = await GetRecordAsync(HpdBaseInputReceipt.Collection, id, cancellationToken).ConfigureAwait(false)
                     ?? throw new InvalidOperationException($"Input receipt '{receipt.Key}' vanished while it was being recorded.");
-                return new InputReceiptRecording(false, new InputReceipt(winner.Value.Key, winner.Value.ReceivedAt));
+                return new InputReceiptRecording(false, new InputReceipt(winner.Value.Key, winner.Value.ReceivedAt, winner.Value.Result));
             }
         }
 
