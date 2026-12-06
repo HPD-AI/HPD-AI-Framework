@@ -100,7 +100,9 @@ export async function observeThread(
   initialCursor: Readonly<HpdSseAppliedCursor>,
   options: ObserveOptions,
 ): Promise<ThreadObservation> {
-  if (!Number.isSafeInteger(initialCursor.sequence) || initialCursor.sequence < 0) {
+  try {
+    new HpdSseState(initialCursor);
+  } catch {
     throw new HpdStreamError('Invalid initial journal cursor');
   }
   const controller = new AbortController();
@@ -125,7 +127,7 @@ export async function observeThread(
         for await (const frame of service.observeLiveEventsWithSse(
           {
             ...scope,
-            after: `${applied.sequence}`,
+            after: applied.value,
             hierarchy: options.hierarchy ?? 'exactThread',
             onConnect: () => {
               connected = true;
@@ -144,7 +146,9 @@ export async function observeThread(
             const candidate = new HpdSseState(applied);
             let cursor: Readonly<HpdSseAppliedCursor> | undefined;
             if (frame.id !== undefined) {
-              if (!sameThread(route.origin, scope) || typeof event.threadSequenceNumber !== 'number') {
+              // A plain sequence id belongs to the observed thread; a token names each event's own thread.
+              if (typeof event.threadSequenceNumber !== 'number'
+                || (/^\d+$/.test(frame.id) && !sameThread(route.origin, scope))) {
                 throw new HpdStreamError('Invalid committed event attribution');
               }
               if (candidate.apply(frame, event.threadSequenceNumber) === 'duplicate') continue;

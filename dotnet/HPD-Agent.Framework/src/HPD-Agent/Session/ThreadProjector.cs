@@ -139,9 +139,11 @@ internal static class ThreadProjector
                         messageOrder,
                         data.MessageId,
                         ChatRole.User,
-                        null,
+                        data.AuthorName,
                         evt.Timestamp.UtcDateTime,
-                        null)
+                        data.AuthorId is { Length: > 0 } authorId
+                            ? new AdditionalPropertiesDictionary { [AgentMessageAuthor.AuthorIdPropertyName] = authorId }
+                            : null)
                     .SetPolicy(
                         AgentMessageSource.UserInput,
                         AgentMessageVisibility.Transcript,

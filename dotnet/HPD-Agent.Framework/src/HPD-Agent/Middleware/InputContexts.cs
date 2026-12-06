@@ -39,6 +39,19 @@ public sealed class BeforeInputContext
         Cancelled = true;
         CancelReason = reason;
     }
+
+    /// <summary>
+    /// Adds <paramref name="text"/> as an assistant message to this input's execution, without a model call. It is
+    /// committed before any model reply that follows, and still committed when the input is cancelled. Returns when
+    /// staged. Only work input has an execution; for a control input this throws.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The input runs no execution.</exception>
+    public ValueTask SayAsync(string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Handling.SaidOutput.Stage(text);
+        return ValueTask.CompletedTask;
+    }
 }
 
 public sealed class AfterInputContext
@@ -68,6 +81,18 @@ public sealed class AfterInputContext
     public bool Cancelled { get; }
     public TimeSpan Duration { get; }
     public AgentInputCancellation? Cancellation { get; }
+
+    /// <summary>
+    /// Adds <paramref name="text"/> as an assistant message to this input's execution, without a model call. It is
+    /// committed when the hook returns, unless the execution failed. Returns when staged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The input runs no execution.</exception>
+    public ValueTask SayAsync(string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Handling.SaidOutput.Stage(text);
+        return ValueTask.CompletedTask;
+    }
 
     public string AgentName => Handling.AgentName;
     public string AgentId => Handling.AgentId;

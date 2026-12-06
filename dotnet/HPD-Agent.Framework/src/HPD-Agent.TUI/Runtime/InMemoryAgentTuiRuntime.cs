@@ -1,5 +1,4 @@
  using System.Runtime.CompilerServices;
-using System.Threading.Channels;
 using HPD.Events;
 
 namespace HPD.Agent.TUI.Runtime;
@@ -303,7 +302,7 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 request.Description,
                 request.Tags,
                 request.Metadata,
-                cancellationToken)
+                cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         var store = _runtime.SessionStore
             ?? throw new InvalidOperationException("No session store configured.");
@@ -612,100 +611,55 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
 
     public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
         AgentTuiExecutionTarget target,
-        ThreadJournalCursor after,
+        ThreadSetCursor after,
         ThreadJournalCursor initialObservedCursor,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var scope = target.Scope;
-        var cursor = after;
-        var catchUpMode = after.SequenceNumber == 0
-            ? AgentTuiEventDeliveryMode.Historical
-            : AgentTuiEventDeliveryMode.CatchUp;
-        var store = _runtime.SessionStore;
-        if (store is null)
-        {
-            var signals = Channel.CreateUnbounded<AgentEvent>();
-            using var subscription = _runtime.Subscribe<AgentEvent>(
-                new ThreadKey(scope.SessionId, scope.ThreadId),
-                AgentEventHierarchy.ThreadAndDescendants,
-                evt =>
-            {
-                signals.Writer.TryWrite(evt);
-                return ValueTask.CompletedTask;
-            });
-            await foreach (var evt in signals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-            {
-                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor);
-            }
-
-            yield break;
-        }
-
-        var liveSignals = Channel.CreateUnbounded<AgentEvent>();
-        using var liveSubscription = _runtime.Subscribe<AgentEvent>(
-            new ThreadKey(scope.SessionId, scope.ThreadId),
-            AgentEventHierarchy.ThreadAndDescendants,
-            evt =>
-        {
-            liveSignals.Writer.TryWrite(evt);
-            return ValueTask.CompletedTask;
-        });
-
+        ArgumentNullException.ThrowIfNull(after);
         var thread = new ThreadKey(scope.SessionId, scope.ThreadId);
-        var head = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
-        if (head is null)
-            yield break;
-
-        await foreach (var batch in store.ReadThreadEventsAsync(
-            thread,
-            new ThreadEventReadRequest(cursor, head.ThreadSequenceNumber),
-            cancellationToken).ConfigureAwait(false))
+        var batcher = new AgentTuiEventBatcher(thread, after, initialObservedCursor);
+        await using var observation = _runtime.Observe(ThreadSetScope.Thread(thread));
+        // The reader's own token stops a pending read before the reader is disposed.
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var deliveries = observation.ReadAsync(after, reading.Token).GetAsyncEnumerator(reading.Token);
+        Task<bool>? next = null;
+        try
         {
-            var catchUp = batch.Events
-                .Where(evt => evt.ThreadSequenceNumber <= initialObservedCursor.SequenceNumber)
-                .ToArray();
-            if (catchUp.Length > 0)
+            while (true)
             {
-                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
-                cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
-            }
-
-            var live = batch.Events
-                .Where(evt => evt.ThreadSequenceNumber > initialObservedCursor.SequenceNumber)
-                .ToArray();
-            if (live.Length > 0)
-            {
-                yield return CreateDeliveryBatch(live, AgentTuiEventDeliveryMode.Live, initialObservedCursor);
-                cursor = new ThreadJournalCursor(live[^1].ThreadSequenceNumber);
+                next = deliveries.MoveNextAsync().AsTask();
+                // Hand over the history read so far before waiting for more.
+                if (!next.IsCompleted && batcher.Flush() is { } waiting)
+                    yield return waiting;
+                var more = await next.ConfigureAwait(false);
+                next = null;
+                if (!more)
+                    break;
+                var item = deliveries.Current;
+                foreach (var batch in batcher.Add(item.Delivery.Event, item.IsLive, item.Cursor))
+                    yield return batch;
             }
         }
-
-        await foreach (var evt in liveSignals.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        finally
         {
-            var selectedThread = StringComparer.Ordinal.Equals(evt.SessionId, scope.SessionId) &&
-                StringComparer.Ordinal.Equals(evt.ThreadId, scope.ThreadId);
-            if (evt.ThreadSequenceNumber > 0 && selectedThread)
+            await reading.CancelAsync().ConfigureAwait(false);
+            if (next is not null)
             {
-                var liveHead = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
-                if (liveHead is null)
-                    yield break;
+                try
+                {
+                    await next.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // The abandoned read's outcome no longer matters.
+                }
             }
-            if (evt.ThreadSequenceNumber > 0 && selectedThread &&
-                evt.ThreadSequenceNumber <= head.ThreadSequenceNumber)
-                continue;
-
-            var first = evt.ThreadSequenceNumber > 0 && selectedThread
-                ? new ThreadJournalCursor(evt.ThreadSequenceNumber)
-                : cursor;
-            yield return new AgentTuiEventBatch(
-                [evt],
-                AgentTuiEventDeliveryMode.Live,
-                initialObservedCursor,
-                first,
-                first);
-            if (evt.ThreadSequenceNumber > 0 && selectedThread)
-                cursor = first;
+            await deliveries.DisposeAsync().ConfigureAwait(false);
         }
+
+        if (batcher.Flush() is { } remaining)
+            yield return remaining;
     }
 
     public async Task<AgentTuiSubmitResult> SubmitInputAsync(
@@ -1025,15 +979,4 @@ public sealed class InMemoryAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSess
                 _activeExecution = null;
         }
     }
-
-    private static AgentTuiEventBatch CreateDeliveryBatch(
-        IReadOnlyList<AgentEvent> events,
-        AgentTuiEventDeliveryMode deliveryMode,
-        ThreadJournalCursor initialObservedCursor) =>
-        new(
-            events,
-            deliveryMode,
-            initialObservedCursor,
-            new ThreadJournalCursor(events[0].ThreadSequenceNumber),
-            new ThreadJournalCursor(events[^1].ThreadSequenceNumber));
 }

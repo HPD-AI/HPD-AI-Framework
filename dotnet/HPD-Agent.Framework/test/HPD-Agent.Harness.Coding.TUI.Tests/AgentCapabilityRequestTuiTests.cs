@@ -201,7 +201,7 @@ public sealed class AgentCapabilityRequestTuiTests
 
         public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
             AgentTuiExecutionTarget target,
-            ThreadJournalCursor after,
+            ThreadSetCursor after,
             ThreadJournalCursor initialObservedCursor,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {

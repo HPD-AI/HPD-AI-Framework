@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:c5453ee9b70b21fb75d26688c41f608d2855742e394f2ca77db606e94bde13a6",
-  "eventDigest": "f196e56022a7093b7af218f8f8f4867c3df3ebd18541e0d1e2cde20b9fe3aba7",
+  "sourceOpenApiSha256": "sha256:037119c52763cd841ca7836c5de9f38734ae88156d168bea9e0611e996d795c5",
+  "eventDigest": "0193dff3346ce08c23bd4d60a1ca7cb42636788aaee3c9da874a59b1cf3df47e",
   "inputDigest": "sha256:5e75f5775601a8c434a5317c837556ad677ad2dac92723a999f3819364b0d2b0",
   "api": {
     "title": "HPD Agent API",
@@ -39206,6 +39206,19 @@
             }
           },
           {
+            "name": "inputs",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/Inline_HPD.Agent.ThreadExecutionStartedEvent_inputs_Item"
+              }
+            }
+          },
+          {
             "name": "kind",
             "required": false,
             "type": {
@@ -39383,7 +39396,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "3970eee675aa6d9c12ba4e5a1a371506b833b28738041485f021d82e32b194da",
+          "x-hpd-event-contract-digest": "3fceeb04dadb7aabe87496b75aea9030646eef3e176bd31f2d9f8c96d60c8172",
           "x-hpd-event-discriminator": "THREAD_EXECUTION_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "thread",
@@ -43422,6 +43435,24 @@
             }
           },
           {
+            "name": "authorName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authorId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "channel",
             "required": false,
             "type": {
@@ -43607,7 +43638,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "c5c2cb09a3a172a6ea8ae8229c9ede8534c1098fb6f9c190a29fe02372503ff2",
+          "x-hpd-event-contract-digest": "edb5a0ccd9d0ac54c65e431d4665b89551b97f79c30372a83bc7a04b080dd98a",
           "x-hpd-event-discriminator": "USER_MESSAGE",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "text",
@@ -99374,6 +99405,43 @@
         "requiredProperties": [
           "message",
           "type"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "Inline_HPD.Agent.ThreadExecutionStartedEvent_inputs_Item",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "clientInputId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authorId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "authorName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
         ],
         "objectModel": true
       }
@@ -174618,7 +174686,7 @@
               "primitive": "string",
               "nullable": true,
               "annotations": {
-                "description": "Journal sequence number when the event is committed to the anchor thread."
+                "description": "Cursor after this event, present when the event is committed: the anchor\u0027s journal sequence number, or an opaque token when other threads have positions."
               }
             }
           },

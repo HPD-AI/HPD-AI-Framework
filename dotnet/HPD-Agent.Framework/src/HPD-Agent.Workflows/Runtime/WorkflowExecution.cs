@@ -86,12 +86,12 @@ internal sealed class WorkflowExecution(
             throw new KeyNotFoundException($"Session '{sessionId}' not found.");
         }
 
+        // The run root sits beneath the thread that started the run; a resumed root keeps the parent it was stored with.
         var rootId = resumed?.Saved.RootThreadId ?? await context.Runtime.CreateThreadAsync(
-                sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", cancellationToken: cancellationToken)
+                sessionId, $"wfrun.{workflow.Id}.{_runId}", $"{workflow.Id} run", parent: Parent,
+                cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         _root = new ThreadKey(sessionId, rootId);
-        if (Parent is { } parent)
-            context.LinkThread(_root, parent);
         if (resumed is not null)
         {
             await FindTemporaryThreadsAsync(cancellationToken).ConfigureAwait(false);
@@ -263,7 +263,7 @@ internal sealed class WorkflowExecution(
                         SubAgentRunConfigs = runSettings.Nodes[plan.NodeId].SubAgents ??
                                              plan.SubAgentRuns ?? workflow.SubAgentRuns
                     },
-                    new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue, EventRoot = _root, Labels = labels, ResponseFormat = shape.ResponseFormat },
+                    new AgentRunOptions { WhenBusy = AgentBusyBehavior.Queue, Labels = labels, ResponseFormat = shape.ResponseFormat },
                     cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -496,7 +496,8 @@ internal sealed class WorkflowExecution(
         CancellationToken cancellationToken)
     {
         // Nodes running at the same time may share a thread, so it is created once.
-        // Each item of a map has threads of its own.
+        // Each item of a map has threads of its own. A thread sits beneath the run root that created it, so a reused
+        // thread stays beneath the first run's root.
         var threadName = scope.Items.Length == 0 ? plan.ThreadName : $"{plan.ThreadName}.{scope.Items}";
         var threadId = await _creating.GetOrAdd(threadName, name => new Lazy<Task<string>>(async () =>
         {
@@ -509,7 +510,8 @@ internal sealed class WorkflowExecution(
                 try
                 {
                     await context.Runtime.CreateThreadAsync(
-                            _root.SessionId, id, $"{workflow.Id}: {name}", cancellationToken: cancellationToken)
+                            _root.SessionId, id, $"{workflow.Id}: {name}", parent: _root,
+                            cancellationToken: cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception) when (!cancellationToken.IsCancellationRequested)

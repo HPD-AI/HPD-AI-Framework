@@ -661,7 +661,7 @@ public sealed class PythonSdkGenerator
 
         def run_sse(fixture: dict) -> None:
             initial = fixture["initialCursor"]
-            state = HpdSseState(HpdSseAppliedCursor(initial["sequence"]))
+            state = HpdSseState(HpdSseAppliedCursor(initial["value"]))
             expected_error = fixture.get("expectedError")
             if expected_error:
                 try:
@@ -678,7 +678,7 @@ public sealed class PythonSdkGenerator
                 ]
                 assert decisions == fixture["expectedDecisions"], decisions
             if expected_cursor := fixture.get("expectedCursor"):
-                assert state.cursor == HpdSseAppliedCursor(expected_cursor["sequence"])
+                assert state.cursor == HpdSseAppliedCursor(expected_cursor["value"]), state.cursor
 
 
         def run_shape(fixture: dict) -> None:
@@ -894,8 +894,10 @@ public sealed class PythonSdkGenerator
         """
         from __future__ import annotations
 
+        import base64
         from dataclasses import dataclass
         import json
+        import string
         import time
         from typing import Any, Callable, Iterator
         from urllib.error import HTTPError, URLError
@@ -918,12 +920,71 @@ public sealed class PythonSdkGenerator
             pass
 
 
+        _BASE64URL = frozenset(string.ascii_letters + string.digits + "-_")
+        _MAX_SEQUENCE = 2**63 - 1
+
+
+        def _read_cursor_sequence(value: str) -> int | None:
+            if not value or not value.isascii() or not value.isdigit():
+                return None
+            sequence = int(value)
+            return sequence if sequence <= _MAX_SEQUENCE else None
+
+
+        def _decode_thread_positions(value: str) -> dict[tuple[str, str], int] | None:
+            # A cursor token is the unpadded base64url of a JSON array of [sessionId, threadId, sequence].
+            if not value or len(value) % 4 == 1 or any(character not in _BASE64URL for character in value):
+                return None
+            try:
+                entries = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode("utf-8"))
+            except ValueError:
+                return None
+            if not isinstance(entries, list):
+                return None
+            positions: dict[tuple[str, str], int] = {}
+            for entry in entries:
+                if (
+                    not isinstance(entry, list)
+                    or len(entry) != 3
+                    or not isinstance(entry[0], str)
+                    or not isinstance(entry[1], str)
+                    or not isinstance(entry[2], int)
+                    or isinstance(entry[2], bool)
+                    or not 0 < entry[2] <= _MAX_SEQUENCE
+                    or (entry[0], entry[1]) in positions
+                ):
+                    return None
+                positions[(entry[0], entry[1])] = entry[2]
+            return positions
+
+
+        def _read_origin(data: Any) -> tuple[str, str]:
+            route = data.get("route") if isinstance(data, dict) else None
+            origin = route.get("origin") if isinstance(route, dict) else None
+            if isinstance(origin, dict):
+                session_id = origin.get("sessionId")
+                thread_id = origin.get("threadId")
+                if isinstance(session_id, str) and isinstance(thread_id, str):
+                    return session_id, thread_id
+            return "", ""
+
+
         @dataclass(frozen=True)
         class HpdSseAppliedCursor:
-            sequence: int
+            # The id of the last applied committed SSE event, sent back verbatim to resume. It is the observed
+            # thread's journal sequence number while only that thread has a position, otherwise an opaque token
+            # holding a position per thread.
+            value: str = "0"
+
+            def __post_init__(self) -> None:
+                if not isinstance(self.value, str) or (
+                    _read_cursor_sequence(self.value) is None
+                    and _decode_thread_positions(self.value) is None
+                ):
+                    raise ValueError(f"invalid SSE cursor {self.value!r}")
 
             def __str__(self) -> str:
-                return str(self.sequence)
+                return self.value
 
 
         @dataclass(frozen=True)
@@ -934,26 +995,47 @@ public sealed class PythonSdkGenerator
 
 
         class HpdSseState:
+            # Committed events are compared per origin thread, read from the delivery's route.origin; an event at
+            # or before its thread's applied position is a duplicate.
             def __init__(self, cursor: HpdSseAppliedCursor | None = None):
-                self.cursor = cursor or HpdSseAppliedCursor(0)
+                self.cursor = cursor or HpdSseAppliedCursor()
+                self._positions: dict[tuple[str, str], int] = {}
+                self._observed_thread_position: int | None = _read_cursor_sequence(self.cursor.value)
+                if self._observed_thread_position is None:
+                    self._positions.update(_decode_thread_positions(self.cursor.value) or {})
 
             def apply(self, message: HpdSseMessage, sequence: int | None = None) -> str:
                 if message.id is None:
                     return "live"
-                try:
-                    cursor_sequence = int(message.id)
-                    if cursor_sequence < 0:
-                        raise ValueError(message.id)
-                except (TypeError, ValueError) as error:
-                    raise HpdStreamError(f"invalid event cursor {message.id!r}") from error
-                if sequence is not None and sequence != cursor_sequence:
+                event_id = message.id
+                origin = _read_origin(message.data)
+                positions = None
+                plain = _read_cursor_sequence(event_id)
+                if plain is not None:
+                    position = plain
+                else:
+                    positions = _decode_thread_positions(event_id)
+                    if positions is None:
+                        raise HpdStreamError(f"invalid event cursor {event_id!r}")
+                    if origin not in positions:
+                        raise HpdStreamError(f"event cursor {event_id} did not match the event's thread")
+                    position = positions[origin]
+                if sequence is not None and sequence != position:
                     raise HpdStreamError(
-                        f"event sequence {sequence} did not match cursor {message.id}"
+                        f"event sequence {sequence} did not match cursor {event_id}"
                     )
-                incoming = HpdSseAppliedCursor(cursor_sequence)
-                if incoming.sequence <= self.cursor.sequence:
+                applied = self._positions.get(origin)
+                if applied is None:
+                    # A plain number is the observed thread's position, so it is this event's thread.
+                    applied = (self._observed_thread_position or 0) if positions is None else 0
+                if position <= applied:
                     return "duplicate"
-                self.cursor = incoming
+                self._observed_thread_position = None
+                if positions is None:
+                    self._positions[origin] = position
+                else:
+                    self._positions = dict(positions)
+                self.cursor = HpdSseAppliedCursor(event_id)
                 return "committed"
 
 

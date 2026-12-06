@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type AgentClient, type HpdAgentResponseInput, type ThreadObservation } from '@hpd-research/hpd-agent-client';
 import type { AcpReader } from './acp/reader.js';
 import type { AcpWriter } from './acp/writer.js';
@@ -157,7 +158,7 @@ export function createBridge(
       const controller = new AbortController();
       const roles = new Map<string, string>();
       const observation = await thread.observe({
-        after: { sequence: 0 },
+        after: { value: '0' },
         signal: controller.signal,
         onEvent({ event, cursor }) {
           if (event.type === 'TEXT_MESSAGE_START' && (event.visibility == null || event.visibility === 0)) {
@@ -171,7 +172,8 @@ export function createBridge(
               });
             }
           }
-          if (cursor && cursor.sequence >= sequenceNumber) controller.abort();
+          const position: unknown = (event as unknown as Record<string, unknown>).threadSequenceNumber;
+          if (cursor && typeof position === 'number' && position >= sequenceNumber) controller.abort();
         },
       });
       await observation.done;
@@ -208,8 +210,18 @@ export function createBridge(
       const state = await thread.state();
       const { sequenceNumber } = state.observedCursor;
       if (sequenceNumber == null) throw new Error('Missing thread cursor');
-      let finishExecution!: (value: { id: string; outcome: string }) => void;
-      const finished = new Promise<{ id: string; outcome: string }>(resolve => { finishExecution = resolve; });
+      // Names the prompt, so a queued prompt is found on the THREAD_EXECUTION_STARTED of the turn that answers it.
+      const clientInputId = randomUUID();
+      let startQueuedExecution!: (threadExecutionId: string) => void;
+      const queuedExecutionStarted = new Promise<string>(resolve => { startQueuedExecution = resolve; });
+      // Outcomes by execution, kept from the start of observation: an execution can finish before it is known.
+      const outcomes = new Map<string, string>();
+      const outcomeWaiters = new Map<string, (outcome: string) => void>();
+      const finished = (threadExecutionId: string) => new Promise<string>(resolve => {
+        const outcome = outcomes.get(threadExecutionId);
+        if (outcome !== undefined) resolve(outcome);
+        else outcomeWaiters.set(threadExecutionId, resolve);
+      });
       let rejectInteraction!: (error: unknown) => void;
       const interactionFailed = new Promise<never>((_, reject) => { rejectInteraction = reject; });
       void interactionFailed.catch(() => {});
@@ -217,7 +229,7 @@ export function createBridge(
       const respond = (input: HpdAgentResponseInput) => thread.respond(input);
 
       observation = await thread.observe({
-        after: { sequence: sequenceNumber },
+        after: { value: String(sequenceNumber) },
         signal: controller.signal,
         onEvent: ({ event }) => {
           const update = hpdEventToAcpUpdate(event);
@@ -251,37 +263,44 @@ export function createBridge(
                 outcome: 'Answered', answers });
             })().catch(rejectInteraction);
           },
+          THREAD_EXECUTION_STARTED: ({ event }) => {
+            if (event.inputs?.some(input => input.clientInputId === clientInputId)) {
+              startQueuedExecution(event.threadExecutionId);
+            }
+          },
           THREAD_EXECUTION_FINISHED: ({ event }) => {
-            finishExecution({ id: event.threadExecutionId, outcome: event.outcome });
+            outcomes.set(event.threadExecutionId, event.outcome);
+            outcomeWaiters.get(event.threadExecutionId)?.(event.outcome);
           },
         },
       });
 
+      const observationClosed = observation.done.then((): never => {
+        controller.signal.throwIfAborted();
+        throw new Error('Observation closed before the execution finished');
+      });
+      void observationClosed.catch(() => {});
+
       controller.signal.throwIfAborted();
       const result = await thread.send(promptText, {
         agentId: config.agentName,
+        clientInputId,
         runConfig: { tools: { clientInput: {
           clientToolHarnesses: capsToToolHarnesses(clientCapabilities),
           resetClientState: true,
         } } },
       });
-      if (result.execution === undefined) {
-        // Another agent's turn holds the thread. Matching the queued prompt to its execution needs the turn's
-        // client input IDs on THREAD_EXECUTION_STARTED (C1 Phase 2); until then the prompt is not tracked.
-        throw new Error(
-          `The thread is busy with execution ${result.admission.activeThreadExecutionId}; the prompt runs after it.`);
-      }
-      session.execution = result.execution;
+      // A queued prompt waits behind another turn; its own execution starts later and names the prompt in `inputs`.
+      const execution = result.execution
+        ?? await thread.executions.get(
+          await Promise.race([queuedExecutionStarted, interactionFailed, observationClosed]));
+      session.execution = execution;
       if (controller.signal.aborted) {
-        await result.execution.cancel();
+        await execution.cancel();
         controller.signal.throwIfAborted();
       }
-      const end = await Promise.race([finished, interactionFailed, observation.done.then(() => {
-        controller.signal.throwIfAborted();
-        throw new Error('Observation closed before the execution finished');
-      })]);
-      const outcome = end.id === result.execution.id ? end.outcome.toLowerCase()
-        : (await result.execution.wait({ signal: controller.signal })).status;
+      const outcome = (await Promise.race([finished(execution.id), interactionFailed, observationClosed]))
+        .toLowerCase();
       if (outcome !== 'succeeded' && outcome !== 'cancelled') throw new Error(`Execution ${outcome}`);
       writer.respondSessionPrompt(req.id, outcome === 'cancelled' ? 'cancelled' : 'end_turn');
     } catch (caught) {

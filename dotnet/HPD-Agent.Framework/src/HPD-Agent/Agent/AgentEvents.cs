@@ -309,9 +309,23 @@ public sealed record ThreadExecutionStartedEvent : AgentThreadEvent
     /// <summary>Gets when the runtime accepted the execution.</summary>
     public DateTimeOffset StartedAt { get; init; }
 
+    /// <summary>
+    /// Gets the inputs the execution's turn answers, one per input in the order they were sent, with who sent each.
+    /// </summary>
+    public IReadOnlyList<AgentTurnInput> Inputs { get; init; } = [];
+
     public override HPD.Events.EventKind Kind { get; init; } = HPD.Events.EventKind.Lifecycle;
     public override EventChannel Channel { get; init; } = EventChannel.Control;
 }
+
+/// <summary>An input a turn answers, and who sent it.</summary>
+/// <param name="ClientInputId">The input's client input ID, when it has one.</param>
+/// <param name="AuthorId">The stable ID of the input's author, when known.</param>
+/// <param name="AuthorName">The display name of the input's author, when known.</param>
+public sealed record AgentTurnInput(
+    string? ClientInputId,
+    string? AuthorId = null,
+    string? AuthorName = null);
 
 /// <summary>
 /// Describes the terminal outcome of a thread input execution.
@@ -454,6 +468,13 @@ public sealed record UserMessagesInputEvent : AgentInputEvent
 {
     /// <summary>Messages to add for this turn. Empty means resume the scoped thread.</summary>
     public IReadOnlyList<ChatMessage> Messages { get; init; } = Array.Empty<ChatMessage>();
+
+    /// <summary>
+    /// For a follow-up turn of messages an ended turn accepted but never read: each joined input, in the order it
+    /// joined. The turn answers every one of them.
+    /// </summary>
+    [JsonIgnore]
+    internal IReadOnlyList<AcceptedTurnContinuation>? JoinedInputs { get; init; }
 
     /// <summary>Process-local session scope for in-memory integrations.</summary>
     [JsonIgnore]
@@ -922,10 +943,15 @@ public sealed record ThreadMessageReplacedEvent(
 /// facts needed to render the user bubble; never the AgentInputEvent (RunConfig,
 /// ClientInputId, etc.). Consumers that render a user bubble MUST handle this
 /// type; consumers that only render agent output may ignore it.
+/// <see cref="AuthorName"/> and <see cref="AuthorId"/> name who sent the message, when set.
 /// </summary>
 [HPD.Agent.Serialization.DurableEvent(Required = true)]
 [HPD.Agent.Serialization.EventType("USER_MESSAGE")]
-public sealed record UserMessageEvent(string Text, string MessageId) : AgentTextEvent
+public sealed record UserMessageEvent(
+    string Text,
+    string MessageId,
+    string? AuthorName = null,
+    string? AuthorId = null) : AgentTextEvent
 {
     public override EventChannel Channel { get; init; } = EventChannel.Streaming;
 }

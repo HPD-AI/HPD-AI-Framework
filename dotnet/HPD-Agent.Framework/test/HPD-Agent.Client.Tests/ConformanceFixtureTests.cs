@@ -40,14 +40,12 @@ public sealed class ConformanceFixtureTests
             }
         }
 
-        Assert.Equal(6, executed);
+        Assert.Equal(9, executed);
     }
 
     private static JsonElement? RunSseFixture(JsonElement fixture, string name)
     {
-        var initial = fixture.GetProperty("initialCursor");
-        var state = new HpdAgentSseState(new HpdAgentSseAppliedCursor(
-            initial.GetProperty("sequence").GetInt64()));
+        var state = new HpdAgentSseState(Cursor(fixture.GetProperty("initialCursor")));
         var messages = fixture.GetProperty("messages").EnumerateArray().ToArray();
         var expectedError = fixture.TryGetProperty("expectedError", out var error)
             ? error.GetString()
@@ -68,9 +66,7 @@ public sealed class ConformanceFixtureTests
             }
             if (fixture.TryGetProperty("expectedCursor", out var expectedCursor))
             {
-                Assert.Equal(
-                    new HpdAgentSseAppliedCursor(expectedCursor.GetProperty("sequence").GetInt64()),
-                    state.AppliedCursor);
+                Assert.Equal(Cursor(expectedCursor), state.AppliedCursor);
             }
             return null;
         }
@@ -84,10 +80,7 @@ public sealed class ConformanceFixtureTests
                 .Select(static value => value.GetString())
                 .ToArray(),
             decisions);
-        var cursor = fixture.GetProperty("expectedCursor");
-        Assert.Equal(
-            new HpdAgentSseAppliedCursor(cursor.GetProperty("sequence").GetInt64()),
-            state.AppliedCursor);
+        Assert.Equal(Cursor(fixture.GetProperty("expectedCursor")), state.AppliedCursor);
         return fixture.Clone();
     }
 
@@ -153,6 +146,11 @@ public sealed class ConformanceFixtureTests
                 ? null
                 : fixture.GetProperty("id").GetString(),
             fixture.GetProperty("data").Clone());
+
+    private static HpdAgentSseAppliedCursor Cursor(JsonElement fixture) =>
+        HpdAgentSseAppliedCursor.TryParse(fixture.GetProperty("value").GetString(), out var cursor)
+            ? cursor
+            : throw new InvalidOperationException($"Fixture cursor '{fixture}' is not a valid cursor.");
 
     private static long? Sequence(JsonElement fixture) =>
         fixture.GetProperty("sequence").ValueKind == JsonValueKind.Null

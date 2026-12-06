@@ -59,12 +59,6 @@ public sealed class AgentRuntimeFeatureContext
         _runtime.Catalog.SetFeatureDefinitionAsync(agentId, config, _owner, sourceDirectory, cancellationToken);
 
     /// <summary>
-    /// Delivers the events of <paramref name="child"/> to observers of <paramref name="parent"/> too, as a subagent's
-    /// thread is beneath its caller's. A thread has one parent for the life of the runtime.
-    /// </summary>
-    public void LinkThread(ThreadKey child, ThreadKey parent) => _runtime.LinkThread(child, parent);
-
-    /// <summary>
     /// Reads an agent definition written as JSON, binding its provider settings as the runtime's own files are.
     /// </summary>
     public AgentConfig ParseAgentConfig(string json)

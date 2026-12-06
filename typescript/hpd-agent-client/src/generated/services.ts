@@ -1178,6 +1178,7 @@ import type {
   InlineHPDAgentThreadCreatedEventPreparationSource,
   InlineHPDAgentThreadCreatedEventPreparationSourceBoundary,
   InlineHPDAgentThreadExecutionFinishedEventError,
+  InlineHPDAgentThreadExecutionStartedEventInputsItem,
   InlineHPDAgentThreadForkOperationChangedEventOperation,
   InlineHPDAgentThreadForkOperationChangedEventOperationSource,
   InlineHPDAgentThreadForkOperationChangedEventOperationSourceBoundary,

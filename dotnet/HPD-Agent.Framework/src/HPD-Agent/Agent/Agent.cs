@@ -196,6 +196,29 @@ internal sealed partial class Agent : IAsyncDisposable
         return drained;
     }
 
+    // Commits text said in the execution so far and adds it to the turn's model history.
+    private async Task CommitSaidInTurnAsync(
+        ExecutionSaidOutput saidOutput,
+        List<ChatMessage> sharedMessages,
+        List<ChatMessage> turnHistory,
+        Thread? thread,
+        string? threadExecutionId,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        var said = saidOutput.Take();
+        if (said.Count == 0)
+            return;
+        if (thread is not null)
+        {
+            await CommitSaidMessagesAsync(
+                    thread, thread.SessionId, thread.Id, said, threadExecutionId, eventCoordinator, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        sharedMessages.AddRange(said);
+        turnHistory.AddRange(said);
+    }
+
     private bool TryFinishActiveInput(ActiveRuntimeInput? activeInput)
     {
         if (activeInput is null)
@@ -933,7 +956,8 @@ internal sealed partial class Agent : IAsyncDisposable
         IEnumerable<ChatMessage> messages,
         string? clientInputId,
         HPD.Events.IEventCoordinator eventCoordinator,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<AcceptedTurnContinuation>? joinedInputs = null)
     {
         if (thread == null)
             return;
@@ -981,7 +1005,7 @@ internal sealed partial class Agent : IAsyncDisposable
                     thread.SessionId,
                     thread.Id,
                     message,
-                    clientInputId: clientInputId)
+                    clientInputId: ClientInputIdOf(message, clientInputId, joinedInputs))
                 .Select(EnrichOutputEvent)
                 .ToArray();
             if (events.Length > 0)
@@ -992,6 +1016,23 @@ internal sealed partial class Agent : IAsyncDisposable
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    // A message of a follow-up turn keeps the client input ID of the input it joined with.
+    private static string? ClientInputIdOf(
+        ChatMessage message,
+        string? clientInputId,
+        IReadOnlyList<AcceptedTurnContinuation>? joinedInputs)
+    {
+        if (joinedInputs is null)
+            return clientInputId;
+        foreach (var joined in joinedInputs)
+        {
+            if (joined.Messages.Any(candidate => ReferenceEquals(candidate, message) ||
+                    string.Equals(candidate.MessageId, message.MessageId, StringComparison.Ordinal)))
+                return joined.ClientInputId;
+        }
+        return clientInputId;
     }
 
     private async Task ReconcileCommittedTurnHistoryAsync(
@@ -1462,11 +1503,14 @@ internal sealed partial class Agent : IAsyncDisposable
             input.Messages.Any(static message => message is null || message.Role != ChatRole.User))
             return null;
 
+        // A follow-up of joined inputs joins as those inputs, so the turn that reads them still knows each one.
+        var continuations = input.JoinedInputs ?? [new AcceptedTurnContinuation(input.Messages, input.ClientInputId)];
         lock (_runtimeLock)
         {
+            // The writer completes only under this lock, so every write succeeds or the first one fails.
             var activeInput = ActiveInputFor(input.SessionId, input.ThreadId);
             if (activeInput is null || !CanJoin(activeInput) ||
-                !activeInput.Continuations.Writer.TryWrite(new AcceptedTurnContinuation(input.Messages, input.ClientInputId)))
+                !continuations.All(activeInput.Continuations.Writer.TryWrite))
                 return null;
             return new AgentAdmission.Joined(activeInput.ThreadExecutionId);
         }
@@ -1509,20 +1553,23 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>
     /// Answers input a turn accepted but never read, after that turn ended without reading it:
     /// user messages together in one follow-up turn, and each notification as it was first delivered.
+    /// The follow-up turn answers every joined input; each message keeps its own input's client input ID.
     /// </summary>
     private void SubmitUnreadContinuations(AgentInputEvent endedInput, IReadOnlyList<AcceptedTurnContinuation> unread)
     {
-        var messages = unread.Where(static item => item.OperationNotification is null).ToArray();
-        if (messages.Length > 0)
+        var joined = unread.Where(static item => item.OperationNotification is null).ToArray();
+        if (joined.Length > 0)
         {
+            foreach (var message in joined.SelectMany(static item => item.Messages))
+                EnsureMessageIdentity(message);
             ResubmitRuntimeInput(new UserMessagesInputEvent
             {
                 AgentId = endedInput.AgentId,
                 SessionId = endedInput.SessionId,
                 ThreadId = endedInput.ThreadId,
-                ClientInputId = messages[0].ClientInputId,
                 RunConfig = endedInput.RunConfig,
-                Messages = messages.SelectMany(static item => item.Messages).ToArray()
+                Messages = joined.SelectMany(static item => item.Messages).ToArray(),
+                JoinedInputs = joined
             });
         }
 
@@ -1537,6 +1584,22 @@ internal sealed partial class Agent : IAsyncDisposable
                 Admission = null
             });
         }
+    }
+
+    /// <summary>The inputs a turn of <paramref name="input"/> answers, with who sent each.</summary>
+    private static IReadOnlyList<AgentTurnInput> TurnInputsOf(AgentInputEvent input)
+    {
+        return input is UserMessagesInputEvent { JoinedInputs: { } joined }
+            ? joined.Select(static item => DescribeTurnInput(item.ClientInputId, item.Messages)).ToArray()
+            : [DescribeTurnInput(input.ClientInputId, (input as UserMessagesInputEvent)?.Messages ?? [])];
+    }
+
+    // The author is the first user message that names one; its ID and name come from the same message.
+    private static AgentTurnInput DescribeTurnInput(string? clientInputId, IReadOnlyList<ChatMessage> messages)
+    {
+        var author = messages.FirstOrDefault(static message =>
+            message.Role == ChatRole.User && (message.AuthorName is not null || message.GetAuthorId() is not null));
+        return new AgentTurnInput(clientInputId, author?.GetAuthorId(), author?.AuthorName);
     }
 
     private void ResubmitRuntimeInput(AgentInputEvent input) => _ = ResubmitRuntimeInputAsync(input);
@@ -1603,6 +1666,7 @@ internal sealed partial class Agent : IAsyncDisposable
         UserMessagesInputEvent input,
         ActiveRuntimeInput? activeInput,
         HPD.Events.IEventCoordinator eventCoordinator,
+        ExecutionSaidOutput saidOutput,
         CancellationToken cancellationToken)
     {
         if (input.Session != null || input.Thread != null)
@@ -1619,7 +1683,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 eventCoordinator,
                 input.ClientInputId,
                 activeInput,
-                cancellationToken, sourceInput: sourceInput).ConfigureAwait(false))
+                cancellationToken, sourceInput: sourceInput, saidOutput: saidOutput).ConfigureAwait(false))
             {
                 result.Add(evt);
             }
@@ -1643,7 +1707,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 eventCoordinator,
                 input.ClientInputId,
                 activeInput,
-                cancellationToken, sourceInput: sourceInput).ConfigureAwait(false))
+                cancellationToken, sourceInput: sourceInput, saidOutput: saidOutput).ConfigureAwait(false))
             {
                 result.Add(evt);
             }
@@ -1665,7 +1729,7 @@ internal sealed partial class Agent : IAsyncDisposable
             eventCoordinator,
             input.ClientInputId,
             activeInput,
-            cancellationToken, sourceInput: sourceInput).ConfigureAwait(false))
+            cancellationToken, sourceInput: sourceInput, saidOutput: saidOutput).ConfigureAwait(false))
         {
             unsessionedResult.Add(evt);
         }
@@ -1800,7 +1864,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 new ThreadExecutionStartRequest(
                     new ThreadKey(executionSessionId, executionThreadId),
                     input.ThreadExecutionId,
-                    this),
+                    this,
+                    TurnInputsOf(input)),
                 active => input.Admission?.Queued(active),
                 waiting.Token).ConfigureAwait(false);
         }
@@ -1841,7 +1906,9 @@ internal sealed partial class Agent : IAsyncDisposable
     private AgentInputHandlingContext CreateInputHandlingContext(
         HPD.Events.IEventCoordinator eventCoordinator,
         ActiveRuntimeInput? activeInput)
-        => new()
+    {
+        var saidOutput = new ExecutionSaidOutput();
+        return new()
         {
             AgentId = AgentId,
             AgentName = _name,
@@ -1858,11 +1925,75 @@ internal sealed partial class Agent : IAsyncDisposable
             DefaultChatClient = _defaultChatClientHandle,
             ActiveInput = activeInput,
             ReportErrorAsync = ReportInputMiddlewareErrorAsync,
-            RunMessagesAsync = RunMessagesInputAsync,
+            RunMessagesAsync = (sourceInput, input, active, coordinator, cancellationToken) =>
+                RunMessagesInputAsync(sourceInput, input, active, coordinator, saidOutput, cancellationToken),
             TryResolveClientToolOperation = ResolveClientToolOperation,
             RespondAsync = RespondToRequestAsync,
-            CancelAsync = CancelTargetAsync
+            CancelAsync = CancelTargetAsync,
+            SaidOutput = saidOutput,
+            CommitSaidAsync = (input, said, cancellationToken) =>
+                CommitSaidMessagesAsync(input, said, eventCoordinator, cancellationToken)
         };
+    }
+
+    /// <summary>
+    /// Commits text said in an input's execution outside its turn: the input ran no turn, or a hook said it after the
+    /// turn.
+    /// </summary>
+    private async ValueTask CommitSaidMessagesAsync(
+        AgentInputEvent input,
+        IReadOnlyList<ChatMessage> said,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        if (input is UserMessagesInputEvent { Thread: { } attachedThread })
+        {
+            await CommitSaidMessagesAsync(
+                    attachedThread, attachedThread.SessionId, attachedThread.Id, said, input.ThreadExecutionId,
+                    eventCoordinator, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var store = RuntimeOptions.SessionStore
+            ?? throw new InvalidOperationException("Saying text on a thread requires the agent's session store.");
+        if (input.SessionId is not { Length: > 0 } sessionId || input.ThreadId is not { Length: > 0 } threadId)
+            throw new InvalidOperationException("Said text is written to the input's thread, and the input has none.");
+        if (await store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) is null)
+            throw new SessionNotFoundException(sessionId, threadId);
+        await CommitSaidMessagesAsync(
+                null, sessionId, threadId, said, input.ThreadExecutionId, eventCoordinator, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds said assistant messages to <paramref name="thread"/>, when there is one in memory, and commits them as
+    /// ordinary text events of the execution.
+    /// </summary>
+    private async ValueTask CommitSaidMessagesAsync(
+        Thread? thread,
+        string sessionId,
+        string threadId,
+        IReadOnlyList<ChatMessage> said,
+        string? threadExecutionId,
+        HPD.Events.IEventCoordinator eventCoordinator,
+        CancellationToken cancellationToken)
+    {
+        thread?.AddMessages(said);
+        if (RuntimeOptions.SessionStore is not { } store)
+            return;
+        var events = said
+            .SelectMany(message =>
+            {
+                AgentMessagePolicy.StampDefaults(message);
+                return ThreadMessageEventConverter.ToThreadEvents(sessionId, threadId, message);
+            })
+            .Select(evt => EnrichOutputEvent(evt with { ThreadExecutionId = evt.ThreadExecutionId ?? threadExecutionId }))
+            .ToArray();
+        await CreateEventPublisher(store, eventCoordinator)
+            .CommitAndPublishAsync(new ThreadKey(sessionId, threadId), events, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     private async ValueTask ReportInputMiddlewareErrorAsync(
         AgentInputEvent input,
@@ -2707,7 +2838,8 @@ internal sealed partial class Agent : IAsyncDisposable
         // Entered before the thread is acquired, so the execution's started event is already in scope.
         var scope = AgentEventRoutes.EnterExecution(_eventCoordinator, input.Scope, executionId);
         var acquired = await controller.TryAcquireAsync(
-            new ThreadExecutionStartRequest(new ThreadKey(input.SessionId!, input.ThreadId!), executionId, this),
+            new ThreadExecutionStartRequest(
+                new ThreadKey(input.SessionId!, input.ThreadId!), executionId, this, TurnInputsOf(input)),
             cancellationToken).ConfigureAwait(false);
         if (!acquired.Acquired || acquired.Lease is not { } lease)
         {
@@ -3277,10 +3409,14 @@ internal sealed partial class Agent : IAsyncDisposable
         AgentChatClientHandle? inheritedChatClient = null,
         ClientFamilyInheritanceMode inheritedChatMode = ClientFamilyInheritanceMode.UseOwn,
         AgentInputEvent? sourceInput = null,
-        TurnErrorScope? errorScope = null)
+        TurnErrorScope? errorScope = null,
+        ExecutionSaidOutput? saidOutput = null)
     {
         eventCoordinator ??= _eventCoordinator;
         var orchestrationStartTime = DateTime.UtcNow;
+        // A turn run outside an input's execution owns what its hooks and tools say, and stops taking it when it ends.
+        var ownsSaidOutput = saidOutput is null;
+        saidOutput ??= new ExecutionSaidOutput();
 
         // Create orchestration activity to group all agent turns and function calls
         using var orchestrationActivity = ActivitySource.StartActivity(
@@ -3513,7 +3649,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 subAgentRunConfigs: sourceInput?.SubAgentRunConfigs ?? activeInput?.Input.SubAgentRunConfigs,
                 toolHarnessExecutionScope: toolHarnessExecutionScope,
                 agentResources: _agentResources.Resources,
-                sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() });
+                sourceInput: sourceInput ?? activeInput?.Input ?? new UserMessagesInputEvent { Messages = turn.NewInputMessages.ToArray() },
+                saidOutput: saidOutput);
 
             // IMPORTANT: Create runConfig instance ONCE and reuse it throughout the entire turn
             // Middleware may modify the consolidated per-run concern objects.
@@ -3612,7 +3749,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 turnHistory,
                 clientInputId,
                 eventCoordinator!,
-                effectiveCancellationToken).ConfigureAwait(false);
+                effectiveCancellationToken,
+                (sourceInput as UserMessagesInputEvent)?.JoinedInputs).ConfigureAwait(false);
 
             var realtimeTranscriptTargetMessageId = ResolveRealtimeTranscriptTargetMessageId(turnHistory);
 
@@ -3638,6 +3776,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 {
                     lastResponse = null;
                 }
+                // Said text goes before the model reply that follows it.
+                await CommitSaidInTurnAsync(
+                    saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
+                    effectiveCancellationToken).ConfigureAwait(false);
 
                 // Generate message ID for this iteration
                 var assistantMessageId = Guid.NewGuid().ToString();
@@ -4894,6 +5036,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 }
             }
 
+            await CommitSaidInTurnAsync(
+                saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
+                effectiveCancellationToken).ConfigureAwait(false);
+
             errorScope.Source = ErrorSource.MessageTurn;
             // Provider work and durable turn-history rewrites must settle before accounting closes.
             agentContext.SyncState(state);
@@ -4954,6 +5100,10 @@ internal sealed partial class Agent : IAsyncDisposable
                 messageIdsBeforeAccountingClose,
                 messageSnapshotsBeforeAccountingClose,
                 eventCoordinator!,
+                effectiveCancellationToken).ConfigureAwait(false);
+            // What AfterMessageTurnAsync said.
+            await CommitSaidInTurnAsync(
+                saidOutput, sharedMessages, turnHistory, thread, agentContext.ThreadExecutionId, eventCoordinator!,
                 effectiveCancellationToken).ConfigureAwait(false);
 
             // Emit MESSAGE TURN finished event after all turn-owned provider work has settled.
@@ -5026,6 +5176,8 @@ internal sealed partial class Agent : IAsyncDisposable
         }
         finally
         {
+            if (ownsSaidOutput)
+                saidOutput.Close();
             var cleanupFailures = new List<Exception>();
             if (toolHarnessDeactivationReason == ToolHarnessDeactivationReason.Failed && effectiveCancellationToken.IsCancellationRequested)
                 toolHarnessDeactivationReason = ToolHarnessDeactivationReason.Cancelled;
@@ -5600,7 +5752,8 @@ internal sealed partial class Agent : IAsyncDisposable
         [EnumeratorCancellation] CancellationToken cancellationToken,
         AgentChatClientHandle? inheritedChatClient = null,
         ClientFamilyInheritanceMode inheritedChatMode = ClientFamilyInheritanceMode.UseOwn,
-        AgentInputEvent? sourceInput = null)
+        AgentInputEvent? sourceInput = null,
+        ExecutionSaidOutput? saidOutput = null)
     {
         ThrowIfShutdownStarted();
         // Validation
@@ -5680,7 +5833,8 @@ internal sealed partial class Agent : IAsyncDisposable
             inheritedChatClient: inheritedChatClient,
             inheritedChatMode: inheritedChatMode,
             sourceInput: sourceInput,
-            errorScope: errorScope);
+            errorScope: errorScope,
+            saidOutput: saidOutput);
 
         await using var enumerator = internalStream.GetAsyncEnumerator(cancellationToken);
         string? messageTurnId = null;

@@ -641,23 +641,23 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
 
     public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
         AgentTuiExecutionTarget target,
-        ThreadJournalCursor after,
+        ThreadSetCursor after,
         ThreadJournalCursor initialObservedCursor,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var scope = target.Scope;
         ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(after);
         await ValidateBackendEventCatalogAsync(cancellationToken).ConfigureAwait(false);
+        var anchor = new ThreadKey(scope.SessionId, scope.ThreadId);
+        var batcher = new AgentTuiEventBatcher(anchor, after, initialObservedCursor);
         var cursor = after;
-        var catchUpMode = after.SequenceNumber == 0
-            ? AgentTuiEventDeliveryMode.Historical
-            : AgentTuiEventDeliveryMode.CatchUp;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var pendingCatchUp = new List<AgentEvent>(256);
+            // The stream's ids are the server's cursor; reconnecting from the last one resumes every thread.
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
-                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={cursor.SequenceNumber}&hierarchy=threadAndDescendants");
+                $"sessions/{Escape(scope.SessionId)}/threads/{Escape(scope.ThreadId)}/events?after={Uri.EscapeDataString(cursor.ToString(anchor))}&hierarchy=threadAndDescendants");
             using var response = await _http.SendAsync(
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -677,106 +677,93 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken)
                 .ConfigureAwait(false);
             using var reader = new StreamReader(stream, Encoding.UTF8);
+            // The reader's own token stops a pending read before the stream is disposed.
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<string?>? read = null;
             var eventName = "message";
-            var eventCursor = cursor;
-            while (!cancellationToken.IsCancellationRequested)
+            ThreadSetCursor? eventCursor = null;
+            try
             {
-                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-                if (line is null)
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    break;
-                }
-
-                if (line.StartsWith("id:", StringComparison.Ordinal))
-                {
-                    eventCursor = ParseCursor(line[3..].Trim());
-                    continue;
-                }
-                if (line.StartsWith("event:", StringComparison.Ordinal))
-                {
-                    eventName = line[6..].Trim();
-                    continue;
-                }
-                if (!line.StartsWith("data:", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var json = line[5..].Trim();
-                if (json.Length == 0)
-                {
-                    continue;
-                }
-                AgentEvent evt;
-                try
-                {
-                    using var delivery = JsonDocument.Parse(json);
-                    if (!delivery.RootElement.TryGetProperty("event", out var eventElement))
-                        continue;
-                    evt = _eventCodec.DeserializeEvent(eventElement.GetRawText());
-                }
-                catch (JsonException)
-                {
-                    continue;
-                }
-
-                if (string.Equals(eventName, "live-agent-event", StringComparison.Ordinal))
-                {
-                    if (pendingCatchUp.Count > 0)
+                    read = reader.ReadLineAsync(reading.Token).AsTask();
+                    // Hand over the history read so far before waiting for more.
+                    if (!read.IsCompleted && batcher.Flush() is { } waiting)
+                        yield return waiting;
+                    var line = await read.ConfigureAwait(false);
+                    read = null;
+                    if (line is null)
                     {
-                        var catchUp = pendingCatchUp.ToArray();
-                        yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
-                        cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
-                        pendingCatchUp.Clear();
+                        break;
                     }
 
-                    var liveCursor = evt.ThreadSequenceNumber > 0 ? eventCursor : cursor;
-                    yield return new AgentTuiEventBatch(
-                        [evt],
-                        AgentTuiEventDeliveryMode.Live,
-                        initialObservedCursor,
-                        liveCursor,
-                        liveCursor);
-                    cursor = liveCursor;
-                    continue;
-                }
-
-                if (evt.ThreadSequenceNumber > 0 && evt.ThreadSequenceNumber <= cursor.SequenceNumber)
-                {
-                    continue;
-                }
-
-                if (evt.ThreadSequenceNumber <= initialObservedCursor.SequenceNumber)
-                {
-                    pendingCatchUp.Add(evt);
-                    if (pendingCatchUp.Count < 256 && evt.ThreadSequenceNumber < initialObservedCursor.SequenceNumber)
+                    if (line.Length == 0)
+                    {
+                        eventName = "message";
+                        eventCursor = null;
                         continue;
+                    }
+                    if (line.StartsWith("id:", StringComparison.Ordinal))
+                    {
+                        var id = line[3..].Trim();
+                        eventCursor = ThreadSetCursor.TryParse(id, anchor, out var parsed)
+                            ? parsed
+                            : throw new InvalidDataException($"Invalid event cursor '{id}'.");
+                        continue;
+                    }
+                    if (line.StartsWith("event:", StringComparison.Ordinal))
+                    {
+                        eventName = line[6..].Trim();
+                        continue;
+                    }
+                    if (!line.StartsWith("data:", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
 
-                    var catchUp = pendingCatchUp.ToArray();
-                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
-                    cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
-                    pendingCatchUp.Clear();
-                    continue;
+                    var json = line[5..].Trim();
+                    if (json.Length == 0)
+                    {
+                        continue;
+                    }
+                    AgentEvent evt;
+                    try
+                    {
+                        using var delivery = JsonDocument.Parse(json);
+                        if (!delivery.RootElement.TryGetProperty("event", out var eventElement))
+                            continue;
+                        evt = _eventCodec.DeserializeEvent(eventElement.GetRawText());
+                    }
+                    catch (JsonException)
+                    {
+                        continue;
+                    }
+
+                    if (evt.ThreadSequenceNumber > 0 && eventCursor is { } committed)
+                        cursor = committed;
+                    var isLive = string.Equals(eventName, "live-agent-event", StringComparison.Ordinal);
+                    foreach (var batch in batcher.Add(evt, isLive, cursor))
+                        yield return batch;
                 }
-
-                if (pendingCatchUp.Count > 0)
-                {
-                    var catchUp = pendingCatchUp.ToArray();
-                    yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
-                    cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
-                    pendingCatchUp.Clear();
-                }
-
-                yield return CreateDeliveryBatch([evt], AgentTuiEventDeliveryMode.Live, initialObservedCursor);
-                cursor = new ThreadJournalCursor(evt.ThreadSequenceNumber);
             }
-
-            if (pendingCatchUp.Count > 0)
+            finally
             {
-                var catchUp = pendingCatchUp.ToArray();
-                yield return CreateDeliveryBatch(catchUp, catchUpMode, initialObservedCursor);
-                cursor = new ThreadJournalCursor(catchUp[^1].ThreadSequenceNumber);
+                await reading.CancelAsync().ConfigureAwait(false);
+                if (read is not null)
+                {
+                    try
+                    {
+                        await read.ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The abandoned read's outcome no longer matters.
+                    }
+                }
             }
+
+            if (batcher.Flush() is { } remaining)
+                yield return remaining;
 
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
         }
@@ -805,30 +792,6 @@ public sealed class HostedAgentTuiRuntime : IHpdAgentTuiRuntime, IAgentTuiSessio
             throw new InvalidOperationException(
                 $"Backend event catalog '{digest}' differs from the TUI event catalog '{_eventCodec.Digest}'.");
         }
-    }
-
-    private static AgentTuiEventBatch CreateDeliveryBatch(
-        IReadOnlyList<AgentEvent> events,
-        AgentTuiEventDeliveryMode deliveryMode,
-        ThreadJournalCursor initialObservedCursor) =>
-        new(
-            events,
-            deliveryMode,
-            initialObservedCursor,
-            new ThreadJournalCursor(events[0].ThreadSequenceNumber),
-            new ThreadJournalCursor(events[^1].ThreadSequenceNumber));
-
-    private static ThreadJournalCursor ParseCursor(string value)
-    {
-        if (!long.TryParse(
-                value,
-                System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var sequence))
-        {
-            throw new InvalidDataException($"Invalid journal cursor '{value}'.");
-        }
-        return new ThreadJournalCursor(sequence);
     }
 
     public async Task<AgentTuiSubmitResult> SubmitInputAsync(

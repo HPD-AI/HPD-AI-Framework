@@ -6,9 +6,10 @@ namespace HPD.Agent;
 // Observation: push and pull subscriptions to the runtime's events.
 public sealed partial class AgentRuntime
 {
-    // Observation has one verb. Passing a handler pushes events to it; omitting the handler
+    // Live observation has one verb. Passing a handler pushes events to it; omitting the handler
     // returns an eagerly subscribed, bounded inbox the caller reads. Both shapes take the same
-    // scope: all same-owner events, one exact thread, or a thread hierarchy.
+    // scope: all same-owner events, one exact thread, a thread hierarchy, or a session.
+    // Observe adds replay from a cursor before the live events.
 
     /// <summary>Pushes same-owner events to <paramref name="handler"/>, including threadless events but excluding independently owned descendants.</summary>
     /// <remarks>The callback runs on a subscriber pump in delivery order; publication does not await it. Disposal stops observation without stopping execution or bubbling.</remarks>
@@ -33,6 +34,20 @@ public sealed partial class AgentRuntime
         ArgumentNullException.ThrowIfNull(handler);
         ValidateThreadKey(anchor);
         return _eventCoordinator.Subscribe(handler, CreateHierarchyOptions(anchor, hierarchy));
+    }
+
+    /// <summary>Pushes events from every thread of <paramref name="sessionId"/> to <paramref name="handler"/>.</summary>
+    /// <remarks>Events of threads created later in the session are included; threadless events are not. Disposal affects observation only.</remarks>
+    public IDisposable Subscribe<TEvent>(string sessionId, Func<TEvent, ValueTask> handler)
+        where TEvent : AgentEvent
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return _eventCoordinator.Subscribe(handler, new HPD.Events.EventSubscriptionOptions
+        {
+            OwnerScope = HPD.Events.EventOwnerScope.AllOwners,
+            DeliveryPolicy = new AgentSessionDeliveryPolicy(sessionId)
+        });
     }
 
     /// <summary>Pushes same-owner events to a synchronous <paramref name="handler"/>.</summary>
@@ -61,6 +76,19 @@ public sealed partial class AgentRuntime
     {
         ArgumentNullException.ThrowIfNull(handler);
         return Subscribe<TEvent>(anchor, hierarchy, evt =>
+        {
+            handler(evt);
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    /// <summary>Pushes events from every thread of <paramref name="sessionId"/> to a synchronous <paramref name="handler"/>.</summary>
+    /// <remarks>Threadless events are excluded. Publication does not await the action.</remarks>
+    public IDisposable Subscribe<TEvent>(string sessionId, Action<TEvent> handler)
+        where TEvent : AgentEvent
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return Subscribe<TEvent>(sessionId, evt =>
         {
             handler(evt);
             return ValueTask.CompletedTask;
@@ -99,6 +127,20 @@ public sealed partial class AgentRuntime
             options);
     }
 
+    /// <summary>Returns a bounded inbox of events from every thread of <paramref name="sessionId"/>.</summary>
+    /// <remarks>Threadless events are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation.</remarks>
+    public HPD.Events.EventInbox<TEvent> Subscribe<TEvent>(
+        string sessionId,
+        HPD.Events.EventInboxOptions? options = null)
+        where TEvent : AgentEvent
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return _eventCoordinator.CreateFilteredInbox<TEvent>(
+            HPD.Events.EventOwnerScope.AllOwners,
+            new AgentSessionDeliveryPolicy(sessionId),
+            options);
+    }
+
     /// <summary>Returns a bounded inbox of events in the selected hierarchy rooted at <paramref name="anchor"/>, each paired with its thread route.</summary>
     /// <remarks>Use this pull form when the reader needs each event's origin thread and root-to-origin path, for example to forward descendant events with their own journal identity. The inbox is subscribed when this method returns. Dispose it to stop observation; disposal never affects execution.</remarks>
     /// <param name="anchor">The exact thread or hierarchy root to observe.</param>
@@ -120,6 +162,38 @@ public sealed partial class AgentRuntime
             options);
     }
 
+    /// <summary>Returns a bounded inbox of events from every thread of <paramref name="sessionId"/>, each paired with its thread route.</summary>
+    /// <remarks>Threadless events are excluded. The inbox is subscribed when this method returns. Dispose it to stop observation; disposal never affects execution.</remarks>
+    /// <param name="sessionId">The session whose threads are observed.</param>
+    /// <param name="options">The inbox capacity and delivery policy; null uses the default.</param>
+    public HPD.Events.DeliveryInbox<AgentEventDelivery> Subscribe(
+        string sessionId,
+        HPD.Events.EventInboxOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return _eventCoordinator.CreateProjectedDeliveryInbox<AgentEvent, AgentEventDelivery>(
+            HPD.Events.EventOwnerScope.AllOwners,
+            new AgentSessionDeliveryPolicy(sessionId),
+            AgentDeliveryProjector.Instance,
+            options);
+    }
+
+    /// <summary>
+    /// Opens an observation of a session's threads or a thread hierarchy. Reading it replays the threads from a
+    /// <see cref="ThreadSetCursor"/> and then follows their live events, with no event twice and none missed.
+    /// </summary>
+    /// <remarks>Live events are collected from the moment this returns. Dispose it to stop observation; disposal never affects execution.</remarks>
+    /// <param name="scope">The threads to observe.</param>
+    public ThreadSetObservation Observe(ThreadSetScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ThrowIfDisposed();
+        return new ThreadSetObservation(
+            SessionStore,
+            scope,
+            AgentEventRoutes.CreateDeliveryInbox(_eventCoordinator, scope));
+    }
+
     /// <summary>Returns pending requests whose immutable routes match a selected thread hierarchy.</summary>
     /// <param name="anchor">The exact thread or hierarchy root to inspect.</param>
     /// <param name="hierarchy">The relative hierarchy included in the result.</param>
@@ -130,6 +204,17 @@ public sealed partial class AgentRuntime
         ValidateThreadKey(anchor);
         ValidateHierarchy(hierarchy);
         var policy = new AgentHierarchyDeliveryPolicy(anchor, hierarchy);
+        return _eventCoordinator.GetPendingRequests()
+            .Where(snapshot => snapshot.Request is AgentEvent && policy.Includes(snapshot.Delivery))
+            .ToArray();
+    }
+
+    /// <summary>Returns pending requests raised on any thread of <paramref name="sessionId"/>.</summary>
+    /// <param name="sessionId">The session whose threads are inspected.</param>
+    public IReadOnlyList<HPD.Events.PendingRequestSnapshot> GetPendingRequests(string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        var policy = new AgentSessionDeliveryPolicy(sessionId);
         return _eventCoordinator.GetPendingRequests()
             .Where(snapshot => snapshot.Request is AgentEvent && policy.Includes(snapshot.Delivery))
             .ToArray();

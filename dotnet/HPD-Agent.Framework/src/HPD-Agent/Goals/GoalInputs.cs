@@ -25,7 +25,7 @@ internal sealed class CreateGoalInputHandler : IBuiltInInputHandler<CreateGoalIn
         if (context.Config.Goals is not { Enabled: true } config)
             throw new InvalidOperationException("goals_not_enabled");
         GoalTransitions.ValidateObjective(input.Objective, config.MaximumObjectiveLength);
-        var turn = await context.RunMessagesAsync(input, AgentTurnInputs.For(input, [new(ChatRole.User, input.Objective)]),
+        var turn = await context.RunMessagesAsync(input, TurnMessagesInput.For(input, [new(ChatRole.User, input.Objective)]),
             context.ActiveInput, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
         return new AgentInputResult.Completed(turn, input.ThreadExecutionId);
     }
@@ -58,7 +58,7 @@ internal sealed class GoalContinuationInputHandler : IBuiltInInputHandler<GoalCo
             }
             catch (ThreadAppendConflictException) { }
         }
-        var turn = await context.RunMessagesAsync(input, AgentTurnInputs.For(input, []),
+        var turn = await context.RunMessagesAsync(input, TurnMessagesInput.For(input, []),
             context.ActiveInput, context.EventCoordinator, cancellationToken).ConfigureAwait(false);
         return new AgentInputResult.Completed(turn, input.ThreadExecutionId);
     }

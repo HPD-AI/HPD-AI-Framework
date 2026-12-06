@@ -157,6 +157,8 @@ namespace HPD.Agent.Serialization;
 [JsonSerializable(typeof(MessageTurnUsageSummary))]
 [JsonSerializable(typeof(ProviderReportedMonetaryObservation))]
 [JsonSerializable(typeof(ThreadExecutionError))]
+[JsonSerializable(typeof(AgentTurnInput))]
+[JsonSerializable(typeof(IReadOnlyList<AgentTurnInput>))]
 [JsonSerializable(typeof(SubAgentCreationRecord))]
 [JsonSerializable(typeof(SubAgentCreationKey))]
 [JsonSerializable(typeof(SubAgentCreationRequest))]

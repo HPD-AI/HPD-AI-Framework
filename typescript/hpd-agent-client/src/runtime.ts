@@ -17,8 +17,13 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+/**
+ * The id of the last applied committed SSE event, which observation resumes after. It is the observed thread's
+ * journal sequence number while only that thread has a position, otherwise an opaque token holding a position per
+ * thread. Store and send `value` back verbatim.
+ */
 export interface HpdSseAppliedCursor {
-  sequence: number;
+  value: string;
 }
 
 export interface HpdSseMessage {
@@ -41,25 +46,113 @@ export class HpdApiError extends Error {
 
 export class HpdStreamError extends Error {}
 
+/**
+ * Validates and advances committed SSE cursors. Committed events are compared per origin thread, read from the
+ * delivery's `route.origin`; an event at or before its thread's applied position is a duplicate.
+ */
 export class HpdSseState {
-  public constructor(public cursor: HpdSseAppliedCursor = { sequence: 0 }) {}
+  private readonly positions = new Map<string, number>();
+  private observedThreadPosition: number | undefined;
+  private applied: HpdSseAppliedCursor;
+
+  public constructor(cursor: Readonly<HpdSseAppliedCursor> = { value: '0' }) {
+    const value: unknown = cursor?.value;
+    if (typeof value !== 'string') throw new HpdStreamError('invalid SSE cursor');
+    const sequence = readCursorSequence(value);
+    if (sequence !== undefined) {
+      this.observedThreadPosition = sequence;
+    } else {
+      const positions = decodeThreadPositions(value);
+      if (positions === undefined) throw new HpdStreamError(`invalid SSE cursor ${value}`);
+      for (const [thread, position] of positions) this.positions.set(thread, position);
+    }
+    this.applied = { value };
+  }
+
+  /** The last applied committed cursor. */
+  public get cursor(): HpdSseAppliedCursor {
+    return { value: this.applied.value };
+  }
 
   public apply(message: HpdSseMessage, sequence?: number): 'live' | 'duplicate' | 'committed' {
-    if (!message.id) return 'live';
-    if (!/^[1-9]\d*$/.test(message.id)) {
-      throw new HpdStreamError(`invalid event cursor ${message.id}`);
+    const id = message.id;
+    if (!id) return 'live';
+    const origin = readOrigin(message.data);
+    let position: number;
+    let positions: Map<string, number> | undefined;
+    if (/^\d+$/.test(id)) {
+      const plain = readCursorSequence(id);
+      if (plain === undefined || plain === 0) throw new HpdStreamError(`invalid event cursor ${id}`);
+      position = plain;
+    } else {
+      positions = decodeThreadPositions(id);
+      if (positions === undefined) throw new HpdStreamError(`invalid event cursor ${id}`);
+      const own = positions.get(origin);
+      if (own === undefined) throw new HpdStreamError(`event cursor ${id} did not match the event's thread`);
+      position = own;
     }
-    const cursorSequence = Number(message.id);
-    if (!Number.isSafeInteger(cursorSequence)) {
-      throw new HpdStreamError(`invalid event cursor ${message.id}`);
+    if (sequence !== undefined && sequence !== position) {
+      throw new HpdStreamError(`event sequence ${sequence} did not match cursor ${id}`);
     }
-    if (sequence !== undefined && sequence !== cursorSequence) {
-      throw new HpdStreamError(`event sequence ${sequence} did not match cursor ${message.id}`);
+    // A plain number is the observed thread's position, so it is this event's thread.
+    const applied = this.positions.get(origin)
+      ?? (positions === undefined ? this.observedThreadPosition ?? 0 : 0);
+    if (position <= applied) return 'duplicate';
+    this.observedThreadPosition = undefined;
+    if (positions === undefined) {
+      this.positions.set(origin, position);
+    } else {
+      this.positions.clear();
+      for (const [thread, value] of positions) this.positions.set(thread, value);
     }
-    if (cursorSequence <= this.cursor.sequence) return 'duplicate';
-    this.cursor = { sequence: cursorSequence };
+    this.applied = { value: id };
     return 'committed';
   }
+}
+
+function threadPositionKey(sessionId: string, threadId: string): string {
+  return JSON.stringify([sessionId, threadId]);
+}
+
+function readCursorSequence(value: string): number | undefined {
+  if (!/^\d+$/.test(value)) return undefined;
+  const sequence = Number(value);
+  return Number.isSafeInteger(sequence) ? sequence : undefined;
+}
+
+function readOrigin(data: unknown): string {
+  const route = typeof data === 'object' && data !== null ? (data as Record<string, unknown>).route : undefined;
+  const origin = typeof route === 'object' && route !== null ? (route as Record<string, unknown>).origin : undefined;
+  if (typeof origin === 'object' && origin !== null) {
+    const { sessionId, threadId } = origin as Record<string, unknown>;
+    if (typeof sessionId === 'string' && typeof threadId === 'string') return threadPositionKey(sessionId, threadId);
+  }
+  return threadPositionKey('', '');
+}
+
+/** Reads a cursor token: the unpadded base64url of a JSON array of `[sessionId, threadId, sequence]`. */
+function decodeThreadPositions(value: string): Map<string, number> | undefined {
+  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) return undefined;
+  let entries: unknown;
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+    entries = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(entries)) return undefined;
+  const positions = new Map<string, number>();
+  for (const entry of entries as unknown[]) {
+    if (!Array.isArray(entry) || entry.length !== 3) return undefined;
+    const [sessionId, threadId, sequence] = entry as unknown[];
+    if (typeof sessionId !== 'string' || typeof threadId !== 'string'
+      || typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) return undefined;
+    const key = threadPositionKey(sessionId, threadId);
+    if (positions.has(key)) return undefined;
+    positions.set(key, sequence);
+  }
+  return positions;
 }
 
 export interface ClientToolInvocation {

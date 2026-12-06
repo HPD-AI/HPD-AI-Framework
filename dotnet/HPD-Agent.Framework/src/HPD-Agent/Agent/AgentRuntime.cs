@@ -117,10 +117,6 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         return (TFeature)await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Delivers events of <paramref name="child"/> beneath <paramref name="parent"/> as well.</summary>
-    internal void LinkThread(ThreadKey child, ThreadKey parent) =>
-        AgentEventRoutes.RegisterChild(_eventCoordinator, child, parent);
-
     internal AgentRuntime(AgentRuntimeBuilder.Composition composition)
     {
         ArgumentNullException.ThrowIfNull(composition);
@@ -447,6 +443,10 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Agent? caller,
         CancellationToken cancellationToken)
     {
+        // A thread stored beneath a parent, perhaps by an earlier process, routes its events beneath it live too.
+        // Every run resolves its agent here, whether it came through the runtime or straight to an agent.
+        if (input.SessionId is { Length: > 0 } sessionId && input.ThreadId is { Length: > 0 } threadId)
+            await LoadThreadLineageAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false);
         if (GetInputRoutingClass(input.GetType()) == AgentInputRoutingClass.ActiveControl &&
             input.SessionId is { Length: > 0 } controlSession && input.ThreadId is { Length: > 0 } controlThread)
         {

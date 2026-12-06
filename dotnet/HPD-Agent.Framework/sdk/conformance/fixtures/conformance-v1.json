@@ -4,7 +4,7 @@
     {
       "name": "sse-classifies-live-duplicate-and-committed-events",
       "kind": "sse-state",
-      "initialCursor": { "sequence": 4 },
+      "initialCursor": { "value": "4" },
       "messages": [
         {
           "event": "live-agent-event",
@@ -26,12 +26,12 @@
         }
       ],
       "expectedDecisions": ["live", "duplicate", "committed"],
-      "expectedCursor": { "sequence": 5 }
+      "expectedCursor": { "value": "5" }
     },
     {
       "name": "sse-rejects-cursor-sequence-mismatch",
       "kind": "sse-state",
-      "initialCursor": { "sequence": 0 },
+      "initialCursor": { "value": "0" },
       "messages": [
         {
           "event": "agent-event",
@@ -41,6 +41,87 @@
         }
       ],
       "expectedError": "cursor-sequence-mismatch"
+    },
+    {
+      "name": "sse-dedupes-descendant-thread-events-per-origin-thread",
+      "kind": "sse-state",
+      "initialCursor": { "value": "4" },
+      "messages": [
+        {
+          "event": "agent-event",
+          "id": "4",
+          "sequence": 4,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 4 }, "route": { "origin": { "sessionId": "session", "threadId": "main" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "5",
+          "sequence": 5,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 5 }, "route": { "origin": { "sessionId": "session", "threadId": "main" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw1XV0",
+          "sequence": 1,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 1 }, "route": { "origin": { "sessionId": "session", "threadId": "child" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw1XV0",
+          "sequence": 1,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 1 }, "route": { "origin": { "sessionId": "session", "threadId": "child" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw2XV0",
+          "sequence": 6,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 6 }, "route": { "origin": { "sessionId": "session", "threadId": "main" } } }
+        }
+      ],
+      "expectedDecisions": ["duplicate", "committed", "committed", "duplicate", "committed"],
+      "expectedCursor": { "value": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw2XV0" }
+    },
+    {
+      "name": "sse-resumes-every-thread-from-a-cursor-token",
+      "kind": "sse-state",
+      "initialCursor": { "value": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw2XV0" },
+      "messages": [
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw1XV0",
+          "sequence": 1,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 1 }, "route": { "origin": { "sessionId": "session", "threadId": "child" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwxXSxbInNlc3Npb24iLCJtYWluIiw2XV0",
+          "sequence": 6,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 6 }, "route": { "origin": { "sessionId": "session", "threadId": "main" } } }
+        },
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwyXSxbInNlc3Npb24iLCJtYWluIiw2XV0",
+          "sequence": 2,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 2 }, "route": { "origin": { "sessionId": "session", "threadId": "child" } } }
+        }
+      ],
+      "expectedDecisions": ["duplicate", "duplicate", "committed"],
+      "expectedCursor": { "value": "W1sic2Vzc2lvbiIsImNoaWxkIiwyXSxbInNlc3Npb24iLCJtYWluIiw2XV0" }
+    },
+    {
+      "name": "sse-rejects-cursor-token-that-does-not-match-the-event-thread",
+      "kind": "sse-state",
+      "initialCursor": { "value": "0" },
+      "messages": [
+        {
+          "event": "agent-event",
+          "id": "W1sic2Vzc2lvbiIsImNoaWxkIiwyXSxbInNlc3Npb24iLCJtYWluIiwzXV0",
+          "sequence": 3,
+          "data": { "event": { "type": "EVENT_A", "threadSequenceNumber": 3 }, "route": { "origin": { "sessionId": "session", "threadId": "child" } } }
+        }
+      ],
+      "expectedError": "cursor-sequence-mismatch",
+      "expectedCursor": { "value": "0" }
     },
     {
       "name": "run-config-omits-unset-fields",

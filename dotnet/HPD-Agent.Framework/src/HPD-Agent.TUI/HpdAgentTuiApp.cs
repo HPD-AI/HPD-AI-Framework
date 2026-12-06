@@ -65,7 +65,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
     private long _submissionSequence;
     private long _awaitingRuntimeSubmissionId;
     private bool _scopeIsDurable;
-    private ThreadJournalCursor _appliedCursor;
+    private ThreadSetCursor _appliedCursor = ThreadSetCursor.Start;
     private ThreadJournalCursor _initialObservedCursor;
     private IReadOnlyList<AgentEvent> _pendingRecoveryRequests = [];
     private AgentTuiThreadState? _hydratedThreadState;
@@ -248,7 +248,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         foreach (var cancellation in _activeInteractionCancellations.Values)
             cancellation.Cancel();
         _activeInteractionCancellations.Clear();
-        _appliedCursor = default;
+        _appliedCursor = ThreadSetCursor.Start;
         _initialObservedCursor = default;
         _pendingRecoveryRequests = [];
         _hydratedThreadState = null;
@@ -996,7 +996,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
 
     private async Task ObserveAsync(
         AgentTuiExecutionTarget target,
-        ThreadJournalCursor after,
+        ThreadSetCursor after,
         CancellationToken cancellationToken)
     {
         try
@@ -1026,7 +1026,7 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 Cell: new NoticeCell(
                     "Event projection stopped",
                     new HPD.TUI.Components.Text(
-                        $"Position {_appliedCursor.SequenceNumber + 1} was not applied: {ex.Message}"),
+                        $"Position {AppliedThreadCursor(target.Scope).SequenceNumber + 1} was not applied: {ex.Message}"),
                     TranscriptSeverity.Error),
                 Metadata: new TranscriptEntryMetadata(
                     AgentId: target.Scope.AgentId,
@@ -1077,12 +1077,9 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 await OnAgentEventAsync(events[index], batch.DeliveryMode, cancellationToken).ConfigureAwait(false);
                 if (projection is not null)
                     _markdownStreams = projection.Coordinator;
-                _appliedCursor = AdvanceCursorAfterEvent(batch, events[index], _appliedCursor);
             }
-            if (batch.LastCursor.SequenceNumber > _appliedCursor.SequenceNumber)
-            {
-                _appliedCursor = batch.LastCursor;
-            }
+            var firstCursor = _scope is null ? default : AppliedThreadCursor(_scope);
+            _appliedCursor = batch.Cursor;
             var hasPerformanceSink = AgentTuiPerformanceDiagnostics.TryGetSink(_state!.State, out var performanceSink);
             var startedAt = hasPerformanceSink ? Stopwatch.GetTimestamp() : 0;
             if (batch.DeliveryMode == AgentTuiEventDeliveryMode.Historical &&
@@ -1092,7 +1089,8 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
                 await ReconcileThreadPresentationAsync(hydratedThreadState, cancellationToken).ConfigureAwait(false);
             }
             performanceSink?.Publish(new AgentTuiEventBatchApplied(
-                _scope?.AgentId, batch.DeliveryMode, events.Count, batch.FirstCursor, batch.LastCursor,
+                _scope?.AgentId, batch.DeliveryMode, events.Count, firstCursor,
+                _scope is null ? default : AppliedThreadCursor(_scope),
                 Stopwatch.GetElapsedTime(startedAt))
             {
                 SessionId = _scope?.SessionId, ThreadId = _scope?.ThreadId,
@@ -1105,20 +1103,9 @@ public sealed class HpdAgentTuiApp : IAsyncDisposable
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private ThreadJournalCursor AdvanceCursorAfterEvent(
-        AgentTuiEventBatch batch,
-        AgentEvent evt,
-        ThreadJournalCursor current)
-    {
-        if (_scope is null ||
-            evt.ThreadSequenceNumber <= 0 ||
-            !AgentTuiEventScope.CurrentThread.Includes(evt, _scope))
-        {
-            return current;
-        }
-
-        return new ThreadJournalCursor(Math.Max(current.SequenceNumber, evt.ThreadSequenceNumber));
-    }
+    /// <summary>The applied position of the scope's own thread.</summary>
+    private ThreadJournalCursor AppliedThreadCursor(AgentTuiRuntimeScope scope) =>
+        _appliedCursor[new ThreadKey(scope.SessionId, scope.ThreadId)];
 
     private async Task OnAgentEventAsync(
         AgentEvent evt,

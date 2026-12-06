@@ -25,6 +25,7 @@ public sealed partial class AgentRuntime
         ArgumentNullException.ThrowIfNull(evt);
         ThrowIfClosed();
         var scoped = ThreadEventValidation.PrepareForAppend(thread.SessionId, thread.ThreadId, evt);
+        await LoadThreadLineageAsync(thread, cancellationToken).ConfigureAwait(false);
         return await CreateRuntimePublisher().PublishAsync(thread, scoped, cancellationToken).ConfigureAwait(false);
     }
 
@@ -42,6 +43,7 @@ public sealed partial class AgentRuntime
         ArgumentNullException.ThrowIfNull(request);
         ThrowIfDisposed();
         var scoped = (TRequest)ThreadEventValidation.PrepareForAppend(thread.SessionId, thread.ThreadId, request);
+        await LoadThreadLineageAsync(thread, cancellationToken).ConfigureAwait(false);
         if (!_runtimeRequests.TryAdd(scoped.RequestId, new RuntimeRequest(thread, scoped.ThreadExecutionId)))
             throw new InvalidOperationException($"Duplicate request ID: {scoped.RequestId}");
 

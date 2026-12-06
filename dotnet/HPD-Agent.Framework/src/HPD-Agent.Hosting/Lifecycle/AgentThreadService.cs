@@ -87,7 +87,7 @@ public sealed class AgentThreadService : IAgentThreadService
                     request.Description,
                     request.Tags,
                     request.Metadata,
-                    cancellationToken)
+                    cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (SessionNotFoundException)

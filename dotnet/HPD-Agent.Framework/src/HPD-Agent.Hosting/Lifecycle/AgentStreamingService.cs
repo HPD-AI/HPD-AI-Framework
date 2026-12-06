@@ -22,33 +22,28 @@ public sealed class AgentStreamingService : IAgentStreamingService
     }
 
     /// <inheritdoc />
-    public async Task<AgentServiceResult<ThreadEventObservationLease>> ObserveThreadEventsAsync(
+    public async Task<AgentServiceResult<ThreadSetObservation>> ObserveThreadEventsAsync(
         ThreadKey anchor,
         AgentEventHierarchy hierarchy = AgentEventHierarchy.ExactThread,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(anchor.SessionId) || string.IsNullOrWhiteSpace(anchor.ThreadId))
-            return AgentServiceResult<ThreadEventObservationLease>.Validation(
+            return AgentServiceResult<ThreadSetObservation>.Validation(
                 "InvalidThreadKey",
                 "A complete non-empty session/thread key is required.");
         if (hierarchy is < AgentEventHierarchy.ExactThread or > AgentEventHierarchy.ThreadAndDescendants)
-            return AgentServiceResult<ThreadEventObservationLease>.Validation(
+            return AgentServiceResult<ThreadSetObservation>.Validation(
                 "InvalidEventHierarchy",
                 $"Unknown agent event hierarchy value '{(int)hierarchy}'.");
 
         if (await _host.Store.LoadSessionAsync(anchor.SessionId, cancellationToken) == null)
-            return AgentServiceResult<ThreadEventObservationLease>.NotFound;
+            return AgentServiceResult<ThreadSetObservation>.NotFound;
 
         if (await _host.Store.GetThreadAsync(anchor, cancellationToken).ConfigureAwait(false) == null)
-            return AgentServiceResult<ThreadEventObservationLease>.NotFound;
+            return AgentServiceResult<ThreadSetObservation>.NotFound;
 
-        // Every agent in the runtime publishes under the default agent's events.
-        var liveEvents = _host.Runtime.Subscribe(
-            anchor,
-            hierarchy,
-            HPD.Events.EventInboxOptions.Deterministic());
-        return AgentServiceResult<ThreadEventObservationLease>.Success(
-            new ThreadEventObservationLease(_host.Store, anchor, hierarchy, liveEvents));
+        return AgentServiceResult<ThreadSetObservation>.Success(
+            _host.Runtime.Observe(ThreadSetScope.Thread(anchor, hierarchy)));
     }
 
     public async Task<AgentServiceResult<InputSubmissionDto>> SubmitInputAsync(

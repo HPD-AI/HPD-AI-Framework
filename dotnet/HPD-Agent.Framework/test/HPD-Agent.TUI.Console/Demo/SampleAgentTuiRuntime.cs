@@ -27,7 +27,7 @@ internal sealed class SampleAgentTuiRuntime : IHpdAgentTuiRuntime, IAsyncDisposa
 
     public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
         AgentTuiExecutionTarget target,
-        ThreadJournalCursor after,
+        ThreadSetCursor after,
         ThreadJournalCursor initialObservedCursor,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -37,8 +37,9 @@ internal sealed class SampleAgentTuiRuntime : IHpdAgentTuiRuntime, IAsyncDisposa
                 [evt],
                 AgentTuiEventDeliveryMode.Live,
                 initialObservedCursor,
-                new ThreadJournalCursor(evt.ThreadSequenceNumber),
-                new ThreadJournalCursor(evt.ThreadSequenceNumber));
+                evt.ThreadSequenceNumber > 0 && evt.SessionId is { } session && evt.ThreadId is { } thread
+                    ? after.With(new ThreadKey(session, thread), new ThreadJournalCursor(evt.ThreadSequenceNumber))
+                    : after);
         }
     }
 

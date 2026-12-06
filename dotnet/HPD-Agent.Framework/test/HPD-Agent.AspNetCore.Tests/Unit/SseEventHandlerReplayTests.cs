@@ -3,7 +3,6 @@ using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.AspNetCore.Streaming;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
-using HPD.Agent.Hosting.Lifecycle;
 using HPD.Events;
 using HPD.Events.Core;
 using Microsoft.AspNetCore.Http;
@@ -41,11 +40,7 @@ public sealed class SseEventHandlerReplayTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
         var coordinator = new EventCoordinator();
-        await using var observation = new ThreadEventObservationLease(
-            store,
-            new ThreadKey("session-1", "main"),
-            AgentEventHierarchy.ExactThread,
-            AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
+        await using var observation = Observe(store, coordinator, ThreadSetScope.Thread(new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
         while (context.Response.Body.Length < 20)
         {
@@ -73,11 +68,7 @@ public sealed class SseEventHandlerReplayTests
             TestEventApplication.Codec.DeserializeEvent(
                 """{"version":"1.0","type":"MISSING_EVENT","note":"kept"}"""));
         var coordinator = new EventCoordinator();
-        await using var observation = new ThreadEventObservationLease(
-            store,
-            new ThreadKey("session-1", "main"),
-            AgentEventHierarchy.ExactThread,
-            AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
+        await using var observation = Observe(store, coordinator, ThreadSetScope.Thread(new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
         var context = CreateContext(after: "0");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
@@ -94,11 +85,7 @@ public sealed class SseEventHandlerReplayTests
     {
         var store = await CreateStoreWithThreadAsync();
         var coordinator = new EventCoordinator();
-        await using var observation = new ThreadEventObservationLease(
-            store,
-            new ThreadKey("session-1", "main"),
-            AgentEventHierarchy.ExactThread,
-            AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
+        await using var observation = Observe(store, coordinator, ThreadSetScope.Thread(new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
         var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
@@ -120,7 +107,7 @@ public sealed class SseEventHandlerReplayTests
     }
 
     [Fact]
-    public async Task StreamEventsAsync_DeliversBubbledDescendantEventsAsLiveEvents()
+    public async Task StreamEventsAsync_GivesADescendantsCommittedEventACursorForEveryThread()
     {
         var store = await CreateStoreWithThreadAsync();
         var parent = new EventCoordinator();
@@ -129,11 +116,7 @@ public sealed class SseEventHandlerReplayTests
         var childKey = new ThreadKey("session-1", "subagent/explore/invocation-1");
         AgentEventRoutes.AttachCoordinator(child, parent);
         AgentEventRoutes.RegisterChild(parent, childKey, root);
-        await using var observation = new ThreadEventObservationLease(
-            store,
-            new ThreadKey("session-1", "main"),
-            AgentEventHierarchy.ThreadAndDescendants,
-            AgentEventRoutes.CreateDeliveryInbox(parent, root, AgentEventHierarchy.ThreadAndDescendants));
+        await using var observation = Observe(store, parent, ThreadSetScope.Thread(root));
         var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
@@ -152,7 +135,21 @@ public sealed class SseEventHandlerReplayTests
         var body = await ReadBodyAsync(context);
         body.Should().Contain("event: live-agent-event\n");
         body.Should().Contain(childEvent.EventId);
-        body.Should().NotContain("id: 7");
+        var expected = ThreadSetCursor.Start
+            .With(root, (await store.GetThreadEventHeadAsync(root))!.Cursor)
+            .With(childKey, new ThreadJournalCursor(7));
+        body.Should().Contain($"id: {expected}\n");
+    }
+
+    [Fact]
+    public async Task StreamEventsAsync_RejectsAMalformedCursor()
+    {
+        var store = await CreateStoreWithThreadAsync();
+        await using var observation = Observe(store, new EventCoordinator(), ThreadSetScope.Thread(new ThreadKey("session-1", "main")));
+        var context = CreateContext(after: "not-a-cursor");
+
+        await Assert.ThrowsAsync<BadHttpRequestException>(() =>
+            SseEventHandler.StreamEventsAsync(context, observation, CancellationToken.None));
     }
 
     [Fact]
@@ -160,11 +157,7 @@ public sealed class SseEventHandlerReplayTests
     {
         var store = await CreateStoreWithThreadAsync();
         var coordinator = new EventCoordinator();
-        await using var observation = new ThreadEventObservationLease(
-            store,
-            new ThreadKey("session-1", "main"),
-            AgentEventHierarchy.ExactThread,
-            AgentEventRoutes.CreateDeliveryInbox(coordinator, new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
+        await using var observation = Observe(store, coordinator, ThreadSetScope.Thread(new ThreadKey("session-1", "main"), AgentEventHierarchy.ExactThread));
         var context = CreateContext(after: "1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var streamTask = SseEventHandler.StreamEventsAsync(context, observation, timeout.Token);
@@ -183,6 +176,9 @@ public sealed class SseEventHandlerReplayTests
         body.Should().Contain($"id: {committed.ThreadSequenceNumber}\n");
         body.Should().Contain("event: live-agent-event\n");
     }
+
+    private static ThreadSetObservation Observe(ISessionStore store, EventCoordinator coordinator, ThreadSetScope scope) =>
+        new(store, scope, AgentEventRoutes.CreateDeliveryInbox(coordinator, scope));
 
     private static async Task<InMemorySessionStore> CreateStoreWithThreadAsync()
     {

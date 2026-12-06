@@ -98,6 +98,13 @@ internal sealed class AgentInputHandlingContext
         = (_, _) => throw new NotSupportedException("This input context does not answer requests.");
     public Func<CancelInputEvent, CancellationToken, ValueTask<AgentInputDisposition>> CancelAsync { get; init; }
         = (_, _) => throw new NotSupportedException("This input context does not cancel work.");
+
+    /// <summary>Text said in this input's execution and not yet committed.</summary>
+    public ExecutionSaidOutput SaidOutput { get; init; } = new();
+
+    /// <summary>Commits said messages to the input's thread as part of its execution.</summary>
+    public Func<AgentInputEvent, IReadOnlyList<ChatMessage>, CancellationToken, ValueTask> CommitSaidAsync { get; init; }
+        = (_, _, _) => throw new NotSupportedException("This input context does not commit said text.");
 }
 
 internal sealed class AgentInputDispatcher
@@ -123,6 +130,9 @@ internal sealed class AgentInputDispatcher
         ArgumentNullException.ThrowIfNull(context);
 
         var startedAt = DateTimeOffset.UtcNow;
+        // Only work runs an execution that owns its thread; a control input has nothing to say into.
+        if (admittedRegistration.RoutingClass != AgentInputRoutingClass.Work)
+            context.SaidOutput.Close();
         var before = new BeforeInputContext(input, context);
         try
         {
@@ -139,6 +149,8 @@ internal sealed class AgentInputDispatcher
             var cancelledResult = new AgentInputResult.Completed(
                 AgentTurnResult.Empty,
                 input.ThreadExecutionId);
+            // What the hooks said is the cancelled input's only output, and is still committed.
+            await CommitSaidAsync(before.Input, context, cancellationToken).ConfigureAwait(false);
             await _middleware.ExecuteAfterInputAsync(
                     new AfterInputContext(
                         before.Input,
@@ -150,6 +162,8 @@ internal sealed class AgentInputDispatcher
                         new AgentInputCancellation(AgentInputCancellationCause.Middleware, before.CancelReason, "input_middleware")),
                     CancellationToken.None)
                 .ConfigureAwait(false);
+            await CommitSaidAsync(before.Input, context, CancellationToken.None).ConfigureAwait(false);
+            context.SaidOutput.Close();
             return cancelledResult;
         }
 
@@ -165,6 +179,8 @@ internal sealed class AgentInputDispatcher
                     $"with '{effectiveInput.GetType().Name}' ({effectiveRegistration.RoutingClass}).");
 
             result = await effectiveRegistration.Handler.HandleAsync(effectiveInput, context, cancellationToken).ConfigureAwait(false);
+            // Work without a turn, such as compaction, commits what its input hooks said here.
+            await CommitSaidAsync(effectiveInput, context, cancellationToken).ConfigureAwait(false);
             return result;
         }
         catch (Exception ex)
@@ -200,6 +216,8 @@ internal sealed class AgentInputDispatcher
                             : null),
                     CancellationToken.None)
                     .ConfigureAwait(false);
+                if (error is null)
+                    await CommitSaidAsync(effectiveInput, context, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -210,7 +228,23 @@ internal sealed class AgentInputDispatcher
                     CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
+            finally
+            {
+                // A failed execution drops what was said and not yet committed.
+                context.SaidOutput.Close();
+            }
         }
+    }
+
+    /// <summary>Commits the text said so far in the input's execution, if any.</summary>
+    internal static async ValueTask CommitSaidAsync(
+        AgentInputEvent input,
+        AgentInputHandlingContext context,
+        CancellationToken cancellationToken)
+    {
+        var said = context.SaidOutput.Take();
+        if (said.Count > 0)
+            await context.CommitSaidAsync(input, said, cancellationToken).ConfigureAwait(false);
     }
 
     internal static IEnumerable<AgentInputHandlerRegistration> CreateBuiltInHandlers()
@@ -221,6 +255,7 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new Goals.GoalContinuationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new AgentOperationNotificationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
         yield return Register(AgentInputRoutingClass.SessionControl, new AudioSessionInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());

@@ -301,8 +301,10 @@ internal static class ThreadEventFactory
         string? messageTurnId,
         string messageId,
         string text,
-        int iteration) =>
-        Scope(sessionId, threadId, new UserMessageEvent(text, messageId)
+        int iteration,
+        string? authorName = null,
+        string? authorId = null) =>
+        Scope(sessionId, threadId, new UserMessageEvent(text, messageId, authorName, authorId)
         {
             EventFlowId = messageTurnId
         });

@@ -58,12 +58,81 @@ test('session input and observation resume from the last applied anchor event', 
     },
   });
   const result = await thread.send('Hello');
-  assert.equal(result.status, 'started');
+  assert.equal(result.admission.type, 'started');
   assert.equal((await result.execution.wait()).status, 'succeeded');
   await observation.done;
-  assert.deepEqual(observation.appliedCursor, { sequence: 2 });
+  assert.deepEqual(observation.appliedCursor, { value: '2' });
   assert.deepEqual(seen, [['one', 'main'], ['child', 'child'], ['two', 'main']]);
   assert.deepEqual(urls.filter(url => url.pathname.endsWith('/events')).map(url => url.searchParams.get('after')), ['0', '1']);
+});
+
+function token(...positions) {
+  return Buffer.from(JSON.stringify(positions
+    .map(([thread, sequence]) => ['s', thread, sequence])
+    .sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)))).toString('base64url');
+}
+
+function committed(text, id, sequence, route = origin) {
+  const event = { version: '1.0', type: 'TEXT_DELTA', text, messageId: 'm', threadSequenceNumber: sequence };
+  return `id: ${id}\nevent: agent-event\n`
+    + `data: ${JSON.stringify({ event, route: { origin: route, path: route === origin ? [origin] : [origin, route] } })}\n\n`;
+}
+
+test('descendant events are deduped per thread and observation resumes from the cursor token', async () => {
+  const afters = [];
+  const seen = [];
+  const controller = new AbortController();
+  const firstChild = token(['main', 1], ['child', 1]);
+  const last = token(['main', 2], ['child', 2]);
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async url => {
+      if (url.pathname === '/sessions') return Response.json({ id: 's' });
+      const after = url.searchParams.get('after');
+      afters.push(after);
+      assert.equal(url.searchParams.get('hierarchy'), 'threadAndDescendants');
+      if (after === '0') return new Response(committed('one', '1', 1) + committed('c1', firstChild, 1, child));
+      if (after === firstChild) {
+        return new Response(committed('c1 again', firstChild, 1, child)
+          + committed('c2', token(['main', 1], ['child', 2]), 2, child)
+          + committed('two', last, 2));
+      }
+      assert.fail(`Unexpected request ${url}`);
+    },
+  });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
+  const observation = await thread.observe({
+    hierarchy: 'threadAndDescendants',
+    signal: controller.signal,
+    handlers: {
+      TEXT_DELTA: ({ event, route, cursor }) => {
+        seen.push([event.text, route.origin.threadId, cursor.value]);
+        if (event.text === 'two') controller.abort();
+      },
+    },
+  });
+  await observation.done;
+  assert.deepEqual(seen, [
+    ['one', 'main', '1'],
+    ['c1', 'child', firstChild],
+    ['c2', 'child', token(['main', 1], ['child', 2])],
+    ['two', 'main', last],
+  ]);
+  assert.deepEqual(observation.appliedCursor, { value: last });
+  assert.deepEqual(afters, ['0', firstChild]);
+});
+
+test('a cursor token that does not name the event thread stops observation', async () => {
+  const client = new AgentClient({
+    baseUrl: 'https://example.test',
+    fetch: async url => url.pathname === '/sessions'
+      ? Response.json({ id: 's' })
+      : new Response(committed('c1', token(['main', 3]), 1, child)),
+  });
+  const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
+  await assert.rejects(
+    thread.observe({ hierarchy: 'threadAndDescendants' }).then(observation => observation.done),
+    /did not match/);
 });
 
 test('a failed handler leaves the event unapplied and stops observation', async () => {
@@ -75,11 +144,11 @@ test('a failed handler leaves the event unapplied and stops observation', async 
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
-    after: { sequence: 0 },
+    after: { value: '0' },
     onEvent: () => { throw new Error('projection failed'); },
   });
   await assert.rejects(observation.done, /projection failed/);
-  assert.deepEqual(observation.appliedCursor, { sequence: 0 });
+  assert.deepEqual(observation.appliedCursor, { value: '0' });
 });
 
 test('a message sent while the thread runs joins the running turn', async () => {
@@ -111,7 +180,7 @@ test('unknown events are delivered with their route', async () => {
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
-    after: { sequence: 8 },
+    after: { value: '8' },
     signal: controller.signal,
     onUnknownEvent: ({ event, route }) => {
       seen.push([event.value, route.origin]);
@@ -120,7 +189,7 @@ test('unknown events are delivered with their route', async () => {
   });
   await observation.done;
   assert.deepEqual(seen, [['custom', origin]]);
-  assert.deepEqual(observation.appliedCursor, { sequence: 9 });
+  assert.deepEqual(observation.appliedCursor, { value: '9' });
 });
 
 test('a family handler and an event handler both receive a member', async () => {
@@ -138,7 +207,7 @@ test('a family handler and an event handler both receive a member', async () => 
   });
   const { thread } = await client.sessions.create({}, { agentId: 'assistant' });
   const observation = await thread.observe({
-    after: { sequence: 8 },
+    after: { value: '8' },
     signal: controller.signal,
     handlers: { TEXT_DELTA: () => { seen.push('event'); } },
     families: {
@@ -227,7 +296,7 @@ test('history projects committed messages through the observed journal head', as
 
   const history = await thread.history();
 
-  assert.deepEqual(history.appliedCursor, { sequence: 3 });
+  assert.deepEqual(history.appliedCursor, { value: '3' });
   assert.equal(history.messages.length, 2);
   assert.deepEqual(
     history.messages.map(message => [message.role, message.text, message.source]),

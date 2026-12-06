@@ -70,7 +70,9 @@ internal static class ThreadMessageEventConverter
                                 messageTurnId,
                                 messageId,
                                 text.Text,
-                                iteration));
+                                iteration,
+                                message.AuthorName,
+                                message.GetAuthorId()));
                         }
                         break;
                     }

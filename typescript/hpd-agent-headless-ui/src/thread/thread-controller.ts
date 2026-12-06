@@ -28,6 +28,12 @@ export function createThreadController(options: ThreadControllerOptions): Thread
   return new ThreadControllerImpl(options);
 }
 
+/** The controller observes its exact thread, whose SSE cursor is that thread's journal sequence number. */
+function journalCursor(cursor: Readonly<{ value: string }> | undefined): ThreadJournalCursor | undefined {
+  if (cursor === undefined || !/^\d+$/.test(cursor.value)) return undefined;
+  return { sequenceNumber: Number(cursor.value) };
+}
+
 class ThreadControllerImpl implements ThreadController {
   readonly scope;
   readonly projection;
@@ -112,23 +118,19 @@ class ThreadControllerImpl implements ThreadController {
       const { sessionId, threadId } = this.scope;
       const thread = await (await this.client.sessions.get(sessionId)).threads.get(threadId);
       const observation = await thread.observe({
-        after: { sequence: this.appliedCursor.sequenceNumber },
+        after: { value: String(this.appliedCursor.sequenceNumber) },
         signal: options.signal,
         onEvent: ({ event, phase, route, cursor }) =>
           this.handleEvent(event, {
             phase,
             route,
-            cursor: cursor
-              ? { sequenceNumber: cursor.sequence }
-              : undefined,
+            cursor: journalCursor(cursor),
           }),
         onUnknownEvent: ({ event, phase, route, cursor }) =>
           this.handleEvent(event as AgentEvent, {
             phase,
             route,
-            cursor: cursor
-              ? { sequenceNumber: cursor.sequence }
-              : undefined,
+            cursor: journalCursor(cursor),
           }),
       });
       this.observation = observation;
@@ -215,14 +217,23 @@ class ThreadControllerImpl implements ThreadController {
     this.throwIfDisposed();
     options.signal?.throwIfAborted();
     const state = await this.client.api.agentRuntime.getAgentThreadRuntimeState(this.scope);
-    if (!state.activeExecution) return { disposition: 'no_active_execution' };
+    if (!state.activeExecution) {
+      return {
+        admission: { type: 'noExecution' },
+        result: { type: 'control', disposition: 'no_active_execution', threadExecutionId: null },
+      };
+    }
     const result = await this.client.api.executions.cancelThreadExecution({
       ...this.scope,
       threadExecutionId: state.activeExecution.threadExecutionId,
     });
     return {
-      disposition: result.cancellationApplied ? 'accepted' : 'no_active_execution',
-      threadExecutionId: result.threadExecutionId,
+      admission: { type: 'noExecution' },
+      result: {
+        type: 'control',
+        disposition: result.cancellationApplied ? 'accepted' : 'no_active_execution',
+        threadExecutionId: result.threadExecutionId,
+      },
     };
   }
 

@@ -297,6 +297,8 @@ using Microsoft.Extensions.AI;
 
 // --- Background Responses types ---
 [JsonSerializable(typeof(ThreadExecutionError))]
+[JsonSerializable(typeof(AgentTurnInput))]
+[JsonSerializable(typeof(IReadOnlyList<AgentTurnInput>))]
 [JsonSerializable(typeof(AgentInputResult))]
 [JsonSerializable(typeof(AgentInputResult.Completed))]
 [JsonSerializable(typeof(AgentInputResult.NotRun))]

@@ -201,7 +201,7 @@ public sealed class SlashCommandTests
 
         public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
             AgentTuiExecutionTarget target,
-            ThreadJournalCursor after,
+            ThreadSetCursor after,
             ThreadJournalCursor initialObservedCursor,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {

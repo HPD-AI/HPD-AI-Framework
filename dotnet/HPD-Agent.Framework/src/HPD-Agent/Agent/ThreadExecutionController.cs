@@ -4,11 +4,15 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent;
 
-/// <summary>Requests exclusive in-process ownership of one durable thread execution.</summary>
+/// <summary>
+/// Requests exclusive in-process ownership of one durable thread execution. <paramref name="Inputs"/> are the inputs
+/// its turn answers, recorded on its started event.
+/// </summary>
 internal sealed record ThreadExecutionStartRequest(
     ThreadKey Thread,
     string ThreadExecutionId,
-    Agent Agent);
+    Agent Agent,
+    IReadOnlyList<AgentTurnInput>? Inputs = null);
 
 /// <summary>Represents an acquired exclusive thread execution.</summary>
 internal sealed record ThreadExecutionLease(
@@ -404,7 +408,8 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
                         request.ThreadExecutionId, request.Agent.AgentId, DateTimeOffset.UtcNow)
                     {
                         SessionId = request.Thread.SessionId,
-                        ThreadId = request.Thread.ThreadId
+                        ThreadId = request.Thread.ThreadId,
+                        Inputs = request.Inputs ?? []
                     }],
                     new ThreadAppendCondition(head.Cursor),
                     cancellationToken).ConfigureAwait(false);

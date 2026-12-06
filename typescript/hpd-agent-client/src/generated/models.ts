@@ -4186,6 +4186,7 @@ export interface HPDAgentThreadExecutionStartedEvent {
   threadExecutionId: string;
   agentId: string;
   startedAt: string;
+  inputs?: Array<InlineHPDAgentThreadExecutionStartedEventInputsItem> | null;
   kind?: number | null;
   channel?: number | null;
   eventId?: string | null;
@@ -4620,6 +4621,8 @@ export interface HPDAgentUserMessageEvent {
   type: "USER_MESSAGE";
   text: string;
   messageId: string;
+  authorName?: string | null;
+  authorId?: string | null;
   channel?: number | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
@@ -11382,6 +11385,12 @@ export interface InlineHPDAgentThreadCreatedEventPreparationSourceBoundary {
 export interface InlineHPDAgentThreadExecutionFinishedEventError {
   type: string;
   message: string;
+}
+
+export interface InlineHPDAgentThreadExecutionStartedEventInputsItem {
+  clientInputId?: string | null;
+  authorId?: string | null;
+  authorName?: string | null;
 }
 
 export interface InlineHPDAgentThreadForkOperationChangedEventOperation {

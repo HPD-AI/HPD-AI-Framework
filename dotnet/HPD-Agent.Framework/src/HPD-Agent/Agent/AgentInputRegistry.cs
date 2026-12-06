@@ -60,7 +60,7 @@ public sealed class AgentInputContext
             throw new InvalidOperationException("Only a work input runs a turn.");
         return _context.RunMessagesAsync(
             _input,
-            AgentTurnInputs.For(_input, messages),
+            TurnMessagesInput.For(_input, messages),
             _context.ActiveInput,
             _context.EventCoordinator,
             cancellationToken);
@@ -121,7 +121,7 @@ internal sealed class AgentInputRegistry
 }
 
 /// <summary>The user-message input that runs a turn for another input, on its scope and execution.</summary>
-internal static class AgentTurnInputs
+internal static class TurnMessagesInput
 {
     internal static UserMessagesInputEvent For(
         AgentInputEvent input,

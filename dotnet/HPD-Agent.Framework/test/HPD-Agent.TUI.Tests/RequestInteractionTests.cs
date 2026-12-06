@@ -490,7 +490,7 @@ public sealed class RequestInteractionTests
 
         public async IAsyncEnumerable<AgentTuiEventBatch> ObserveAsync(
             AgentTuiExecutionTarget target,
-            ThreadJournalCursor after,
+            ThreadSetCursor after,
             ThreadJournalCursor initialObservedCursor,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
