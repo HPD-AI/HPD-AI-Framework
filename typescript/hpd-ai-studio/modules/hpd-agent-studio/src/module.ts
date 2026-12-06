@@ -14,7 +14,7 @@ import {
   type StudioPageId,
   type StudioPageMounter
 } from "@hpd-research/hpd-studio-core";
-import { mount, unmount } from "svelte";
+import { mountStudioPage } from "./page-mount.svelte.ts";
 import AgentCreatePage from "./AgentCreatePage.svelte";
 import AgentStudioPage from "./AgentStudioPage.svelte";
 import { AgentClient } from "@hpd-research/hpd-agent-client";
@@ -119,24 +119,10 @@ const pageComponents = Object.freeze(Object.fromEntries(pageIds.map(id => {
   return [pageId, binding] as const;
 }))) as Readonly<Record<StudioPageId, StudioPageComponentBinding>>;
 
+// Mounted once per page: prop updates go to the live instance instead of re-creating it.
 function mountAgentPage(component: StudioPageComponent,
   context: Parameters<StudioPageMounter>[0]): ReturnType<StudioPageMounter> {
-  let dispose = render(context.props);
-  return Object.freeze({
-    update(props: Parameters<StudioPageMounter>[0]['props']): void {
-      dispose();
-      dispose = render(props);
-    },
-    destroy(): void {
-      dispose();
-      dispose = (): void => {};
-    }
-  });
-
-  function render(props: Parameters<StudioPageMounter>[0]["props"]): () => void {
-    const instance = mount(component, { target: context.target, props });
-    return () => { void unmount(instance); };
-  }
+  return mountStudioPage(component, context.target, context.props);
 }
 
 const clientSlots = Object.freeze([Object.freeze({

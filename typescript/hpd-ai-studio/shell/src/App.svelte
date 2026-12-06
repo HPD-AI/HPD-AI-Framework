@@ -43,7 +43,6 @@
   $effect(() => { document.title = documentTitle; });
 </script>
 
-{#key revision}
 <div class="studio-shell-layout bg-studio-bg text-studio-ink">
   <a class="studio-skip-link" href="#studio-main">Skip to workspace</a>
   {#if shellState.kind === 'ready'}<Sidebar {runtime} state={shellState} />{/if}
@@ -85,7 +84,6 @@
     {/if}
   </section>
 </div>
-{/key}
 
 <style>
   .studio-shell-layout {

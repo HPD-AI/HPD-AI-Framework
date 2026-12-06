@@ -9,8 +9,16 @@
   let handle: ReturnType<StudioPageMounter> | null = null;
   let failure = $state('');
 
+  // Mount once per target; later props go to the live page through update, so it keeps its local state.
   $effect(() => {
     if (!target || (mountedProps === props && handle !== null)) return;
+    if (handle !== null) {
+      try {
+        handle.update(props);
+        mountedProps = props;
+        return;
+      } catch { /* a page that cannot take the update is mounted again below */ }
+    }
     destroy();
     try {
       handle = mounter(Object.freeze({ target, props }));
