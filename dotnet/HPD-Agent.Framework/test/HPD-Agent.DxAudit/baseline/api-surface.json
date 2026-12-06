@@ -1,11 +1,11 @@
 {
   "TypeCount": 1663,
-  "MethodCount": 6583,
-  "ConstructorCount": 1072,
-  "PropertyCount": 5611,
+  "MethodCount": 6580,
+  "ConstructorCount": 1071,
+  "PropertyCount": 5612,
   "FieldCount": 1184,
   "EventCount": 1,
-  "Fingerprint": "abd8b09ac0bf8f7883cfc706ba6d75f4daf601fbb5864831f552bd0cf170397e",
+  "Fingerprint": "4e4f58fdc3aa0df9ffc92b22234d0afde546eaabe070b681d508d5d54c76ea29",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -2333,10 +2333,12 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunMessagesAsync(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.Task\u003CHPD.Agent.AgentTurnResult\u003E RunMessagesAsync(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask CommitMessagesAsync(System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E messages,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
         "System.String[]HPD.Agent.AgentRunConfig? RunConfig { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Labels { get; }",
         "System.String[]System.IServiceProvider? Services { get; }",
         "System.String[]System.String AgentId { get; }",
         "System.String[]System.String AgentName { get; }"
@@ -10970,6 +10972,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Channels.ChannelInput \u003CClone\u003E$()",
+        "System.String[]System.String[]Microsoft.Extensions.AI.ChatMessage ToUserMessage()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelInput? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -11593,25 +11596,16 @@
       "FullName": "HPD.Agent.Channels.ChannelSendContext",
       "Attributes": [],
       "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Channels.ChannelSendContext\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String SessionId,System.String[]HPD.Agent.Channels.ChannelInput Input,System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy,System.String[]HPD.Agent.AgentRunOptions RunOptions)"
-      ],
+      "Interfaces": [],
+      "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.Channels.ChannelSendContext \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelSendContext? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId,System.String[]out HPD.Agent.Channels.ChannelInput Input,System.String[]out System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy,System.String[]out HPD.Agent.AgentRunOptions RunOptions)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.AgentAdmission\u003E RunAsync(System.String[]HPD.Agent.AgentInputEvent input,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.AgentRunOptions RunOptions { get; init; }",
-        "System.String[]HPD.Agent.Channels.ChannelInput Input { get; init; }",
-        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; init; }",
-        "System.String[]System.String SessionId { get; init; }"
+        "System.String[]HPD.Agent.AgentRunOptions RunOptions { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelInput Input { get; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.AgentBusyBehavior\u003E? WhenBusy { get; }",
+        "System.String[]System.String SessionId { get; }"
       ],
       "Fields": [],
       "Events": []

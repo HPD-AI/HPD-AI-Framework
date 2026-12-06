@@ -234,6 +234,15 @@ public abstract record AgentInputEvent
 
     /// <summary>Identifier of the accepted input execution assigned by the coordinating runtime.</summary>
     public string? ThreadExecutionId { get; init; }
+
+    /// <summary>
+    /// The user messages this input adds to its thread; none by default. Admission refuses one whose caller-set
+    /// <c>MessageId</c> the thread already holds with <see cref="ThreadMessageExistsException"/>, after a repeated
+    /// <see cref="ClientInputId"/> is admitted as a duplicate, and the execution's
+    /// <see cref="ThreadExecutionStartedEvent.Inputs"/> names their author. An input type a package adds that writes
+    /// user messages with <see cref="AgentInputContext.CommitMessagesAsync"/> returns them here.
+    /// </summary>
+    protected internal virtual IReadOnlyList<ChatMessage> UserMessages => [];
 }
 
 internal enum AgentWorkIdentityAuthority
@@ -468,6 +477,9 @@ public sealed record UserMessagesInputEvent : AgentInputEvent
 {
     /// <summary>Messages to add for this turn. Empty means resume the scoped thread.</summary>
     public IReadOnlyList<ChatMessage> Messages { get; init; } = Array.Empty<ChatMessage>();
+
+    /// <inheritdoc />
+    protected internal override IReadOnlyList<ChatMessage> UserMessages => Messages;
 
     /// <summary>
     /// For a follow-up turn of messages an ended turn accepted but never read: each joined input, in the order it

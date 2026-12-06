@@ -100,15 +100,56 @@ public interface IChannelBindingHandler
 }
 
 /// <summary>What a binding handler needs to run one input as the channel's run.</summary>
-/// <param name="SessionId">The channel's session; threads and runs the handler creates go in it.</param>
-/// <param name="Input">The input to run.</param>
-/// <param name="WhenBusy">What the run does when its thread is busy; null uses the answering agent's default.</param>
-/// <param name="RunOptions">Run options carrying the channel's labels; pass them to every run the handler starts.</param>
-public sealed record ChannelSendContext(
-    string SessionId,
-    ChannelInput Input,
-    AgentBusyBehavior? WhenBusy,
-    AgentRunOptions RunOptions);
+public sealed class ChannelSendContext
+{
+    private readonly AgentChannel _channel;
+
+    internal ChannelSendContext(AgentChannel channel, ChannelInput input, AgentRunOptions runOptions)
+    {
+        _channel = channel;
+        Input = input;
+        RunOptions = runOptions;
+    }
+
+    /// <summary>The channel's session; threads and runs the handler creates go in it.</summary>
+    public string SessionId => _channel.Scope.SessionId;
+
+    /// <summary>The input to run.</summary>
+    public ChannelInput Input { get; }
+
+    /// <summary>What the run does when its thread is busy; null uses the answering agent's default.</summary>
+    public AgentBusyBehavior? WhenBusy => RunOptions.WhenBusy;
+
+    /// <summary>
+    /// The options of the channel's run: <see cref="WhenBusy"/>, the channel's labels, and the channel the run answers.
+    /// <see cref="RunAsync"/> applies them.
+    /// </summary>
+    public AgentRunOptions RunOptions { get; }
+
+    /// <summary>
+    /// Runs <paramref name="input"/> as the channel's run, as an agent binding's input is run: with
+    /// <see cref="RunOptions"/>, on a thread of the channel's session created when it is missing, and tracked by the
+    /// channel, so <see cref="AgentChannel.CloseAsync"/> can cancel it. Returns as soon as the input is admitted; the
+    /// admitted run outlives the send.
+    /// </summary>
+    /// <remarks>
+    /// An input the runtime refuses, such as one whose <see cref="ChannelInput.MessageId"/> the thread already holds,
+    /// throws to the channel's caller and leaves the channel open; any other exception of the handler ends the channel.
+    /// </remarks>
+    /// <param name="input">The input; its <see cref="AgentInputEvent.SessionId"/> is <see cref="SessionId"/>.</param>
+    /// <param name="cancellationToken">Withdraws the input while it waits to be admitted.</param>
+    /// <exception cref="ArgumentException">
+    /// The input names no thread, another session, or, for a channel attached to a thread, another thread.
+    /// </exception>
+    public ValueTask<AgentAdmission> RunAsync(AgentInputEvent input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return _channel.RunAsync(this, input, cancellationToken);
+    }
+
+    /// <summary>The exception a run of this send was refused with, which the channel throws without ending.</summary>
+    internal Exception? Refusal { get; set; }
+}
 
 /// <summary>What a <see cref="ChannelOptions.Route"/> function decides from.</summary>
 /// <param name="Key">The channel's key.</param>
@@ -182,6 +223,24 @@ public sealed record ChannelInput
 
     /// <summary>What this input does when its thread is busy, instead of <see cref="ChannelOptions.WhenBusy"/>.</summary>
     public AgentBusyBehavior? WhenBusy { get; init; }
+
+    /// <summary>
+    /// The user message the input becomes in the conversation's history: <see cref="Text"/>, then
+    /// <see cref="Contents"/>, with <see cref="MessageId"/>, and the sender as its author ID and author name. A new
+    /// message on each call.
+    /// </summary>
+    public ChatMessage ToUserMessage()
+    {
+        List<AIContent> contents = [];
+        if (Text is not null)
+            contents.Add(new TextContent(Text));
+        contents.AddRange(Contents);
+        return new ChatMessage(ChatRole.User, contents)
+        {
+            AuthorName = Sender.DisplayName,
+            MessageId = MessageId
+        }.WithAuthorId(Sender.Id);
+    }
 }
 
 /// <summary>A channel reader's saved position and the adapter's own small state.</summary>

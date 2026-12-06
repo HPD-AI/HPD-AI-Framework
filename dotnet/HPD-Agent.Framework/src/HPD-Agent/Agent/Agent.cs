@@ -212,7 +212,8 @@ internal sealed partial class Agent : IAsyncDisposable
         if (thread is not null)
         {
             await CommitSaidMessagesAsync(
-                    thread, thread.SessionId, thread.Id, said, threadExecutionId, eventCoordinator, cancellationToken)
+                    thread, thread.SessionId, thread.Id, said, threadExecutionId, null, eventCoordinator,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         sharedMessages.AddRange(said);
@@ -1593,7 +1594,7 @@ internal sealed partial class Agent : IAsyncDisposable
     {
         return input is UserMessagesInputEvent { JoinedInputs: { } joined }
             ? joined.Select(static item => DescribeTurnInput(item.ClientInputId, item.Messages)).ToArray()
-            : [DescribeTurnInput(input.ClientInputId, (input as UserMessagesInputEvent)?.Messages ?? [])];
+            : [DescribeTurnInput(input.ClientInputId, input.UserMessages)];
     }
 
     // The author is the first user message that names one; its ID and name come from the same message.
@@ -1997,8 +1998,9 @@ internal sealed partial class Agent : IAsyncDisposable
         });
 
     /// <summary>
-    /// Commits text said in an input's execution outside its turn: the input ran no turn, or a hook said it after the
-    /// turn.
+    /// Commits messages of an input's execution outside its turn: text said when the input ran no turn or a hook said
+    /// it after the turn, and messages a package's input writes itself. A user message carries the input's client
+    /// input ID.
     /// </summary>
     private async ValueTask CommitSaidMessagesAsync(
         AgentInputEvent input,
@@ -2010,7 +2012,7 @@ internal sealed partial class Agent : IAsyncDisposable
         {
             await CommitSaidMessagesAsync(
                     attachedThread, attachedThread.SessionId, attachedThread.Id, said, input.ThreadExecutionId,
-                    eventCoordinator, cancellationToken)
+                    input.ClientInputId, eventCoordinator, cancellationToken)
                 .ConfigureAwait(false);
             return;
         }
@@ -2022,13 +2024,14 @@ internal sealed partial class Agent : IAsyncDisposable
         if (await store.GetThreadAsync(new ThreadKey(sessionId, threadId), cancellationToken).ConfigureAwait(false) is null)
             throw new SessionNotFoundException(sessionId, threadId);
         await CommitSaidMessagesAsync(
-                null, sessionId, threadId, said, input.ThreadExecutionId, eventCoordinator, cancellationToken)
+                null, sessionId, threadId, said, input.ThreadExecutionId, input.ClientInputId, eventCoordinator,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Adds said assistant messages to <paramref name="thread"/>, when there is one in memory, and commits them as
-    /// ordinary text events of the execution.
+    /// Adds said messages to <paramref name="thread"/>, when there is one in memory, and commits them as ordinary
+    /// message events of the execution. User messages carry <paramref name="clientInputId"/>.
     /// </summary>
     private async ValueTask CommitSaidMessagesAsync(
         Thread? thread,
@@ -2036,6 +2039,7 @@ internal sealed partial class Agent : IAsyncDisposable
         string threadId,
         IReadOnlyList<ChatMessage> said,
         string? threadExecutionId,
+        string? clientInputId,
         HPD.Events.IEventCoordinator eventCoordinator,
         CancellationToken cancellationToken)
     {
@@ -2046,7 +2050,11 @@ internal sealed partial class Agent : IAsyncDisposable
             .SelectMany(message =>
             {
                 AgentMessagePolicy.StampDefaults(message);
-                return ThreadMessageEventConverter.ToThreadEvents(sessionId, threadId, message);
+                return ThreadMessageEventConverter.ToThreadEvents(
+                    sessionId,
+                    threadId,
+                    message,
+                    clientInputId: message.Role == ChatRole.User ? clientInputId : null);
             })
             .Select(evt => EnrichOutputEvent(evt with { ThreadExecutionId = evt.ThreadExecutionId ?? threadExecutionId }))
             .ToArray();
@@ -2753,9 +2761,8 @@ internal sealed partial class Agent : IAsyncDisposable
 
             // A new user message may not reuse a message ID its thread holds. Checked after the ClientInputId, so a
             // resent input still answers Duplicate, and before the join, so nothing of it is committed.
-            if (input is UserMessagesInputEvent userMessages &&
-                input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
-                await ThrowIfMessageIdTakenAsync(userMessages, cancellationToken).ConfigureAwait(false);
+            if (input.WorkIdentityAuthority != AgentWorkIdentityAuthority.CoordinatorAssigned)
+                await ThrowIfMessageIdTakenAsync(input, cancellationToken).ConfigureAwait(false);
 
             // Only Join adds a message to the running turn; Queue, Interrupt and Reject want a turn of their own.
             if (whenBusy == AgentBusyBehavior.Join &&
@@ -2870,16 +2877,17 @@ internal sealed partial class Agent : IAsyncDisposable
     private const string ClientInputReceiptPrefix = "client-input:";
 
     /// <summary>
-    /// Refuses a user message whose caller-set <c>MessageId</c> its thread already holds, or that another message of
-    /// the same input carries. Messages without an ID get a new one later and are never refused. An input without a
-    /// session yet starts a new one, so it holds nothing; one without a thread runs on main.
+    /// Refuses a user message of the input (<see cref="AgentInputEvent.UserMessages"/>) whose caller-set
+    /// <c>MessageId</c> its thread already holds, or that another message of the same input carries. Messages without
+    /// an ID get a new one later and are never refused. An input without a session yet starts a new one, so it holds
+    /// nothing; one without a thread runs on main.
     /// </summary>
     /// <exception cref="ThreadMessageExistsException">The message ID is taken.</exception>
     private async ValueTask ThrowIfMessageIdTakenAsync(
-        UserMessagesInputEvent input,
+        AgentInputEvent input,
         CancellationToken cancellationToken)
     {
-        var messageIds = input.Messages
+        var messageIds = input.UserMessages
             .Select(static message => message?.MessageId)
             .Where(static id => !string.IsNullOrEmpty(id))
             .Select(static id => id!)
@@ -2889,9 +2897,9 @@ internal sealed partial class Agent : IAsyncDisposable
 
         ThreadKey key;
         IEnumerable<ChatMessage> history;
-        if (input.Thread is { } attached)
+        if (input is UserMessagesInputEvent { Thread: { } attached } userMessages)
         {
-            key = new ThreadKey(input.Session?.Id ?? attached.SessionId, attached.Id);
+            key = new ThreadKey(userMessages.Session?.Id ?? attached.SessionId, attached.Id);
             history = attached.Messages;
         }
         else if (RuntimeOptions.SessionStore is { } store && input.SessionId is { Length: > 0 } sessionId)

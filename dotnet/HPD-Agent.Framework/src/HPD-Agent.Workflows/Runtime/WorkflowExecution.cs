@@ -33,8 +33,14 @@ internal sealed class WorkflowExecution(
 {
     private const string Answer = "answer";
 
-    /// <summary>The thread of the tool call that runs this workflow, when one does.</summary>
+    /// <summary>The thread of the tool call or channel input that runs this workflow, when one does.</summary>
     public ThreadKey? Parent { get; init; }
+
+    /// <summary>
+    /// The labels of the channel whose turn runs this workflow (<c>channel.kind</c> and <c>channel.key</c>), which the
+    /// run's events and its node turns carry; null when no channel's turn runs it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ChannelLabels { get; init; }
 
     /// <summary>The tool call that runs this workflow, whose agent the nodes can borrow clients from.</summary>
     public FunctionExecutionContext? Caller { get; init; }
@@ -397,6 +403,7 @@ internal sealed class WorkflowExecution(
         };
         if (scope.Items.Length > 0)
             labels["workflow.item"] = scope.Items;
+        AddChannelLabels(labels);
         return labels;
     }
 
@@ -694,20 +701,26 @@ internal sealed class WorkflowExecution(
 
     // Every event says which run it belongs to; those of a node have already said which node, too.
     private async ValueTask PublishAsync(AgentEvent evt, CancellationToken cancellationToken) =>
-        await context.PublishAsync(
-                _root,
-                evt.Labels is null
-                    ? evt with
-                    {
-                        Labels = new Dictionary<string, string>
-                        {
-                            ["workflow.id"] = workflow.Id,
-                            ["workflow.run"] = _runId
-                        }
-                    }
-                    : evt,
-                cancellationToken)
+        await context.PublishAsync(_root, evt.Labels is null ? evt with { Labels = RunLabels() } : evt, cancellationToken)
             .ConfigureAwait(false);
+
+    private Dictionary<string, string> RunLabels()
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["workflow.id"] = workflow.Id,
+            ["workflow.run"] = _runId
+        };
+        AddChannelLabels(labels);
+        return labels;
+    }
+
+    // A run that answers a channel's turn says so on its events and node turns, as that turn's own events do.
+    private void AddChannelLabels(Dictionary<string, string> labels)
+    {
+        foreach (var (key, value) in ChannelLabels ?? new Dictionary<string, string>())
+            labels[key] = value;
+    }
 
     private Dictionary<string, string> ReadOutputs(GraphContext graph)
     {

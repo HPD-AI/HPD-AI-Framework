@@ -47,6 +47,12 @@ public sealed class AgentInputContext
     public AgentRunConfig? RunConfig => _input.RunConfig ?? _context.RuntimeRunConfig;
 
     /// <summary>
+    /// The labels of the input's run (<see cref="AgentRunOptions.Labels"/>), which its events carry, such as a
+    /// channel's <see cref="Channels.ChannelLabels"/>; null when it has none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Labels => _input.Scope?.Labels;
+
+    /// <summary>
     /// Runs <paramref name="messages"/> as a turn of this input's execution, on the input's session and thread, with
     /// the input's run configuration. Only a work input runs a turn.
     /// </summary>
@@ -64,6 +70,44 @@ public sealed class AgentInputContext
             _context.ActiveInput,
             _context.EventCoordinator,
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="messages"/> to the input's thread as part of this input's execution, without a model
+    /// call: a user message as what the execution answers, an assistant message as its reply. Observers get ordinary
+    /// message events of the execution, carrying its labels; a user message also carries the input's
+    /// <see cref="AgentInputEvent.ClientInputId"/>. The model sees the messages in history on the next turn. Text said
+    /// earlier in the execution is written first. Returns when the messages are committed.
+    /// </summary>
+    /// <remarks>
+    /// Return the user messages from the input type's <see cref="AgentInputEvent.UserMessages"/> too, so admission
+    /// refuses a message ID the thread already holds and the execution's start names their author. Each message gets
+    /// a <c>MessageId</c> when it has none.
+    /// </remarks>
+    /// <param name="messages">User and assistant messages, in the order they are written.</param>
+    /// <param name="cancellationToken">Cancels writing.</param>
+    /// <exception cref="InvalidOperationException">The input is not work.</exception>
+    /// <exception cref="ArgumentException">A message is neither a user nor an assistant message.</exception>
+    public async ValueTask CommitMessagesAsync(
+        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> messages,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (_routingClass != AgentInputRoutingClass.Work)
+            throw new InvalidOperationException("Only a work input writes messages to its thread.");
+        foreach (var message in messages)
+        {
+            ArgumentNullException.ThrowIfNull(message, nameof(messages));
+            if (message.Role != Microsoft.Extensions.AI.ChatRole.User &&
+                message.Role != Microsoft.Extensions.AI.ChatRole.Assistant)
+                throw new ArgumentException(
+                    $"An input writes user and assistant messages to its thread, not '{message.Role}' messages.",
+                    nameof(messages));
+        }
+        if (messages.Count == 0)
+            return;
+        await AgentInputDispatcher.CommitSaidAsync(_input, _context, cancellationToken).ConfigureAwait(false);
+        await _context.CommitSaidAsync(_input, messages, cancellationToken).ConfigureAwait(false);
     }
 }
 

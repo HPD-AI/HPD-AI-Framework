@@ -168,8 +168,11 @@ internal sealed class AgentChannels : IAgentChannels
                 return handler;
         }
         throw new InvalidOperationException(
-            $"No channel binding handler runs bindings of type '{binding.GetType().FullName}'. Register one with " +
-            "AgentRuntimeFeatureContext.AddChannelBinding from the runtime feature of the package that defines it.");
+            $"No channel binding handler runs bindings of type '{binding.GetType().FullName}'. The package that " +
+            "defines the binding registers its handler when its runtime feature is added to the runtime, so add the " +
+            "feature on the AgentRuntimeBuilder before building: for a WorkflowBinding, register a workflow with " +
+            "AddWorkflow or a workflow store with WithWorkflowStore. A package's own feature registers its handler " +
+            "with AgentRuntimeFeatureContext.AddChannelBinding.");
     }
 
     /// <summary>

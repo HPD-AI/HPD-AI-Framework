@@ -129,6 +129,37 @@ configuration. Cancellation is never retried. Collectors can inspect
 `HandlerInputs.SourceResults` to summarize isolated failures without treating a
 failed node as successful output.
 
+## Answer a channel with a workflow
+
+A channel can send its inputs to a workflow instead of an agent. Bind it with
+`WorkflowBinding`, or return one from `ChannelOptions.Route`:
+
+```csharp
+var channel = await runtime.Channels.GetOrOpenAsync(
+    new ChannelKey("slack", conversationKey),
+    new ChannelOptions { Binding = new WorkflowBinding("triage") });
+await channel.SendAsync(new ChannelInput { Sender = sender, Text = "The site is down." });
+```
+
+Each input is one turn of the conversation thread (`ThreadId`, default `main`), run
+as the runtime's default agent with no model call: the input is written as a user
+message, the workflow runs with the input's text, and the run's `Output` is written
+as the reply. The channel's readers see `TurnStarted`, the reply as text and
+`TurnFinished`, as for an agent, and an agent that answers a later input on that
+thread sees the exchange in its history. The run's root thread goes beneath the
+conversation thread, so node turns arrive as `Other`; show them as progress if you
+like. The run ends with the turn and is not kept to resume.
+
+A run that fails ends the turn with `TurnFailed` whose `SafeCode` is
+`WorkflowRunFailedException`. Interrupting the turn, closing the channel with
+`cancelTurnsAfter`, or disposing the runtime cancels the run. A node that requires
+approval raises a `Request` whose prompt offers Approve and Reject; answer it with
+`channel.RespondAsync(request.RequestId, prompt.CreateChoiceResponse("approve"), by)`.
+
+The runtime must have the workflow feature before the channel sends: register a
+workflow with `AddWorkflow` or a store with `WithWorkflowStore`. A channel attached
+to a thread refuses workflow bindings.
+
 ## Workspace access
 
 Every workspace root states its access explicitly:

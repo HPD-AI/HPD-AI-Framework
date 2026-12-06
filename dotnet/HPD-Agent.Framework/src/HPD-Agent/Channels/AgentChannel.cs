@@ -114,20 +114,18 @@ public sealed partial class AgentChannel : IAsyncDisposable
         // A new channel's input waits for the shared middleware's OnChannelOpenedAsync, up to the runtime's limit.
         await WaitUntilOpenedAsync(cancellationToken).ConfigureAwait(false);
         var resolution = await ResolveAsync(input, cancellationToken).ConfigureAwait(false);
-        var whenBusy = input.WhenBusy ?? _options.WhenBusy;
-        var runOptions = new AgentRunOptions
+        var send = new ChannelSendContext(this, input, new AgentRunOptions
         {
-            WhenBusy = whenBusy,
+            WhenBusy = input.WhenBusy ?? _options.WhenBusy,
             Labels = _labels,
             Channel = new AgentRunChannel(Key, input.Sender)
-        };
+        });
         return resolution.Binding switch
         {
             ChannelBinding.None => new AgentAdmission.NoExecution(),
-            ChannelBinding.Agent agent => await SendToAgentAsync(agent.AgentId, resolution.Thread, input, runOptions, cancellationToken)
+            ChannelBinding.Agent agent => await SendToAgentAsync(agent.AgentId, resolution.Thread, send, cancellationToken)
                 .ConfigureAwait(false),
-            var binding => await SendToHandlerAsync(binding, new ChannelSendContext(Scope.SessionId, input, whenBusy, runOptions), cancellationToken)
-                .ConfigureAwait(false)
+            var binding => await SendToHandlerAsync(binding, send, cancellationToken).ConfigureAwait(false)
         };
     }
 
@@ -349,45 +347,69 @@ public sealed partial class AgentChannel : IAsyncDisposable
         };
     }
 
-    private async ValueTask<AgentAdmission> SendToAgentAsync(
+    private ValueTask<AgentAdmission> SendToAgentAsync(
         string agentId,
         ThreadKey thread,
-        ChannelInput input,
-        AgentRunOptions runOptions,
+        ChannelSendContext send,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(agentId))
             throw new InvalidOperationException(
                 $"The agent binding of channel '{Key}' names no agent. Name the agent that answers.");
-        if (Scope is ChannelScope.Session)
-            await EnsureThreadAsync(thread, cancellationToken).ConfigureAwait(false);
-
-        List<AIContent> contents = [];
-        if (input.Text is not null)
-            contents.Add(new TextContent(input.Text));
-        contents.AddRange(input.Contents);
-        var message = new ChatMessage(ChatRole.User, contents)
-        {
-            AuthorName = input.Sender.DisplayName,
-            MessageId = input.MessageId
-        }.WithAuthorId(input.Sender.Id);
-
-        // The caller's token withdraws the input only until it is admitted; the admitted turn outlives the send.
-        var admission = new CancellationTokenSource();
-        var run = _runtime.RunAsync(
+        return RunAsync(
+            send,
             new UserMessagesInputEvent
             {
-                Messages = [message],
+                Messages = [send.Input.ToUserMessage()],
                 SessionId = thread.SessionId,
                 ThreadId = thread.ThreadId,
                 AgentId = agentId,
-                ClientInputId = input.ClientInputId
+                ClientInputId = send.Input.ClientInputId
             },
-            runOptions,
-            admission.Token);
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="input"/> as the channel's run of <paramref name="send"/>: with its run options, on a
+    /// thread of the channel's session created when missing, tracked until it ends. Returns its admission.
+    /// </summary>
+    internal async ValueTask<AgentAdmission> RunAsync(
+        ChannelSendContext send,
+        AgentInputEvent input,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(input.ThreadId))
+            throw new ArgumentException(
+                $"An input of channel '{Key}' names the thread it runs on. Set ThreadId.", nameof(input));
+        if (!string.Equals(input.SessionId, Scope.SessionId, StringComparison.Ordinal))
+            throw new ArgumentException(
+                $"An input of channel '{Key}' runs in the channel's session '{Scope.SessionId}', not " +
+                $"'{input.SessionId}'. Set SessionId to ChannelSendContext.SessionId.",
+                nameof(input));
+        var thread = new ThreadKey(Scope.SessionId, input.ThreadId);
+        if (Scope is ChannelScope.Thread attached && thread != attached.Key)
+            throw new ArgumentException(
+                $"Channel '{Key}' is attached to thread '{attached.Key.ThreadId}', so its inputs run there, not on " +
+                $"'{thread.ThreadId}'.",
+                nameof(input));
+        if (Scope is ChannelScope.Session)
+            await EnsureThreadAsync(thread, cancellationToken).ConfigureAwait(false);
+
+        // The caller's token withdraws the input only until it is admitted; the admitted turn outlives the send.
+        var admission = new CancellationTokenSource();
+        var run = _runtime.RunAsync(input, send.RunOptions, admission.Token);
         Track(run, thread, admission);
-        using (cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), admission))
-            return await run.Started.ConfigureAwait(false);
+        try
+        {
+            using (cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), admission))
+                return await run.Started.ConfigureAwait(false);
+        }
+        catch (Exception refusal)
+        {
+            // The runtime refused or withdrew the input; the handler that asked for it did not fail.
+            send.Refusal = refusal;
+            throw;
+        }
     }
 
     // Output sent without an input: the conversation thread and, for an agent binding, the agent that writes it.
@@ -471,7 +493,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
         await ended.ConfigureAwait(false);
     }
 
-    // A package binding's handler runs the input. A fault in it ends the channel, and the caller gets it too.
+    // A package binding's handler runs the input. A fault in it ends the channel, and the caller gets it too; an
+    // input the runtime refused leaves the channel open, as it does for an agent binding.
     private async ValueTask<AgentAdmission> SendToHandlerAsync(
         ChannelBinding binding,
         ChannelSendContext context,
@@ -483,6 +506,10 @@ public sealed partial class AgentChannel : IAsyncDisposable
             return await handler.SendAsync(binding, context, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception refusal) when (ReferenceEquals(refusal, context.Refusal))
         {
             throw;
         }
