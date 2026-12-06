@@ -755,3 +755,33 @@ export type {
   ContextDisplayTextProps,
   ContextDisplayTextSnippetProps,
 } from './context-display/index.js';
+
+export { default as ModelPickerRoot } from './model-picker/model-picker-root.svelte';
+export { default as ModelPickerItem } from './model-picker/model-picker-item.svelte';
+export { default as ModelPickerSetting } from './model-picker/model-picker-setting.svelte';
+export { default as ModelPickerClear } from './model-picker/model-picker-clear.svelte';
+export {
+  getModelPickerRootContext,
+  type ModelPickerRootContext,
+} from './model-picker/context.js';
+export {
+  createModelPickerClearElementProps,
+  createModelPickerItemElementProps,
+  createModelPickerRootElementProps,
+  createModelPickerSettingElementProps,
+} from './model-picker/props.js';
+export type {
+  ModelPickerActions,
+  ModelPickerClearChildProps,
+  ModelPickerClearElementProps,
+  ModelPickerClearProps,
+  ModelPickerItemChildProps,
+  ModelPickerItemElementProps,
+  ModelPickerItemProps,
+  ModelPickerRootChildProps,
+  ModelPickerRootElementProps,
+  ModelPickerRootProps,
+  ModelPickerSettingChildProps,
+  ModelPickerSettingElementProps,
+  ModelPickerSettingProps,
+} from './model-picker/types.js';
