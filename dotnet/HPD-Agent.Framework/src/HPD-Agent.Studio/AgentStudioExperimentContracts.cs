@@ -16,6 +16,16 @@ internal static class AgentStudioExperimentContracts
     internal const string CancelExecution = "agent.execution.cancel";
     internal const string DeleteSession = "agent.session.delete";
     internal const string DeleteThread = "agent.thread.delete";
+    internal const string SaveProviderKey = "agent.provider.key.save";
+    internal const string DeleteProviderKey = "agent.provider.key.delete";
+    internal const string BeginSignIn = "agent.provider.signin.begin";
+    internal const string CompleteSignIn = "agent.provider.signin.complete";
+    internal const string PollSignIn = "agent.provider.signin.poll";
+    internal const string CancelSignIn = "agent.provider.signin.cancel";
+    internal const string SignOut = "agent.provider.signout";
+
+    /// <summary>The sign-in commands that need an acknowledgement; the rest act on a sign-in they began.</summary>
+    internal static bool Acknowledged(string commandId) => commandId is BeginSignIn or SignOut;
 
     private static readonly StudioNamedTypeContract EmptyInput = Node("agent.experiment.empty-input",
         Obj());
@@ -44,6 +54,10 @@ internal static class AgentStudioExperimentContracts
             P("sessionId", "agent.studio.text"), P("threadId", "agent.studio.text")));
     private static readonly StudioNamedTypeContract DeleteThreadInput = Node("agent.experiment.thread-delete-input",
         Obj(P("recursive", "agent.studio.boolean")));
+    private static readonly StudioNamedTypeContract SaveProviderKeyInput = Node("agent.experiment.provider-key-save-input",
+        Obj(P("secretName", "agent.studio.text"), P("value", "agent.studio.provider-secret")));
+    private static readonly StudioNamedTypeContract DeleteProviderKeyInput = Node("agent.experiment.provider-key-delete-input",
+        Obj(P("secretName", "agent.studio.text")));
 
     private static readonly StudioNamedTypeContract CreateSessionResult = ResultNode(
         "agent.experiment.session-create-result",
@@ -89,6 +103,50 @@ internal static class AgentStudioExperimentContracts
             "{\"name\":\"receiptChecksum\",\"wireName\":\"receiptChecksum\",\"typeId\":\"agent.studio.optional-sha256\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}",
         ]));
 
+    private static readonly StudioNamedTypeContract BeginSignInInput = Node("agent.experiment.provider-signin-begin-input",
+        Obj(P("accountId", "agent.studio.provider-account"), P("backendKey", "agent.studio.text"),
+            P("flow", "agent.studio.provider-signin-flow"), P("providerKey", "agent.studio.text")));
+    private static readonly StudioNamedTypeContract CompleteSignInInput = Node("agent.experiment.provider-signin-complete-input",
+        Obj(P("accountId", "agent.studio.provider-account"), P("backendKey", "agent.studio.text"),
+            P("callbackUrl", "agent.studio.optional-text"), P("providerKey", "agent.studio.text"),
+            P("transactionId", "agent.studio.text")));
+    private static readonly StudioNamedTypeContract SignInTransactionInput = Node("agent.experiment.provider-signin-transaction-input",
+        Obj(P("accountId", "agent.studio.provider-account"), P("backendKey", "agent.studio.text"),
+            P("providerKey", "agent.studio.text"), P("transactionId", "agent.studio.text")));
+    private static readonly StudioNamedTypeContract SignOutInput = Node("agent.experiment.provider-signout-input",
+        Obj(P("accountId", "agent.studio.provider-account"), P("backendKey", "agent.studio.text"),
+            P("providerKey", "agent.studio.text")));
+    private static readonly StudioNamedTypeContract AcknowledgedSignInResult = Node(
+        "agent.experiment.provider-signin-acknowledged-result",
+        Obj([
+            "{\"name\":\"acknowledgements\",\"wireName\":\"acknowledgements\",\"typeId\":\"agent.studio.command-acknowledgements.one\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"applied\",\"wireName\":\"applied\",\"typeId\":\"agent.studio.boolean\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            PN("authorizationUri", "agent.studio.optional-text"),
+            PN("challengeExpiresAtUtc", "agent.studio.optional-text"),
+            "{\"name\":\"expiresAtUtc\",\"wireName\":\"expiresAtUtc\",\"typeId\":\"agent.studio.optional-text\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"mode\",\"wireName\":\"mode\",\"typeId\":\"agent.studio.experiment-mode\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"previewChecksum\",\"wireName\":\"previewChecksum\",\"typeId\":\"agent.studio.sha256\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"receiptChecksum\",\"wireName\":\"receiptChecksum\",\"typeId\":\"agent.studio.optional-sha256\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}",
+            PN("remoteRevoked", "agent.studio.boolean"),
+            PN("transactionId", "agent.studio.optional-text"),
+            PN("userCode", "agent.studio.optional-text"),
+            PN("verificationUri", "agent.studio.optional-text"),
+        ]));
+    private static readonly StudioNamedTypeContract SignInResult = ResultNode(
+        "agent.experiment.provider-signin-result",
+        PN("nextPollAtUtc", "agent.studio.optional-text"), PN("status", "agent.studio.optional-text"));
+
+    private static readonly StudioNamedTypeContract ProviderKeyResult = Node(
+        "agent.experiment.provider-key-result",
+        Obj([
+            "{\"name\":\"acknowledgements\",\"wireName\":\"acknowledgements\",\"typeId\":\"agent.studio.command-acknowledgements.one\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"applied\",\"wireName\":\"applied\",\"typeId\":\"agent.studio.boolean\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"expiresAtUtc\",\"wireName\":\"expiresAtUtc\",\"typeId\":\"agent.studio.optional-text\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"mode\",\"wireName\":\"mode\",\"typeId\":\"agent.studio.experiment-mode\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"previewChecksum\",\"wireName\":\"previewChecksum\",\"typeId\":\"agent.studio.sha256\",\"required\":true,\"nullable\":false,\"disclosureShape\":\"none\"}",
+            "{\"name\":\"receiptChecksum\",\"wireName\":\"receiptChecksum\",\"typeId\":\"agent.studio.optional-sha256\",\"required\":true,\"nullable\":true,\"disclosureShape\":\"none\"}",
+        ]));
+
     internal static StudioNamedTypeContract Input(string commandId) => commandId switch
     {
         CreateSession => EmptyInput,
@@ -101,6 +159,12 @@ internal static class AgentStudioExperimentContracts
         CancelExecution => CancelExecutionInput,
         DeleteSession => EmptyInput,
         DeleteThread => DeleteThreadInput,
+        SaveProviderKey => SaveProviderKeyInput,
+        DeleteProviderKey => DeleteProviderKeyInput,
+        BeginSignIn => BeginSignInInput,
+        CompleteSignIn => CompleteSignInInput,
+        PollSignIn or CancelSignIn => SignInTransactionInput,
+        SignOut => SignOutInput,
         _ => throw new ArgumentOutOfRangeException(nameof(commandId)),
     };
 
@@ -116,6 +180,9 @@ internal static class AgentStudioExperimentContracts
         CancelExecution => CancelExecutionResult,
         DeleteSession => DeleteResult,
         DeleteThread => DeleteResult,
+        SaveProviderKey or DeleteProviderKey => ProviderKeyResult,
+        BeginSignIn or SignOut => AcknowledgedSignInResult,
+        CompleteSignIn or PollSignIn or CancelSignIn => SignInResult,
         _ => throw new ArgumentOutOfRangeException(nameof(commandId)),
     };
 

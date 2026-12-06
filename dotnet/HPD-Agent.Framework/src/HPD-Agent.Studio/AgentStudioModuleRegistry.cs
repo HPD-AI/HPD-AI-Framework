@@ -27,7 +27,7 @@ public static class AgentStudioModuleRegistry
         new("harness.catalog", "operations/harnesses", StudioPageKind.ResourceList, ["harnesses"], []),
         new("harness.detail", "operations/harnesses/:resource", StudioPageKind.ResourceDetail, ["contents", "configuration", "dependencies"], []),
         new("aiFunction.detail", "operations/agent-functions/:resource", StudioPageKind.ResourceDetail, ["summary", "schema", "policy", "activity"], []),
-        new("provider.catalog", "operations/providers", StudioPageKind.ResourceList, ["providers"], []),
+        new("provider.catalog", "operations/providers", StudioPageKind.ResourceList, ["providers"], ["provider.credentials.list", "provider.models.list"]),
         new("session.catalog", "operations/sessions", StudioPageKind.Collection, ["sessions"], ["session.list"]),
         new("session.detail", "operations/sessions/:resource", StudioPageKind.ResourceDetail, ["summary", "threads", "executions"], ["session.get", "thread.list"]),
         new("thread.detail", "operations/agent-threads/:resource", StudioPageKind.ResourceDetail, ["summary", "messages", "executions"], ["thread.get", "execution.list"]),
@@ -83,6 +83,25 @@ public static class AgentStudioModuleRegistry
                 actionDiscover, actionExecute, actionPreview, inspect, "confirm.session.delete", "impact.session.delete"),
             LifecycleCommand(AgentStudioExperimentContracts.DeleteThread, StudioActionClass.Destructive,
                 actionDiscover, actionExecute, actionPreview, inspect, "confirm.thread.delete", "impact.thread.delete"),
+            LifecycleCommand(AgentStudioExperimentContracts.SaveProviderKey, StudioActionClass.OperationalTransition,
+                actionDiscover, actionExecute, actionPreview, inspect,
+                AgentStudioProviderKeyCommandProducer.SaveConfirmationId, AgentStudioProviderKeyCommandProducer.SaveImpactId),
+            LifecycleCommand(AgentStudioExperimentContracts.DeleteProviderKey, StudioActionClass.Destructive,
+                actionDiscover, actionExecute, actionPreview, inspect,
+                AgentStudioProviderKeyCommandProducer.DeleteConfirmationId, AgentStudioProviderKeyCommandProducer.DeleteImpactId),
+            LifecycleCommand(AgentStudioExperimentContracts.BeginSignIn, StudioActionClass.OperationalTransition,
+                actionDiscover, actionExecute, actionPreview, inspect,
+                AgentStudioProviderSignInCommandProducer.BeginConfirmationId, AgentStudioProviderSignInCommandProducer.BeginImpactId),
+            LifecycleCommand(AgentStudioExperimentContracts.SignOut, StudioActionClass.Destructive,
+                actionDiscover, actionExecute, actionPreview, inspect,
+                AgentStudioProviderSignInCommandProducer.SignOutConfirmationId, AgentStudioProviderSignInCommandProducer.SignOutImpactId),
+            // These act only on a sign-in the acknowledged begin command started.
+            ExperimentCommand(AgentStudioExperimentContracts.CompleteSignIn, StudioActionClass.OperationalTransition,
+                actionDiscover, actionExecute, actionPreview, inspect),
+            ExperimentCommand(AgentStudioExperimentContracts.PollSignIn, StudioActionClass.Routine,
+                actionDiscover, actionExecute, actionPreview, inspect),
+            ExperimentCommand(AgentStudioExperimentContracts.CancelSignIn, StudioActionClass.Routine,
+                actionDiscover, actionExecute, actionPreview, inspect),
         ];
         StudioCommandRegistration[] commands = experimentCommands
             .Concat(lifecycleCommands)
@@ -117,7 +136,7 @@ public static class AgentStudioModuleRegistry
         return StudioModuleRegistration.CreateFramework("agents", 1, authority.ApplicationId, "agent", "studio.module.agents",
             Asset(), Frontend(), pages, [], resources, commands, links,
             [Client(pages.Select(static value => value.PageId))],
-            [bootstrap], StudioModuleLimits.Create(17, 1, 32, 13, 16, 2));
+            [bootstrap], StudioModuleLimits.Create(17, 1, 32, 17, 16, 2));
     }
 
     private static StudioPageRegistration Page(PageSpec spec, StudioGrantRequirement bootstrap, StudioGrantRequirement inspect)
@@ -141,6 +160,16 @@ public static class AgentStudioModuleRegistry
                     [AgentStudioExperimentContracts.DeleteSession],
                 "thread.detail" when index == spec.Sections.Length - 1 =>
                     [AgentStudioExperimentContracts.DeleteThread],
+                "provider.catalog" =>
+                [
+                    AgentStudioExperimentContracts.DeleteProviderKey,
+                    AgentStudioExperimentContracts.SaveProviderKey,
+                    AgentStudioExperimentContracts.BeginSignIn,
+                    AgentStudioExperimentContracts.CancelSignIn,
+                    AgentStudioExperimentContracts.CompleteSignIn,
+                    AgentStudioExperimentContracts.PollSignIn,
+                    AgentStudioExperimentContracts.SignOut,
+                ],
                 _ => [],
             };
             return StudioSectionRegistration.Create(
@@ -154,7 +183,7 @@ public static class AgentStudioModuleRegistry
         }).ToArray();
         StudioResourceKind[] accepted = spec.Id switch
         {
-            "agent.creation" => [StudioResourceKind.Application],
+            "agent.creation" or "provider.catalog" => [StudioResourceKind.Application],
             "agent.workspace" => [StudioResourceKind.Agent],
             "harness.detail" => [StudioResourceKind.ToolHarness],
             "aiFunction.detail" => [StudioResourceKind.AiFunction],
@@ -199,10 +228,11 @@ public static class AgentStudioModuleRegistry
     {
         StudioNamedTypeContract input = AgentStudioExperimentContracts.Input(commandId);
         StudioNamedTypeContract result = AgentStudioExperimentContracts.Result(commandId);
+        // The shell gets fresh authentication only for destructive commands, so only they require it.
         return StudioCommandRegistration.Create(commandId, 1, commandId,
             input.TypeId, input.NodeChecksum, result.TypeId, result.NodeChecksum,
             actionClass, [discover, execute, preview, inspect],
-            65_536, 1_048_576, StudioFreshAuthenticationClass.MultiFactor,
+            65_536, 1_048_576, actionClass >= StudioActionClass.Destructive ? StudioFreshAuthenticationClass.MultiFactor : null,
             [StudioCommandAcknowledgementRequirement.Create(purposeId, impactId)]);
     }
 

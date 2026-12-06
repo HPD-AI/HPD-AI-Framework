@@ -86,6 +86,21 @@ public sealed class InMemoryProviderAuthorizationStore : IProviderAuthorizationS
     }
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ProviderAuthorizationIdentity>> ListAsync(
+        ProviderAuthorizationScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return ValueTask.FromResult<IReadOnlyList<ProviderAuthorizationIdentity>>(
+                [.. _entries.Keys.Where(scope.Contains)]);
+        }
+    }
+
+    /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
         lock (_gate)

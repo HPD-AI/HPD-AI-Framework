@@ -47,6 +47,8 @@ const operations: readonly StudioOperation[] = Object.freeze([
   operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
   operation("metrics.query", "observability/metrics"),
   operation("observability.summary", "observability/summary"),
+  operation("provider.credentials.list", "provider-credentials"),
+  operation("provider.models.list", "providers/{providerKey}/models"),
   operation("session.get", "sessions/{sessionId}"),
   operation("session.list", "sessions"),
   operation("thread.get", "sessions/{sessionId}/threads/{threadId}"),
@@ -193,7 +195,10 @@ export const studioFrameworkClientActivators = Object.freeze([Object.freeze({
         read("event.get", `events/${encodeURIComponent(eventId)}`, signal),
       listTraces: (query: Readonly<Record<string, string>> = {}, signal?: AbortSignal) =>
         read("trace.list", withQuery("traces", query), signal),
-      getTrace: (traceId: string, signal?: AbortSignal) => read("trace.get", `traces/${encodeURIComponent(traceId)}`, signal)
+      getTrace: (traceId: string, signal?: AbortSignal) => read("trace.get", `traces/${encodeURIComponent(traceId)}`, signal),
+      listProviderCredentials: (signal?: AbortSignal) => read("provider.credentials.list", "provider-credentials", signal),
+      listProviderModels: (providerKey: string, signal?: AbortSignal) =>
+        read("provider.models.list", `providers/${encodeURIComponent(providerKey)}/models`, signal)
     });
     async function preview(operation: string, path: string, value: unknown, signal = context.signal): Promise<unknown> {
       const response = await context.transport.execute({
@@ -291,6 +296,7 @@ function previewOperation(operationId: string, relativePathTemplate: string): St
 function isAgentClient(value: object): value is AgentStudioClient {
   const candidate = value as Record<string, unknown>;
   return ["listSessions", "getSession", "listThreads", "getThread", "listExecutions",
-    "getExecution", "observabilitySummary", "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace"]
+    "getExecution", "observabilitySummary", "queryMetrics", "listEvents", "getEventPayload", "listTraces", "getTrace",
+    "listProviderCredentials", "listProviderModels"]
     .every(name => typeof candidate[name] === "function");
 }

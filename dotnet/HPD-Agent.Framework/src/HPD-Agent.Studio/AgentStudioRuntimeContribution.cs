@@ -175,13 +175,39 @@ public sealed class AgentStudioRuntimeContributionFactory(
                 value.TypeId == "agent.studio.resource.agent-session");
             StudioNamedTypeContract thread = types.Single(value =>
                 value.TypeId == "agent.studio.resource.agent-thread");
+            StudioNamedTypeContract application = types.Single(value =>
+                value.TypeId == "agent.studio.resource.application");
+            StudioNamedTypeContract emptyAcknowledgements = types.Single(value =>
+                value.TypeId == "agent.studio.experiment-empty-acknowledgements");
+            types.Add(Type("agent.studio.provider-secret",
+                "{\"kind\":\"string\",\"minLength\":1,\"maxLength\":16384,\"format\":\"plain\"}"));
+            types.Add(Type("agent.studio.provider-account",
+                "{\"kind\":\"string\",\"minLength\":1,\"maxLength\":64,\"format\":\"plain\"}"));
+            types.Add(Type("agent.studio.provider-signin-flow",
+                "{\"kind\":\"enum\",\"values\":[\"browser\",\"device\"]}"));
 
-            foreach ((string commandId, StudioNamedTypeContract target) in new[]
-                     {
-                         (AgentStudioExperimentContracts.DeleteSession, session),
-                         (AgentStudioExperimentContracts.DeleteThread, thread),
-                     })
+            (string, StudioNamedTypeContract, IStudioCommandProducer)[] commands =
+                     [
+                         (AgentStudioExperimentContracts.DeleteSession, session,
+                             new AgentStudioLifecycleCommandProducer(services, AgentStudioExperimentContracts.DeleteSession)),
+                         (AgentStudioExperimentContracts.DeleteThread, thread,
+                             new AgentStudioLifecycleCommandProducer(services, AgentStudioExperimentContracts.DeleteThread)),
+                         (AgentStudioExperimentContracts.SaveProviderKey, application,
+                             new AgentStudioProviderKeyCommandProducer(services, AgentStudioExperimentContracts.SaveProviderKey)),
+                         (AgentStudioExperimentContracts.DeleteProviderKey, application,
+                             new AgentStudioProviderKeyCommandProducer(services, AgentStudioExperimentContracts.DeleteProviderKey)),
+                         .. new[]
+                         {
+                             AgentStudioExperimentContracts.BeginSignIn, AgentStudioExperimentContracts.CompleteSignIn,
+                             AgentStudioExperimentContracts.PollSignIn, AgentStudioExperimentContracts.CancelSignIn,
+                             AgentStudioExperimentContracts.SignOut,
+                         }.Select(id => (id, application,
+                             (IStudioCommandProducer)new AgentStudioProviderSignInCommandProducer(services, id))),
+                     ];
+            foreach ((string commandId, StudioNamedTypeContract target, IStudioCommandProducer producer) in commands)
             {
+                bool acknowledged = !AgentStudioProviderSignInCommandProducer.Handles(commandId) ||
+                    AgentStudioExperimentContracts.Acknowledged(commandId);
                 StudioNamedTypeContract runtimeInput = RuntimeType(
                     AgentStudioExperimentContracts.Input(commandId));
                 StudioNamedTypeContract runtimeResult = RuntimeType(
@@ -194,7 +220,7 @@ public sealed class AgentStudioRuntimeContributionFactory(
                     P("commandId", text), P("input", runtimeInput), P("pageId", text), P("target", target),
                     P("responseAuthorityChecksum", checksum)));
                 StudioNamedTypeContract executeRequest = Type(commandId + ".execute.request", Obj(
-                    P("acknowledgements", executeAcknowledgements), P("commandId", text),
+                    P("acknowledgements", acknowledged ? executeAcknowledgements : emptyAcknowledgements), P("commandId", text),
                     PN("freshAuthentication", optionalText), P("pageId", text), P("preview", runtimeResult),
                     P("requestIdentity", text), P("responseAuthorityChecksum", checksum), P("target", target)));
                 types.Add(previewRequest);
@@ -217,7 +243,6 @@ public sealed class AgentStudioRuntimeContributionFactory(
                     commandId, previewEndpoint, previewRequest.TypeId, runtimeResult.TypeId));
                 methods.Add(StudioMethodBinding.Create(executeMethod, StudioMethodKind.Execute, "agents",
                     commandId, executeEndpoint, executeRequest.TypeId, runtimeResult.TypeId));
-                var producer = new AgentStudioLifecycleCommandProducer(services, commandId);
                 producers.Add(new StudioCommandPreviewProducerBinding(previewMethod, producer));
                 producers.Add(new StudioCommandExecuteProducerBinding(executeMethod, producer));
             }

@@ -35,6 +35,9 @@ public static class HPDAgentStudioBuilderExtensions
             DefaultAgentStudioEventPayloadAuthority>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService,
             AgentStudioActivityTelemetryCollector>());
+        // Studio lists each provider's models from models.dev; a host may register its own catalog (or a fixed snapshot).
+        builder.Services.TryAddSingleton<HPD.Agent.ModelsDev.IModelsDevCatalog>(static _ =>
+            new HPD.Agent.ModelsDev.ModelsDevStore(new HttpClient()));
         builder.Services.TryAddSingleton<HPD.Agent.Studio.IAgentStudioInspectionAuthority,
             HPD.Agent.Studio.DefaultAgentStudioInspectionAuthority>();
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IStudioFrameworkEndpointSurface,

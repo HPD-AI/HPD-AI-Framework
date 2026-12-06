@@ -45,6 +45,8 @@ public sealed class AgentStudioEndpointSurface(IServiceProvider services, IAgent
         Operation("execution.list", "sessions/{sessionId}/threads/{threadId}/executions"),
         Operation("metrics.query", "observability/metrics"),
         Operation("observability.summary", "observability/summary"),
+        Operation("provider.credentials.list", "provider-credentials"),
+        Operation("provider.models.list", "providers/{providerKey}/models"),
         Operation("session.get", "sessions/{sessionId}"),
         Operation("session.list", "sessions"),
         Operation("thread.get", "sessions/{sessionId}/threads/{threadId}"),

@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1663,
-  "MethodCount": 6580,
-  "ConstructorCount": 1071,
-  "PropertyCount": 5612,
+  "TypeCount": 1665,
+  "MethodCount": 6593,
+  "ConstructorCount": 1072,
+  "PropertyCount": 5618,
   "FieldCount": 1184,
   "EventCount": 1,
-  "Fingerprint": "4e4f58fdc3aa0df9ffc92b22234d0afde546eaabe070b681d508d5d54c76ea29",
+  "Fingerprint": "70493bcddfa5e1e95d6e1aeeb6c1c7a91eb40efc880c0b0bf735cf1475a0af96",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -10846,7 +10846,7 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Channels.ChannelOutput\u003E ReadOutputAsync(System.String[]HPD.Agent.ThreadSetReadStart from,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Events.PendingRequestSnapshot\u003E GetPendingRequests()",
+        "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Channels.ChannelPendingRequest\u003E GetPendingRequests()",
         "System.String[]System.String[]System.IDisposable AddCapability\u003CT\u003E where T : class(System.String[]T capability)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? cancelTurnsAfter = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
@@ -11365,6 +11365,32 @@
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.String\u003E? Claims { get; init; }",
         "System.String[]System.String Id { get; init; }",
         "System.String[]System.String? DisplayName { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Channels.ChannelPendingRequest",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Channels.ChannelPendingRequest\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String RequestId,System.String[]HPD.Events.PendingRequestSnapshot Snapshot,System.String[]HPD.Agent.Channels.ChannelRequestPrompt? Prompt)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Channels.ChannelPendingRequest \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Channels.ChannelPendingRequest? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String RequestId,System.String[]out HPD.Events.PendingRequestSnapshot Snapshot,System.String[]out HPD.Agent.Channels.ChannelRequestPrompt? Prompt)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.ChannelRequestPrompt? Prompt { get; init; }",
+        "System.String[]HPD.Events.PendingRequestSnapshot Snapshot { get; init; }",
+        "System.String[]System.String RequestId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -26610,7 +26636,9 @@
       "Methods": [
         "System.String[]System.String[]abstract HPD.Agent.Providers.IProviderAuthenticationStrategy? Find(System.String[]System.String providerKey,System.String[]System.String backendKey,System.String[]HPD.Agent.Providers.ProviderAuthenticationKind kind)"
       ],
-      "Properties": [],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ProviderAuthenticationStrategyDescriptor\u003E Descriptors { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -26667,7 +26695,8 @@
       "Methods": [
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ProviderAuthorizationRecord\u003E LoadAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ProviderAuthorizationWriteResult\u003E TrySaveAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String? expectedRevision,System.String[]HPD.Agent.Providers.ProviderAuthorizationEnvelope envelope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E TryDeleteAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String expectedRevision,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E TryDeleteAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String expectedRevision,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ProviderAuthorizationIdentity\u003E\u003E ListAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -27144,7 +27173,8 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ProviderAuthorizationRecord\u003E LoadAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ProviderAuthorizationWriteResult\u003E TrySaveAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String? expectedRevision,System.String[]HPD.Agent.Providers.ProviderAuthorizationEnvelope envelope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E TryDeleteAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String expectedRevision,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E TryDeleteAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity,System.String[]System.String expectedRevision,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ProviderAuthorizationIdentity\u003E\u003E ListAsync(System.String[]HPD.Agent.Providers.ProviderAuthorizationScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -27552,7 +27582,9 @@
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Providers.IProviderAuthenticationStrategy? Find(System.String[]System.String providerKey,System.String[]System.String backendKey,System.String[]HPD.Agent.Providers.ProviderAuthenticationKind kind)"
       ],
-      "Properties": [],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Providers.ProviderAuthenticationStrategyDescriptor\u003E Descriptors { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -27851,6 +27883,7 @@
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Providers.ProviderAuthorizationScope \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Contains(System.String[]HPD.Agent.Providers.ProviderAuthorizationIdentity identity)",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Providers.ProviderAuthorizationScope? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
@@ -29322,9 +29355,12 @@
         "System.String[].ctor(System.String[]HPD.Agent.Providers.ProviderComposition composition,System.String[]HPD.Agent.Providers.IProviderRegistry providers,System.String[]System.IServiceProvider services)"
       ],
       "Methods": [
+        "System.String[]System.String[]HPD.Agent.Providers.ProviderCredentialRequest CreateCredentialRequest\u003CTClient\u003E where TClient : class(System.String[]HPD.Agent.AgentConfig agentConfig,System.String[]HPD.Agent.Providers.ProviderClientFamily family)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Providers.ProviderClientConstruction\u003CTClient\u003E\u003E CreateAsync\u003CTClient\u003E where TClient : class(System.String[]HPD.Agent.AgentConfig agentConfig,System.String[]HPD.Agent.Providers.ProviderClientFamily family,System.String[]HPD.Agent.AgentClientsConfig? runClients = null,System.String[]HPD.Agent.Providers.ProviderSelectionSource source = BuilderLocal,System.String[]HPD.Agent.Providers.ProviderComponentLifetimeContext? lifetime = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
-      "Properties": [],
+      "Properties": [
+        "System.String[]HPD.Agent.Providers.ProviderAuthorizationScope AuthorizationScope { get; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -32096,6 +32132,23 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]abstract System.String? GetSetupGuidance(System.String[]System.String key)"
+      ],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Secrets.ISecretStore",
+      "Attributes": [],
+      "BaseType": null,
+      "Interfaces": [
+        "HPD.Agent.Secrets.ISecretResolver"
+      ],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SaveAsync(System.String[]System.String key,System.String[]System.ReadOnlyMemory\u003CSystem.Char\u003E value,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Boolean\u003E DeleteAsync(System.String[]System.String key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E\u003E ListAsync(System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],

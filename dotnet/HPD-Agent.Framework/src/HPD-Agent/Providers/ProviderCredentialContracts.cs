@@ -11,6 +11,15 @@ public sealed record ProviderAuthorizationScope
     public string? TenantId { get; init; }
     /// <summary>Gets the optional principal identity.</summary>
     public string? PrincipalId { get; init; }
+
+    /// <summary>Whether <paramref name="identity"/> was authorized in exactly this trust domain, tenant and principal.</summary>
+    public bool Contains(ProviderAuthorizationIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        return string.Equals(identity.TrustDomainId, TrustDomainId, StringComparison.Ordinal) &&
+            string.Equals(identity.TenantId, TenantId, StringComparison.Ordinal) &&
+            string.Equals(identity.PrincipalId, PrincipalId, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>An immutable authorization-scope snapshot.</summary>

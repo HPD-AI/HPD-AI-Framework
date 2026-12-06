@@ -112,6 +112,7 @@ public static class HPDAgentHostServiceCollectionExtensions
         Register<IAgentMiddlewareResponseService>(services, name, static s => s.MiddlewareResponses);
         Register<IAgentStreamingService>(services, name, static s => s.Streaming);
         Register<IAgentCompositionService>(services, name, static s => s.Composition);
+        Register<IProviderAccountManagementService>(services, name, static s => s.ProviderAccounts);
 
         services.AddOptions<JsonOptions>();
         services.TryAddEnumerable(

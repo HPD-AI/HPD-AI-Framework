@@ -14,6 +14,13 @@ export interface AgentStudioClient {
   getEventPayload(eventId: string, signal?: AbortSignal): Promise<unknown>;
   listTraces(query?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<unknown>;
   getTrace(traceId: string, signal?: AbortSignal): Promise<unknown>;
+  /**
+   * Where each provider's secrets come from (saved, environment, configuration, other, missing), how each signs
+   * accounts in, and the signed-in accounts with their status; never values or tokens.
+   */
+  listProviderCredentials(signal?: AbortSignal): Promise<unknown>;
+  /** One composed provider's models from models.dev: what each supports, its limits and price per million tokens. */
+  listProviderModels(providerKey: string, signal?: AbortSignal): Promise<unknown>;
 }
 
 export interface AgentStudioRuntimeContext {

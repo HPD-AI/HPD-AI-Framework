@@ -1,3 +1,4 @@
+using HPD.Agent.Providers;
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
@@ -276,14 +277,34 @@ public class EndpointComposabilityTests
             new UnsupportedMiddlewareResponseService(),
             new UnsupportedStreamingService(),
             new UnsupportedCapabilityService(),
-            new UnsupportedCompositionService());
+            new UnsupportedCompositionService(),
+            new UnsupportedProviderAccountService());
 
         public HPDAgentHostingServices Get(string name) => _services;
+    }
+
+    private sealed class UnsupportedProviderAccountService : IProviderAccountManagementService
+    {
+        public IReadOnlyList<ProviderSignInMethodDto> ListSignInMethods() => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<ProviderAccountDto>> ListAccountsAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public ValueTask<ProviderAuthorizationChallenge> BeginSignInAsync(ProviderAccountRequest account,
+            ProviderAuthorizationFlow flow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask CompleteBrowserSignInAsync(ProviderAccountRequest account, BrowserAuthorizationResponse response,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<ProviderDeviceAuthorizationStatus> AdvanceDeviceSignInAsync(ProviderAccountRequest account,
+            string transactionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask CancelDeviceSignInAsync(ProviderAccountRequest account, string transactionId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<ProviderDisconnectResult> SignOutAsync(ProviderAccountRequest account,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class UnsupportedCompositionService : IAgentCompositionService
     {
         public IReadOnlyList<ProviderDescriptorDto> ListProviders() => throw new NotSupportedException();
+        public ValueTask<string?> GetSecretSourceAsync(string secretName, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
         public IReadOnlyList<ToolHarnessDescriptorDto> ListHarnesses() => throw new NotSupportedException();
         public IReadOnlyList<MiddlewareDescriptorDto> ListMiddleware() => throw new NotSupportedException();
         public EventCatalogDto GetEvents() => throw new NotSupportedException();

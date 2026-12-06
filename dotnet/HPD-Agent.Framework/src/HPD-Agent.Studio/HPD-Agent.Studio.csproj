@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\..\HPD-AI.Platform\HPD-AI.Platform.csproj" />
     <ProjectReference Include="..\..\..\HPD-Base.Framework\src\HPD.Base\HPD.Base.csproj" />
     <ProjectReference Include="..\HPD-Agent.Hosting\HPD-Agent.Hosting.csproj" />
+    <ProjectReference Include="..\HPD-Agent.ModelsDev\HPD-Agent.ModelsDev.csproj" />
   </ItemGroup>
 
   <ItemGroup>

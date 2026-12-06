@@ -1,47 +1,34 @@
-using HPD.Agent.Providers;
-
 namespace HPD.Agent.Hosting.Data;
 
-/// <summary>Portable input for one host-authorized provider account operation.</summary>
-public sealed record ProviderAccountOperationRequest
-{
-    /// <summary>Gets the canonical provider key requested by the caller.</summary>
-    public required string ProviderKey { get; init; }
-    /// <summary>Gets the concrete provider backend key.</summary>
-    public required string BackendKey { get; init; }
-    /// <summary>Gets the client family whose grant is being managed.</summary>
-    public required ProviderClientFamily Family { get; init; }
-    /// <summary>Gets the portable authentication reference; never a token or literal credential.</summary>
-    public required ProviderAuthentication Authentication { get; init; }
-    /// <summary>Gets the caller trust-domain boundary.</summary>
-    public required ProviderAuthorizationScope AuthorizationScope { get; init; }
-    /// <summary>Gets the requested resource, audience, and scopes.</summary>
-    public required ProviderCredentialAudience Audience { get; init; }
-}
+/// <summary>One provider account a sign-in operation acts on.</summary>
+/// <param name="ProviderKey">The canonical provider key.</param>
+/// <param name="BackendKey">The provider backend that signs in, for example <c>codex</c>.</param>
+/// <param name="AccountId">The host's label for the account, for example <c>work</c>; an agent names it to use the account.</param>
+public sealed record ProviderAccountRequest(string ProviderKey, string BackendKey, string AccountId);
 
-/// <summary>Selects one flow for a host-authorized provider account connection attempt.</summary>
-public sealed record BeginProviderAuthorizationHostRequest
-{
-    /// <summary>Gets the exact account operation identity.</summary>
-    public required ProviderAccountOperationRequest Account { get; init; }
-    /// <summary>Gets the authorization flow selected by the host.</summary>
-    public required ProviderAuthorizationFlow Flow { get; init; }
-}
+/// <summary>One way a composed provider signs accounts in.</summary>
+/// <param name="ProviderKey">The canonical provider key.</param>
+/// <param name="BackendKey">The backend that signs in.</param>
+/// <param name="Flows">The flows offered, by <see cref="Providers.ProviderAuthorizationFlow"/> name.</param>
+/// <param name="SupportsRevocation">Whether signing out also revokes the grant at the provider.</param>
+public sealed record ProviderSignInMethodDto(
+    string ProviderKey,
+    string BackendKey,
+    IReadOnlyList<string> Flows,
+    bool SupportsRevocation);
 
-/// <summary>Correlates a protected authorization transaction with a transient host response.</summary>
-public sealed record CompleteProviderAuthorizationRequest
-{
-    /// <summary>Gets the account operation identity used to begin authorization.</summary>
-    public required ProviderAccountOperationRequest Account { get; init; }
-    /// <summary>Gets the transient browser callback response.</summary>
-    public required BrowserAuthorizationResponse Response { get; init; }
-}
-
-/// <summary>Identifies one existing device authorization transaction.</summary>
-public sealed record ProviderDeviceAuthorizationOperationRequest
-{
-    /// <summary>Gets the exact account operation identity.</summary>
-    public required ProviderAccountOperationRequest Account { get; init; }
-    /// <summary>Gets the opaque device transaction identity.</summary>
-    public required string TransactionId { get; init; }
-}
+/// <summary>One signed-in account; never its tokens.</summary>
+/// <param name="ProviderKey">The canonical provider key.</param>
+/// <param name="BackendKey">The backend the account signed in with.</param>
+/// <param name="AccountId">The host's label for the account.</param>
+/// <param name="Status">
+/// <see cref="Providers.ProviderAuthorizationStatusKind"/> by name, or <c>Unknown</c> when the current composition can
+/// no longer derive the account's sign-in.
+/// </param>
+/// <param name="ExpiresAt">When the current access token expires, when known.</param>
+public sealed record ProviderAccountDto(
+    string ProviderKey,
+    string BackendKey,
+    string AccountId,
+    string Status,
+    DateTimeOffset? ExpiresAt);
