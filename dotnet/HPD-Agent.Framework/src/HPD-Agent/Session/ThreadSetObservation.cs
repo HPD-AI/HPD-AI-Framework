@@ -69,6 +69,8 @@ public sealed record ThreadSetDelivery(AgentEventDelivery Delivery, bool IsLive,
 /// replay are replayed too. It then reads the live events: a committed event at or before a thread's position is
 /// skipped, and one past a gap is preceded by the missing events read from the journal. Threads created later are
 /// seen from their first live event, with their earlier events read from the journal.</para>
+/// <para>Text and reasoning are read live as uncommitted chunks. When their message ends, the journal holds them again
+/// as one stored delta; a reader that read the chunks live does not read that delta again.</para>
 /// <para>Order is kept per thread; threads are not interleaved in any promised order. Disposing stops observation
 /// without affecting execution.</para>
 /// </remarks>
@@ -144,6 +146,8 @@ public sealed class ThreadSetObservation : IAsyncDisposable
             }
         }
 
+        // Messages whose chunks were read live, per thread: their stored deltas are not read again.
+        var streamed = new Dictionary<ThreadKey, HashSet<string>>();
         var reader = _live.Reader;
         while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -152,6 +156,12 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                 var sequence = delivery.Event.ThreadSequenceNumber;
                 if (sequence <= 0)
                 {
+                    if (DeltaMessageId(delivery.Event) is { } streamedId)
+                    {
+                        if (!streamed.TryGetValue(delivery.Route.Origin, out var messages))
+                            streamed[delivery.Route.Origin] = messages = new HashSet<string>(StringComparer.Ordinal);
+                        messages.Add(streamedId);
+                    }
                     yield return new ThreadSetDelivery(delivery, IsLive: true, cursor);
                     continue;
                 }
@@ -162,7 +172,9 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                     continue;
                 if (sequence > position.SequenceNumber + 1)
                 {
-                    // Events committed while this thread was not followed, or delivered out of order.
+                    // Events committed while this thread was not followed, delivered out of order, or the stored
+                    // deltas of a message that just ended.
+                    streamed.TryGetValue(origin, out var messages);
                     var path = await lineage.PathAsync(origin, cancellationToken).ConfigureAwait(false);
                     await foreach (var batch in _store.ReadThreadEventsAsync(
                                        origin,
@@ -172,12 +184,15 @@ public sealed class ThreadSetObservation : IAsyncDisposable
                         foreach (var evt in batch.Events)
                         {
                             cursor = cursor.With(origin, new ThreadJournalCursor(evt.ThreadSequenceNumber));
+                            if (messages is not null && DeltaMessageId(evt) is { } messageId && messages.Contains(messageId))
+                                continue;
                             yield return new ThreadSetDelivery(
                                 new AgentEventDelivery(evt, new AgentEventRoute(origin, path, evt.ThreadExecutionId)),
                                 IsLive: true,
                                 cursor);
                         }
                     }
+                    streamed.Remove(origin);
                 }
 
                 cursor = cursor.With(origin, new ThreadJournalCursor(sequence));
@@ -185,6 +200,14 @@ public sealed class ThreadSetObservation : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>The message a text or reasoning delta belongs to; null for any other event.</summary>
+    private static string? DeltaMessageId(AgentEvent delta) => delta switch
+    {
+        TextDeltaEvent text => text.MessageId,
+        ReasoningDeltaEvent reasoning => reasoning.MessageId,
+        _ => null
+    };
 
     /// <summary>The threads in scope not yet replayed, oldest first.</summary>
     private async Task<List<ThreadKey>> ListUnreplayedAsync(

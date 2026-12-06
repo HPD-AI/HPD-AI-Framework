@@ -146,17 +146,84 @@ public sealed class ThreadSetObservationTests : IDisposable
     private static bool Finished(IReadOnlyList<ThreadSetDelivery> seen, ThreadKey thread, int turns = 1) =>
         seen.Count(item => item.Delivery.Route.Origin == thread && item.Delivery.Event is ThreadExecutionFinishedEvent) >= turns;
 
-    /// <summary>Each thread's committed events were read once each, in order, from its first event to its head.</summary>
+    /// <summary>
+    /// Each thread's committed events were read once each, in order, from its first event to its head, except a stored
+    /// delta whose message was already read live in chunks.
+    /// </summary>
     private static async Task AssertEveryThreadReadOnceAsync(ISessionStore store, string sessionId, IEnumerable<ThreadSetDelivery> seen)
     {
-        var committed = seen.Where(item => item.Delivery.Event.ThreadSequenceNumber > 0).ToList();
+        var all = seen.ToList();
+        var committed = all.Where(item => item.Delivery.Event.ThreadSequenceNumber > 0).ToList();
         await foreach (var thread in store.ListThreadsAsync(sessionId, new ThreadListRequest()))
         {
-            var head = (await store.GetThreadEventHeadAsync(thread.Key))!.ThreadSequenceNumber;
+            var streamed = all
+                .Where(item => item.Delivery.Route.Origin == thread.Key && item.Delivery.Event.ThreadSequenceNumber == 0)
+                .Select(item => DeltaMessageId(item.Delivery.Event))
+                .OfType<string>()
+                .ToHashSet();
+            var expected = new List<long>();
+            await foreach (var batch in store.ReadThreadEventsAsync(thread.Key, new ThreadEventReadRequest(ThreadJournalCursor.Start)))
+            {
+                expected.AddRange(batch.Events
+                    .Where(evt => DeltaMessageId(evt) is not { } messageId || !streamed.Contains(messageId))
+                    .Select(evt => evt.ThreadSequenceNumber));
+            }
             Assert.Equal(
-                Enumerable.Range(1, (int)head).Select(sequence => (long)sequence),
+                expected,
                 committed.Where(item => item.Delivery.Route.Origin == thread.Key)
                     .Select(item => item.Delivery.Event.ThreadSequenceNumber));
+        }
+    }
+
+    private static string? DeltaMessageId(AgentEvent evt) => evt switch
+    {
+        TextDeltaEvent text => text.MessageId,
+        ReasoningDeltaEvent reasoning => reasoning.MessageId,
+        _ => null
+    };
+
+    private static string Text<T>(IEnumerable<ThreadSetDelivery> seen) where T : AgentEvent =>
+        string.Concat(seen.Select(item => item.Delivery.Event switch
+        {
+            TextDeltaEvent text when typeof(T) == typeof(TextDeltaEvent) => text.Text,
+            ReasoningDeltaEvent reasoning when typeof(T) == typeof(ReasoningDeltaEvent) => reasoning.Text,
+            _ => ""
+        }));
+
+    [Fact]
+    public async Task ALiveReader_ReadsEachMessagesTextOnce_AndAReplayReadsItOnceFromTheJournal()
+    {
+        var client = new FakeChatClient();
+        string sessionId;
+        ThreadKey main;
+        await using (var runtime = await BuildAsync(client, OpenStore()))
+        {
+            sessionId = await runtime.CreateSessionAsync();
+            main = new ThreadKey(sessionId, "main");
+            await using var watch = new Watch(runtime.Observe(ThreadSetScope.Session(sessionId)));
+            var reading = watch.UntilAsync(seen => Task.FromResult(Finished(seen, main, turns: 2)));
+
+            client.EnqueueStreamingResponse("Hello ", "there, ", "friend.");
+            await runtime.RunAsync(Say(main, "hi")).Completion.WaitAsync(Wait);
+            client.EnqueueReasoningThenTextResponse("thinking it over", "Second answer.");
+            await runtime.RunAsync(Say(main, "again")).Completion.WaitAsync(Wait);
+            await reading;
+
+            Assert.Equal("Hello there, friend.Second answer.", Text<TextDeltaEvent>(watch.Seen));
+            Assert.Equal("thinking it over", Text<ReasoningDeltaEvent>(watch.Seen));
+            Assert.All(watch.Seen.Where(item => DeltaMessageId(item.Delivery.Event) is not null),
+                item => Assert.True(item.IsLive));
+            await AssertEveryThreadReadOnceAsync(runtime.SessionStore, sessionId, watch.Seen);
+        }
+
+        await using (var restarted = await BuildAsync(client, OpenStore()))
+        {
+            await using var watch = new Watch(restarted.Observe(ThreadSetScope.Session(sessionId)));
+            await watch.UntilAsync(seen => Task.FromResult(Finished(seen, main, turns: 2)));
+
+            Assert.Equal("Hello there, friend.Second answer.", Text<TextDeltaEvent>(watch.Seen));
+            Assert.Equal("thinking it over", Text<ReasoningDeltaEvent>(watch.Seen));
+            Assert.All(watch.Seen, item => Assert.False(item.IsLive));
         }
     }
 
