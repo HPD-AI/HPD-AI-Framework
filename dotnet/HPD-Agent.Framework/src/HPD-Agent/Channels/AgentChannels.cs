@@ -17,6 +17,8 @@ public interface IAgentChannels
     /// Concurrent opens of one key open one channel and create at most one session. A channel already open on the same
     /// scope, such as one opened through an alias, is returned as is. An open channel keeps the options it was opened
     /// with until it closes: <paramref name="options"/> applies only when this call opens the channel.
+    /// When the key is stored by this call, the shared middleware's <c>OnChannelOpenedAsync</c> starts, once; this
+    /// returns without waiting for it, and the channel's input waits for it (see <see cref="AgentChannel.SendAsync"/>).
     /// </remarks>
     /// <exception cref="ChannelScopeInUseException"><see cref="ChannelOptions.Session"/> returned a session another key holds.</exception>
     /// <exception cref="InvalidOperationException"><see cref="ChannelOptions.Session"/> returned a session that does not exist.</exception>
@@ -31,7 +33,10 @@ public interface IAgentChannels
     /// <see cref="ChannelOptions.Binding"/> or <see cref="ChannelOptions.Route"/> chooses only the agent. The key is
     /// stored with the thread as its scope. A channel already open for the key on that thread is returned as is.
     /// </summary>
-    /// <remarks>An open channel keeps the options it was opened with until it closes.</remarks>
+    /// <remarks>
+    /// An open channel keeps the options it was opened with until it closes. When the key is stored by this call, the
+    /// shared middleware's <c>OnChannelOpenedAsync</c> starts, as for <see cref="GetOrOpenAsync"/>.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">The thread does not exist, or the key is stored with another scope.</exception>
     /// <exception cref="ChannelScopeInUseException">Another key holds the thread.</exception>
     /// <exception cref="ObjectDisposedException">The runtime is shutting down.</exception>
@@ -60,6 +65,8 @@ internal sealed class AgentChannels : IAgentChannels
     // Core's prompter is asked last, so a package can describe a core request type its own way.
     private IReadOnlyList<IChannelRequestPrompter> _requestPrompters = [new CoreRequestPrompter()];
     private bool _closing;
+    // The OnChannelOpenedAsync hooks still running; runtime shutdown waits for them.
+    private readonly HashSet<Task> _openedHooks = [];
 
     internal AgentChannels(AgentRuntime runtime) => _runtime = runtime;
 
@@ -77,7 +84,7 @@ internal sealed class AgentChannels : IAgentChannels
     public bool TryGet(ChannelKey key, [MaybeNullWhen(false)] out AgentChannel channel)
     {
         lock (_gate)
-            return _byKey.TryGetValue(key, out channel);
+            return _byKey.TryGetValue(key, out channel) && !channel.IsClosing;
     }
 
     /// <inheritdoc />
@@ -91,9 +98,10 @@ internal sealed class AgentChannels : IAgentChannels
         using var held = await LockKeyAsync(key, cancellationToken).ConfigureAwait(false);
         if (TryGet(key, out var open))
             return open;
-        var scope = await _runtime.ChannelStore.GetAsync(key, cancellationToken).ConfigureAwait(false)
-            ?? await StoreNewSessionAsync(key, options, cancellationToken).ConfigureAwait(false);
-        return Register(key, scope, options);
+        if (await _runtime.ChannelStore.GetAsync(key, cancellationToken).ConfigureAwait(false) is { } stored)
+            return Register(key, stored, options, created: false);
+        var scope = await StoreNewSessionAsync(key, options, cancellationToken).ConfigureAwait(false);
+        return Register(key, scope, options, created: true);
     }
 
     /// <inheritdoc />
@@ -120,7 +128,7 @@ internal sealed class AgentChannels : IAgentChannels
             await _runtime.ChannelStore.SetAsync(key, scope, cancellationToken).ConfigureAwait(false);
         else if (stored != scope)
             throw ScopeMismatch(key, stored);
-        return Register(key, scope, options);
+        return Register(key, scope, options, created: stored is null);
     }
 
     /// <summary>Adds a handler for a package's binding kind. Handlers are asked in the order they were added.</summary>
@@ -165,16 +173,18 @@ internal sealed class AgentChannels : IAgentChannels
     }
 
     /// <summary>
-    /// Takes <paramref name="channel"/> out of the open channels, removing its key from the store first when
-    /// <paramref name="removeKey"/> is set. Holds the key's lock, so an open of the same key waits for it.
+    /// Takes <paramref name="channel"/> out of the open channels. When <paramref name="removeKey"/> is set, it first
+    /// removes the stored key the channel's key stands for, with its aliases and checkpoint, also when the channel was
+    /// opened through an alias. Holds the channel key's lock, so an open of the same key waits for it.
     /// </summary>
     internal async ValueTask CloseAsync(AgentChannel channel, bool removeKey)
     {
         using var held = await LockKeyAsync(channel.Key, CancellationToken.None).ConfigureAwait(false);
         try
         {
-            if (removeKey)
-                await _runtime.ChannelStore.RemoveAsync(channel.Key, CancellationToken.None).ConfigureAwait(false);
+            if (removeKey &&
+                await _runtime.ChannelStore.GetKeyAsync(channel.Key, CancellationToken.None).ConfigureAwait(false) is { } stored)
+                await _runtime.ChannelStore.RemoveAsync(stored, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -188,29 +198,54 @@ internal sealed class AgentChannels : IAgentChannels
         }
     }
 
-    /// <summary>Refuses new channels and closes every open one, for runtime shutdown.</summary>
-    internal async ValueTask CloseAllAsync(string reason)
+    /// <summary>
+    /// Refuses new channels and closes every open one at once, for runtime shutdown: their turns run for
+    /// <paramref name="cancelTurnsAfter"/>, then those still running are cancelled. OnChannelOpenedAsync hooks still
+    /// running get the same time to end; the runtime's stopping token cancels those that do not.
+    /// </summary>
+    internal async ValueTask CloseAllAsync(string reason, TimeSpan cancelTurnsAfter)
     {
         AgentChannel[] open;
+        Task[] hooks;
         lock (_gate)
         {
             _closing = true;
             open = _byScope.Values.ToArray();
+            hooks = _openedHooks.ToArray();
         }
-        List<Exception>? failures = null;
-        foreach (var channel in open)
-        {
-            try
+        var hooksEnded = WaitForHooksAsync(hooks, cancelTurnsAfter);
+        var failures = (await Task.WhenAll(open.Select(async channel =>
             {
-                await channel.CloseAsync(reason).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                (failures ??= []).Add(exception);
-            }
-        }
-        if (failures is not null)
+                try
+                {
+                    await channel.CloseAsync(reason, cancelTurnsAfter).ConfigureAwait(false);
+                    return null;
+                }
+                catch (Exception exception)
+                {
+                    return exception;
+                }
+            })).ConfigureAwait(false))
+            .OfType<Exception>()
+            .ToList();
+        await hooksEnded.ConfigureAwait(false);
+        if (failures.Count > 0)
             throw new AggregateException("Closing the runtime's channels failed.", failures);
+    }
+
+    // The hooks never fault: each is the continuation that releases its channel's input.
+    private static async Task WaitForHooksAsync(Task[] hooks, TimeSpan limit)
+    {
+        if (hooks.Length == 0)
+            return;
+        try
+        {
+            await Task.WhenAll(hooks).WaitAsync(limit).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The runtime's stopping token, cancelled next, cancels them.
+        }
     }
 
     private async ValueTask<ChannelScope> StoreNewSessionAsync(
@@ -238,18 +273,65 @@ internal sealed class AgentChannels : IAgentChannels
         return scope;
     }
 
-    private AgentChannel Register(ChannelKey key, ChannelScope scope, ChannelOptions options)
+    // Makes the channel findable. When this open stored the key (created), the channel holds input before anyone can
+    // find it, and the shared middleware's OnChannelOpenedAsync starts. A runtime without shared middleware has no hook.
+    private AgentChannel Register(ChannelKey key, ChannelScope scope, ChannelOptions options, bool created)
     {
+        AgentChannel channel;
+        TaskCompletionSource? opened = null;
         lock (_gate)
         {
             if (_closing)
                 throw new ObjectDisposedException(
                     nameof(AgentRuntime),
                     $"Channel '{key}' cannot open: the runtime is shutting down.");
-            if (!_byScope.TryGetValue(scope, out var channel))
+            // A channel that is closing still sits in the maps until its close ends; an open gets a new one.
+            if (!_byScope.TryGetValue(scope, out channel!) || channel.IsClosing)
+            {
                 _byScope[scope] = channel = new AgentChannel(this, _runtime, key, scope, options);
+                if (created && _runtime.SharedMiddlewares.Count > 0)
+                {
+                    opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    channel.HoldInputUntil(opened.Task);
+                }
+            }
             _byKey[key] = channel;
-            return channel;
+        }
+        if (opened is not null)
+            StartOpened(channel, opened);
+        return channel;
+    }
+
+    // Runs the hook in the background, so the open returns and the hook can use the channel. Input is released when
+    // the hook returns or the runtime's time limit passes, whichever is first; the hook keeps running after the limit.
+    private void StartOpened(AgentChannel channel, TaskCompletionSource opened)
+    {
+        var limit = _runtime.ChannelOpenedTimeout;
+        if (limit == TimeSpan.Zero)
+            opened.TrySetResult();
+        var timeout = limit == Timeout.InfiniteTimeSpan ? null : new CancellationTokenSource(limit);
+        var expired = timeout?.Token.Register(static state => ((TaskCompletionSource)state!).TrySetResult(), opened);
+        // Under the gate, so the hook is listed before it can remove itself; one that already ended is not listed.
+        lock (_gate)
+        {
+            Task? hook = null;
+            hook = Task.Run(() => _runtime.RunChannelOpenedAsync(channel)).ContinueWith(
+                _ =>
+                {
+                    opened.TrySetResult();
+                    expired?.Dispose();
+                    timeout?.Dispose();
+                    lock (_gate)
+                    {
+                        if (hook is not null)
+                            _openedHooks.Remove(hook);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            if (!hook.IsCompleted)
+                _openedHooks.Add(hook);
         }
     }
 

@@ -11,6 +11,8 @@ public sealed class InMemoryChannelStore : IChannelStore
     private readonly object _gate = new();
     private readonly Dictionary<ChannelKey, ChannelScope> _scopes = [];
     private readonly Dictionary<ChannelScope, ChannelKey> _holders = [];
+    // The held thread scopes of each session, to find one without scanning every holder.
+    private readonly Dictionary<string, HashSet<ChannelScope.Thread>> _threads = [];
     private readonly Dictionary<ChannelKey, ChannelKey> _aliases = [];
     private readonly Dictionary<ChannelKey, ChannelCheckpoint> _checkpoints = [];
 
@@ -19,6 +21,16 @@ public sealed class InMemoryChannelStore : IChannelStore
     {
         lock (_gate)
             return ValueTask.FromResult(_scopes.GetValueOrDefault(Resolve(key)));
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ChannelKey?> GetKeyAsync(ChannelKey key, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            var target = Resolve(key);
+            return ValueTask.FromResult<ChannelKey?>(_scopes.ContainsKey(target) ? target : null);
+        }
     }
 
     /// <inheritdoc />
@@ -36,10 +48,16 @@ public sealed class InMemoryChannelStore : IChannelStore
                 throw new InvalidOperationException(
                     $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
             }
-            if (_holders.TryGetValue(scope, out var holder))
-                throw new ChannelScopeInUseException(key, scope, holder);
+            if (FindHolder(scope) is { } holder)
+                throw new ChannelScopeInUseException(key, scope, holder.Key, holder.Scope);
             _scopes[key] = scope;
             _holders[scope] = key;
+            if (scope is ChannelScope.Thread thread)
+            {
+                if (!_threads.TryGetValue(thread.SessionId, out var threads))
+                    _threads[thread.SessionId] = threads = [];
+                threads.Add(thread);
+            }
         }
         return ValueTask.CompletedTask;
     }
@@ -71,6 +89,9 @@ public sealed class InMemoryChannelStore : IChannelStore
             if (!_scopes.Remove(key, out var scope))
                 return ValueTask.CompletedTask;
             _holders.Remove(scope);
+            if (scope is ChannelScope.Thread thread && _threads.TryGetValue(thread.SessionId, out var threads) &&
+                threads.Remove(thread) && threads.Count == 0)
+                _threads.Remove(thread.SessionId);
             _checkpoints.Remove(key);
             foreach (var alias in _aliases.Where(pair => pair.Value == key).Select(pair => pair.Key).ToList())
                 _aliases.Remove(alias);
@@ -115,4 +136,22 @@ public sealed class InMemoryChannelStore : IChannelStore
     }
 
     private ChannelKey Resolve(ChannelKey key) => _aliases.GetValueOrDefault(key, key);
+
+    // The key holding the scope, or a scope of the other kind in its session; null when the scope is free.
+    private (ChannelKey Key, ChannelScope Scope)? FindHolder(ChannelScope scope)
+    {
+        if (_holders.TryGetValue(scope, out var holder))
+            return (holder, scope);
+        if (scope is ChannelScope.Thread)
+        {
+            var session = new ChannelScope.Session(scope.SessionId);
+            return _holders.TryGetValue(session, out var sessionHolder) ? (sessionHolder, session) : null;
+        }
+        if (_threads.TryGetValue(scope.SessionId, out var threads))
+        {
+            var thread = threads.First();
+            return (_holders[thread], thread);
+        }
+        return null;
+    }
 }

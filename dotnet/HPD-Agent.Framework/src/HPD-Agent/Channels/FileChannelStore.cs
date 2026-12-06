@@ -14,17 +14,20 @@ namespace HPD.Agent.Channels;
 /// <para>Layout:</para>
 /// <code>
 /// {directory}/
-///   keys/{hash}.json      a key, its scope and its checkpoint
-///   aliases/{hash}.json   an alias and the key it finds
-///   scopes/{hash}.json    the key that holds a scope
+///   keys/{hash}.json                          a key, its scope and its checkpoint
+///   aliases/{hash}.json                       an alias and the key it finds
+///   scopes/{session hash}/session.json        the key that holds the session
+///   scopes/{session hash}/threads/{hash}.json the key that holds a thread of the session
 ///   .channel-store.lock
 /// </code>
 /// <para>
-/// File names are hashes of the key or scope, so any key value is safe on disk; each file keeps the values it stands
-/// for. Every file is written to a temporary file and moved into place, so a reader sees the old entry or the new
-/// one, never part of one. Changes hold an exclusive lock on <c>.channel-store.lock</c>, which serializes them across
-/// every store over the directory; reads take no lock. A change interrupted by a crash leaves at most a scope or
-/// alias file whose key no longer stands behind it, and such a file is ignored and replaced.
+/// File names are hashes of the key, session or thread, so any value is safe on disk; each file keeps the values it
+/// stands for. A session's holders share its directory, so a change finds whether the session has a session holder
+/// or thread holders without reading the others. Every file is written to a temporary file and moved into place, so a
+/// reader sees the old entry or the new one, never part of one. Changes hold an exclusive lock on
+/// <c>.channel-store.lock</c>, which serializes them across every store over the directory; reads take no lock. A
+/// change interrupted by a crash leaves at most a scope or alias file whose key no longer stands behind it, or an
+/// empty directory; such a file is ignored and replaced, and such a directory is ignored.
 /// </para>
 /// </remarks>
 public sealed class FileChannelStore : IChannelStore
@@ -61,6 +64,13 @@ public sealed class FileChannelStore : IChannelStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<ChannelKey?> GetKeyAsync(ChannelKey key, CancellationToken cancellationToken = default)
+    {
+        var target = await ResolveAsync(key, cancellationToken).ConfigureAwait(false);
+        return await ReadKeyAsync(target, cancellationToken).ConfigureAwait(false) is null ? null : target;
+    }
+
+    /// <inheritdoc />
     public async ValueTask SetAsync(ChannelKey key, ChannelScope scope, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -84,19 +94,14 @@ public sealed class FileChannelStore : IChannelStore
                 $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
         }
 
-        var holder = await ReadAsync(ScopePath(scopeRecord), FileChannelStoreJsonContext.Default.FileChannelStoreHolderRecord, cancellationToken)
-            .ConfigureAwait(false);
-        if (holder is not null)
-        {
-            var holderKey = new ChannelKey(holder.Kind, holder.Value);
-            if (holderKey != key &&
-                (await ReadKeyAsync(holderKey, cancellationToken).ConfigureAwait(false))?.Scope == scopeRecord)
-                throw new ChannelScopeInUseException(key, scope, holderKey);
-        }
+        if (await FindHolderAsync(scopeRecord, cancellationToken).ConfigureAwait(false) is { } holder)
+            throw new ChannelScopeInUseException(key, scope, holder.Key, ToScope(holder.Scope));
 
         // The scope's holder first: a crash before the key is written leaves a holder no key stands behind.
+        var scopePath = ScopePath(scopeRecord);
+        Directory.CreateDirectory(Path.GetDirectoryName(scopePath)!);
         await WriteAsync(
-            ScopePath(scopeRecord),
+            scopePath,
             new FileChannelStoreHolderRecord(key.Kind, key.Value, scopeRecord),
             FileChannelStoreJsonContext.Default.FileChannelStoreHolderRecord,
             cancellationToken).ConfigureAwait(false);
@@ -151,8 +156,9 @@ public sealed class FileChannelStore : IChannelStore
         if (stored is null)
             return;
 
-        // Aliases first, then the key, then its scope: a crash part way leaves the key with fewer aliases, or a
-        // scope file no key stands behind, and never an alias that a later key of the same name would inherit.
+        // Aliases first, then the key, then its scope and the session's directories once empty: a crash part way
+        // leaves the key with fewer aliases, a scope file no key stands behind, or an empty directory, and never an
+        // alias that a later key of the same name would inherit.
         foreach (var path in Directory.EnumerateFiles(_aliasesPath, "*.json").ToList())
         {
             var alias = await ReadAsync(path, FileChannelStoreJsonContext.Default.FileChannelStoreAliasRecord, cancellationToken)
@@ -167,6 +173,8 @@ public sealed class FileChannelStore : IChannelStore
             .ConfigureAwait(false);
         if (holder is not null && new ChannelKey(holder.Kind, holder.Value) == key)
             File.Delete(scopePath);
+        DeleteIfEmpty(ThreadsPath(stored.Scope.SessionId));
+        DeleteIfEmpty(SessionPath(stored.Scope.SessionId));
     }
 
     /// <inheritdoc />
@@ -215,6 +223,54 @@ public sealed class FileChannelStore : IChannelStore
             return key;
         var target = AliasTarget(alias);
         return File.Exists(KeyPath(target)) ? target : key;
+    }
+
+    // The key holding the scope, or a scope of the other kind in its session; null when the scope is free.
+    private async ValueTask<(ChannelKey Key, FileChannelStoreScopeRecord Scope)?> FindHolderAsync(
+        FileChannelStoreScopeRecord scope,
+        CancellationToken cancellationToken)
+    {
+        if (await ReadHolderAsync(ScopePath(scope), cancellationToken).ConfigureAwait(false) is { } holder)
+            return holder;
+        if (scope.ThreadId is not null)
+            return await ReadHolderAsync(ScopePath(scope with { ThreadId = null }), cancellationToken).ConfigureAwait(false);
+
+        var threads = ThreadsPath(scope.SessionId);
+        if (!Directory.Exists(threads))
+            return null;
+        foreach (var path in Directory.EnumerateFiles(threads, "*.json").ToList())
+        {
+            if (await ReadHolderAsync(path, cancellationToken).ConfigureAwait(false) is { } threadHolder)
+                return threadHolder;
+        }
+        return null;
+    }
+
+    // A holder file's key and scope, or null when no file is there or its key no longer stands behind it.
+    private async ValueTask<(ChannelKey Key, FileChannelStoreScopeRecord Scope)?> ReadHolderAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        var holder = await ReadAsync(path, FileChannelStoreJsonContext.Default.FileChannelStoreHolderRecord, cancellationToken)
+            .ConfigureAwait(false);
+        if (holder is null)
+            return null;
+        var holderKey = new ChannelKey(holder.Kind, holder.Value);
+        return (await ReadKeyAsync(holderKey, cancellationToken).ConfigureAwait(false))?.Scope == holder.Scope
+            ? (holderKey, holder.Scope)
+            : null;
+    }
+
+    // Under the store lock nothing else writes into the directory; one that still holds files stays.
+    private static void DeleteIfEmpty(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory);
+        }
+        catch (IOException)
+        {
+        }
     }
 
     private async ValueTask<FileChannelStoreKeyRecord?> ReadKeyAsync(ChannelKey key, CancellationToken cancellationToken)
@@ -322,18 +378,23 @@ public sealed class FileChannelStore : IChannelStore
 
     private string AliasPath(ChannelKey alias) => Path.Combine(_aliasesPath, FileName(KeyIdentity(alias)));
 
-    private string ScopePath(FileChannelStoreScopeRecord scope) =>
-        Path.Combine(_scopesPath, FileName(scope.ThreadId is null
-            ? $"session:{Prefixed(scope.SessionId)}"
-            : $"thread:{Prefixed(scope.SessionId)}{scope.ThreadId}"));
+    private string SessionPath(string sessionId) => Path.Combine(_scopesPath, Hash(sessionId));
+
+    private string ThreadsPath(string sessionId) => Path.Combine(SessionPath(sessionId), "threads");
+
+    private string ScopePath(FileChannelStoreScopeRecord scope) => scope.ThreadId is null
+        ? Path.Combine(SessionPath(scope.SessionId), "session.json")
+        : Path.Combine(ThreadsPath(scope.SessionId), FileName(scope.ThreadId));
 
     private static string KeyIdentity(ChannelKey key) => Prefixed(key.Kind) + key.Value;
 
     // Length-prefixed, so no two pairs of values give the same identity.
     private static string Prefixed(string value) => $"{value.Length}:{value}";
 
-    private static string FileName(string identity) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant() + ".json";
+    private static string FileName(string identity) => Hash(identity) + ".json";
+
+    private static string Hash(string identity) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
 
     private static ChannelKey AliasTarget(FileChannelStoreAliasRecord alias) => new(alias.KeyKind, alias.KeyValue);
 

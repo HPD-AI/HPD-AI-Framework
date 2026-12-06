@@ -27,7 +27,10 @@ public enum ErrorSource
     Runtime,
 
     /// <summary>Error while preparing or committing a thread fork</summary>
-    ThreadFork
+    ThreadFork,
+
+    /// <summary>Error in a channel hook, such as <see cref="IAgentMiddleware.OnChannelOpenedAsync"/>; the channel proceeds</summary>
+    Channel
 }
 
 /// <summary>
@@ -154,6 +157,11 @@ public sealed class ErrorContext : HookContext
     /// True if error came from thread fork processing.
     /// </summary>
     public bool IsThreadForkError => Source == ErrorSource.ThreadFork;
+
+    /// <summary>
+    /// True if error came from a channel hook.
+    /// </summary>
+    public bool IsChannelError => Source == ErrorSource.Channel;
 
     /// <summary>
     /// Parsed error details from provider-specific error handler.

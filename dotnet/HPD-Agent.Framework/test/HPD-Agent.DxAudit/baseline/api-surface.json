@@ -1,11 +1,11 @@
 {
-  "TypeCount": 1662,
-  "MethodCount": 6577,
+  "TypeCount": 1663,
+  "MethodCount": 6583,
   "ConstructorCount": 1072,
-  "PropertyCount": 5607,
-  "FieldCount": 1183,
+  "PropertyCount": 5611,
+  "FieldCount": 1184,
   "EventCount": 1,
-  "Fingerprint": "a0b181ad8a881038d67fbf5099289a941deaa77c6c1a8c30b95782b6fe15e93c",
+  "Fingerprint": "abd8b09ac0bf8f7883cfc706ba6d75f4daf601fbb5864831f552bd0cf170397e",
   "Types": [
     {
       "FullName": "AIDescriptionAttribute",
@@ -4274,6 +4274,7 @@
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder ReplaceMiddleware\u003CTExisting\u003E where TExisting : HPD.Agent.Middleware.IAgentMiddleware(System.String[]HPD.Agent.Middleware.IAgentMiddleware replacement)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithAgentStore(System.String[]HPD.Agent.IAgentStore store)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithAgentStore(System.String[]System.String storagePath)",
+        "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithChannelOpenedTimeout(System.String[]System.TimeSpan timeout)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithChannelStore(System.String[]HPD.Agent.Channels.IChannelStore store)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithChannelStore(System.String[]System.String storagePath)",
         "System.String[]System.String[]HPD.Agent.AgentRuntimeBuilder WithContentStore(System.String[]HPD.Agent.IContentStore store)",
@@ -10845,7 +10846,7 @@
         "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Channels.ChannelOutput\u003E ReadOutputAsync(System.String[]HPD.Agent.ThreadSetReadStart from,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Events.PendingRequestSnapshot\u003E GetPendingRequests()",
         "System.String[]System.String[]System.IDisposable AddCapability\u003CT\u003E where T : class(System.String[]T capability)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask CloseAsync(System.String[]System.String reason,System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? cancelTurnsAfter = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask ReplaceMessageAsync(System.String[]System.String messageId,System.String[]System.String text,System.String[]System.String reason,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)",
@@ -11575,12 +11576,13 @@
         "System.Runtime.Serialization.ISerializable"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]HPD.Agent.Channels.ChannelKey holder)"
+        "System.String[].ctor(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]HPD.Agent.Channels.ChannelKey holder,System.String[]HPD.Agent.Channels.ChannelScope holderScope)"
       ],
       "Methods": [],
       "Properties": [
         "System.String[]HPD.Agent.Channels.ChannelKey Holder { get; }",
         "System.String[]HPD.Agent.Channels.ChannelKey Key { get; }",
+        "System.String[]HPD.Agent.Channels.ChannelScope HolderScope { get; }",
         "System.String[]HPD.Agent.Channels.ChannelScope Scope { get; }",
         "System.String[]System.String Code { get; }"
       ],
@@ -11631,7 +11633,8 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Nullable\u003CHPD.Agent.Channels.ChannelKey\u003E\u003E GetKeyAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -11713,7 +11716,8 @@
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Nullable\u003CHPD.Agent.Channels.ChannelKey\u003E\u003E GetKeyAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -11736,7 +11740,8 @@
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelScope scope,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask SetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]HPD.Agent.Channels.ChannelCheckpoint checkpoint,System.String[]System.Threading.CancellationToken cancellationToken = null)",
         "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelCheckpoint\u003E GetCheckpointAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Channels.ChannelScope\u003E GetAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Nullable\u003CHPD.Agent.Channels.ChannelKey\u003E\u003E GetKeyAsync(System.String[]HPD.Agent.Channels.ChannelKey key,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -21263,6 +21268,22 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Middleware.ChannelOpenedContext",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask SayAsync(System.String[]System.String text,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Channels.IChannelContext Channel { get; }",
+        "System.String[]System.IServiceProvider Services { get; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Middleware.ContentLifecycleMiddleware",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -21448,6 +21469,7 @@
         "System.String[]HPD.Agent.AgentRunConfig? RunConfig { get; }",
         "System.String[]HPD.Agent.ErrorHandling.ProviderErrorDetails? ErrorDetails { get; }",
         "System.String[]HPD.Agent.Middleware.ErrorSource Source { get; }",
+        "System.String[]System.Boolean IsChannelError { get; }",
         "System.String[]System.Boolean IsInputError { get; }",
         "System.String[]System.Boolean IsIterationError { get; }",
         "System.String[]System.Boolean IsMessageTurnError { get; }",
@@ -21479,6 +21501,7 @@
       "Properties": [],
       "Fields": [
         "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Middleware.ErrorSource Channel = 7",
         "System.String[]const HPD.Agent.Middleware.ErrorSource Input = 4",
         "System.String[]const HPD.Agent.Middleware.ErrorSource Iteration = 2",
         "System.String[]const HPD.Agent.Middleware.ErrorSource MessageTurn = 3",
@@ -21858,6 +21881,7 @@
         "System.String[]System.String[]virtual System.Threading.Tasks.Task BeforeStopAsync(System.String[]HPD.Agent.Middleware.BeforeStopContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
         "System.String[]System.String[]virtual System.Threading.Tasks.Task BeforeThreadForkCommitAsync(System.String[]HPD.Agent.Middleware.BeforeThreadForkCommitContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
         "System.String[]System.String[]virtual System.Threading.Tasks.Task BeforeToolExecutionAsync(System.String[]HPD.Agent.Middleware.BeforeToolExecutionContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
+        "System.String[]System.String[]virtual System.Threading.Tasks.Task OnChannelOpenedAsync(System.String[]HPD.Agent.Middleware.ChannelOpenedContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
         "System.String[]System.String[]virtual System.Threading.Tasks.Task OnErrorAsync(System.String[]HPD.Agent.Middleware.ErrorContext context,System.String[]System.Threading.CancellationToken cancellationToken)",
         "System.String[]System.String[]virtual System.Threading.Tasks.Task\u003CSystem.Object\u003E WrapFunctionCallAsync(System.String[]HPD.Agent.Middleware.FunctionRequest request,System.String[]System.Func\u003CHPD.Agent.Middleware.FunctionRequest,System.Threading.Tasks.Task\u003CSystem.Object\u003E\u003E handler,System.String[]System.Threading.CancellationToken cancellationToken)"
       ],

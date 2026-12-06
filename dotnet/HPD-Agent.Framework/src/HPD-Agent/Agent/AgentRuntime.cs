@@ -129,6 +129,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         SessionStore = composition.SessionStore;
         SessionStoreOptions = composition.SessionStoreOptions;
         ChannelStore = composition.ChannelStore;
+        ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
         ContentStore = composition.ContentStore;
         _ownsSessionStore = composition.OwnsSessionStore;
         _ownsContentStore = composition.OwnsContentStore;
@@ -240,6 +241,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
 
     /// <summary>The runtime's open channels and channel binding handlers.</summary>
     internal HPD.Agent.Channels.AgentChannels ChannelRegistry { get; }
+
+    /// <summary>How long a new channel's input waits for the shared middleware's <c>OnChannelOpenedAsync</c>.</summary>
+    internal TimeSpan ChannelOpenedTimeout { get; }
 
     internal AgentConfigValidationLimits? ValidationLimits { get; }
 
@@ -633,8 +637,14 @@ public sealed partial class AgentRuntime : IAsyncDisposable
             catch (Exception ex) { failures.Add(ex); }
         }
 
-        // Channels close first, so no channel sends while the runtime stops; their running turns drain with the agents.
-        await AttemptAsync(() => ChannelRegistry.CloseAllAsync("The runtime is shutting down.")).ConfigureAwait(false);
+        // Channels close first, so no channel sends while the runtime stops. Their turns run for the agents' graceful
+        // drain time (the longest one of the agents built), then those still running are cancelled.
+        var channelDrain = Catalog.LiveAgents
+            .Select(static agent => agent.Config?.Shutdown.GracefulDrainTimeout)
+            .OfType<TimeSpan>()
+            .DefaultIfEmpty(new AgentShutdownOptions().GracefulDrainTimeout)
+            .Max();
+        await AttemptAsync(() => ChannelRegistry.CloseAllAsync("the runtime is shutting down", channelDrain)).ConfigureAwait(false);
 
         // No waiting input starts from here on. Features stop first, while their agents still exist, and their
         // pending requests are withdrawn.

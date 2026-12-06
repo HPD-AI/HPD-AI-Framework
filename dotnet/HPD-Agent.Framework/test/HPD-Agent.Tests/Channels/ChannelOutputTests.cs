@@ -25,15 +25,15 @@ public sealed class ChannelOutputTests : IDisposable
         client.EnqueueStreamingResponse("Hel", "lo ", "there");
         await using var runtime = await BuildAsync(client);
         var channel = await runtime.Channels.GetOrOpenAsync(Slack, new ChannelOptions());
-        var outputs = channel.ReadOutputAsync(ThreadSetReadStart.Beginning);
+        // Live follows from the call, so the whole turn arrives live however fast it runs.
+        var outputs = channel.ReadOutputAsync(ThreadSetReadStart.Live);
 
         await SendAsync(channel, "hi");
         var read = await ReadUntilAsync(outputs, TurnEnded);
 
         AssertTurn(read, "Hello there");
         Assert.Equal(["Hel", "lo ", "there"], read.OfType<ChannelOutput.TextDelta>().Select(delta => delta.Text));
-        // What was committed before the read began replays; the streamed text and what follows are live.
-        Assert.All(read.SkipWhile(output => output is not ChannelOutput.TextDelta), output => Assert.True(output.IsLive));
+        Assert.All(read, output => Assert.True(output.IsLive));
     }
 
     [Fact]

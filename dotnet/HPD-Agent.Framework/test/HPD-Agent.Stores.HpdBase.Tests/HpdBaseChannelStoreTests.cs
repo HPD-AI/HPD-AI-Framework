@@ -126,6 +126,85 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Set_ThreadOfASessionHeldBySessionKey_ThrowsScopeInUse()
+    {
+        var store = _store!;
+        await store.SetAsync(Slack, new ChannelScope.Session("session-1"));
+        var thread = new ChannelScope.Thread(new ThreadKey("session-1", "support"));
+
+        var refused = await Assert.ThrowsAsync<ChannelScopeInUseException>(async () =>
+            await store.SetAsync(Call, thread));
+
+        Assert.Equal(Call, refused.Key);
+        Assert.Equal(thread, refused.Scope);
+        Assert.Equal(Slack, refused.Holder);
+        Assert.Equal(new ChannelScope.Session("session-1"), refused.HolderScope);
+        Assert.Equal("channel_session_in_use", refused.Code);
+        Assert.Contains("own thread", refused.Message);
+        Assert.Null(await store.GetAsync(Call));
+    }
+
+    [Fact]
+    public async Task Set_SessionWithThreadKeys_ThrowsScopeInUse_AndThreadsOfItStayAllowed()
+    {
+        var store = _store!;
+        var web = new ChannelKey("web", "tab-1");
+        var support = new ChannelScope.Thread(new ThreadKey("session-1", "support"));
+        var billing = new ChannelScope.Thread(new ThreadKey("session-1", "billing"));
+        await store.SetAsync(Slack, support);
+        await store.SetAsync(Call, billing);
+
+        var refused = await Assert.ThrowsAsync<ChannelScopeInUseException>(async () =>
+            await store.SetAsync(web, new ChannelScope.Session("session-1")));
+
+        Assert.Equal(new ChannelScope.Session("session-1"), refused.Scope);
+        Assert.True(
+            (refused.Holder, refused.HolderScope) == (Slack, support) || (refused.Holder, refused.HolderScope) == (Call, billing),
+            $"Holder was '{refused.Holder}' with {refused.HolderScope}.");
+        Assert.Equal("channel_session_in_use", refused.Code);
+        Assert.Null(await store.GetAsync(web));
+        Assert.Equal(support, await store.GetAsync(Slack));
+        Assert.Equal(billing, await store.GetAsync(Call));
+    }
+
+    [Fact]
+    public async Task Remove_FreesTheSessionForTheOtherKind()
+    {
+        var store = _store!;
+        var web = new ChannelKey("web", "tab-1");
+        var support = new ChannelScope.Thread(new ThreadKey("session-1", "support"));
+        await store.SetAsync(Slack, support);
+        await store.SetAsync(Call, new ChannelScope.Thread(new ThreadKey("session-1", "billing")));
+
+        await store.RemoveAsync(Slack);
+        await Assert.ThrowsAsync<ChannelScopeInUseException>(async () =>
+            await store.SetAsync(web, new ChannelScope.Session("session-1")));
+        await store.RemoveAsync(Call);
+        await store.SetAsync(web, new ChannelScope.Session("session-1"));
+
+        Assert.Equal(new ChannelScope.Session("session-1"), await store.GetAsync(web));
+        await Assert.ThrowsAsync<ChannelScopeInUseException>(async () => await store.SetAsync(Slack, support));
+        await store.RemoveAsync(web);
+        await store.SetAsync(Slack, support);
+        Assert.Equal(support, await store.GetAsync(Slack));
+    }
+
+    [Fact]
+    public async Task SessionAndThreadKeys_InDifferentSessions_DoNotMeet()
+    {
+        var store = _store!;
+        var web = new ChannelKey("web", "tab-1");
+
+        await store.SetAsync(Slack, new ChannelScope.Session("session-1"));
+        await store.SetAsync(Call, new ChannelScope.Thread(new ThreadKey("session-2", "support")));
+        await store.SetAsync(web, new ChannelScope.Session("session-3"));
+
+        Assert.Equal(new ChannelScope.Session("session-1"), await store.GetAsync(Slack));
+        Assert.Equal(new ChannelScope.Thread(new ThreadKey("session-2", "support")), await store.GetAsync(Call));
+        Assert.Equal(new ChannelScope.Session("session-3"), await store.GetAsync(web));
+    }
+
+    [Fact]
     public async Task SessionAndThreadScopes_RoundTrip()
     {
         var store = _store!;
@@ -152,6 +231,20 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
         Assert.Equal(new ChannelScope.Session("session-1"), await store.GetAsync(Renamed));
         Assert.Equal(new ChannelCheckpoint(Cursor(3), "via-alias"), await store.GetCheckpointAsync(Slack));
         Assert.Equal(new ChannelCheckpoint(Cursor(3), "via-alias"), await store.GetCheckpointAsync(Renamed));
+    }
+
+    [Fact]
+    public async Task GetKey_FindsTheKeyOfAKeyOrAnAlias_AndNullForNeither()
+    {
+        var store = _store!;
+        await store.SetAsync(Slack, new ChannelScope.Session("session-1"));
+        await store.AddAliasAsync(Renamed, Slack);
+
+        Assert.Equal(Slack, await store.GetKeyAsync(Slack));
+        Assert.Equal(Slack, await store.GetKeyAsync(Renamed));
+        Assert.Null(await store.GetKeyAsync(Call));
+        await store.RemoveAsync(Slack);
+        Assert.Null(await store.GetKeyAsync(Renamed));
     }
 
     [Fact]
@@ -372,13 +465,24 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
         var scope = new ChannelScope.Session("contended");
         var keys = Enumerable.Range(0, 24).Select(index => new ChannelKey("race", $"key-{index}")).ToArray();
 
-        var winner = await RaceAsync(keys.Select(key => (store, key)).ToArray(), scope);
+        var winner = await RaceAsync(keys.Select(key => (store, key, (ChannelScope)scope)).ToArray());
 
         Assert.Equal(scope, await store.GetAsync(winner));
     }
 
-    /// <summary>Sets <paramref name="scope"/> for every key at once; asserts one wins and returns it.</summary>
-    private static async Task<ChannelKey> RaceAsync((IChannelStore Store, ChannelKey Key)[] contenders, ChannelScope scope)
+    [Fact]
+    public async Task Set_SessionAndAThreadOfItRacing_ExactlyOneWins()
+    {
+        var store = _store!;
+        var contenders = MixedContenders([store]);
+
+        var winner = await RaceAsync(contenders);
+
+        Assert.Equal(contenders.Single(contender => contender.Key == winner).Scope, await store.GetAsync(winner));
+    }
+
+    /// <summary>Sets every contender's scope at once; asserts one wins and returns it.</summary>
+    private static async Task<ChannelKey> RaceAsync((IChannelStore Store, ChannelKey Key, ChannelScope Scope)[] contenders)
     {
         using var start = new ManualResetEventSlim();
         var attempts = contenders.Select(contender => Task.Run(async () =>
@@ -386,7 +490,7 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
             start.Wait();
             try
             {
-                await contender.Store.SetAsync(contender.Key, scope);
+                await contender.Store.SetAsync(contender.Key, contender.Scope);
                 return (contender.Key, Refused: (ChannelScopeInUseException?)null);
             }
             catch (ChannelScopeInUseException refused)
@@ -400,10 +504,21 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
         var winners = results.Where(result => result.Refused is null).Select(result => result.Key).ToArray();
         var winner = Assert.Single(winners);
         Assert.All(results.Where(result => result.Refused is not null), result => Assert.Equal(winner, result.Refused!.Holder));
-        foreach (var (store, key) in contenders.Where(contender => contender.Key != winner))
+        foreach (var (store, key, _) in contenders.Where(contender => contender.Key != winner))
             Assert.Null(await store.GetAsync(key));
         return winner;
     }
+
+    /// <summary>24 keys over the stores in turn, half for a session and half for one thread of it.</summary>
+    private static (IChannelStore Store, ChannelKey Key, ChannelScope Scope)[] MixedContenders(IChannelStore[] stores) =>
+        Enumerable.Range(0, 24)
+            .Select(index => (
+                stores[index % stores.Length],
+                new ChannelKey("race", $"key-{index}"),
+                index % 2 == 0
+                    ? (ChannelScope)new ChannelScope.Session("contended")
+                    : new ChannelScope.Thread(new ThreadKey("contended", "main"))))
+            .ToArray();
 
     private static ThreadSetCursor Cursor(long sequence) =>
         ThreadSetCursor.Start.With(new ThreadKey("session-1", "main"), new ThreadJournalCursor(sequence));
@@ -446,13 +561,57 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
         IChannelStore[] stores = [_store!, await OpenStoreAsync()];
         var scope = new ChannelScope.Thread(new ThreadKey("contended", "main"));
         var contenders = Enumerable.Range(0, 24)
-            .Select(index => (stores[index % 2], new ChannelKey("race", $"key-{index}")))
+            .Select(index => (stores[index % 2], new ChannelKey("race", $"key-{index}"), (ChannelScope)scope))
             .ToArray();
 
-        var winner = await RaceAsync(contenders, scope);
+        var winner = await RaceAsync(contenders);
 
         Assert.Equal(scope, await stores[0].GetAsync(winner));
         Assert.Equal(scope, await stores[1].GetAsync(winner));
+    }
+
+    [Fact]
+    public async Task TwoStoresOverTheSameDatabase_RacingASessionAndAThreadOfIt_ExactlyOneWins()
+    {
+        IChannelStore[] stores = [_store!, await OpenStoreAsync()];
+        var contenders = MixedContenders(stores);
+
+        var winner = await RaceAsync(contenders);
+
+        var scope = contenders.Single(contender => contender.Key == winner).Scope;
+        Assert.Equal(scope, await stores[0].GetAsync(winner));
+        Assert.Equal(scope, await stores[1].GetAsync(winner));
+    }
+
+    [Fact]
+    public async Task TwoStoresOverTheSameDatabase_RacingASessionAndManyThreadsOfIt_NeverMixThem()
+    {
+        IChannelStore[] stores = [_store!, await OpenStoreAsync()];
+        var session = new ChannelKey("race", "session");
+        var threads = Enumerable.Range(0, 12).Select(index => new ChannelKey("race", $"thread-{index}")).ToArray();
+        using var start = new ManualResetEventSlim();
+        var attempts = threads
+            .Select((key, index) => (Store: stores[index % 2], Key: key, Scope: (ChannelScope)new ChannelScope.Thread(new ThreadKey("contended", $"t{index}"))))
+            .Prepend((Store: stores[1], Key: session, Scope: new ChannelScope.Session("contended")))
+            .Select(contender => Task.Run(async () =>
+            {
+                start.Wait();
+                try
+                {
+                    await contender.Store.SetAsync(contender.Key, contender.Scope);
+                    return true;
+                }
+                catch (ChannelScopeInUseException)
+                {
+                    return false;
+                }
+            }))
+            .ToArray();
+        start.Set();
+        var won = await Task.WhenAll(attempts);
+
+        // Either the session key alone, or every thread key.
+        Assert.True(won[0] ? won.Skip(1).All(set => !set) : won.Skip(1).All(set => set), string.Join(",", won));
     }
 
     [Fact]

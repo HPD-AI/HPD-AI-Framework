@@ -17,9 +17,13 @@ namespace HPD.Agent.Stores.HpdBase;
 /// <remarks>
 /// Each key and each alias is one <see cref="HpdBaseChannelKey"/> record, under an ID derived from its name, so a name
 /// is a key or an alias, never both. Each held scope is one <see cref="HpdBaseChannelScope"/> record, under an ID
-/// derived from the scope. A key and its scope record are created in one atomic batch that fails if either exists, and
-/// removed in one atomic batch with the key's aliases. Changes to an existing key are conditional on its revision, and
-/// a change that loses a race reads the store again and retries.
+/// derived from the scope. Each session in use is one <see cref="HpdBaseChannelSession"/> record. A key and its scope
+/// record are created in one atomic batch that fails if either exists and that creates the session record, or
+/// rewrites it at the revision read before checking the session's other holders; so two keys set in one session at
+/// once cannot both pass the check that a session-scope key and thread-scope keys never share it. A key is removed in
+/// one atomic batch with its aliases, its scope record and, when it was the session's last key, the session record.
+/// Changes to an existing record are conditional on its revision, and a change that loses a race reads the store again
+/// and retries.
 /// </remarks>
 public sealed class HpdBaseChannelStore : IChannelStore
 {
@@ -52,6 +56,13 @@ public sealed class HpdBaseChannelStore : IChannelStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<ChannelKey?> GetKeyAsync(ChannelKey key, CancellationToken cancellationToken = default)
+    {
+        var record = await ResolveAsync(key, cancellationToken).ConfigureAwait(false);
+        return record is null ? null : new ChannelKey(record.Value.Kind, record.Value.Value);
+    }
+
+    /// <inheritdoc />
     public async ValueTask SetAsync(ChannelKey key, ChannelScope scope, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -70,10 +81,11 @@ public sealed class HpdBaseChannelStore : IChannelStore
                     $"Channel key '{key}' already uses another scope. Remove the key from the channel store to choose again.");
             }
 
-            var holder = await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(scope), cancellationToken)
+            // The session record first: a key set in the session after this read fails the batch below.
+            var session = await GetRecordAsync(HpdBaseChannelSession.Collection, SessionRecordId(sessionId), cancellationToken)
                 .ConfigureAwait(false);
-            if (holder is not null)
-                throw new ChannelScopeInUseException(key, scope, new ChannelKey(holder.Value.HolderKind, holder.Value.HolderValue));
+            if (await FindHolderAsync(scope, cancellationToken).ConfigureAwait(false) is { } holder)
+                throw new ChannelScopeInUseException(key, scope, HolderKey(holder.Value), ToScope(holder.Value));
 
             BaseBatchBuilder batch = _session.Atomic();
             batch.Create(HpdBaseChannelKey.Collection, KeyRecordId(key), new HpdBaseChannelKey
@@ -90,12 +102,17 @@ public sealed class HpdBaseChannelStore : IChannelStore
                 HolderKind = key.Kind,
                 HolderValue = key.Value,
             });
+            if (session is null)
+                batch.Create(HpdBaseChannelSession.Collection, SessionRecordId(sessionId), new HpdBaseChannelSession { SessionId = sessionId });
+            else
+                batch.Replace(HpdBaseChannelSession.Collection, session.Id, session.Value, session.Revision);
             var failure = await CommitAsync(batch, cancellationToken).ConfigureAwait(false);
             if (failure is null)
                 return;
-            // Lost a race: the next attempt reads the key or holder that won. Anything else is not a race.
+            // Lost a race: the next attempt reads the key, holder or session change that won. Anything else is not a race.
             if (await GetRecordAsync(HpdBaseChannelKey.Collection, KeyRecordId(key), cancellationToken).ConfigureAwait(false) is null &&
-                await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(scope), cancellationToken).ConfigureAwait(false) is null)
+                await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(scope), cancellationToken).ConfigureAwait(false) is null &&
+                !await SessionChangedAsync(sessionId, session, cancellationToken).ConfigureAwait(false))
                 failure.Throw();
         }
         throw Contended(key);
@@ -156,6 +173,8 @@ public sealed class HpdBaseChannelStore : IChannelStore
             // revision fails if an alias was added or removed meanwhile.
             BaseBatchBuilder batch = _session.Atomic();
             BaseRecord<HpdBaseChannelKey> guarded;
+            string? sessionId = null;
+            BaseRecord<HpdBaseChannelSession>? session = null;
             if (IsAlias(stored.Value))
             {
                 batch.Delete(HpdBaseChannelKey.Collection, stored.Id, stored.Revision);
@@ -181,10 +200,17 @@ public sealed class HpdBaseChannelStore : IChannelStore
                 foreach (var alias in aliases)
                     batch.Delete(HpdBaseChannelKey.Collection, alias.Id, alias.Revision);
                 batch.Delete(HpdBaseChannelKey.Collection, stored.Id, stored.Revision);
-                var holder = await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(ToScope(stored.Value)), cancellationToken)
+                var scope = ToScope(stored.Value);
+                var holder = await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(scope), cancellationToken)
                     .ConfigureAwait(false);
-                if (holder is not null && new ChannelKey(holder.Value.HolderKind, holder.Value.HolderValue) == key)
+                if (holder is not null && HolderKey(holder.Value) == key)
                     batch.Delete(HpdBaseChannelScope.Collection, holder.Id, holder.Revision);
+                // The session record before its holders: a key set in the session after this read fails the batch.
+                sessionId = scope.SessionId;
+                session = await GetRecordAsync(HpdBaseChannelSession.Collection, SessionRecordId(sessionId), cancellationToken)
+                    .ConfigureAwait(false);
+                if (session is not null && !await HasOtherHolderAsync(sessionId, key, cancellationToken).ConfigureAwait(false))
+                    batch.Delete(HpdBaseChannelSession.Collection, session.Id, session.Revision);
                 guarded = stored;
             }
 
@@ -192,7 +218,8 @@ public sealed class HpdBaseChannelStore : IChannelStore
             if (failure is null)
                 return;
             if (!await ChangedAsync(stored, cancellationToken).ConfigureAwait(false) &&
-                !await ChangedAsync(guarded, cancellationToken).ConfigureAwait(false))
+                !await ChangedAsync(guarded, cancellationToken).ConfigureAwait(false) &&
+                (sessionId is null || !await SessionChangedAsync(sessionId, session, cancellationToken).ConfigureAwait(false)))
                 failure.Throw();
         }
         throw Contended(key);
@@ -263,6 +290,46 @@ public sealed class HpdBaseChannelStore : IChannelStore
         return target is null || IsAlias(target.Value) ? null : target;
     }
 
+    // The holder of the scope, or of a scope of the other kind in its session; null when the scope is free.
+    private async ValueTask<BaseRecord<HpdBaseChannelScope>?> FindHolderAsync(ChannelScope scope, CancellationToken cancellationToken)
+    {
+        var holder = await GetRecordAsync(HpdBaseChannelScope.Collection, ScopeRecordId(scope), cancellationToken)
+            .ConfigureAwait(false);
+        if (holder is not null)
+            return holder;
+        if (scope is ChannelScope.Thread)
+            return await GetRecordAsync(
+                HpdBaseChannelScope.Collection, ScopeRecordId(new ChannelScope.Session(scope.SessionId)), cancellationToken)
+                .ConfigureAwait(false);
+        // The session has no session holder, so any holder in it holds a thread of it.
+        return (await _session.Collection(HpdBaseChannelScope.Collection).Query()
+                .Where(HpdBaseChannelScope.Fields.SessionId, scope.SessionId)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))
+            .RequireValue();
+    }
+
+    // True when a key other than key holds a scope in the session.
+    private async ValueTask<bool> HasOtherHolderAsync(string sessionId, ChannelKey key, CancellationToken cancellationToken)
+    {
+        BasePage<BaseRecord<HpdBaseChannelScope>> page = (await _session.Collection(HpdBaseChannelScope.Collection).Query()
+                .Where(HpdBaseChannelScope.Fields.SessionId, sessionId)
+                .Take(2)
+                .PageAsync(cancellationToken).ConfigureAwait(false))
+            .RequireValue();
+        return page.Items.Any(record => HolderKey(record.Value) != key);
+    }
+
+    // True when the session record is no longer as seen: a key was set in the session, or its last key removed.
+    private async ValueTask<bool> SessionChangedAsync(
+        string sessionId,
+        BaseRecord<HpdBaseChannelSession>? seen,
+        CancellationToken cancellationToken)
+    {
+        var current = await GetRecordAsync(HpdBaseChannelSession.Collection, SessionRecordId(sessionId), cancellationToken)
+            .ConfigureAwait(false);
+        return seen is null ? current is not null : current is null || current.Revision != seen.Revision;
+    }
+
     private async IAsyncEnumerable<BaseRecord<HpdBaseChannelKey>> QueryAliasesAsync(
         ChannelKey key,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -322,6 +389,12 @@ public sealed class HpdBaseChannelStore : IChannelStore
 
     private static bool IsAlias(HpdBaseChannelKey record) => record.AliasOfKind is not null;
 
+    private static ChannelKey HolderKey(HpdBaseChannelScope record) => new(record.HolderKind, record.HolderValue);
+
+    private static ChannelScope ToScope(HpdBaseChannelScope record) => record.ThreadId is null
+        ? new ChannelScope.Session(record.SessionId)
+        : new ChannelScope.Thread(new ThreadKey(record.SessionId, record.ThreadId));
+
     private static ChannelKey AliasTarget(HpdBaseChannelKey record) =>
         new(record.AliasOfKind!, record.AliasOfValue!);
 
@@ -365,6 +438,9 @@ public sealed class HpdBaseChannelStore : IChannelStore
             "channel-scope", "thread:" + Prefixed(thread.Key.SessionId) + thread.Key.ThreadId)),
         _ => throw new ArgumentException($"Channel scope '{scope.GetType().Name}' cannot be stored.", nameof(scope))
     };
+
+    private static RecordId SessionRecordId(string sessionId) =>
+        RecordId.Create(HashKey("channel-session", sessionId));
 
     // Length-prefixed, so no two pairs of values give the same identity.
     private static string Prefixed(string value) => $"{value.Length}:{value}";

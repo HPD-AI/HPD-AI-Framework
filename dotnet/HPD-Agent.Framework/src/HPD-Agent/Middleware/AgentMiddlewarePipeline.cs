@@ -128,6 +128,37 @@ internal class AgentMiddlewarePipeline
     }
 
     //
+    // CHANNEL LEVEL
+    //
+
+    /// <summary>
+    /// Runs every middleware's <see cref="IAgentMiddleware.OnChannelOpenedAsync"/> in registration order. One that
+    /// throws does not stop the rest; the failures are returned, in order.
+    /// </summary>
+    public async Task<IReadOnlyList<Exception>> ExecuteOnChannelOpenedAsync(
+        ChannelOpenedContext context,
+        CancellationToken cancellationToken)
+    {
+        List<Exception>? exceptions = null;
+
+        foreach (var middleware in _middlewares)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await middleware.OnChannelOpenedAsync(context, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
+            {
+                exceptions ??= new List<Exception>();
+                exceptions.Add(ex);
+            }
+        }
+
+        return exceptions ?? (IReadOnlyList<Exception>)[];
+    }
+
+    //
     // INPUT LEVEL
     //
 

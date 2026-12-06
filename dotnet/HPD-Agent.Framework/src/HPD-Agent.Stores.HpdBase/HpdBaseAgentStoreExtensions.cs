@@ -25,7 +25,8 @@ public static class HpdBaseAgentStoreExtensions
             .AddCollection(HpdBaseThreadDelta.Collection)
             .AddCollection(HpdBaseInputReceipt.Collection)
             .AddCollection(HpdBaseChannelKey.Collection)
-            .AddCollection(HpdBaseChannelScope.Collection);
+            .AddCollection(HpdBaseChannelScope.Collection)
+            .AddCollection(HpdBaseChannelSession.Collection);
     }
 
     /// <summary>Registers the HPD Base-backed <see cref="IAgentStore"/>.</summary>

@@ -1,10 +1,11 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace HPD.Agent.Channels;
 
 public sealed partial class AgentChannel
 {
-    // Cancelled when the channel closes, which ends every read.
+    // Cancelled when the channel closes or faults: it ends every read and releases input held for the opened hook.
     private readonly CancellationTokenSource _reads = new();
 
     /// <summary>
@@ -16,7 +17,8 @@ public sealed partial class AgentChannel
     /// <para>Every output carries <see cref="ChannelOutput.IsLive"/> and a <see cref="ChannelOutput.Cursor"/>. Read
     /// again after a cursor to resume. A cursor never lands inside a message: inside one, it points before the
     /// message's start, so a resumed read gets the message again from its start.</para>
-    /// <para>Closing the channel ends every read: the enumeration completes.</para>
+    /// <para>Closing the channel ends every read: the enumeration completes. A fault in reading, or in a package
+    /// binding's handler, ends the channel: every read throws it.</para>
     /// </remarks>
     /// <param name="from">Where to start: <see cref="ThreadSetReadStart.Beginning"/>, <see cref="ThreadSetReadStart.Live"/>, or after a cursor.</param>
     /// <param name="cancellationToken">Stops reading.</param>
@@ -62,13 +64,26 @@ public sealed partial class AgentChannel
                     yield break;
                 output = await projector.ProjectAsync(deliveries.Current, reading.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (_reads.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                throw;
+            }
+            catch (Exception) when (_reads.IsCancellationRequested)
+            {
+                // The channel closed, or faulted: then every reader throws the fault.
+                if (Volatile.Read(ref _fault) is { } fault)
+                    ExceptionDispatchInfo.Throw(fault);
                 yield break;
             }
             catch (ThreadSetObservationFellBehindException behind)
             {
+                // Only this read ends; the channel stays open.
                 throw new ThreadSetObservationFellBehindException(projector.Hold(behind.Cursor), behind);
+            }
+            catch (Exception fault)
+            {
+                await FaultAsync(fault).ConfigureAwait(false);
+                throw;
             }
             yield return output;
         }

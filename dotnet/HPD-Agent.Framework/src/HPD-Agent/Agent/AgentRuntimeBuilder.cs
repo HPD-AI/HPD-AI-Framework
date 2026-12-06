@@ -59,6 +59,7 @@ public sealed partial class AgentRuntimeBuilder
     private IContentStore? _contentStore;
     private IAgentStore? _agentStore;
     private HPD.Agent.Channels.IChannelStore? _channelStore;
+    private TimeSpan _channelOpenedTimeout = TimeSpan.FromSeconds(5);
     private AgentConfigValidationLimits? _validationLimits;
     private ISkillStore? _skillStore;
     private JsonSerializerOptions? _toolSerializerOptions;
@@ -234,6 +235,22 @@ public sealed partial class AgentRuntimeBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storagePath);
         return WithChannelStore(new HPD.Agent.Channels.FileChannelStore(storagePath));
+    }
+
+    /// <summary>
+    /// Sets how long input sent to a new channel waits for the shared middleware's
+    /// <see cref="IAgentMiddleware.OnChannelOpenedAsync"/> (default 5 seconds). After it, input proceeds and the hook
+    /// keeps running. <see cref="TimeSpan.Zero"/> never holds input.
+    /// </summary>
+    public AgentRuntimeBuilder WithChannelOpenedTimeout(TimeSpan timeout)
+    {
+        if ((timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan) || timeout.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout),
+                "Set the channel opened timeout to zero or more and at most 24 days, or to Timeout.InfiniteTimeSpan " +
+                "to always wait for the hook.");
+        _channelOpenedTimeout = timeout;
+        return this;
     }
 
     /// <summary>Configures a file-based store of stored agents.</summary>
@@ -785,6 +802,7 @@ public sealed partial class AgentRuntimeBuilder
                 ChannelStore = _channelStore
                     ?? _serviceProvider?.GetService<HPD.Agent.Channels.IChannelStore>()
                     ?? new HPD.Agent.Channels.InMemoryChannelStore(),
+                ChannelOpenedTimeout = _channelOpenedTimeout,
                 ValidationLimits = _validationLimits,
                 SkillStore = _skillStore ?? _serviceProvider?.GetService<ISkillStore>(),
                 ToolSerializerOptions = _toolSerializerOptions,
@@ -1032,6 +1050,7 @@ public sealed partial class AgentRuntimeBuilder
         public bool OwnsContentStore { get; init; }
         public required IAgentStore AgentStore { get; init; }
         public required HPD.Agent.Channels.IChannelStore ChannelStore { get; init; }
+        public TimeSpan ChannelOpenedTimeout { get; init; } = TimeSpan.FromSeconds(5);
         public AgentConfigValidationLimits? ValidationLimits { get; init; }
         public ISkillStore? SkillStore { get; init; }
         public JsonSerializerOptions? ToolSerializerOptions { get; init; }

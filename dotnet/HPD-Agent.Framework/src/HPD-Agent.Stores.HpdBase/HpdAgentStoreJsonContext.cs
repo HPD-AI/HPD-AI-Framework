@@ -19,5 +19,6 @@ namespace HPD.Agent.Stores.HpdBase;
 [JsonSerializable(typeof(HpdBaseInputReceipt))]
 [JsonSerializable(typeof(HpdBaseChannelKey))]
 [JsonSerializable(typeof(HpdBaseChannelScope))]
+[JsonSerializable(typeof(HpdBaseChannelSession))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class HpdAgentStoreJsonContext : JsonSerializerContext;

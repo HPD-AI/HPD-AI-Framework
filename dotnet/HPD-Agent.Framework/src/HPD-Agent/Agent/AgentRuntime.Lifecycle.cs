@@ -100,6 +100,47 @@ public sealed partial class AgentRuntime
         }
     }
 
+    /// <summary>
+    /// Runs the shared middleware's <c>OnChannelOpenedAsync</c> for a channel whose key was just stored. Each failure
+    /// goes to their <c>OnErrorAsync</c> with <see cref="ErrorSource.Channel"/> and is logged; none is thrown.
+    /// </summary>
+    internal async Task RunChannelOpenedAsync(HPD.Agent.Channels.AgentChannel channel)
+    {
+        if (_sharedPipeline is not { } pipeline || _sharedRuntimeContext is not { } runtimeContext)
+            return;
+        IReadOnlyList<Exception> failures;
+        try
+        {
+            failures = await pipeline.ExecuteOnChannelOpenedAsync(new ChannelOpenedContext(channel, Services), Stopping)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+        foreach (var failure in failures)
+        {
+            _logger?.LogError(
+                failure,
+                "OnChannelOpenedAsync failed for channel '{ChannelKey}'; the channel proceeds.",
+                channel.Key.ToString());
+            try
+            {
+                await MiddlewareErrorRouter.ReportAsync(
+                    CreateRuntimeErrorContext(runtimeContext, Stopping),
+                    pipeline,
+                    failure,
+                    ErrorSource.Channel,
+                    Stopping,
+                    runtimeContext.RunConfig).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogError(exception, "Reporting an OnChannelOpenedAsync failure to OnErrorAsync failed.");
+            }
+        }
+    }
+
     private AgentContext CreateRuntimeErrorContext(AgentRuntimeContext context, CancellationToken cancellationToken)
     {
         var conversationId = $"runtime:{context.RuntimeId}";

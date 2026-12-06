@@ -33,6 +33,6 @@ services.AddHpdBaseChannelStore();
 - `AddHpdBaseAgentStore` registers `IAgentStore`, the stored agent definitions.
 - `AddHpdBaseSessionStore` registers `ISessionStore`, the sessions, thread journals and input receipts.
 - `AddHpdBaseChannelStore` registers `IChannelStore`, which session each channel key's conversation lives in, its
-  aliases and its checkpoint. A session or thread belongs to at most one key, across every process that shares the
-  HPD Base store. A runtime built with these services uses it unless `AgentRuntimeBuilder.WithChannelStore` sets
+  aliases and its checkpoint. A session or thread belongs to at most one key, and a session holds one session-scope
+  key or thread-scope keys, never both, across every process that shares the HPD Base store. A runtime built with these services uses it unless `AgentRuntimeBuilder.WithChannelStore` sets
   another.

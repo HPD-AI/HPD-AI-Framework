@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Agent.Channels;
 
@@ -27,10 +28,16 @@ public sealed partial class AgentChannel : IAsyncDisposable
     private readonly IReadOnlyDictionary<string, string> _labels;
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _runsGate = new();
-    private readonly HashSet<Task<AgentInputResult>> _runs = [];
+    private readonly Dictionary<Task<AgentInputResult>, ChannelRun> _runs = [];
     private readonly object _capabilitiesGate = new();
     private readonly Dictionary<Type, object> _capabilities = [];
-    private TaskCompletionSource? _closing;
+    private Closing? _closing;
+
+    /// <summary>True once the channel has started to close; an open of its scope then gets a new channel.</summary>
+    internal bool IsClosing => Volatile.Read(ref _closing) is not null;
+    // The fault that ended the channel; its readers throw it.
+    private Exception? _fault;
+    private Task _opened = Task.CompletedTask;
 
     internal AgentChannel(
         AgentChannels owner,
@@ -64,7 +71,10 @@ public sealed partial class AgentChannel : IAsyncDisposable
     /// </summary>
     public IChannelContext Context { get; }
 
-    /// <summary>Completes when the channel closes.</summary>
+    /// <summary>
+    /// Completes when the channel has closed, after the turns <see cref="CloseAsync"/> waits for have ended. Faults with
+    /// the fault that ended the channel: one in a package binding's handler, or in reading its output.
+    /// </summary>
     public Task Completion => _completion.Task;
 
     /// <summary>The runs this channel started that have not ended yet.</summary>
@@ -73,7 +83,7 @@ public sealed partial class AgentChannel : IAsyncDisposable
         get
         {
             lock (_runsGate)
-                return _runs.ToArray();
+                return _runs.Keys.ToArray();
         }
     }
 
@@ -87,7 +97,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
     /// <remarks>
     /// The sender is stored on the user message as its author ID and author name. What the input does when its
     /// thread is busy is <see cref="ChannelInput.WhenBusy"/>, else <see cref="ChannelOptions.WhenBusy"/>, else the
-    /// answering agent's default.
+    /// answering agent's default. On a channel whose key was just stored, input first waits for the shared
+    /// middleware's <c>OnChannelOpenedAsync</c>, up to <c>AgentRuntimeBuilder.WithChannelOpenedTimeout</c>.
     /// </remarks>
     /// <param name="input">The input.</param>
     /// <param name="cancellationToken">
@@ -100,6 +111,8 @@ public sealed partial class AgentChannel : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(input.Sender);
         if (input.Text is null && input.Contents.Count == 0)
             throw new ArgumentException("A channel input needs Text or Contents.", nameof(input));
+        // A new channel's input waits for the shared middleware's OnChannelOpenedAsync, up to the runtime's limit.
+        await WaitUntilOpenedAsync(cancellationToken).ConfigureAwait(false);
         var resolution = await ResolveAsync(input, cancellationToken).ConfigureAwait(false);
         var whenBusy = input.WhenBusy ?? _options.WhenBusy;
         var runOptions = new AgentRunOptions
@@ -113,8 +126,7 @@ public sealed partial class AgentChannel : IAsyncDisposable
             ChannelBinding.None => new AgentAdmission.NoExecution(),
             ChannelBinding.Agent agent => await SendToAgentAsync(agent.AgentId, resolution.Thread, input, runOptions, cancellationToken)
                 .ConfigureAwait(false),
-            var binding => await _owner.GetBindingHandler(binding)
-                .SendAsync(binding, new ChannelSendContext(Scope.SessionId, input, whenBusy, runOptions), cancellationToken)
+            var binding => await SendToHandlerAsync(binding, new ChannelSendContext(Scope.SessionId, input, whenBusy, runOptions), cancellationToken)
                 .ConfigureAwait(false)
         };
     }
@@ -214,6 +226,28 @@ public sealed partial class AgentChannel : IAsyncDisposable
         return new CapabilityHandle(this, typeof(T), capability);
     }
 
+    /// <summary>Holds <see cref="SendAsync"/> until <paramref name="opened"/> completes; set before the channel can be found.</summary>
+    internal void HoldInputUntil(Task opened) => Volatile.Write(ref _opened, opened);
+
+    // Waits for the hold; closing the channel releases it, and the wait throws that the channel is closed.
+    private async ValueTask WaitUntilOpenedAsync(CancellationToken cancellationToken)
+    {
+        var opened = Volatile.Read(ref _opened);
+        if (opened.IsCompleted)
+            return;
+        ThrowIfClosed();
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _reads.Token);
+        try
+        {
+            await opened.WaitAsync(waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            ThrowIfClosed();
+            throw;
+        }
+    }
+
     /// <summary>The capability of type <typeparamref name="T"/>, or null when the channel has none.</summary>
     internal T? GetCapability<T>() where T : class
     {
@@ -222,30 +256,56 @@ public sealed partial class AgentChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Closes the channel: it leaves <see cref="IAgentChannels.Open"/>, refuses further sends, and
-    /// <see cref="Completion"/> completes. Every <see cref="ReadOutputAsync"/> ends. Turns already running keep running. With
-    /// <see cref="ChannelOptions.Persist"/> false the key is removed from the channel store, so the next open starts a
-    /// new session. Closing again does nothing.
+    /// Closes the channel: it leaves <see cref="IAgentChannels.Open"/>, refuses further use, and every
+    /// <see cref="ReadOutputAsync"/> ends. With <see cref="ChannelOptions.Persist"/> false the key is removed from the
+    /// channel store with its aliases and checkpoint, so the next open starts a new session. It returns, and
+    /// <see cref="Completion"/> completes, once the turns it cancels have ended. Closing again waits for the first close.
     /// </summary>
-    /// <param name="reason">Why the channel closes, such as <c>call ended</c>.</param>
-    public async ValueTask CloseAsync(string reason)
+    /// <remarks>
+    /// <paramref name="cancelTurnsAfter"/> applies to the turns this channel started that have not ended, running or
+    /// waiting for their thread. Turns started otherwise, such as with <c>AgentRuntime.RunAsync</c>, are left alone. A
+    /// cancelled turn's output up to then is written to history.
+    /// </remarks>
+    /// <param name="reason">
+    /// Why the channel closes, such as <c>call ended</c>. It is recorded on the turns it cancels and given when the closed
+    /// channel is used.
+    /// </param>
+    /// <param name="cancelTurnsAfter">
+    /// Null leaves the turns running, with their pending requests, as a bot does. <see cref="TimeSpan.Zero"/> cancels
+    /// them now. Any other value lets them run that long, then cancels those still running.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cancelTurnsAfter"/> is negative.</exception>
+    public async ValueTask CloseAsync(string reason, TimeSpan? cancelTurnsAfter = null)
     {
         ArgumentNullException.ThrowIfNull(reason);
-        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (cancelTurnsAfter < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(
+                nameof(cancelTurnsAfter),
+                cancelTurnsAfter,
+                "Pass null to leave the channel's turns running, TimeSpan.Zero to cancel them now, or a positive time to " +
+                "let them run before they are cancelled.");
+        var closing = new Closing(reason);
         if (Interlocked.CompareExchange(ref _closing, closing, null) is { } first)
         {
-            await first.Task.ConfigureAwait(false);
+            await first.Done.Task.ConfigureAwait(false);
             return;
         }
         try
         {
             EndReads();
             await _owner.CloseAsync(this, removeKey: !_options.Persist).ConfigureAwait(false);
+            if (cancelTurnsAfter is { } drain)
+                await EndRunsAsync(drain, reason).ConfigureAwait(false);
+            _completion.TrySetResult();
+        }
+        catch (Exception exception)
+        {
+            _completion.TrySetException(exception);
+            throw;
         }
         finally
         {
-            closing.SetResult();
-            _completion.TrySetResult();
+            closing.Done.SetResult();
         }
     }
 
@@ -325,7 +385,7 @@ public sealed partial class AgentChannel : IAsyncDisposable
             },
             runOptions,
             admission.Token);
-        Track(run.Completion);
+        Track(run, thread, admission);
         using (cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), admission))
             return await run.Started.ConfigureAwait(false);
     }
@@ -357,21 +417,107 @@ public sealed partial class AgentChannel : IAsyncDisposable
         }
     }
 
-    private void Track(Task<AgentInputResult> run)
+    // Tracks a run until it ends. A run that faults is logged: a failed turn reaches readers as TurnFailed, and the
+    // channel stays open.
+    private void Track(AgentRun run, ThreadKey thread, CancellationTokenSource cancel)
     {
         lock (_runsGate)
-            _runs.Add(run);
-        _ = run.ContinueWith(
-            static (ended, state) =>
+        {
+            // Under the lock, so a close never sees the run without its end; a run already ended removes itself here.
+            var tracked = new ChannelRun(run.Started, thread, cancel);
+            _runs.Add(run.Completion, tracked);
+            tracked.Ended = run.Completion.ContinueWith(
+                static (ended, state) =>
+                {
+                    var channel = (AgentChannel)state!;
+                    lock (channel._runsGate)
+                        channel._runs.Remove(ended);
+                    if (ended.Exception is { } fault)
+                        channel._runtime.LoggerFactory?.CreateLogger<AgentChannel>().LogWarning(
+                            fault.InnerExceptions.Count == 1 ? fault.InnerException : fault,
+                            "A run of channel '{ChannelKey}' faulted.",
+                            channel.Key.ToString());
+                },
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    // Lets the channel's runs run for drain, then cancels those still running and waits for them to end.
+    private async ValueTask EndRunsAsync(TimeSpan drain, string reason)
+    {
+        ChannelRun[] runs;
+        lock (_runsGate)
+            runs = _runs.Values.ToArray();
+        if (runs.Length == 0)
+            return;
+        var ended = Task.WhenAll(runs.Select(static run => run.Ended!));
+        if (drain > TimeSpan.Zero)
+        {
+            try
             {
-                var channel = (AgentChannel)state!;
-                lock (channel._runsGate)
-                    channel._runs.Remove(ended);
-            },
-            this,
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+                await ended.WaitAsync(drain).ConfigureAwait(false);
+                return;
+            }
+            catch (TimeoutException)
+            {
+                // Cancel those still running.
+            }
+        }
+        foreach (var run in runs.Where(static run => !run.Ended!.IsCompleted))
+            await run.CancelAsync(_runtime.SessionStore, reason).ConfigureAwait(false);
+        await ended.ConfigureAwait(false);
+    }
+
+    // A package binding's handler runs the input. A fault in it ends the channel, and the caller gets it too.
+    private async ValueTask<AgentAdmission> SendToHandlerAsync(
+        ChannelBinding binding,
+        ChannelSendContext context,
+        CancellationToken cancellationToken)
+    {
+        var handler = _owner.GetBindingHandler(binding);
+        try
+        {
+            return await handler.SendAsync(binding, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception fault)
+        {
+            await FaultAsync(fault).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Ends the channel with <paramref name="fault"/>: it leaves <see cref="IAgentChannels.Open"/>, every reader throws
+    /// the fault, and <see cref="Completion"/> faults with it. Running turns keep running. A closed channel stays closed.
+    /// </summary>
+    private async ValueTask FaultAsync(Exception fault)
+    {
+        var closing = new Closing($"it faulted ({fault.GetType().Name}: {fault.Message})");
+        if (Interlocked.CompareExchange(ref _closing, closing, null) is not null)
+            return;
+        Volatile.Write(ref _fault, fault);
+        try
+        {
+            EndReads();
+            await _owner.CloseAsync(this, removeKey: !_options.Persist).ConfigureAwait(false);
+            _completion.TrySetException(fault);
+        }
+        catch (Exception closeFault)
+        {
+            // The channel still faulted; the failed close is reported with it.
+            _completion.TrySetException([fault, closeFault]);
+        }
+        finally
+        {
+            closing.Done.SetResult();
+        }
     }
 
     private void RemoveCapability(Type type, object capability)
@@ -405,10 +551,43 @@ public sealed partial class AgentChannel : IAsyncDisposable
 
     private void ThrowIfClosed()
     {
-        if (Volatile.Read(ref _closing) is not null)
+        if (Volatile.Read(ref _closing) is { } closing)
             throw new ObjectDisposedException(
                 nameof(AgentChannel),
-                $"Channel '{Key}' is closed. Open it again with AgentRuntime.Channels.GetOrOpenAsync, or AttachAsync " +
-                "for a thread, to send to its conversation.");
+                $"Channel '{Key}' is closed: {closing.Reason}. Open it again with AgentRuntime.Channels.GetOrOpenAsync, " +
+                "or AttachAsync for a thread, to use its conversation.");
+    }
+
+    // The close or fault that ended the channel. Done completes when closing has finished.
+    private sealed class Closing(string reason)
+    {
+        public string Reason { get; } = reason;
+
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    // A run the channel started: its admission, its thread, and the token that cancels it.
+    private sealed class ChannelRun(Task<AgentAdmission> started, ThreadKey thread, CancellationTokenSource cancel)
+    {
+        // Completes when the run has ended, whatever its outcome, and has left the channel's runs.
+        public Task? Ended { get; set; }
+
+        // Cancels the run's turn with reason recorded when it has started; the token withdraws it while it waits.
+        public async ValueTask CancelAsync(ISessionStore store, string reason)
+        {
+            var executionId = started.IsCompletedSuccessfully
+                ? started.Result switch
+                {
+                    AgentAdmission.Started run => run.ThreadExecutionId,
+                    AgentAdmission.Interrupted run => run.ThreadExecutionId,
+                    _ => null
+                }
+                : null;
+            if (executionId is not null)
+                await ThreadExecutionControllerRegistry.For(store)
+                    .CancelAsync(thread, executionId, reason, CancellationToken.None)
+                    .ConfigureAwait(false);
+            cancel.Cancel();
+        }
     }
 }

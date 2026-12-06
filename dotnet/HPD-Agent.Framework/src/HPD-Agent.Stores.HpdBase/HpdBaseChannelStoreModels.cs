@@ -134,3 +134,25 @@ public sealed partial record HpdBaseChannelScope
         MaximumUtf8Bytes = 1024)]
     public required string HolderValue { get; init; }
 }
+
+/// <summary>
+/// One session that channel keys use. Setting a key in the session creates the record or rewrites it at its
+/// revision, so two keys set in one session at once cannot both pass the check that a session-scope key and
+/// thread-scope keys never share the session.
+/// </summary>
+[BaseCollection(
+    "hpd.agent.channel-sessions",
+    typeof(HpdAgentStoreJsonContext),
+    Name = "HPD Agent channel sessions")]
+public sealed partial record HpdBaseChannelSession
+{
+    /// <summary>The session.</summary>
+    [BaseField(
+        "channel-session.session-id",
+        Operators = BaseFieldOperator.None,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string SessionId { get; init; }
+}
