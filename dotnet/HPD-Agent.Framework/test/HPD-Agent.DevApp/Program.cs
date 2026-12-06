@@ -1,4 +1,5 @@
 using HPD.Agent.Bots.Discord;
+using HPD.Agent.Bots.Streaming;
 using HPD.Agent.Bots.Slack;
 using HPD.Agent.Bots.Slack.OAuth;
 using HPD.Agent.Bots.Teams;
@@ -6,9 +7,10 @@ using HPD.Agent.Bots.Telegram;
 using HPD.Agent.Bots.WhatsApp;
 using HPD.Agent;
 using HPD.Agent.AspNetCore;
+using HPD.Agent.Channels;
 using HPD.Agent.Providers.Anthropic;
 
-// Catch any unobserved exceptions from fire-and-forget tasks (e.g. StreamToSlackAsync)
+// Catch any unobserved exceptions from fire-and-forget tasks
 TaskScheduler.UnobservedTaskException += (_, e) =>
 {
     Console.WriteLine($"[UNOBSERVED EXCEPTION] {e.Exception}");
@@ -34,10 +36,13 @@ if (IsEnabled(builder.Configuration, "Slack", defaultEnabled: HasSlackConfig(bui
         c.SigningSecret       = Required(builder.Configuration, "Slack:SigningSecret");
         c.BotToken            = Required(builder.Configuration, "Slack:BotToken");
         c.AppToken            = Optional(builder.Configuration, "Slack:AppToken");
-        c.AgentId             = agentId;
+        c.Binding             = new ChannelBinding.Agent(agentId);
         c.UseNativeStreaming  = Bool(builder.Configuration, "Slack:UseNativeStreaming");
-        c.StreamingDebounceMs = Int(builder.Configuration, "Slack:StreamingDebounceMs");
     }, registerDefaultSecretResolver: true);
+
+    // Streamed text is edited at most once per interval (500 ms by default).
+    if (Int(builder.Configuration, "Slack:StreamingEditIntervalMs") is { } slackEditMs)
+        builder.Services.Configure<BotStreamingOptions>("slack", o => o.EditInterval = TimeSpan.FromMilliseconds(slackEditMs));
 
     if (Has(builder.Configuration, "Slack:ClientId")
         && Has(builder.Configuration, "Slack:ClientSecret")
@@ -59,11 +64,14 @@ if (IsEnabled(builder.Configuration, "Discord"))
         c.PublicKey           = Required(builder.Configuration, "Discord:PublicKey");
         c.BotToken            = Required(builder.Configuration, "Discord:BotToken");
         c.ApplicationId       = Required(builder.Configuration, "Discord:ApplicationId");
-        c.AgentId             = agentId;
+        c.Binding             = new ChannelBinding.Agent(agentId);
         c.GatewayToken        = Optional(builder.Configuration, "Discord:GatewayToken");
         c.GatewayForwardUrl   = Optional(builder.Configuration, "Discord:GatewayForwardUrl");
-        c.StreamingDebounceMs = Int(builder.Configuration, "Discord:StreamingDebounceMs");
     }, registerInfrastructure: true);
+
+    // Streamed text is edited at most once per interval (1000 ms by default).
+    if (Int(builder.Configuration, "Discord:StreamingEditIntervalMs") is { } discordEditMs)
+        builder.Services.Configure<BotStreamingOptions>("discord", o => o.EditInterval = TimeSpan.FromMilliseconds(discordEditMs));
 }
 
 if (IsEnabled(builder.Configuration, "Telegram"))
@@ -81,15 +89,18 @@ if (IsEnabled(builder.Configuration, "Telegram"))
         c.SecretToken         = Optional(builder.Configuration, "Telegram:SecretToken");
         c.UserName            = Optional(builder.Configuration, "Telegram:UserName");
         c.ApiBaseUrl          = Optional(builder.Configuration, "Telegram:ApiBaseUrl");
-        c.AgentId             = agentId;
+        c.Binding             = new ChannelBinding.Agent(agentId);
         c.Mode                = mode;
-        c.StreamingDebounceMs = Int(builder.Configuration, "Telegram:StreamingDebounceMs");
     };
 
     if (mode == TelegramBotMode.Polling)
         builder.Services.AddTelegramBotWithPolling(configureTelegram);
     else
         builder.Services.AddTelegramBot(configureTelegram, registerInfrastructure: true);
+
+    // Streamed text is edited at most once per interval (500 ms by default).
+    if (Int(builder.Configuration, "Telegram:StreamingEditIntervalMs") is { } telegramEditMs)
+        builder.Services.Configure<BotStreamingOptions>("telegram", o => o.EditInterval = TimeSpan.FromMilliseconds(telegramEditMs));
 }
 
 if (IsEnabled(builder.Configuration, "Whatsapp") || IsEnabled(builder.Configuration, "WhatsApp"))
@@ -103,7 +114,7 @@ if (IsEnabled(builder.Configuration, "Whatsapp") || IsEnabled(builder.Configurat
         c.ApiVersion    = OptionalAny(builder.Configuration, "Whatsapp:ApiVersion", "WhatsApp:ApiVersion") ?? c.ApiVersion;
         c.ApiUrl        = OptionalAny(builder.Configuration, "Whatsapp:ApiUrl", "WhatsApp:ApiUrl");
         c.UserName      = OptionalAny(builder.Configuration, "Whatsapp:UserName", "WhatsApp:UserName") ?? c.UserName;
-        c.AgentId       = agentId;
+        c.Binding       = new ChannelBinding.Agent(agentId);
     }, registerInfrastructure: true);
 }
 
@@ -116,7 +127,7 @@ if (IsEnabled(builder.Configuration, "Teams"))
         c.AppTenantId = Optional(builder.Configuration, "Teams:TenantId");
         c.AppType     = builder.Configuration["Teams:AppType"] ?? "SingleTenant";
         c.UserName    = Optional(builder.Configuration, "Teams:UserName");
-        c.AgentId     = agentId;
+        c.Binding     = new ChannelBinding.Agent(agentId);
     });
 }
 

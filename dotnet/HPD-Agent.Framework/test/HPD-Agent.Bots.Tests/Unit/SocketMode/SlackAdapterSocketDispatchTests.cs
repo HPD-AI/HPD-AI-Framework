@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using HPD.Agent;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Slack;
 using HPD.Agent.Bots.Slack.SocketMode;
 using HPD.Agent.Bots.Tests.TestInfrastructure;
@@ -225,8 +224,7 @@ public class SlackBotSocketDispatchTests
     public async Task HandleSocketEnvelopeAsync_MessageWithBotId_DoesNotFireStream()
     {
         // A message from the bot itself (bot_id set) should be skipped.
-        // We verify by asserting no session is resolved (PlatformSessionMapper not called).
-        // Since stream is fire-and-forget we wait briefly for any side effects.
+        // It is never sent to a conversation; here we can only observe that no other event fires.
         var adapter = BuildBot();
         var onReactionCount = 0;
         adapter.OnReaction += _ => onReactionCount++;

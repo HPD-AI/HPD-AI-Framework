@@ -1,16 +1,18 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Web;
 using HPD.Agent;
 using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.AspNetCore.Verification;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Slack.Payloads;
 using HPD.Agent.Bots.Slack.SocketMode;
 using HPD.Agent.Bots.Streaming;
+using HPD.Agent.Channels;
 using HPD.Agent.Hosting.Lifecycle;
-using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -18,19 +20,6 @@ using Microsoft.Extensions.Options;
 [assembly: InternalsVisibleTo("HPD-Agent.Bots.Tests")]
 
 namespace HPD.Agent.Bots.Slack;
-
-// ── Permission context ─────────────────────────────────────────────────────────
-
-/// <summary>
-/// Carries the Slack context needed to post a permission request message.
-/// Passed to <see cref="SlackBot.RenderPermissionAsync"/> by <c>StreamToSlackAsync</c>.
-/// </summary>
-internal record SlackPermissionContext(
-    string Channel,
-    string ThreadTs,
-    string SessionId,
-    CancellationToken RequestAborted
-);
 
 // ── Bot event types ────────────────────────────────────────────────────────
 
@@ -44,12 +33,12 @@ public record SlackReactionReceivedEvent(
     SlackReactionEvent Payload,
     string? TeamId);
 
-/// <summary>Raised when a Slack block action is NOT a permission response.</summary>
+/// <summary>Raised when a Slack block action is not one of the bot's own controls (stop, request answers).</summary>
 public record SlackBlockActionReceivedEvent(
     SlackAction Action,
     SlackBlockActionsPayload Payload);
 
-/// <summary>Raised on view_submission.</summary>
+/// <summary>Raised on view_submission of a modal that is not the bot's own answer form.</summary>
 public record SlackViewSubmittedEvent(
     string CallbackId,
     string ViewId,
@@ -77,25 +66,88 @@ public record SlackAppHomeOpenedReceivedEvent(
 // ── Main adapter class ─────────────────────────────────────────────────────────
 
 /// <summary>
-/// Connects an HPD agent to Slack via the Events API and Block Kit.
-/// Receives inbound webhooks, routes them to the agent via <see cref="HPDAgentHost"/>, consumes the <see cref="AgentEvent"/> stream, and posts
-/// responses back via <see cref="SlackApiClient"/>.
+/// Connects HPD agents to Slack through runtime channels: each Slack thread (or a direct message's top level) is one
+/// conversation, keyed <c>slack</c> / <c>{team}:{channel}:{thread_ts}</c>.
 /// </summary>
+/// <remarks>
+/// <para>Inbound events are acknowledged at once (Slack wants an answer within 3 seconds); the message is then sent to
+/// its conversation with <see cref="BotChannels.SendAsync"/>, with <c>ClientInputId</c> <c>slack:{channel}:{ts}</c>
+/// (so the <c>message</c> and <c>app_mention</c> deliveries of one message are admitted once) or
+/// <c>slack:cmd:{trigger_id}</c> for a slash command. Shared files are downloaded into the input's contents.</para>
+/// <para>A turn posts a placeholder with a Stop button, streams its text into it (or with Slack's native streaming in
+/// assistant threads), and posts cards after the text. A message that joins a running turn gets a reaction instead of a
+/// reply. Requests are posted with their choices as buttons; questions open a form.</para>
+/// </remarks>
 [HpdSocketTransport(typeof(SlackSocketModeService), ConfigProperty = nameof(SlackBotConfig.AppToken))]
 [HpdBot("slack")]
-[HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 500)]
-public partial class SlackBot(
-    IOptions<SlackBotConfig> options,
-    HPDAgentHost host,
-    PlatformSessionMapper sessionMapper,
-    SlackApiClient api,
-    IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
-    ILogger<SlackBot>? logger = null)
+[HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 500)]
+public partial class SlackBot : IBotChannelRenderer, IAsyncDisposable
 {
-    private readonly SlackBotConfig _config = options.Value;
-    private readonly ILogger _logger = logger ?? NullLogger<SlackBot>.Instance;
+    internal const string StopActionId = "hpd:stop";
+    internal const string AnswerActionId = "hpd:answer";
+    internal const string ChoiceActionPrefix = "hpd:req:";
+    internal const string AnswerCallbackId = "hpd:answer";
+    internal const string JoinedReaction = "eyes";
+    internal const string QueuedReaction = "hourglass_flowing_sand";
+    private const string StreamHandlePrefix = "stream:";
+    private const int SectionLimit = 3000;
+    private const int MaxSectionsPerMessage = 45;
+    private const int FallbackLimit = 3000;
+    private const string NoReplyText = "_(no reply)_";
+
+    private static readonly Regex SlackUserId = new("^[UW][A-Z0-9]+$", RegexOptions.CultureInvariant);
+
+    private readonly SlackBotConfig _config;
+    private readonly SlackApiClient _api;
+    private readonly ILogger _logger;
     private readonly SlackFormatConverter _formatter = new();
-    private readonly SlackUserCache _userCache = new(api);
+    private readonly SlackUserCache _userCache;
+    private readonly BotChannels _channels;
+    // Inputs queued behind a running turn and marked with QueuedReaction, by ClientInputId.
+    private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.Ordinal);
+    // The text of each request message shown, by its ts, to keep when the request closes.
+    private readonly ConcurrentDictionary<string, string> _requestTexts = new(StringComparer.Ordinal);
+
+    /// <summary>Creates the Slack bot.</summary>
+    /// <param name="options">The bot's configuration.</param>
+    /// <param name="host">The hosted runtime whose channels the bot uses.</param>
+    /// <param name="api">The Slack Web API client.</param>
+    /// <param name="streamingOptions">The <c>slack</c> streaming options; the generated registration sets them from <see cref="HpdStreamingAttribute"/>.</param>
+    /// <param name="logger">Logs Slack and channel failures.</param>
+    public SlackBot(
+        IOptions<SlackBotConfig> options,
+        HPDAgentHost host,
+        SlackApiClient api,
+        IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
+        ILogger<SlackBot>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(api);
+        _config = options.Value;
+        _api = api;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _userCache = new SlackUserCache(api);
+        _channels = new BotChannels(
+            host,
+            SlackConversation.Kind,
+            this,
+            _config,
+            streamingOptions?.Get(SlackConversation.Kind),
+            _logger);
+    }
+
+    /// <summary>
+    /// The bot's conversations, for your own code: open one, send to it, or stop its turn. Keys are
+    /// <c>slack</c> / <c>{team}:{channel}:{thread_ts}</c>.
+    /// </summary>
+    public BotChannels Channels => _channels;
+
+    /// <summary>Stops reading the bot's conversations. Running turns go on and are shown when they are read again.</summary>
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return _channels.DisposeAsync();
+    }
 
     // ── Pre-dispatch: signature verification ───────────────────────────────────
 
@@ -190,6 +242,7 @@ public partial class SlackBot(
     public event Action<SlackAssistantContextChangedReceivedEvent>? OnAssistantContextChanged;
     public event Action<SlackAppHomeOpenedReceivedEvent>? OnAppHomeOpened;
 
+
     // ── Bot event handlers ───────────────────────────────────────────────────────
 
     [HpdBotEventHandler("url_verification")]
@@ -207,27 +260,11 @@ public partial class SlackBot(
 
     [HpdBotEventHandler("app_mention")]
     [HpdBotEventHandler("message")]
-    private async Task<BotAdapterResponse> HandleMessageAsync(
+    private Task<BotAdapterResponse> HandleMessageAsync(
         BotRequestContext ctx, SlackEventEnvelope envelope)
     {
-        var ev = DeserializeEvent<SlackMessageEvent>(envelope.Event);
-        if (ShouldSkip(ev)) return BotAdapterResponse.Ok();
-
-        var threadTs    = GetThreadTs(ev!);
-        var platformKey = SlackThreadId.Format(ev!.Channel!, threadTs);
-        var (sessionId, threadId) = await sessionMapper.ResolveAsync(platformKey, ctx.CancellationToken);
-        var input = await BuildInputAsync(ev, ctx.CancellationToken);
-
-        _logger.LogDebug(
-            "Received Slack message. Channel={Channel}, Subtype={Subtype}, SessionId={SessionId}, ThreadId={ThreadId}",
-            ev.Channel,
-            ev.Subtype,
-            sessionId,
-            threadId);
-
-        // Fire-and-forget: Slack requires 200 within 3 seconds.
-        _ = StreamToSlackAsync(sessionId, threadId, input, ev.Channel!, threadTs, CancellationToken.None);
-        return BotAdapterResponse.Ok();
+        AcceptMessage(envelope);
+        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     [HpdBotEventHandler("reaction_added")]
@@ -235,8 +272,7 @@ public partial class SlackBot(
     private Task<BotAdapterResponse> HandleReactionAsync(
         BotRequestContext ctx, SlackEventEnvelope envelope)
     {
-        var ev = DeserializeEvent<SlackReactionEvent>(envelope.Event);
-        OnReaction?.Invoke(new SlackReactionReceivedEvent(ev!, envelope.TeamId));
+        AcceptReaction(envelope);
         return Task.FromResult(BotAdapterResponse.Ok());
     }
 
@@ -244,11 +280,7 @@ public partial class SlackBot(
     private async Task<BotAdapterResponse> HandleAssistantThreadStartedAsync(
         BotRequestContext ctx, SlackEventEnvelope envelope)
     {
-        var ev     = DeserializeEvent<SlackAssistantThreadStartedEvent>(envelope.Event);
-        var thread = ev!.AssistantThread;
-        var platformKey = SlackThreadId.Format(thread.ChannelId, thread.ThreadTs);
-        await sessionMapper.ResolveAsync(platformKey, ctx.CancellationToken); // ensure session exists
-        await api.TrySetAssistantStatusAsync(thread.ChannelId, thread.ThreadTs, "Ready", ctx.CancellationToken);
+        await AcceptAssistantThreadStartedAsync(envelope, ctx.CancellationToken);
         return BotAdapterResponse.Ok();
     }
 
@@ -256,8 +288,7 @@ public partial class SlackBot(
     private Task<BotAdapterResponse> HandleAssistantContextChangedAsync(
         BotRequestContext ctx, SlackEventEnvelope envelope)
     {
-        var ev = DeserializeEvent<SlackAssistantContextChangedEvent>(envelope.Event);
-        OnAssistantContextChanged?.Invoke(new SlackAssistantContextChangedReceivedEvent(ev!));
+        AcceptAssistantContextChanged(envelope);
         return Task.FromResult(BotAdapterResponse.Ok());
     }
 
@@ -265,87 +296,163 @@ public partial class SlackBot(
     private Task<BotAdapterResponse> HandleAppHomeOpenedAsync(
         BotRequestContext ctx, SlackEventEnvelope envelope)
     {
-        var ev = DeserializeEvent<SlackAppHomeOpenedPayload>(envelope.Event);
-        if (ev?.Tab == "home")
-            OnAppHomeOpened?.Invoke(new SlackAppHomeOpenedReceivedEvent(ev));
+        AcceptAppHomeOpened(envelope);
         return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     // Slash commands arrive as form-urlencoded with a `command` field (no `payload` wrapper).
     // The generator detects form-urlencoded Content-Type + `command` field and routes here.
-    // TriggerId (valid 3s) and ResponseUrl (valid 30min) are preserved in Extensions.
 
     [HpdBotEventHandler("slash_command")]
-    private async Task<BotAdapterResponse> HandleSlashCommandAsync(
+    private Task<BotAdapterResponse> HandleSlashCommandAsync(
         BotRequestContext ctx, SlackSlashCommandPayload payload)
     {
-        var userName    = await _userCache.GetDisplayNameAsync(payload.UserId, ctx.CancellationToken);
-        OnSlashCommand?.Invoke(new SlackSlashCommandReceivedEvent(payload, userName));
-        var platformKey = SlackThreadId.Format(payload.ChannelId, ""); // slash commands have no thread
-        var (sessionId, threadId) = await sessionMapper.ResolveAsync(platformKey, ctx.CancellationToken);
-
-        var input = new AgentInput(
-            Text:      $"{payload.Command} {payload.Text}".Trim(),
-            UserId:    payload.UserId,
-            UserName:  userName,
-            IsMention: true,
-            Extensions: new Dictionary<string, string>
-            {
-                ["slack:triggerId"]   = payload.TriggerId,
-                ["slack:responseUrl"] = payload.ResponseUrl
-            });
-
-        // Fire-and-forget: Slack requires 200 within 3 seconds.
-        _ = StreamToSlackAsync(sessionId, threadId, input, payload.ChannelId, "", CancellationToken.None);
-        return BotAdapterResponse.Ok();
+        AcceptSlashCommand(payload);
+        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     // Interactive payloads arrive as form-urlencoded with a `payload` JSON field.
     // The generator detects Content-Type and routes accordingly.
 
     [HpdBotEventHandler("block_actions")]
-    private async Task<BotAdapterResponse> HandleBlockActionsAsync(
+    private Task<BotAdapterResponse> HandleBlockActionsAsync(
         BotRequestContext ctx, SlackBlockActionsPayload payload)
     {
-        foreach (var action in payload.Actions)
-        {
-            // Permission response: action IDs are GUIDs (the PermissionId).
-            // block_id carries the sessionId set when BuildPermissionBlocks posted the message.
-            if (IsPermissionAction(action.ActionId))
-            {
-                var agent = host.Runtime;
-                if (agent is not null)
-                {
-                    await AnswerPermissionAsync(agent, action.ActionId, action.Value);
-
-                }
-                continue;
-            }
-
-            OnBlockAction?.Invoke(new SlackBlockActionReceivedEvent(action, payload));
-        }
-        return BotAdapterResponse.Ok();
+        AcceptBlockActions(payload);
+        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     [HpdBotEventHandler("view_submission")]
     private Task<BotAdapterResponse> HandleViewSubmissionAsync(
         BotRequestContext ctx, SlackViewSubmissionPayload payload)
     {
-        var (contextId, privateMetadata) = SlackModalConverter.DecodeMetadata(payload.View.PrivateMetadata);
-        var values = FlattenViewState(payload.View.State.Values);
-        OnViewSubmission?.Invoke(new SlackViewSubmittedEvent(
-            CallbackId:      payload.View.CallbackId ?? "",
-            ViewId:          payload.View.Id,
-            Values:          values,
-            PrivateMetadata: privateMetadata,
-            ContextId:       contextId,
-            User:            payload.User));
+        AcceptViewSubmission(payload);
         return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     [HpdBotEventHandler("view_closed")]
     private Task<BotAdapterResponse> HandleViewClosedAsync(
         BotRequestContext ctx, SlackViewClosedPayload payload)
+    {
+        AcceptViewClosed(payload);
+        return Task.FromResult(BotAdapterResponse.Ok());
+    }
+
+    // ── Inbound: shared by the HTTP and Socket Mode paths ──────────────────────
+    // Each handler returns at once; the work that calls Slack or the runtime is queued on the conversation.
+
+    private void AcceptMessage(SlackEventEnvelope envelope)
+    {
+        var ev = DeserializeEvent<SlackMessageEvent>(envelope.Event);
+        if (ShouldSkip(ev))
+            return;
+
+        var conversation = new SlackConversation(envelope.TeamId ?? "", ev!.Channel!, GetThreadTs(ev));
+        _logger.LogDebug(
+            "Received Slack message. Conversation={Key}, Type={Type}, Subtype={Subtype}",
+            conversation.Key,
+            ev.Type,
+            ev.Subtype);
+
+        _channels.Enqueue(conversation.Key, async ct =>
+        {
+            var input = await BuildInputAsync(ev, ct);
+            await _channels.SendAsync(conversation.Key, input, cancellationToken: ct);
+        });
+    }
+
+    private void AcceptSlashCommand(SlackSlashCommandPayload payload)
+    {
+        // Slash commands have no thread: they belong to the channel's (or direct message's) top level.
+        var conversation = new SlackConversation(payload.TeamId ?? "", payload.ChannelId, "");
+        _channels.Enqueue(conversation.Key, async ct =>
+        {
+            var userName = await DisplayNameAsync(payload.UserId, ct);
+            OnSlashCommand?.Invoke(new SlackSlashCommandReceivedEvent(payload, userName));
+            await _channels.SendAsync(conversation.Key, new ChannelInput
+            {
+                Sender = new ChannelParticipant(payload.UserId, userName),
+                Text = $"{payload.Command} {payload.Text}".Trim(),
+                ClientInputId = SlackInputId.ForCommand(payload.TriggerId),
+            }, cancellationToken: ct);
+        });
+    }
+
+    private void AcceptReaction(SlackEventEnvelope envelope)
+    {
+        var ev = DeserializeEvent<SlackReactionEvent>(envelope.Event);
+        if (ev is not null)
+            OnReaction?.Invoke(new SlackReactionReceivedEvent(ev, envelope.TeamId));
+    }
+
+    private async Task AcceptAssistantThreadStartedAsync(SlackEventEnvelope envelope, CancellationToken ct)
+    {
+        var ev = DeserializeEvent<SlackAssistantThreadStartedEvent>(envelope.Event);
+        if (ev is null)
+            return;
+        var thread = ev.AssistantThread;
+        await _api.TrySetAssistantStatusAsync(thread.ChannelId, thread.ThreadTs, "Ready", ct);
+    }
+
+    private void AcceptAssistantContextChanged(SlackEventEnvelope envelope)
+    {
+        var ev = DeserializeEvent<SlackAssistantContextChangedEvent>(envelope.Event);
+        if (ev is not null)
+            OnAssistantContextChanged?.Invoke(new SlackAssistantContextChangedReceivedEvent(ev));
+    }
+
+    private void AcceptAppHomeOpened(SlackEventEnvelope envelope)
+    {
+        var ev = DeserializeEvent<SlackAppHomeOpenedPayload>(envelope.Event);
+        if (ev?.Tab == "home")
+            OnAppHomeOpened?.Invoke(new SlackAppHomeOpenedReceivedEvent(ev));
+    }
+
+    private void AcceptBlockActions(SlackBlockActionsPayload payload)
+    {
+        foreach (var action in payload.Actions)
+        {
+            if (!TryReadControl(action.ActionId, action.Value, out var conversation, out var id))
+            {
+                OnBlockAction?.Invoke(new SlackBlockActionReceivedEvent(action, payload));
+                continue;
+            }
+
+            var key = conversation.Key;
+            var by = Participant(payload.User);
+            if (action.ActionId == StopActionId)
+                _channels.Enqueue(key, ct => StopAsync(key, id, action.ActionTs, ct));
+            else if (action.ActionId == AnswerActionId)
+                _channels.Enqueue(key, ct => OpenAnswerFormAsync(conversation, id, payload.TriggerId, by, ct));
+            else
+                _channels.Enqueue(key, ct => AnswerChoiceAsync(conversation, id, action.ActionId[ChoiceActionPrefix.Length..], by, ct));
+        }
+    }
+
+    private void AcceptViewSubmission(SlackViewSubmissionPayload payload)
+    {
+        if (payload.View.CallbackId == AnswerCallbackId)
+        {
+            if (TryReadTarget(payload.View.PrivateMetadata, out var conversation, out var requestId))
+            {
+                var values = FlattenViewState(payload.View.State.Values);
+                var by = Participant(payload.User);
+                _channels.Enqueue(conversation.Key, ct => AnswerQuestionsAsync(conversation, requestId, values, by, ct));
+            }
+            return;
+        }
+
+        var (contextId, privateMetadata) = SlackModalConverter.DecodeMetadata(payload.View.PrivateMetadata);
+        OnViewSubmission?.Invoke(new SlackViewSubmittedEvent(
+            CallbackId:      payload.View.CallbackId ?? "",
+            ViewId:          payload.View.Id,
+            Values:          FlattenViewState(payload.View.State.Values),
+            PrivateMetadata: privateMetadata,
+            ContextId:       contextId,
+            User:            payload.User));
+    }
+
+    private void AcceptViewClosed(SlackViewClosedPayload payload)
     {
         var (contextId, privateMetadata) = SlackModalConverter.DecodeMetadata(payload.View.PrivateMetadata);
         OnViewClosed?.Invoke(new SlackViewClosedEvent(
@@ -354,192 +461,572 @@ public partial class SlackBot(
             PrivateMetadata: privateMetadata,
             ContextId:       contextId,
             User:            payload.User));
-        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
-    // ── Permission handler ─────────────────────────────────────────────────────
+    // ── Inbound work ───────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Posts Approve/Deny Block Kit buttons when the agent yields a
-    /// <see cref="PermissionRequestEvent"/>. The block_id encodes the sessionId so
-    /// <see cref="HandleBlockActionsAsync"/> can route the button click back to the
-    /// waiting agent loop via <c>agent.AnswerRequestAsync(PermissionResponseEvent)</c>.
-    /// </summary>
-    [HpdPermissionHandler]
-    private async Task RenderPermissionAsync(
-        PermissionRequestEvent req,
-        SlackPermissionContext ctx)
+    private async Task<ChannelInput> BuildInputAsync(SlackMessageEvent ev, CancellationToken ct)
     {
-        var blocks = BuildPermissionBlocks(req, blockId: ctx.SessionId);
-        await api.PostMessageAsync(ctx.Channel, ctx.ThreadTs, blocks, ctx.RequestAborted);
-    }
+        var userId = ev.User ?? ev.BotId ?? "unknown";
+        var userName = ev.Username ?? await DisplayNameAsync(userId, ct);
+        var text = _formatter.ToPlainText(await ResolveMentionsAsync(ev.Text ?? "", ct));
 
-    // ── Streaming ──────────────────────────────────────────────────────────────
-
-    private async Task StreamToSlackAsync(
-        string sessionId, string threadId,
-        AgentInput input,
-        string channel, string threadTs,
-        CancellationToken ct)
-    {
-        try
+        List<AIContent> contents = [];
+        List<string> skipped = [];
+        foreach (var file in ev.Files ?? [])
         {
-            var context = new SlackStreamContext(
-                SessionId: sessionId,
-                Input: input,
-                Channel: channel,
-                ThreadTs: threadTs);
-
-            var runner = new BotStreamingRunner(host);
-            var streaming = ResolveStreamingOptions();
-            var agentId = _config.ResolveAgentId();
-            var started = await runner.RunAsync(
-                new BotStreamingRequest<SlackStreamContext>(
-                    AgentId: agentId,
-                    SessionId: sessionId,
-                    ThreadId: threadId,
-                    Text: input.Text,
-                    Context: context,
-                    Strategy: streaming.Strategy,
-                    DebounceMs: streaming.DebounceMs),
-                new BotStreamingCallbacks<SlackStreamContext>
-                {
-                    InitializeAsync = InitializeSlackStreamAsync,
-                    UpdateTextAsync = UpdateSlackTextAsync,
-                    CompleteTextAsync = CompleteSlackTextAsync,
-                    CompleteCardAsync = CompleteSlackCardAsync,
-                    HandlePermissionAsync = async (ctx, _, req, token) =>
-                        await RenderPermissionAsync(
-                            req,
-                            new SlackPermissionContext(
-                                ctx.Channel,
-                                ctx.ThreadTs,
-                                ctx.SessionId,
-                                token)),
-                },
-                ct);
-
-            if (!started)
-            {
-                _logger.LogWarning(
-                    "Slack agent stream was dropped because the thread operation lock was already held. SessionId={SessionId}, ThreadId={ThreadId}",
-                    sessionId,
-                    threadId);
-            }
+            if (await DownloadAsync(file, ct) is { } content)
+                contents.Add(content);
             else
-            {
-                _logger.LogDebug(
-                    "Slack agent stream completed. SessionId={SessionId}, ThreadId={ThreadId}",
-                    sessionId,
-                    threadId);
-            }
+                skipped.Add(file.Name ?? file.Id);
         }
-        catch (Exception ex)
+        if (skipped.Count > 0)
         {
-            _logger.LogError(
-                ex,
-                "Slack agent stream failed. SessionId={SessionId}, ThreadId={ThreadId}",
-                sessionId,
-                threadId);
+            var note = $"[Attached but not read: {string.Join(", ", skipped)}]";
+            text = text.Length == 0 ? note : $"{text}\n{note}";
         }
-    }
 
-    private BotStreamingOptions ResolveStreamingOptions()
-    {
-        var defaults = streamingOptions?.Get("slack")
-            ?? new BotStreamingOptions { DebounceMs = 500 };
-
-        return new BotStreamingOptions
+        return new ChannelInput
         {
-            Strategy = defaults.Strategy,
-            DebounceMs = _config.StreamingDebounceMs is > 0
-                ? _config.StreamingDebounceMs.Value
-                : defaults.DebounceMs,
+            Sender = new ChannelParticipant(userId, userName),
+            Text = text.Length == 0 ? null : text,
+            Contents = contents,
+            ClientInputId = SlackInputId.ForMessage(ev.Channel!, ev.Ts!),
         };
     }
 
-    private async Task InitializeSlackStreamAsync(SlackStreamContext context, CancellationToken ct)
+    // A shared file, downloaded with the bot token; null when it has no download URL, is too large, or fails.
+    private async Task<AIContent?> DownloadAsync(SlackFileInfo file, CancellationToken ct)
     {
-        _logger.LogDebug(
-            "Starting Slack stream. SessionId={SessionId}, Channel={Channel}",
-            context.SessionId,
-            context.Channel);
-
-        // UseNativeStreaming: chat.startStream -> chat.appendStream -> chat.stopStream.
-        // Only available when recipientUserId is known (Assistants threads only).
-        // PostAndEdit: post placeholder -> chat.update per debounce tick -> final update.
-        context.UseNative = _config.UseNativeStreaming
-            && context.Input.RecipientUserId is not null
-            && context.Input.RecipientTeamId is not null;
-
-        if (context.UseNative)
+        if (string.IsNullOrEmpty(file.UrlPrivateDownload) || file.Size > _config.MaxAttachmentBytes)
+            return null;
+        try
         {
-            context.PlaceholderTs = await api.StartStreamAsync(
-                context.Channel,
-                context.ThreadTs,
-                context.Input.RecipientUserId!,
-                context.Input.RecipientTeamId!,
+            var bytes = await _api.DownloadFileAsync(file.UrlPrivateDownload, _config.MaxAttachmentBytes, ct);
+            return bytes is null
+                ? null
+                : new DataContent(bytes, file.MimeType ?? "application/octet-stream") { Name = file.Name };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Downloading Slack file {FileId} failed.", file.Id);
+            return null;
+        }
+    }
+
+    private async Task<string> DisplayNameAsync(string userId, CancellationToken ct)
+    {
+        try
+        {
+            return await _userCache.GetDisplayNameAsync(userId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Looking up Slack user {UserId} failed.", userId);
+            return userId;
+        }
+    }
+
+    private async Task<string> ResolveMentionsAsync(string text, CancellationToken ct)
+    {
+        try
+        {
+            return await _userCache.ResolveInlineMentionsAsync(text, _config.BotUserId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Resolving Slack mentions failed.");
+            return text;
+        }
+    }
+
+    private async Task StopAsync(ChannelKey key, string threadExecutionId, string actionTs, CancellationToken ct)
+    {
+        var result = await _channels.InterruptAsync(
+            key, $"slack:stop:{actionTs}", threadExecutionId, "slack:stop-button", ct);
+        _logger.LogDebug("Slack stop button. Conversation={Key}, Result={Disposition}", key, result.Disposition);
+    }
+
+    private async Task AnswerChoiceAsync(
+        SlackConversation conversation, string requestId, string choiceId, ChannelParticipant by, CancellationToken ct)
+    {
+        var result = await _channels.RespondAsync(conversation.Key, requestId, choiceId, by, ct);
+        if (!result.Accepted)
+            await TellAsync(conversation, by.Id, NotAnsweredText(result.Status), ct);
+    }
+
+    private async Task OpenAnswerFormAsync(
+        SlackConversation conversation, string requestId, string triggerId, ChannelParticipant by, CancellationToken ct)
+    {
+        var pending = await _channels.GetPendingRequestAsync(conversation.Key, requestId, ct);
+        if (pending?.Prompt is not { Answerable: true, Questions.Count: > 0 } prompt)
+        {
+            await TellAsync(conversation, by.Id, NotAnsweredText(AgentRespondStatus.NotFound), ct);
+            return;
+        }
+        await _api.OpenModalAsync(triggerId, BuildAnswerForm(conversation.Key, requestId, prompt), ct);
+    }
+
+    private async Task AnswerQuestionsAsync(
+        SlackConversation conversation,
+        string requestId,
+        IReadOnlyDictionary<string, string> values,
+        ChannelParticipant by,
+        CancellationToken ct)
+    {
+        var pending = await _channels.GetPendingRequestAsync(conversation.Key, requestId, ct);
+        if (pending?.Prompt is not { } prompt)
+        {
+            await TellAsync(conversation, by.Id, NotAnsweredText(AgentRespondStatus.NotFound), ct);
+            return;
+        }
+
+        var result = await _channels.AnswerAsync(conversation.Key, requestId, ReadAnswers(prompt, values), by, ct);
+        if (!result.Accepted)
+            await TellAsync(conversation, by.Id, NotAnsweredText(result.Status), ct);
+    }
+
+    private async Task TellAsync(SlackConversation conversation, string userId, string text, CancellationToken ct)
+    {
+        try
+        {
+            await _api.PostEphemeralAsync(conversation.Channel, userId, text, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Posting an ephemeral Slack message failed.");
+        }
+    }
+
+    // ── IBotChannelRenderer: how a conversation's output looks in Slack ────────
+
+    /// <inheritdoc />
+    public async ValueTask StartTurnAsync(BotTurn turn, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(turn.Key);
+
+        // Inputs that waited behind the last turn lose their hourglass when their own turn starts.
+        foreach (var input in turn.Inputs)
+        {
+            if (input.ClientInputId is { } id &&
+                _queued.TryRemove(id, out _) &&
+                SlackInputId.TryParseMessage(id, out var channel, out var ts))
+            {
+                try { await _api.RemoveReactionAsync(channel, ts, QueuedReaction, cancellationToken); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogDebug(ex, "Removing a Slack reaction failed."); }
+            }
+        }
+
+        if (!turn.IsLive)
+            return;
+
+        StateOf(turn);
+        if (_config.UseNativeStreaming &&
+            conversation.IsAssistantThread &&
+            conversation.TeamId.Length > 0 &&
+            turn.Inputs.FirstOrDefault()?.AuthorId is { Length: > 0 } recipientUserId)
+        {
+            var streamTs = await _api.StartStreamAsync(
+                conversation.Channel, conversation.ThreadTs, recipientUserId, conversation.TeamId, cancellationToken);
+            turn.Placeholder = StreamHandlePrefix + streamTs;
+            return;
+        }
+
+        turn.Placeholder = await _api.PostMessageAsync(
+            conversation.Channel, conversation.ThreadTs, "…", MessageBlocks(["…"], turn), cancellationToken);
+        if (conversation.IsAssistantThread)
+            await _api.TrySetAssistantStatusAsync(conversation.Channel, conversation.ThreadTs, "is thinking...", cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask UpdateTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken) =>
+        new(ShowTextAsync(turn, text, completed: false, cancellationToken));
+
+    /// <inheritdoc />
+    public ValueTask CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken) =>
+        new(ShowTextAsync(turn, text, completed: true, cancellationToken));
+
+    /// <inheritdoc />
+    public async ValueTask FinishTurnAsync(BotTurn turn, BotTurnEnd end, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(turn.Key);
+        var state = StateOf(turn);
+        state.Finished = true;
+        try
+        {
+            if (turn.Placeholder is not { } placeholder)
+                return;
+
+            var note = EndNote(end);
+            if (placeholder.StartsWith(StreamHandlePrefix, StringComparison.Ordinal))
+            {
+                if (state.StreamStopped)
+                    return;
+                var tail = turn.PlaceholderUsed
+                    ? note is null ? null : $"\n\n{note}"
+                    : note ?? NoReplyText;
+                await _api.StopStreamAsync(
+                    conversation.Channel, placeholder[StreamHandlePrefix.Length..], tail, null, cancellationToken);
+                state.StreamStopped = true;
+                return;
+            }
+
+            // Show the placeholder's final text without its Stop button.
+            var message = turn.Messages.FirstOrDefault(message => message.Handle == placeholder);
+            var body = message is null || string.IsNullOrWhiteSpace(message.Text)
+                ? note ?? NoReplyText
+                : note is null ? _formatter.ToMrkdwn(message.Text) : $"{_formatter.ToMrkdwn(message.Text)}\n\n{note}";
+            await _api.UpdateMessageAsync(
+                conversation.Channel,
+                placeholder,
+                Truncate(body, FallbackLimit),
+                MessageBlocks(Chunk(body, SectionLimit).Take(MaxSectionsPerMessage).ToList(), null),
+                cancellationToken);
+        }
+        finally
+        {
+            if (conversation.IsAssistantThread)
+                await _api.TryClearAssistantStatusAsync(conversation.Channel, conversation.ThreadTs, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask PostCardAsync(
+        ChannelKey key, BotTurn? turn, CardElement card, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(key);
+        await _api.PostMessageAsync(
+            conversation.Channel,
+            conversation.ThreadTs,
+            Truncate(CardFallbackText.From(card), FallbackLimit),
+            new SlackCardRenderer().RenderCard(card),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Posts a request with its choices as buttons, and an Answer button that opens a form when it asks questions.
+    /// </summary>
+    [HpdPermissionHandler]
+    private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(request.Key);
+        var (text, blocks) = BuildRequestMessage(request);
+        var ts = await _api.PostMessageAsync(
+            conversation.Channel, conversation.ThreadTs, Truncate(text, FallbackLimit), blocks, cancellationToken);
+        _requestTexts[ts] = text;
+        return ts;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask CloseRequestAsync(BotRequestClosed closed, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(closed.Key);
+        _requestTexts.TryRemove(closed.Handle, out var text);
+        var status = ClosedText(closed);
+        List<SlackBlock> blocks = text is null
+            ? []
+            : [.. Chunk(text, SectionLimit).Take(MaxSectionsPerMessage).Select(section => new SlackSectionBlock(new SlackMrkdwn(section)))];
+        blocks.Add(new SlackContextBlock([new SlackMrkdwn(status)]));
+        await _api.UpdateMessageAsync(
+            conversation.Channel,
+            closed.Handle,
+            Truncate(text is null ? status : $"{text}\n{status}", FallbackLimit),
+            blocks,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask AcknowledgeAsync(
+        BotInbound inbound, AgentAdmission admission, CancellationToken cancellationToken)
+    {
+        var queued = admission is AgentAdmission.Queued;
+        if (SlackInputId.TryParseMessage(inbound.Input.ClientInputId, out var channel, out var ts))
+        {
+            if (queued)
+                _queued[inbound.Input.ClientInputId!] = 0;
+            await _api.AddReactionAsync(channel, ts, queued ? QueuedReaction : JoinedReaction, cancellationToken);
+            return;
+        }
+
+        var conversation = SlackConversation.Parse(inbound.Key);
+        await _api.PostEphemeralAsync(
+            conversation.Channel,
+            inbound.Input.Sender.Id,
+            queued ? "Got it. I'll answer after the current reply." : "Got it. I'm adding it to the current reply.",
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask RenderRejectedAsync(
+        BotInbound inbound, AgentAdmission.Rejected rejected, CancellationToken cancellationToken)
+    {
+        var conversation = SlackConversation.Parse(inbound.Key);
+        await _api.PostEphemeralAsync(
+            conversation.Channel,
+            inbound.Input.Sender.Id,
+            "I'm still answering the last message here. Send yours again when I'm done.",
+            cancellationToken);
+    }
+
+    private async Task ShowTextAsync(BotTurn turn, BotText text, bool completed, CancellationToken ct)
+    {
+        var conversation = SlackConversation.Parse(turn.Key);
+        text.Handle ??= turn.TakePlaceholder();
+        if (text.Handle is { } handle && handle.StartsWith(StreamHandlePrefix, StringComparison.Ordinal))
+        {
+            await StreamTextAsync(conversation, turn, text, handle[StreamHandlePrefix.Length..], completed, ct);
+            return;
+        }
+
+        var mrkdwn = _formatter.ToMrkdwn(text.Text);
+        var sections = Chunk(mrkdwn, SectionLimit);
+        var shown = sections.Take(MaxSectionsPerMessage).ToList();
+        // The placeholder keeps its Stop button until the turn finishes.
+        var stop = text.Handle is not null && text.Handle == turn.Placeholder && !StateOf(turn).Finished ? turn : null;
+        var blocks = MessageBlocks(shown.Count > 0 ? shown : ["…"], stop);
+        var fallback = Truncate(mrkdwn, FallbackLimit);
+
+        if (text.Handle is null)
+            text.Handle = await _api.PostMessageAsync(conversation.Channel, conversation.ThreadTs, fallback, blocks, ct);
+        else
+            await _api.UpdateMessageAsync(conversation.Channel, text.Handle, fallback, blocks, ct);
+
+        if (!completed)
+            return;
+        // Text longer than one message continues in new messages.
+        foreach (var rest in sections.Skip(MaxSectionsPerMessage).Chunk(MaxSectionsPerMessage))
+        {
+            await _api.PostMessageAsync(
+                conversation.Channel,
+                conversation.ThreadTs,
+                Truncate(string.Join("\n", rest), FallbackLimit),
+                MessageBlocks(rest, null),
                 ct);
-            return;
         }
-
-        context.PlaceholderTs = await api.PostMessageAsync(context.Channel, context.ThreadTs, "...", ct);
-        await api.TrySetAssistantStatusAsync(context.Channel, context.ThreadTs, "Typing...", ct);
     }
 
-    private async Task UpdateSlackTextAsync(SlackStreamContext context, string content, CancellationToken ct)
+    // Native streaming appends only the text not yet sent, and ends the stream when the message completes.
+    private async Task StreamTextAsync(
+        SlackConversation conversation, BotTurn turn, BotText text, string ts, bool completed, CancellationToken ct)
     {
-        if (context.PlaceholderTs is null)
-            return;
-
-        var mrkdwn = _formatter.ToMrkdwn(content);
-        if (context.UseNative)
-            await api.AppendStreamAsync(context.Channel, context.PlaceholderTs, mrkdwn, ct);
-        else
-            await api.UpdateMessageAsync(context.Channel, context.PlaceholderTs, mrkdwn, ct);
-    }
-
-    private async Task CompleteSlackTextAsync(SlackStreamContext context, string content, CancellationToken ct)
-    {
-        if (context.PlaceholderTs is null)
-            return;
-
-        var finalMrkdwn = _formatter.ToMrkdwn(content);
-        _logger.LogDebug(
-            "Completing Slack stream. SessionId={SessionId}, Length={Length}",
-            context.SessionId,
-            finalMrkdwn.Length);
-        if (context.UseNative)
+        var state = StateOf(turn);
+        var full = text.Text;
+        if (state.StreamStopped)
         {
-            await api.StopStreamAsync(context.Channel, context.PlaceholderTs, finalMrkdwn, null, ct);
+            // Replaced after the stream ended, such as by a redaction: edit the message.
+            await _api.UpdateMessageAsync(conversation.Channel, ts, _formatter.ToMrkdwn(full), ct);
             return;
         }
 
-        await api.UpdateMessageAsync(context.Channel, context.PlaceholderTs, finalMrkdwn, ct);
-        await api.TryClearAssistantStatusAsync(context.Channel, context.ThreadTs, ct);
-    }
-
-    private async Task CompleteSlackCardAsync(SlackStreamContext context, CardElement card, CancellationToken ct)
-    {
-        if (context.PlaceholderTs is null)
+        var delta = state.Streamed <= full.Length ? full[state.Streamed..] : "";
+        if (!completed)
+        {
+            if (delta.Length == 0)
+                return;
+            await _api.AppendStreamAsync(conversation.Channel, ts, delta, ct);
+            state.Streamed = full.Length;
             return;
+        }
 
-        var cardBlocks = new SlackCardRenderer().RenderCard(card);
-        var cardFallback = CardFallbackText.From(card);
-        if (context.UseNative)
-            await api.StopStreamAsync(context.Channel, context.PlaceholderTs, cardFallback, cardBlocks, ct);
-        else
-            await api.UpdateMessageAsync(context.Channel, context.PlaceholderTs, cardFallback, cardBlocks, ct);
+        await _api.StopStreamAsync(conversation.Channel, ts, delta.Length > 0 ? delta : null, null, ct);
+        state.Streamed = full.Length;
+        state.StreamStopped = true;
     }
+
+    private static SlackTurnState StateOf(BotTurn turn)
+    {
+        if (turn.State is not SlackTurnState state)
+            turn.State = state = new SlackTurnState();
+        return state;
+    }
+
+    private sealed class SlackTurnState
+    {
+        // Characters of the native stream's message already appended.
+        public int Streamed { get; set; }
+
+        public bool StreamStopped { get; set; }
+
+        public bool Finished { get; set; }
+    }
+
+    // ── Message building ───────────────────────────────────────────────────────
+
+    /// <summary>Sections of text, and the Stop button of <paramref name="stopTurn"/> when given.</summary>
+    internal static IReadOnlyList<SlackBlock> MessageBlocks(IReadOnlyList<string> sections, BotTurn? stopTurn)
+    {
+        List<SlackBlock> blocks = [.. sections.Select(section => new SlackSectionBlock(new SlackMrkdwn(section)))];
+        if (stopTurn is not null)
+        {
+            blocks.Add(new SlackActionsBlock(
+                [new SlackButton(StopActionId, new SlackPlainText("Stop"), $"{stopTurn.Key.Value}|{stopTurn.ThreadExecutionId}", "danger")],
+                BlockId: StopActionId));
+        }
+        return blocks;
+    }
+
+    /// <summary>The message that shows a request: its text, and its choices and Answer button when it can be answered here.</summary>
+    internal static (string Text, IReadOnlyList<SlackBlock> Blocks) BuildRequestMessage(BotRequest request)
+    {
+        if (request.Prompt is not { } prompt)
+        {
+            const string unknown = "The agent is waiting for an answer this app cannot show.";
+            return (unknown, [new SlackSectionBlock(new SlackMrkdwn(unknown))]);
+        }
+
+        var text = new StringBuilder($"*{Escape(prompt.Title)}*");
+        if (!string.IsNullOrWhiteSpace(prompt.Text))
+            text.Append('\n').Append(Escape(prompt.Text));
+        foreach (var question in prompt.Questions)
+            text.Append("\n• ").Append(Escape(question.Text));
+
+        List<SlackBlock> blocks = [.. Chunk(text.ToString(), SectionLimit)
+            .Take(MaxSectionsPerMessage)
+            .Select(section => new SlackSectionBlock(new SlackMrkdwn(section)))];
+        if (request.IsFromInnerThread)
+            blocks.Add(new SlackContextBlock([new SlackMrkdwn("Asked by a subagent.")]));
+
+        if (!prompt.Answerable)
+        {
+            blocks.Add(new SlackContextBlock([new SlackMrkdwn("This can't be answered from Slack.")]));
+            return (text.ToString(), blocks);
+        }
+
+        var value = $"{request.Key.Value}|{request.RequestId}";
+        List<SlackButton> buttons = [];
+        if (prompt.Questions.Count > 0)
+            buttons.Add(new SlackButton(AnswerActionId, new SlackPlainText("Answer…"), value, "primary"));
+        foreach (var choice in prompt.Choices)
+        {
+            buttons.Add(new SlackButton(
+                ChoiceActionPrefix + choice.Id,
+                new SlackPlainText(Truncate(choice.Label, 75)),
+                value,
+                choice.Kind switch
+                {
+                    ChannelRequestChoiceKind.Approve => "primary",
+                    ChannelRequestChoiceKind.Deny => "danger",
+                    _ => null,
+                }));
+        }
+        if (buttons.Count > 0)
+            blocks.Add(new SlackActionsBlock([.. buttons.Take(25)], BlockId: "hpd:request"));
+        return (text.ToString(), blocks);
+    }
+
+    /// <summary>The form that answers a request's questions: a select per question with options, a text box otherwise.</summary>
+    internal static SlackModalView BuildAnswerForm(ChannelKey key, string requestId, ChannelRequestPrompt prompt)
+    {
+        List<SlackBlock> blocks = [];
+        if (!string.IsNullOrWhiteSpace(prompt.Text))
+            blocks.Add(new SlackSectionBlock(new SlackMrkdwn(Truncate(Escape(prompt.Text), SectionLimit))));
+
+        for (var index = 0; index < prompt.Questions.Count; index++)
+        {
+            var question = prompt.Questions[index];
+            SlackInputElement element;
+            if (question.Options is { Length: > 0 } options)
+            {
+                var choices = options
+                    .Take(100)
+                    .Select(option => new SlackOption(
+                        new SlackPlainText(Truncate(option.Label, 75)),
+                        option.Id,
+                        option.Description is null ? null : new SlackPlainText(Truncate(option.Description, 75))))
+                    .ToArray();
+                element = new SlackStaticSelect(
+                    question.Id,
+                    choices,
+                    InitialOption: choices.FirstOrDefault(option => option.Value == question.RecommendedOptionId));
+            }
+            else
+            {
+                element = new SlackPlainTextInput(question.Id, Multiline: true);
+            }
+
+            blocks.Add(new SlackModalInputBlock(
+                new SlackPlainText(Truncate(question.Text, 2000)),
+                element,
+                Hint: question.Header is null ? null : new SlackPlainText(Truncate(question.Header, 2000)),
+                BlockId: $"q{index}"));
+        }
+
+        return new SlackModalView(
+            "modal",
+            new SlackPlainText(Truncate(prompt.Title, 24)),
+            blocks,
+            Submit: new SlackPlainText("Send"),
+            Close: new SlackPlainText("Cancel"),
+            CallbackId: AnswerCallbackId,
+            PrivateMetadata: $"{key.Value}|{requestId}");
+    }
+
+    /// <summary>One answer per question from a submitted form's values, keyed by the question's ID.</summary>
+    internal static IReadOnlyList<QuestionAnswer> ReadAnswers(
+        ChannelRequestPrompt prompt, IReadOnlyDictionary<string, string> values) =>
+        [.. prompt.Questions.Select(question =>
+            !values.TryGetValue(question.Id, out var value) || value.Length == 0
+                ? new QuestionAnswer(question.Id, [])
+                : question.Options is { Length: > 0 }
+                    ? new QuestionAnswer(question.Id, [value])
+                    : new QuestionAnswer(question.Id, [], CustomText: value))];
+
+    /// <summary>Splits text into pieces of at most <paramref name="limit"/> characters, at a line or word break when it can.</summary>
+    internal static List<string> Chunk(string text, int limit)
+    {
+        List<string> chunks = [];
+        var rest = text;
+        while (rest.Length > limit)
+        {
+            var cut = rest.LastIndexOf('\n', limit - 1);
+            if (cut < limit / 2)
+                cut = rest.LastIndexOf(' ', limit - 1);
+            var separator = cut >= limit / 2;
+            if (!separator)
+                cut = char.IsHighSurrogate(rest[limit - 1]) ? limit - 1 : limit;
+            chunks.Add(rest[..cut]);
+            rest = separator ? rest[(cut + 1)..] : rest[cut..];
+        }
+        if (rest.Length > 0)
+            chunks.Add(rest);
+        return chunks;
+    }
+
+    private static string? EndNote(BotTurnEnd end) => end.Outcome switch
+    {
+        ThreadExecutionOutcome.Cancelled => "_(stopped)_",
+        ThreadExecutionOutcome.Failed => end.SafeCode is { } code
+            ? $"Sorry, something went wrong ({code})."
+            : "Sorry, something went wrong.",
+        _ => null,
+    };
+
+    private static string ClosedText(BotRequestClosed closed) => closed.Reason switch
+    {
+        RequestClosedReason.Answered when closed.ResponderId is { } responder =>
+            SlackUserId.IsMatch(responder) ? $"Answered by <@{responder}>." : $"Answered by {Escape(responder)}.",
+        RequestClosedReason.Answered => "Answered.",
+        RequestClosedReason.Expired => "Expired without an answer.",
+        RequestClosedReason.Cancelled => "Cancelled.",
+        _ => "No longer needed.",
+    };
+
+    private static string NotAnsweredText(AgentRespondStatus status) => status switch
+    {
+        AgentRespondStatus.AlreadyResolved => "That was already answered.",
+        AgentRespondStatus.InvalidResponse or AgentRespondStatus.ResponseTypeMismatch => "That answer can't be used here.",
+        _ => "That is no longer waiting for an answer.",
+    };
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
-    private static bool ShouldSkip(SlackMessageEvent? ev)
+    private bool ShouldSkip(SlackMessageEvent? ev)
     {
-        if (ev is null) return true;
+        if (ev?.Channel is null || ev.Ts is null) return true;
         if (ev.BotId is not null && ev.Type != "app_mention") return true; // suppress echo loops
-        if (ev.Subtype is not null && ev.Subtype != "bot_message") return true; // skip edits/deletes
-        return false;
+        if (_config.BotUserId is { Length: > 0 } self && ev.User == self) return true;
+        // Skip edits, deletes, joins and the like; keep plain messages, file shares and thread broadcasts.
+        return ev.Subtype is not (null or "bot_message" or "file_share" or "thread_broadcast");
     }
 
     private static string GetThreadTs(SlackMessageEvent ev)
@@ -549,80 +1036,38 @@ public partial class SlackBot(
             ? ""
             : ev.ThreadTs ?? ev.Ts ?? "";
 
-    private async Task<AgentInput> BuildInputAsync(
-        SlackMessageEvent ev, CancellationToken ct)
+    // A control of the bot's own: its action ID, and a value of "{conversation key}|{id}".
+    private static bool TryReadControl(
+        string actionId, string? value, out SlackConversation conversation, out string id)
     {
-        var text     = ev.Text ?? "";
-        var userName = ev.Username ?? await _userCache.GetDisplayNameAsync(ev.User ?? "unknown", ct);
-        var resolved = await _userCache.ResolveInlineMentionsAsync(text, ev.User, ct);
-        var content  = _formatter.ToPlainText(resolved);
-
-        return new AgentInput(
-            Text:        content,
-            UserId:      ev.User ?? "unknown",
-            UserName:    userName,
-            Attachments: ev.Files?.Select(MapAttachment).ToArray() ?? [],
-            IsMention:   ev.ChannelType == "im" || ev.Type == "app_mention");
+        conversation = null!;
+        id = "";
+        return (actionId == StopActionId ||
+                actionId == AnswerActionId ||
+                (actionId.StartsWith(ChoiceActionPrefix, StringComparison.Ordinal) && actionId.Length > ChoiceActionPrefix.Length)) &&
+               TryReadTarget(value, out conversation, out id);
     }
 
-    private static SlackFileInfo MapAttachment(SlackFileInfo f) => f; // identity for now
-
-    private static IReadOnlyList<SlackBlock> BuildPermissionBlocks(
-        PermissionRequestEvent req, string blockId)
+    private static bool TryReadTarget(string? value, out SlackConversation conversation, out string id)
     {
-        // block_id = sessionId so HandleBlockActionsAsync can route the button click
-        // back to the waiting agent loop via GetRunningAgent(action.BlockId).
-        // action_id = req.PermissionId (GUID) on both buttons so IsPermissionAction()
-        // recognises them and the agent can match request to response.
-
-        var blocks = new List<SlackBlock>
-        {
-            new SlackSectionBlock(
-                Text: new SlackMrkdwn(
-                    $"*{req.SourceName}* wants to call `{req.FunctionName ?? req.Authority}`"
-                    + (string.IsNullOrWhiteSpace(req.Action) ? "" : $" action `{req.Action}`")))
-        };
-
-        if (!string.IsNullOrWhiteSpace(req.Reason))
-            blocks.Add(new SlackSectionBlock(Text: new SlackMrkdwn(req.Reason)));
-        if (req.Arguments is { ValueKind: not System.Text.Json.JsonValueKind.Undefined } arguments)
-            blocks.Add(new SlackSectionBlock(Text: new SlackMrkdwn(
-                $"Arguments: `{Truncate(arguments.GetRawText(), 500)}`")));
-
-        if (req.Invocation is { } invocation)
-            blocks.Add(new SlackSectionBlock(Text: new SlackMrkdwn(
-                $"Mode: {invocation.Mode} | Input checks: {invocation.Validation} | Input origin: {invocation.IngressProvenance}")));
-
-        if (req.PersistenceUnavailableReason is { } unavailable)
-            blocks.Add(new SlackSectionBlock(Text: new SlackMrkdwn($"Reusable approval unavailable: {unavailable}")));
-        blocks.Add(new SlackActionsBlock(
-            Elements: req.Choices.Select(choice => new SlackButton(
-                ActionId: req.PermissionId, Text: new SlackPlainText(choice.Label),
-                Value: System.Text.Json.JsonSerializer.Serialize(new PermissionResponseEvent(
-                    req.PermissionId, req.SourceName, choice.Id),
-                    SlackBotJsonContext.Default.PermissionResponseEvent),
-                Style: choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Allow ? "primary" : "danger")).ToArray(),
-            BlockId: blockId));
-
-        return blocks;
+        conversation = null!;
+        id = "";
+        var bar = value?.IndexOf('|') ?? -1;
+        if (bar <= 0 || bar == value!.Length - 1 || SlackConversation.TryParse(value[..bar]) is not { } parsed)
+            return false;
+        conversation = parsed;
+        id = value[(bar + 1)..];
+        return true;
     }
 
-    private static async Task AnswerPermissionAsync(AgentRuntime agent, string permissionId, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return;
-        PermissionResponseEvent? response;
-        try { response = System.Text.Json.JsonSerializer.Deserialize(value,
-            SlackBotJsonContext.Default.PermissionResponseEvent); }
-        catch (System.Text.Json.JsonException) { return; }
-        if (response?.PermissionId == permissionId)
-            await agent.RunAsync(new RespondInputEvent { Response = response });
-    }
+    private static ChannelParticipant Participant(SlackUser user) =>
+        new(user.Id, user.Name ?? user.Username);
 
-    private static bool IsPermissionAction(string actionId) =>
-        Guid.TryParse(actionId, out _);
+    private static string Escape(string text) =>
+        text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private static string Truncate(string value, int maximumLength) =>
-        value.Length <= maximumLength ? value : value[..Math.Max(0, maximumLength - 3)] + "...";
+        value.Length <= maximumLength ? value : value[..Math.Max(0, maximumLength - 1)] + "…";
 
     private static TEvent? DeserializeEvent<TEvent>(JsonElement? element) where TEvent : class
     {
@@ -653,133 +1098,80 @@ public partial class SlackBot(
         return flat;
     }
 
-
     // ── Socket Mode dispatch ───────────────────────────────────────────────────
 
     /// <summary>
-    /// Called by <see cref="SlackSocketModeService"/> for each envelope received over
-    /// the Socket Mode WebSocket. Deserializes and dispatches to the same private handlers
-    /// used by the HTTP path — session resolution, streaming, and permission handling are
-    /// identical regardless of transport.
+    /// Called by <see cref="SlackSocketModeService"/> for each envelope received over the Socket Mode WebSocket, after
+    /// it was acknowledged. Dispatches to the same code as the HTTP path.
     /// </summary>
-    /// <returns>true = ACK sent (always); false = NACK (never in current implementation).</returns>
+    /// <returns>Always true: unknown and <c>disconnect</c> envelopes are ignored.</returns>
     internal async Task<bool> HandleSocketEnvelopeAsync(
         SlackSocketEnvelope envelope, CancellationToken ct)
     {
-        // Deserialize using the same hand-written JsonSerializerContext as the HTTP path.
-        // JsonContextGenerator is a confirmed no-op — the context must be referenced explicitly.
-        // Using JsonSerializer.Deserialize<T>(bytes) without options would break NativeAOT.
+        // Deserialize with the hand-written JsonSerializerContext, as the HTTP path does (NativeAOT).
         switch (envelope.Type)
         {
             case "events_api":
             {
                 var inner = envelope.Payload?.Deserialize(SlackBotJsonContext.Default.SlackEventEnvelope);
-                if (inner is null) return true;
-                switch (inner.Event?.GetProperty("type").GetString())
+                if (inner?.Event is not { ValueKind: JsonValueKind.Object } evt ||
+                    !evt.TryGetProperty("type", out var type))
+                    break;
+                switch (type.GetString())
                 {
                     case "message":
                     case "app_mention":
-                    {
-                        var ev = DeserializeEvent<SlackMessageEvent>(inner.Event);
-                        if (!ShouldSkip(ev))
-                        {
-                            var threadTs    = GetThreadTs(ev!);
-                            var platformKey = SlackThreadId.Format(ev!.Channel!, threadTs);
-                            var (sessionId, threadId) = await sessionMapper.ResolveAsync(platformKey, ct);
-                            var input = await BuildInputAsync(ev, ct);
-                            _ = StreamToSlackAsync(sessionId, threadId, input, ev.Channel!, threadTs, CancellationToken.None);
-                        }
+                        AcceptMessage(inner);
                         break;
-                    }
                     case "reaction_added":
                     case "reaction_removed":
-                    {
-                        var ev = DeserializeEvent<SlackReactionEvent>(inner.Event);
-                        if (ev is not null) OnReaction?.Invoke(new SlackReactionReceivedEvent(ev, inner.TeamId));
+                        AcceptReaction(inner);
                         break;
-                    }
                     case "assistant_thread_started":
-                    {
-                        var ev = DeserializeEvent<SlackAssistantThreadStartedEvent>(inner.Event);
-                        if (ev is not null)
-                        {
-                            var thread = ev.AssistantThread;
-                            var platformKey = SlackThreadId.Format(thread.ChannelId, thread.ThreadTs);
-                            await sessionMapper.ResolveAsync(platformKey, ct);
-                            await api.TrySetAssistantStatusAsync(thread.ChannelId, thread.ThreadTs, "Ready", ct);
-                        }
+                        await AcceptAssistantThreadStartedAsync(inner, ct);
                         break;
-                    }
                     case "assistant_thread_context_changed":
-                    {
-                        var ev = DeserializeEvent<SlackAssistantContextChangedEvent>(inner.Event);
-                        if (ev is not null) OnAssistantContextChanged?.Invoke(new SlackAssistantContextChangedReceivedEvent(ev));
+                        AcceptAssistantContextChanged(inner);
                         break;
-                    }
                     case "app_home_opened":
-                    {
-                        var ev = DeserializeEvent<SlackAppHomeOpenedPayload>(inner.Event);
-                        if (ev?.Tab == "home") OnAppHomeOpened?.Invoke(new SlackAppHomeOpenedReceivedEvent(ev));
+                        AcceptAppHomeOpened(inner);
                         break;
-                    }
                 }
+                break;
+            }
+            case "slash_commands":
+            {
+                var command = envelope.Payload?.Deserialize(SlackBotJsonContext.Default.SlackSlashCommandPayload);
+                if (command is not null)
+                    AcceptSlashCommand(command);
                 break;
             }
             case "interactive":
             {
-                var payload = envelope.Payload?.Deserialize(SlackBotJsonContext.Default.SlackBlockActionsPayload);
-                if (payload is not null)
+                if (envelope.Payload is not { ValueKind: JsonValueKind.Object } payload ||
+                    !payload.TryGetProperty("type", out var type))
+                    break;
+                switch (type.GetString())
                 {
-                    // Reuse the same block actions logic as the HTTP path (synthetic HttpContext not needed).
-                    foreach (var action in payload.Actions)
-                    {
-                        if (IsPermissionAction(action.ActionId))
-                        {
-                            var agent = host.Runtime;
-                            if (agent is not null)
-                            {
-                                await AnswerPermissionAsync(agent, action.ActionId, action.Value);
-
-                            }
-                        }
-                        else
-                        {
-                            OnBlockAction?.Invoke(new SlackBlockActionReceivedEvent(action, payload));
-                        }
-                    }
+                    case "block_actions":
+                        if (payload.Deserialize(SlackBotJsonContext.Default.SlackBlockActionsPayload) is { } actions)
+                            AcceptBlockActions(actions);
+                        break;
+                    case "view_submission":
+                        if (payload.Deserialize(SlackBotJsonContext.Default.SlackViewSubmissionPayload) is { } submission)
+                            AcceptViewSubmission(submission);
+                        break;
+                    case "view_closed":
+                        if (payload.Deserialize(SlackBotJsonContext.Default.SlackViewClosedPayload) is { } closed)
+                            AcceptViewClosed(closed);
+                        break;
                 }
                 break;
             }
-            // disconnect_warning and unknown types: ACK and ignore — safe by design.
+            // disconnect and unknown types: ACK and ignore — safe by design.
             // The forced close arrives 10s later and the normal reconnect path handles it.
         }
         return true;
-    }
-
-    // ── Bot-internal input bag ─────────────────────────────────────────────
-    // Crosses the agent boundary as UserMessagesInputEvent in StreamToSlackAsync.
-    // RecipientUserId/RecipientTeamId drive native streaming eligibility.
-    // Extensions carries Slack-specific values (triggerId, responseUrl) for
-    // post-stream use by user code subscribing to adapter events.
-
-    private record AgentInput(
-        string Text,
-        string UserId,
-        string UserName,
-        bool IsMention,
-        SlackFileInfo[]? Attachments = null,
-        string? RecipientUserId = null,
-        string? RecipientTeamId = null,
-        IReadOnlyDictionary<string, string>? Extensions = null);
-
-    private sealed record SlackStreamContext(
-        string SessionId,
-        AgentInput Input,
-        string Channel,
-        string ThreadTs)
-    {
-        public bool UseNative { get; set; }
-        public string? PlaceholderTs { get; set; }
     }
 }
 
@@ -831,5 +1223,6 @@ public partial class SlackBot(
 [System.Text.Json.Serialization.JsonSerializable(typeof(SlackPlainTextInput))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(SlackStaticSelect))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(SlackRadioButtons))]
-[System.Text.Json.Serialization.JsonSerializable(typeof(PermissionResponseEvent))]
+[System.Text.Json.Serialization.JsonSourceGenerationOptions(
+    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 internal partial class SlackBotJsonContext : System.Text.Json.Serialization.JsonSerializerContext { }

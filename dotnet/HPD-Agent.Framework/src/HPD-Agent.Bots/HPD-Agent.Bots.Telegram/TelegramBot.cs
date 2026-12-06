@@ -6,10 +6,9 @@ using System.Text.Json;
 using HPD.Agent;
 using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Contracts;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Streaming;
+using HPD.Agent.Channels;
 using HPD.Agent.Hosting.Lifecycle;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,41 +26,80 @@ using TelegramUpdate = Telegram.Bot.Types.Update;
 
 namespace HPD.Agent.Bots.Telegram;
 
+/// <summary>
+/// Connects HPD agents to Telegram through runtime channels: each chat, or each forum topic of a chat, is one
+/// conversation, keyed <c>telegram</c> / <c>{chat_id}:{message_thread_id}</c> (empty when the chat has no topic).
+/// </summary>
+/// <remarks>
+/// <para>Updates are acknowledged at once. A message in a private chat, or one that mentions the bot elsewhere, is then
+/// sent to its conversation with <c>ClientInputId</c> <c>telegram:{chat_id}:{message_id}</c>, so an update Telegram
+/// delivers again is answered once. Its photos, documents, audio and video are downloaded into the input's contents.</para>
+/// <para>A turn posts a placeholder and edits it as its text streams, at most every 500 ms; text longer than one
+/// message continues in new messages. A message that joins or queues behind the running turn gets a reaction. Requests
+/// are posted as text saying they cannot be answered from Telegram; cards are posted with inline keyboards.</para>
+/// </remarks>
 [HpdBot("telegram")]
-[HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 500)]
-public partial class TelegramBot
+[HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 500)]
+public partial class TelegramBot : IBotChannelRenderer, IAsyncDisposable
 {
+    private const string Platform = "Telegram";
+    private const string PlaceholderText = "...";
+
     private readonly TelegramBotConfig _config;
-    private readonly HPDAgentHost? _host;
-    private readonly PlatformSessionMapper? _sessionMapper;
     private readonly ITelegramBotClient _bot;
     private readonly TelegramFormatConverter _formatter;
-    private readonly IOptionsMonitor<BotStreamingOptions>? _streamingOptions;
     private readonly ILogger _logger;
+    private readonly BotChannels _channels;
     private readonly ConcurrentDictionary<string, List<TelegramParsedMessage>> _messageCache = new();
+    // The text of each request message shown, by its message ID, to keep when the request closes.
+    private readonly ConcurrentDictionary<string, string> _requestTexts = new(StringComparer.Ordinal);
     private readonly string? _secretToken;
     private string? _botUserId;
     private string _userName;
 
+    /// <summary>Creates the Telegram bot.</summary>
+    /// <param name="options">The bot's configuration.</param>
+    /// <param name="host">The hosted runtime whose channels the bot uses.</param>
+    /// <param name="bot">The Telegram Bot API client; one is created from the configuration when null.</param>
+    /// <param name="streamingOptions">The <c>telegram</c> streaming options; the generated registration sets them from <see cref="HpdStreamingAttribute"/>.</param>
+    /// <param name="httpClientFactory">Creates the <c>telegram</c> HTTP client when <paramref name="bot"/> is null.</param>
+    /// <param name="logger">Logs Telegram and channel failures.</param>
     public TelegramBot(
         IOptions<TelegramBotConfig> options,
-        HPDAgentHost? host = null,
-        PlatformSessionMapper? sessionMapper = null,
+        HPDAgentHost host,
         ITelegramBotClient? bot = null,
         IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
         IHttpClientFactory? httpClientFactory = null,
         ILogger<TelegramBot>? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _config = options.Value;
-        _host = host;
-        _sessionMapper = sessionMapper;
         _formatter = new TelegramFormatConverter();
-        _streamingOptions = streamingOptions;
-        _logger = logger ?? NullLogger<TelegramBot>.Instance;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
         _secretToken = _config.ResolveSecretToken();
         _userName = NormalizeUserName(_config.ResolveUserName());
 
         _bot = bot ?? CreateBotClient(_config, httpClientFactory);
+        _channels = new BotChannels(
+            host,
+            TelegramConversation.Kind,
+            this,
+            _config,
+            streamingOptions?.Get(TelegramConversation.Kind),
+            _logger);
+    }
+
+    /// <summary>
+    /// The bot's conversations, for your own code: open one, send to it, or stop its turn. Keys are
+    /// <c>telegram</c> / <c>{chat_id}:{message_thread_id}</c>.
+    /// </summary>
+    public BotChannels Channels => _channels;
+
+    /// <summary>Stops reading the bot's conversations. Running turns go on and are shown when they are read again.</summary>
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return _channels.DisposeAsync();
     }
 
     public event Action<TelegramButtonClickEvent>? OnButtonClick;
@@ -120,15 +158,13 @@ public partial class TelegramBot
     }
 
     [HpdBotEventHandler("message")]
-    private async Task<BotAdapterResponse> HandleMessageAsync(BotRequestContext ctx, JsonDocument updateJson)
+    private Task<BotAdapterResponse> HandleMessageAsync(BotRequestContext ctx, JsonDocument updateJson)
     {
+        _ = ctx;
         var update = DeserializeUpdate(updateJson.RootElement);
-        var message = update.Message ?? update.ChannelPost;
-        if (message is null)
-            return BotAdapterResponse.Ok();
-
-        await ProcessMessageAsync(message, runAgent: true, ctx.CancellationToken);
-        return BotAdapterResponse.Ok();
+        if ((update.Message ?? update.ChannelPost) is { } message)
+            AcceptMessage(message);
+        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
     [HpdBotEventHandler("edited_message")]
@@ -561,7 +597,7 @@ public partial class TelegramBot
             case UpdateType.Message:
             case UpdateType.ChannelPost:
                 if ((update.Message ?? update.ChannelPost) is { } message)
-                    await ProcessMessageAsync(message, runAgent: true, ct);
+                    AcceptMessage(message);
                 break;
 
             case UpdateType.EditedMessage:
@@ -582,20 +618,51 @@ public partial class TelegramBot
         }
     }
 
-    private async Task ProcessMessageAsync(TelegramMessage message, bool runAgent, CancellationToken ct)
+    // The update is answered at once; downloading the message's files and sending it to its conversation run after,
+    // in order with the conversation's other messages.
+    private void AcceptMessage(TelegramMessage message)
     {
-        var platformThreadId = ResolveThreadId(message);
-        var parsed = ParseTelegramMessage(message, platformThreadId);
+        var parsed = ParseTelegramMessage(message, ResolveThreadId(message));
         CacheMessage(parsed);
 
-        if (!runAgent || !ShouldProcessMessage(message, parsed.Text))
+        if (!ShouldProcessMessage(message, parsed.Text))
             return;
 
-        if (_sessionMapper is null || _host is null)
-            return;
+        var conversation = TelegramConversation.Of(message);
+        _channels.Enqueue(conversation.Key, async ct =>
+            await _channels.SendAsync(conversation.Key, await BuildInputAsync(message, parsed, ct), cancellationToken: ct));
+    }
 
-        var (sessionId, threadId) = await _sessionMapper.ResolveAsync(platformThreadId, ct);
-        _ = StreamToTelegramAsync(sessionId, threadId, parsed, CancellationToken.None);
+    private async Task<ChannelInput> BuildInputAsync(TelegramMessage message, TelegramParsedMessage parsed, CancellationToken ct)
+    {
+        var text = parsed.Text;
+        List<AIContent> contents = [];
+        List<string> skipped = [];
+        foreach (var attachment in parsed.Attachments)
+        {
+            try
+            {
+                contents.Add(await DownloadAttachmentAsync(attachment, ct));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Downloading Telegram file {FileId} failed.", attachment.FileId);
+                skipped.Add(attachment.Name ?? attachment.Kind);
+            }
+        }
+        if (skipped.Count > 0)
+        {
+            var note = $"[Attached but not read: {string.Join(", ", skipped)}]";
+            text = text.Length == 0 ? note : $"{text}\n{note}";
+        }
+
+        return new ChannelInput
+        {
+            Sender = new ChannelParticipant(parsed.Author.UserId, parsed.Author.FullName),
+            Text = text.Length == 0 ? null : text,
+            Contents = contents,
+            ClientInputId = TelegramInputId.ForMessage(message.Chat.Id, message.Id),
+        };
     }
 
     private async Task ProcessCallbackQueryAsync(CallbackQuery query, CancellationToken ct)
@@ -648,95 +715,127 @@ public partial class TelegramBot
         }
     }
 
-    private async Task StreamToTelegramAsync(
-        string sessionId,
-        string threadId,
-        TelegramParsedMessage message,
-        CancellationToken ct)
+    // ── IBotChannelRenderer: how a conversation's output looks in Telegram ─────
+
+    /// <inheritdoc />
+    public async ValueTask StartTurnAsync(BotTurn turn, CancellationToken cancellationToken)
     {
-        if (_host is null)
+        if (!turn.IsLive)
             return;
-
-        try
-        {
-            var context = new TelegramStreamContext(message.ThreadId);
-            var runner = new BotStreamingRunner(_host);
-            var streaming = ResolveStreamingOptions();
-            var attachments = await DownloadAttachmentsAsync(message.Attachments, ct);
-            await runner.RunAsync(
-                new BotStreamingRequest<TelegramStreamContext>(
-                    AgentId: _config.ResolveAgentId(),
-                    SessionId: sessionId,
-                    ThreadId: threadId,
-                    Text: message.Text,
-                    Context: context,
-                    Strategy: streaming.Strategy,
-                    DebounceMs: streaming.DebounceMs,
-                    Attachments: attachments),
-                new BotStreamingCallbacks<TelegramStreamContext>
-                {
-                    InitializeAsync = InitializeTelegramStreamAsync,
-                    UpdateTextAsync = UpdateTelegramTextAsync,
-                    CompleteTextAsync = UpdateTelegramTextAsync,
-                    CompleteCardAsync = CompleteTelegramCardAsync,
-                    HandlePermissionAsync = async (_, agent, req, token) =>
-                        await agent.RunAsync(new RespondInputEvent
-                        {
-                            Response = new PermissionResponseEvent(
-                                PermissionId: req.PermissionId,
-                                SourceName: req.SourceName,
-                                ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id)
-                        }, token),
-                },
-                ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Telegram agent stream failed. SessionId={SessionId}, ThreadId={ThreadId}",
-                sessionId,
-                threadId);
-        }
+        var conversation = TelegramConversation.Parse(turn.Key);
+        turn.Placeholder = (await PostMessageAsync(conversation.ThreadId, PlaceholderText, ct: cancellationToken)).Id;
     }
 
-    private BotStreamingOptions ResolveStreamingOptions()
+    /// <inheritdoc />
+    public async ValueTask UpdateTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken)
     {
-        var defaults = _streamingOptions?.Get("telegram")
-            ?? new BotStreamingOptions { Strategy = StreamingStrategy.PostAndEdit, DebounceMs = 500 };
-        return new BotStreamingOptions
-        {
-            Strategy = defaults.Strategy,
-            DebounceMs = _config.StreamingDebounceMs is > 0
-                ? _config.StreamingDebounceMs.Value
-                : defaults.DebounceMs,
-        };
+        var conversation = TelegramConversation.Parse(turn.Key);
+        text.Handle ??= turn.TakePlaceholder();
+        // While it streams, a message shows the text that fits in one Telegram message.
+        await ShowAsync(conversation, turn, text, SplitMessage(text.Text)[0], cancellationToken);
     }
 
-    private async Task InitializeTelegramStreamAsync(TelegramStreamContext context, CancellationToken ct)
+    /// <inheritdoc />
+    public async ValueTask CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken)
     {
-        var placeholder = await PostMessageAsync(context.ThreadId, "...", ct: ct);
-        context.MessageId = placeholder.Id;
+        var conversation = TelegramConversation.Parse(turn.Key);
+        text.Handle ??= turn.TakePlaceholder();
+        var chunks = SplitMessage(text.Text);
+        await ShowAsync(conversation, turn, text, chunks[0], cancellationToken);
+        // Text longer than one message continues in new messages.
+        foreach (var rest in chunks.Skip(1))
+            await PostMessageAsync(conversation.ThreadId, rest, ct: cancellationToken);
     }
 
-    private async Task UpdateTelegramTextAsync(TelegramStreamContext context, string content, CancellationToken ct)
+    /// <inheritdoc />
+    public async ValueTask FinishTurnAsync(BotTurn turn, BotTurnEnd end, CancellationToken cancellationToken)
     {
-        if (context.MessageId is null)
+        var conversation = TelegramConversation.Parse(turn.Key);
+        var note = BotChannelText.EndNote(end);
+        if (turn.Placeholder is { } placeholder && !turn.PlaceholderUsed)
+            await EditMessageAsync(conversation.ThreadId, placeholder, note ?? BotChannelText.NoReply, ct: cancellationToken);
+        else if (note is not null)
+            await PostMessageAsync(conversation.ThreadId, note, ct: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask PostCardAsync(
+        ChannelKey key, BotTurn? turn, CardElement card, CancellationToken cancellationToken)
+    {
+        var conversation = TelegramConversation.Parse(key);
+        await PostMessageAsync(conversation.ThreadId, CardFallbackText.From(card), card, ct: cancellationToken);
+    }
+
+    /// <summary>Posts a request as text that says it cannot be answered from Telegram.</summary>
+    [HpdPermissionHandler]
+    private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
+    {
+        var conversation = TelegramConversation.Parse(request.Key);
+        var text = BotChannelText.Request(request, Platform);
+        var posted = await PostMessageAsync(conversation.ThreadId, text, ct: cancellationToken);
+        _requestTexts[posted.Id] = text;
+        return posted.Id;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask CloseRequestAsync(BotRequestClosed closed, CancellationToken cancellationToken)
+    {
+        var conversation = TelegramConversation.Parse(closed.Key);
+        _requestTexts.TryRemove(closed.Handle, out var text);
+        var status = BotChannelText.Closed(closed);
+        await EditMessageAsync(
+            conversation.ThreadId, closed.Handle, text is null ? status : $"{text}\n{status}", ct: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask AcknowledgeAsync(
+        BotInbound inbound, AgentAdmission admission, CancellationToken cancellationToken)
+    {
+        if (!TelegramInputId.TryParse(inbound.Input.ClientInputId, out var chatId, out var messageId))
             return;
-
-        var text = string.IsNullOrWhiteSpace(content) ? "..." : content;
-        await EditMessageAsync(context.ThreadId, context.MessageId, text, ct: ct);
+        var conversation = TelegramConversation.Parse(inbound.Key);
+        await AddReactionAsync(
+            conversation.ThreadId, EncodeMessageId(chatId, messageId), BotChannelText.AcknowledgeReaction, cancellationToken);
     }
 
-    private async Task CompleteTelegramCardAsync(TelegramStreamContext context, CardElement card, CancellationToken ct)
+    /// <inheritdoc />
+    public async ValueTask RenderRejectedAsync(
+        BotInbound inbound, AgentAdmission.Rejected rejected, CancellationToken cancellationToken)
     {
-        if (context.MessageId is null)
-            return;
+        var conversation = TelegramConversation.Parse(inbound.Key);
+        await PostMessageAsync(conversation.ThreadId, BotChannelText.Rejected, ct: cancellationToken);
+    }
 
-        await EditMessageAsync(context.ThreadId, context.MessageId, CardFallbackText.From(card), card, ct);
+    // Posts the message's text, or edits the message that shows it; an edit to the text already shown is skipped,
+    // since Telegram refuses it.
+    private async Task ShowAsync(
+        TelegramConversation conversation, BotTurn turn, BotText text, string shown, CancellationToken ct)
+    {
+        var state = StateOf(turn);
+        if (text.Handle is null)
+        {
+            text.Handle = (await PostMessageAsync(conversation.ThreadId, shown, ct: ct)).Id;
+        }
+        else
+        {
+            if (state.Shown.TryGetValue(text.Handle, out var current) && current == shown)
+                return;
+            await EditMessageAsync(conversation.ThreadId, text.Handle, shown, ct: ct);
+        }
+        state.Shown[text.Handle] = shown;
+    }
+
+    private static TelegramTurnState StateOf(BotTurn turn)
+    {
+        if (turn.State is not TelegramTurnState state)
+            turn.State = state = new TelegramTurnState();
+        return state;
+    }
+
+    private sealed class TelegramTurnState
+    {
+        // The text each message of the turn shows, by its message ID.
+        public Dictionary<string, string> Shown { get; } = new(StringComparer.Ordinal);
     }
 
     private async Task<TelegramMessage> SendDocumentAsync(
@@ -1126,12 +1225,6 @@ public partial class TelegramBot
     private static bool IsDocumentLike(TelegramFileAttachment attachment)
         => attachment.MimeType?.StartsWith("application/", StringComparison.OrdinalIgnoreCase) == true ||
             attachment.MimeType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true;
-
-    private sealed class TelegramStreamContext(string threadId)
-    {
-        public string ThreadId { get; } = threadId;
-        public string? MessageId { get; set; }
-    }
 }
 
 public sealed class TelegramBotException : BotException

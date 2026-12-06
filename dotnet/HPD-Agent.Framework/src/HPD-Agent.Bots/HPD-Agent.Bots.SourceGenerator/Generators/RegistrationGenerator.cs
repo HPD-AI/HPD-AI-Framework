@@ -39,7 +39,6 @@ internal static class RegistrationGenerator
         sb.AppendLine("using Microsoft.Extensions.DependencyInjection.Extensions;");
         sb.AppendLine("using Microsoft.Extensions.Options;");
         sb.AppendLine("using HPD.Agent.Bots;");
-        sb.AppendLine("using HPD.Agent.Bots.Session;");
         sb.AppendLine("using HPD.Agent.Bots.Streaming;");
         sb.AppendLine();
 
@@ -81,16 +80,16 @@ internal static class RegistrationGenerator
 
         if (adapter.Streaming is not null)
         {
-            sb.AppendLine($"        services.Configure<BotStreamingOptions>(\"{adapterName}\", options =>");
-            sb.AppendLine("        {");
-            sb.AppendLine($"            options.Strategy = StreamingStrategy.{adapter.Streaming.Strategy};");
-            sb.AppendLine($"            options.DebounceMs = {adapter.Streaming.DebounceMs};");
-            sb.AppendLine("        });");
+            // [HpdStreaming] becomes the adapter's named BotStreamingOptions: BufferAndPost edits nothing while a
+            // message streams; the other strategies edit at most once per EditIntervalMs.
+            var editInterval = adapter.Streaming.Strategy == "BufferAndPost"
+                ? "null"
+                : $"TimeSpan.FromMilliseconds({adapter.Streaming.EditIntervalMs})";
+            sb.AppendLine($"        services.Configure<BotStreamingOptions>(\"{adapterName}\", options => options.EditInterval = {editInterval});");
         }
 
         sb.AppendLine($"        services.TryAddSingleton<{className}>();");
         sb.AppendLine("        services.TryAddEnumerable(ServiceDescriptor.Singleton<HPD.Agent.Bots.AspNetCore.IBotRegistryProvider, HPD.Agent.Bots.Generated.GeneratedBotRegistryProvider>());");
-        sb.AppendLine("        services.TryAddPlatformSessionMapper();");
         sb.AppendLine("        return services;");
         sb.AppendLine("    }");
         sb.AppendLine("}");

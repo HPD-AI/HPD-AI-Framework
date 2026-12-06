@@ -16,6 +16,8 @@ HPD.Audio.Carriers.Twilio.Tests       TwilioCarrier, Twilio Media Streams, diali
 HPD.Audio.Bridging.Tests              AudioBridge, ChannelMixingAudioSink
 HPD.Audio.Sip.Tests                   SipEndpoint, SipAudioCall, trunks and presets, SIP media, the PBX interop suites
 HPD.Audio.LiveKit.Tests               LiveKitRooms, LiveKitAudioCall, LiveKitDialer, LiveKitOptions: selection, ending, reconnection, SIP
+HPD.Audio.VoiceActivity.Tests         the endpointing timers and scenarios, the energy detector, VoiceActivityMonitor, the Silero wrapper and the shipped model
+HPD.Audio.TurnDetection.Tests         the end-of-turn contract, the Smart Turn window and features and the shipped model
 HPD.Media.Architecture.Tests          the package dependency graph, the publish workflow, the SIP oracle's independence
 HPD.Media.Diagnostics.Tests.Telemetry
 HPD.Media.Dtls.BouncyCastle.Tests     includes the WebRtcAudioCall end-to-end tests

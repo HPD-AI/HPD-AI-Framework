@@ -49,8 +49,9 @@ public record SlackAction(
     [property: JsonPropertyName("selected_option")] SlackSelectedOption? SelectedOption = null
 );
 
+/// <summary>The option picked in a select. Slack always sends its text as <c>plain_text</c>.</summary>
 public record SlackSelectedOption(
-    [property: JsonPropertyName("text")]  SlackTextObject Text,
+    [property: JsonPropertyName("text")]  SlackPlainText Text,
     [property: JsonPropertyName("value")] string Value
 );
 

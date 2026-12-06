@@ -19,6 +19,15 @@ internal interface ITeamsTurn
 
     string? ActivityName { get; }
 
+    /// <summary>The activity's ID, the message's ID in its conversation.</summary>
+    string? ActivityId { get; }
+
+    /// <summary>The sender's Teams user ID.</summary>
+    string? FromId { get; }
+
+    /// <summary>The sender's display name.</summary>
+    string? FromName { get; }
+
     string? ReplyToId { get; }
 
     string? TenantId { get; }
@@ -31,7 +40,7 @@ internal interface ITeamsTurn
 
     void QueueTextChunk(string text);
 
-    Task CompleteCardAsync(TeamsAdaptiveCard card, CancellationToken ct);
+    Task SendTextAsync(string text, CancellationToken ct);
 
     Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct);
 
@@ -50,6 +59,12 @@ internal sealed class TeamsSdkTurn(ITurnContext context, ITurnState? turnState =
 
     public string? ActivityName => context.Activity.Name;
 
+    public string? ActivityId => context.Activity.Id;
+
+    public string? FromId => context.Activity.From?.Id;
+
+    public string? FromName => context.Activity.From?.Name;
+
     public string? ReplyToId => context.Activity.ReplyToId;
 
     public string? TenantId
@@ -66,16 +81,8 @@ internal sealed class TeamsSdkTurn(ITurnContext context, ITurnState? turnState =
     public void QueueTextChunk(string text)
         => context.StreamingResponse.QueueTextChunk(text);
 
-    public Task CompleteCardAsync(TeamsAdaptiveCard card, CancellationToken ct)
-    {
-        context.StreamingResponse.FinalMessage = MessageFactory.Attachment(new Attachment
-        {
-            ContentType = ContentTypes.AdaptiveCard,
-            Content = card,
-        });
-
-        return Task.CompletedTask;
-    }
+    public Task SendTextAsync(string text, CancellationToken ct)
+        => context.SendActivityAsync(MessageFactory.Text(text), ct);
 
     public Task SendCardAsync(TeamsAdaptiveCard card, CancellationToken ct)
         => context.SendActivityAsync(MessageFactory.Attachment(new Attachment

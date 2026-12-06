@@ -290,6 +290,10 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Audio.Rtp                 RtpAudioCall, RtpAudioSession, RtpAudioCodec, the RTP audio pumps
   HPD.Audio.Primitives          frames, sources and sinks, AudioSources, WavAudioSource
   HPD.Audio.Resampling          AudioResampler and the resampling sink, source, and view sink
+  HPD.Audio.VoiceActivity       IVoiceActivityDetector, the energy detector, VoiceActivityEndpointer, VoiceActivityMonitor
+  HPD.Audio.VoiceActivity.Silero  Silero VAD over ONNX Runtime
+  HPD.Audio.TurnDetection       IEndOfTurnDetector, EndOfTurnRequest, EndOfTurnResult
+  HPD.Audio.TurnDetection.SmartTurn  Smart Turn v3 over ONNX Runtime
   HPD.Audio.Codecs              codec contracts, L16, PcmLossConcealer
   HPD.Audio.Codecs.G711
   HPD.Audio.Codecs.Opus
@@ -314,6 +318,53 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
 ```
 
 The test projects are listed in `dotnet/shared/test/HPD-RealtimeMedia/README.md`.
+
+## Voice activity and end of turn
+
+Four packages tell when a speaker starts, pauses and finishes, with no agent types. The two base
+packages have no native dependencies; the two model packages add ONNX Runtime.
+
+- `HPD-Audio.VoiceActivity`: `IVoiceActivityDetector` (fixed frames of 16 kHz mono float, a score
+  from 0 to 1), `EnergyVoiceActivityDetector` (the fallback without a model),
+  `VoiceActivityEndpointer` (speech started, stopped and resumed, the end-of-turn check after
+  200 ms of silence, the silence-only timeout after 800 ms, and an optional maximum turn, all on the
+  stream's own clock) and `VoiceActivityMonitor` (PCM16 `AudioFrame`s at any supported rate to
+  events, keeping the last 8 s of 16 kHz audio).
+- `HPD-Audio.VoiceActivity.Silero`: Silero VAD 6.2, 32 ms frames, one shared model and one detector
+  per stream.
+- `HPD-Audio.TurnDetection`: `IEndOfTurnDetector`, with `EndOfTurnRequest` (the last 8 s of 16 kHz
+  audio, transcript, last assistant text, language) and `EndOfTurnResult` (probability, eager).
+- `HPD-Audio.TurnDetection.SmartTurn`: Pipecat Smart Turn v3, on Whisper log-mel features of the last
+  8 s.
+
+```csharp
+using var vad = new SileroVoiceActivityModel(new() { ModelPath = "models/silero_vad.onnx" });
+using var monitor = new VoiceActivityMonitor(vad.CreateDetector());
+using var smartTurn = new SmartTurnDetector(new() { ModelPath = "models/smart-turn-v3.2-cpu.onnx" });
+var events = new List<VoiceActivityEvent>();
+
+monitor.Write(frame, events);
+foreach (VoiceActivityEvent e in events)
+{
+    if (e.Kind == VoiceActivityEventKind.EndOfTurnCheck)
+    {
+        EndOfTurnResult result = await smartTurn.DetectAsync(
+            new EndOfTurnRequest { Audio = monitor.GetRecentAudio(EndOfTurnAudio.MaximumDuration) }, ct);
+        if (result.Probability >= 0.5) monitor.Endpointer.EndTurn();          // the turn is over
+        else monitor.Endpointer.SetSilenceTimeout(TimeSpan.FromSeconds(1.5)); // wait through the hesitation
+    }
+    else if (e.Kind == VoiceActivityEventKind.SilenceTimeout)
+    {
+        // The turn ended on silence alone.
+    }
+}
+events.Clear();
+```
+
+The packages never download a model: pass `ModelPath`, or place the file at
+`hpd-models/<file>` beside the application. A missing model throws `FileNotFoundException` saying
+which file to get and where. Shipping the model files in the packages is pending; each package README
+says where they plug in.
 
 ## Browser harness
 
@@ -365,6 +416,8 @@ relay-only peer connections through TURN over TCP and TLS, `RtpAudioSession` pai
 pairs for all eight SDES suites, a latching session behind a UDP relay, two `SipRtpMedia`
 bindings negotiated by `SipSdpNegotiator` (with an RFC 4733 digit, hold, and resume), the DTMF
 tone generator into the detector for all 16 keys, RFC 3389 comfort noise, the resampler, a
+the energy voice activity detector and
+endpointer through `VoiceActivityMonitor` with an `IEndOfTurnDetector` asked at the end-of-turn check, a
 full `WebRtcAudioCall` over loopback through `AudioCallHost` and `WebRtcAudioCallEndpoint`,
 RFC 4733 digits between two `WebRtcAudioCall`s, a Twilio carrier call through
 `CarrierCallEndpoint` over a loopback WebSocket, an `AudioBridge` between 8 kHz mono and 48 kHz

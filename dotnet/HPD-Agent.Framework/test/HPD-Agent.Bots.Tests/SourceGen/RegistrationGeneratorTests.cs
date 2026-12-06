@@ -21,7 +21,7 @@ public class RegistrationGeneratorTests
         using HPD.Agent.Bots;
         namespace My.Bots;
         [HpdBot("slack")]
-        [HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 250)]
+        [HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 250)]
         public partial class SlackBot { }
         """;
 
@@ -68,12 +68,14 @@ public class RegistrationGeneratorTests
     }
 
     [Fact]
-    public void Registration_AddBot_RegistersPlatformSessionMapper()
+    public void Registration_AddBot_RegistersNoSessionMapper()
     {
+        // Conversations are runtime channels: the generated registration adds no session mapping service.
         var result = SourceGenHelper.RunGenerator(MinimalSlackBot, out _);
         var source = SourceGenHelper.GetGeneratedFile(result, "SlackBotRegistration.g.cs");
 
-        source!.Should().Contain("PlatformSessionMapper");
+        source!.Should().NotContain("SessionMapper");
+        source.Should().NotContain("HPD.Agent.Bots.Session");
     }
 
     [Fact]
@@ -102,21 +104,20 @@ public class RegistrationGeneratorTests
 
         source.Should().NotBeNull();
         source!.Should().Contain("services.Configure<BotStreamingOptions>(\"slack\"");
-        source.Should().Contain("options.Strategy = StreamingStrategy.PostAndEdit");
-        source.Should().Contain("options.DebounceMs = 250");
+        source.Should().Contain("options.EditInterval = TimeSpan.FromMilliseconds(250)");
     }
 
     [Theory]
-    [InlineData("PostAndEdit")]
-    [InlineData("BufferAndPost")]
-    [InlineData("Native")]
-    public void Registration_WithStreaming_EmitsConfiguredStrategy(string strategy)
+    [InlineData("PostAndEdit", "TimeSpan.FromMilliseconds(250)")]
+    [InlineData("Native", "TimeSpan.FromMilliseconds(250)")]
+    [InlineData("BufferAndPost", "null")]
+    public void Registration_WithStreaming_MapsStrategyToEditInterval(string strategy, string editInterval)
     {
         var sourceText = $$"""
             using HPD.Agent.Bots;
             namespace My.Bots;
             [HpdBot("slack")]
-            [HpdStreaming(StreamingStrategy.{{strategy}}, DebounceMs = 250)]
+            [HpdStreaming(StreamingStrategy.{{strategy}}, EditIntervalMs = 250)]
             public partial class SlackBot { }
             """;
 
@@ -124,7 +125,8 @@ public class RegistrationGeneratorTests
         var source = SourceGenHelper.GetGeneratedFile(result, "SlackBotRegistration.g.cs");
 
         source.Should().NotBeNull();
-        source!.Should().Contain($"options.Strategy = StreamingStrategy.{strategy}");
+        // Edited strategies edit at most once per EditIntervalMs; BufferAndPost shows each message once, complete.
+        source!.Should().Contain($"options.EditInterval = {editInterval})");
     }
 
     [Fact]
@@ -367,13 +369,13 @@ public class RegistrationGeneratorTests
     }
 
     [Fact]
-    public void Registration_WithSocketTransport_StillRegistersPlatformSessionMapper()
+    public void Registration_WithSocketTransport_StillRegistersGeneratedRegistryProvider()
     {
         var result = SourceGenHelper.RunGenerator(SlackBotWithSocket, out _);
         var source = SourceGenHelper.GetGeneratedFile(result, "SlackBotRegistration.g.cs");
 
         source.Should().NotBeNull();
-        source!.Should().Contain("PlatformSessionMapper");
+        source!.Should().Contain("GeneratedBotRegistryProvider");
     }
 
     [Fact]

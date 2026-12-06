@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.VoiceActivity.Silero</RootNamespace>
+    <AssemblyName>HPD.Audio.VoiceActivity.Silero</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.VoiceActivity.Silero</PackageId>
+    <Description>Silero VAD voice activity detection for HPD-Audio.VoiceActivity over ONNX Runtime: 32 ms frames at 16 kHz (or 8 kHz), digest-checked model.</Description>
+    <PackageTags>hpd;audio;vad;voice-activity;silero;onnx;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The version the HPD-Agent.Providers.Audio.Silero provider references. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
+    <ProjectReference Include="..\HPD-Audio.VoiceActivity\HPD-Audio.VoiceActivity.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.VoiceActivity.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+    <None Include="models/LICENSE" Pack="true" PackagePath="models/" />
+    <None Include="buildTransitive/HPD-Audio.VoiceActivity.Silero.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <!--
+    The shipped model (proposal 3.2 row 8), pinned by SileroModelArtifact, with its license in
+    models/LICENSE. It is packed under models/ and copied to hpd-models/silero_vad.onnx in the output of
+    this project, of projects that reference it, and (through buildTransitive) of package consumers,
+    where SileroModelArtifact.DefaultModelPath finds it.
+  -->
+  <ItemGroup Condition="Exists('models/silero_vad.onnx')">
+    <None Include="models/silero_vad.onnx"
+          Pack="true"
+          PackagePath="models/"
+          Link="hpd-models/silero_vad.onnx"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,6 +1,5 @@
 using FluentAssertions;
 using HPD.Agent.Bots.Streaming;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Slack;
 using HPD.Agent.Bots.Tests.TestInfrastructure;
 using HPD.Agent.Hosting.Lifecycle;
@@ -26,7 +25,7 @@ public class SlackBotRegistrationTests
     /// Satisfies all mandatory prerequisites:
     ///   • <see cref="IConfiguration"/>   — required by <see cref="ChainedSecretResolver"/>
     ///   • <see cref="IHttpClientFactory"/> — required by <see cref="SlackApiClient"/>
-    ///   • <see cref="HPDAgentHost"/> — required by <see cref="SlackBot"/> and <see cref="PlatformSessionMapper"/>
+    ///   • <see cref="HPDAgentHost"/> — required by <see cref="SlackBot"/>
     /// </summary>
     private static ServiceProvider BuildProvider(
         Action<IServiceCollection>? extra = null,
@@ -68,63 +67,54 @@ public class SlackBotRegistrationTests
     // ── 1. SlackBot ───────────────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_RegistersSlackBot()
+    public async Task AddSlackBot_RegistersSlackBot()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         sp.GetService<HPD.Agent.Bots.Slack.SlackBot>().Should().NotBeNull();
-    }
-
-    // ── 2. PlatformSessionMapper ──────────────────────────────────────────────
-
-    [Fact]
-    public void AddSlackBot_RegistersPlatformSessionMapper()
-    {
-        using var sp = BuildProvider();
-        sp.GetService<PlatformSessionMapper>().Should().NotBeNull();
     }
 
     // ── 3. SlackApiClient ─────────────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_RegistersSlackApiClient()
+    public async Task AddSlackBot_RegistersSlackApiClient()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         sp.GetService<SlackApiClient>().Should().NotBeNull();
     }
 
     // ── 4. SlackFormatConverter ───────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_RegistersSlackFormatConverter()
+    public async Task AddSlackBot_RegistersSlackFormatConverter()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         sp.GetService<SlackFormatConverter>().Should().NotBeNull();
     }
 
     // ── 5. SlackUserCache ─────────────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_RegistersSlackUserCache()
+    public async Task AddSlackBot_RegistersSlackUserCache()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         sp.GetService<SlackUserCache>().Should().NotBeNull();
     }
 
     // ── 6. ISecretResolver ────────────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_RegistersISecretResolver()
+    public async Task AddSlackBot_RegistersISecretResolver()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         sp.GetService<ISecretResolver>().Should().NotBeNull();
     }
 
     // ── 7. Config applied ─────────────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_ConfigApplied()
+    public async Task AddSlackBot_ConfigApplied()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         var opts = sp.GetRequiredService<IOptions<SlackBotConfig>>().Value;
 
         opts.SigningSecret.Should().Be("test-signing-secret");
@@ -132,15 +122,15 @@ public class SlackBotRegistrationTests
     }
 
     [Fact]
-    public void AddSlackBot_RegistersStreamingOptionsFromAttribute()
+    public async Task AddSlackBot_RegistersStreamingOptionsFromAttribute()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
 
         var opts = sp.GetRequiredService<IOptionsMonitor<BotStreamingOptions>>()
             .Get("slack");
 
-        opts.Strategy.Should().Be(StreamingStrategy.PostAndEdit);
-        opts.DebounceMs.Should().Be(500);
+        // [HpdStreaming(PostAndEdit, EditIntervalMs = 500)]: edit streamed text at most every 500 ms.
+        opts.EditInterval.Should().Be(TimeSpan.FromMilliseconds(500));
     }
 
     // ── 8. Null services guard ────────────────────────────────────────────────
@@ -168,9 +158,9 @@ public class SlackBotRegistrationTests
     // ── AppToken: defaults to null ────────────────────────────────────────────
 
     [Fact]
-    public void AddSlackBot_AppTokenDefaultsToNull()
+    public async Task AddSlackBot_AppTokenDefaultsToNull()
     {
-        using var sp = BuildProvider();
+        await using var sp = BuildProvider();
         var opts = sp.GetRequiredService<IOptions<SlackBotConfig>>().Value;
 
         opts.AppToken.Should().BeNull();
@@ -179,9 +169,9 @@ public class SlackBotRegistrationTests
     // ── Socket mode: AppToken present → SlackSocketModeService registered ─────
 
     [Fact]
-    public void AddSlackBot_WithAppToken_RegistersSocketModeServiceAsHostedService()
+    public async Task AddSlackBot_WithAppToken_RegistersSocketModeServiceAsHostedService()
     {
-        using var sp = BuildProvider(extra: services =>
+        await using var sp = BuildProvider(extra: services =>
         {
             // Pre-register SessionManager and AgentManager before AddSlackBot
             // (BuildProvider already does this, but AddSlackBot is called inside it)
@@ -198,9 +188,9 @@ public class SlackBotRegistrationTests
     }
 
     [Fact]
-    public void AddSlackBot_WithoutAppToken_DoesNotRegisterSocketModeService()
+    public async Task AddSlackBot_WithoutAppToken_DoesNotRegisterSocketModeService()
     {
-        using var sp = BuildProvider(); // no AppToken
+        await using var sp = BuildProvider(); // no AppToken
 
         var hostedServices = sp.GetServices<Microsoft.Extensions.Hosting.IHostedService>();
         hostedServices.Should().NotContainItemsAssignableTo<HPD.Agent.Bots.Slack.SocketMode.SlackSocketModeService>(
@@ -208,9 +198,9 @@ public class SlackBotRegistrationTests
     }
 
     [Fact]
-    public void AddSlackBot_WithAppToken_RegistersSlackSocketModeClient()
+    public async Task AddSlackBot_WithAppToken_RegistersSlackSocketModeClient()
     {
-        using var sp = BuildProvider(overrideConfig: c =>
+        await using var sp = BuildProvider(overrideConfig: c =>
         {
             c.SigningSecret = "test-signing-secret";
             c.BotToken      = "xoxb-test-token";

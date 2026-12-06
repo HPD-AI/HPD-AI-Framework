@@ -72,11 +72,11 @@ public class SlackBotConfigTests
             BotToken      = "t",
         };
 
-        config.StreamingDebounceMs.Should().BeNull();
-        config.PermissionTimeout.Should().Be(TimeSpan.FromMinutes(5));
         config.UseNativeStreaming.Should().BeFalse();
         config.BotUserId.Should().BeNull();
-        config.AgentId.Should().BeNull();
+        config.Binding.Should().BeNull();
+        config.WhenBusy.Should().BeNull();
+        config.MaxAttachmentBytes.Should().Be(20 * 1024 * 1024);
     }
 
     // ── Optional fields ───────────────────────────────────────────────
@@ -89,16 +89,14 @@ public class SlackBotConfigTests
             SigningSecret      = "s",
             BotToken           = "t",
             BotUserId          = "U12345",
-            AgentId            = "my-agent",
-            StreamingDebounceMs = 250,
-            PermissionTimeout  = TimeSpan.FromMinutes(2),
+            Binding            = new HPD.Agent.Channels.ChannelBinding.Agent("my-agent"),
+            WhenBusy           = HPD.Agent.AgentBusyBehavior.Queue,
             UseNativeStreaming  = true,
         };
 
         config.BotUserId.Should().Be("U12345");
-        config.AgentId.Should().Be("my-agent");
-        config.StreamingDebounceMs.Should().Be(250);
-        config.PermissionTimeout.Should().Be(TimeSpan.FromMinutes(2));
+        config.Binding.Should().Be(new HPD.Agent.Channels.ChannelBinding.Agent("my-agent"));
+        config.ToChannelOptions().WhenBusy.Should().Be(HPD.Agent.AgentBusyBehavior.Queue);
         config.UseNativeStreaming.Should().BeTrue();
     }
 

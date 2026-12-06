@@ -1,16 +1,19 @@
 namespace HPD.Agent.Bots;
 
 /// <summary>
-/// Marks a method as the permission-request renderer for this adapter.
-/// This internal pre-1.0 marker is retained for future generator work; current
-/// dispatch does not invoke the attributed method automatically.
+/// Marks the method that shows a bot's requests: permissions, questions and every other request a conversation
+/// raises. The source generator implements <see cref="IBotChannelRenderer.RenderRequestAsync"/> with it, so
+/// <see cref="BotChannels"/> calls it for each request it shows.
 /// </summary>
 /// <remarks>
-/// <para>
-/// The production permission flow is currently implemented directly by each platform
-/// adapter's streaming callback. Do not document this marker as a supported extension
-/// point until generator routing is implemented and tested.
-/// </para>
+/// <para>The method is <c>private</c> or <c>internal</c>, has the signature
+/// <c>ValueTask&lt;string?&gt; Method(BotRequest request, CancellationToken cancellationToken)</c>, and returns the
+/// platform message that shows the request, or null when none was posted. The bot class implements
+/// <see cref="IBotChannelRenderer"/> and does not implement <see cref="IBotChannelRenderer.RenderRequestAsync"/>
+/// itself. At most one method per bot class carries it.</para>
+/// <para>Show <see cref="BotRequest.Prompt"/> and answer a picked choice with <see cref="BotChannels.RespondAsync"/>.
+/// Requests are always shown; a bot that should answer some automatically uses permission middleware, as any agent
+/// does.</para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
-internal sealed class HpdPermissionHandlerAttribute : Attribute { }
+public sealed class HpdPermissionHandlerAttribute : Attribute { }

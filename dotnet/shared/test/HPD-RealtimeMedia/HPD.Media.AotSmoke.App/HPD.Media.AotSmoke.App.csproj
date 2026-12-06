@@ -19,6 +19,8 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Codecs.Opus\HPD-Audio.Codecs.Opus.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Sip\HPD-Audio.Sip.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.TurnDetection\HPD-Audio.TurnDetection.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.VoiceActivity\HPD-Audio.VoiceActivity.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Dtls.BouncyCastle\HPD-Media.Dtls.BouncyCastle.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.LiveKit\HPD-Media.LiveKit.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Media.Rtcp.Feedback\HPD-Media.Rtcp.Feedback.csproj" />

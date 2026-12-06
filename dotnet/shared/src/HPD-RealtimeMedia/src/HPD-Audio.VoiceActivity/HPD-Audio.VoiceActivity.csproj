@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.VoiceActivity</RootNamespace>
+    <AssemblyName>HPD.Audio.VoiceActivity</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.VoiceActivity</PackageId>
+    <Description>Voice activity detection for HPD realtime media: the frame-based detector contract, an energy detector, and acoustic endpointing with silence timers and deadlines. No native dependencies.</Description>
+    <PackageTags>hpd;audio;vad;voice-activity;endpointing;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Audio.VoiceActivity.Tests" />
+  </ItemGroup>
+
+</Project>

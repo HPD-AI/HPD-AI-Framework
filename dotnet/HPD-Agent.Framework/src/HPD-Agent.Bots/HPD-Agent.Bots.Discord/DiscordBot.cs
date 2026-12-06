@@ -4,12 +4,11 @@ using System.Text;
 using System.Text.Json;
 using HPD.Agent;
 using HPD.Agent.Bots.Cards;
-using HPD.Agent.Bots.Session;
-using HPD.Agent.Bots.Streaming;
-using HPD.Agent.Hosting.Lifecycle;
 using HPD.Agent.Bots.Discord.Gateway;
 using HPD.Agent.Bots.Discord.Payloads;
-using Microsoft.AspNetCore.Http;
+using HPD.Agent.Bots.Streaming;
+using HPD.Agent.Channels;
+using HPD.Agent.Hosting.Lifecycle;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -48,27 +47,92 @@ public record DiscordUserInfo(
     string FullName,
     bool IsBot);
 
+/// <summary>
+/// Connects HPD agents to Discord through runtime channels: each thread, direct message, or channel used through slash
+/// commands is one conversation, keyed <c>discord</c> / <c>{guild}:{channel}:{thread}</c> (<c>@me</c> for direct
+/// messages, an empty thread outside threads).
+/// </summary>
+/// <remarks>
+/// <para>A slash command is deferred at once and sent with <c>ClientInputId</c> <c>discord:i:{interaction id}</c>; its
+/// turn answers by editing the interaction's response. A message that mentions the bot (forwarded from the Gateway) is
+/// sent with <c>ClientInputId</c> <c>discord:{message id}</c>. A mention at the top level of a server channel starts
+/// its own conversation, keyed by the thread the bot starts from the message to reply in; Discord gives that thread the
+/// message's ID, so later messages in the thread continue the conversation. Attachments are passed as links in the
+/// text.</para>
+/// <para>A turn posts a placeholder and edits it as its text streams, at most every 1000 ms. A message that joins or
+/// queues behind the running turn gets a reaction; a slash command gets a short reply instead. Requests are posted as
+/// text saying they cannot be answered from Discord; cards are posted as embeds after the text.</para>
+/// </remarks>
 [HpdBot("discord")]
-[HpdStreaming(StreamingStrategy.PostAndEdit, DebounceMs = 1000)]
+[HpdStreaming(StreamingStrategy.PostAndEdit, EditIntervalMs = 1000)]
 [HpdSocketTransport(typeof(DiscordGatewayService), ConfigProperty = nameof(DiscordBotConfig.GatewayToken))]
-public partial class DiscordBot(
-    IOptions<DiscordBotConfig> options,
-    HPDAgentHost? host = null,
-    PlatformSessionMapper? sessionMapper = null,
-    DiscordApiClient? api = null,
-    IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
-    ILogger<DiscordBot>? logger = null)
+public partial class DiscordBot : IBotChannelRenderer, IAsyncDisposable
 {
-    private readonly DiscordBotConfig _config = options.Value;
-    private readonly ILogger _logger = logger ?? NullLogger<DiscordBot>.Instance;
+    private const string Platform = "Discord";
+    private const string PlaceholderText = "...";
+    private const int MessageLimit = 2000;
+    // The handle of a turn's placeholder when it is the interaction's deferred response.
+    private const string InteractionResponseHandle = "@original";
+    // Follow-up messages of an interaction cannot be edited through the bot's API calls; their handles say so.
+    private const string FollowupHandlePrefix = "f:";
+
+    private static readonly TimeSpan ThreadParentCacheTtl = TimeSpan.FromMinutes(5);
+
+    private readonly DiscordBotConfig _config;
+    private readonly DiscordApiClient? _api;
+    private readonly ILogger _logger;
     private readonly DiscordFormatConverter _formatter = new();
     private readonly ConcurrentDictionary<string, DiscordThreadParentCacheEntry> _threadParentCache = new();
-    private static readonly TimeSpan ThreadParentCacheTtl = TimeSpan.FromMinutes(5);
+    // The text of each request message shown, by its handle, to keep when the request closes.
+    private readonly ConcurrentDictionary<string, string> _requestTexts = new(StringComparer.Ordinal);
+    private readonly BotChannels _channels;
+
+    /// <summary>Creates the Discord bot.</summary>
+    /// <param name="options">The bot's configuration.</param>
+    /// <param name="host">The hosted runtime whose channels the bot uses.</param>
+    /// <param name="api">The Discord REST client; required to answer, and registered by <c>AddDiscordBot(..., registerInfrastructure: true)</c>.</param>
+    /// <param name="streamingOptions">The <c>discord</c> streaming options; the generated registration sets them from <see cref="HpdStreamingAttribute"/>.</param>
+    /// <param name="logger">Logs Discord and channel failures.</param>
+    public DiscordBot(
+        IOptions<DiscordBotConfig> options,
+        HPDAgentHost host,
+        DiscordApiClient? api = null,
+        IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
+        ILogger<DiscordBot>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _config = options.Value;
+        _api = api;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _channels = new BotChannels(
+            host,
+            DiscordConversation.Kind,
+            this,
+            _config,
+            streamingOptions?.Get(DiscordConversation.Kind) ?? new BotStreamingOptions { EditInterval = TimeSpan.FromMilliseconds(1000) },
+            _logger);
+    }
+
+    /// <summary>
+    /// The bot's conversations, for your own code: open one, send to it, or stop its turn. Keys are
+    /// <c>discord</c> / <c>{guild}:{channel}:{thread}</c>.
+    /// </summary>
+    public BotChannels Channels => _channels;
 
     public event Action<DiscordButtonClickEvent>? OnButtonClick;
     public event Action<DiscordModalSubmitEvent>? OnModalSubmit;
     public event Action<DiscordReactionEvent>? OnReaction;
     public event Action<DiscordAutocompleteEvent>? OnAutocomplete;
+
+    /// <summary>Stops reading the bot's conversations. Running turns go on and are shown when they are read again.</summary>
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return _channels.DisposeAsync();
+    }
+
+    private DiscordApiClient Api => _api ?? throw new InvalidOperationException(
+        "DiscordApiClient is required to answer on Discord. Register it with AddDiscordBot(..., registerInfrastructure: true).");
 
     [HpdBotPreDispatch]
     private async Task<BotAdapterResponse?> VerifyDiscordRequestAsync(BotRequestContext ctx, byte[] bodyBytes)
@@ -128,29 +192,20 @@ public partial class DiscordBot(
         return Task.FromResult(JsonResponse(new DiscordInteractionResponse(Type: 1)));
     }
 
+    // The interaction is deferred at once (Discord wants an answer within 3 seconds); the turn edits that response.
     [HpdBotEventHandler("application_command")]
-    private async Task<BotAdapterResponse> HandleSlashCommandAsync(BotRequestContext ctx, DiscordInteraction payload)
+    private Task<BotAdapterResponse> HandleSlashCommandAsync(BotRequestContext ctx, DiscordInteraction payload)
     {
-        var user = GetUser(payload);
-        if (user is null)
-            return JsonResponse(new DiscordInteractionResponse(Type: 5));
-
-        var platformThreadId = ResolveThreadId(payload.GuildId, payload.Channel, payload.ChannelId);
-        var input = BuildInteractionInput(payload, user);
-
-        if (sessionMapper is not null)
+        _ = ctx;
+        if (GetUser(payload) is { } user)
         {
-            var (sessionId, threadId) = await sessionMapper.ResolveAsync(platformThreadId, ctx.CancellationToken);
-            _ = StreamToDiscordAsync(
-                sessionId,
-                threadId,
-                input,
-                payload.Token,
-                sourceMessageId: null,
-                CancellationToken.None);
+            var conversation = ConversationOf(payload.GuildId, payload.Channel, payload.ChannelId);
+            var input = BuildInteractionInput(payload, user);
+            _channels.Enqueue(conversation.Key, ct =>
+                _channels.SendAsync(conversation.Key, input, DiscordReplyTarget.Interaction(payload.Token), ct).AsTask());
         }
 
-        return JsonResponse(new DiscordInteractionResponse(Type: 5));
+        return Task.FromResult(JsonResponse(new DiscordInteractionResponse(Type: 5)));
     }
 
     [HpdBotEventHandler("message_component")]
@@ -210,23 +265,10 @@ public partial class DiscordBot(
         if (data.Author.Bot == true) return BotAdapterResponse.Ok();
         if (!IsMentioned(data)) return BotAdapterResponse.Ok();
 
-        var guildId = data.GuildId ?? "@me";
-        var platformThreadId = await ResolveGatewayThreadIdAsync(guildId, data, ctx.CancellationToken);
+        var (conversation, replyTarget) = await ResolveGatewayConversationAsync(data, ctx.CancellationToken);
         var input = BuildGatewayInput(data);
-
-        if (sessionMapper is not null)
-        {
-            var (sessionId, threadId) = await sessionMapper.ResolveAsync(platformThreadId, ctx.CancellationToken);
-            var sourceMessageId = data.ChannelType is 11 or 12 ? null : data.Id;
-
-            _ = StreamToDiscordAsync(
-                sessionId,
-                threadId,
-                input,
-                interactionToken: null,
-                sourceMessageId,
-                CancellationToken.None);
-        }
+        _channels.Enqueue(conversation.Key, ct =>
+            _channels.SendAsync(conversation.Key, input, replyTarget, ct).AsTask());
 
         return BotAdapterResponse.Ok();
     }
@@ -240,7 +282,7 @@ public partial class DiscordBot(
 
         var added = (ctx.Header("X-Discord-Gateway-Event") ?? "")
             == "GATEWAY_MESSAGE_REACTION_ADD";
-        var guildId = data.GuildId ?? "@me";
+        var guildId = data.GuildId ?? DiscordConversation.DirectMessages;
         var threadId = await ResolveGatewayReactionThreadIdAsync(guildId, data, ctx.CancellationToken);
 
         OnReaction?.Invoke(new DiscordReactionEvent(
@@ -253,6 +295,183 @@ public partial class DiscordBot(
         return BotAdapterResponse.Ok();
     }
 
+    // ── IBotChannelRenderer: how a conversation's output looks in Discord ──────
+
+    /// <inheritdoc />
+    public async ValueTask StartTurnAsync(BotTurn turn, CancellationToken cancellationToken)
+    {
+        if (!turn.IsLive)
+            return;
+        var conversation = DiscordConversation.Parse(turn.Key);
+        var target = DiscordReplyTarget.Parse(turn.ReplyTarget);
+
+        // A slash command's deferred response already shows that the bot is thinking; the turn edits it.
+        if (target.InteractionToken is not null)
+        {
+            turn.Placeholder = InteractionResponseHandle;
+            return;
+        }
+
+        // A top-level mention is answered in a thread started from it; the thread has the message's ID.
+        if (target.ThreadFromMessageId is { } messageId)
+        {
+            var author = turn.Inputs.FirstOrDefault()?.AuthorName;
+            await Api.CreateThreadAsync(
+                conversation.ChannelId,
+                messageId,
+                Truncate(author is null ? "Reply" : $"Reply to {author}", 100),
+                cancellationToken);
+        }
+
+        turn.Placeholder = await Api.PostMessageAsync(conversation.PostChannelId, PlaceholderText, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask UpdateTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken) =>
+        new(ShowTextAsync(turn, text, completed: false, cancellationToken));
+
+    /// <inheritdoc />
+    public ValueTask CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken) =>
+        new(ShowTextAsync(turn, text, completed: true, cancellationToken));
+
+    /// <inheritdoc />
+    public async ValueTask FinishTurnAsync(BotTurn turn, BotTurnEnd end, CancellationToken cancellationToken)
+    {
+        var note = BotChannelText.EndNote(end);
+        if (turn.Placeholder is { } placeholder && !turn.PlaceholderUsed)
+            await EditAsync(turn, placeholder, note ?? BotChannelText.NoReply, cancellationToken);
+        else if (note is not null)
+            await PostAsync(turn.Key, turn, new DiscordMessagePayload(Content: note), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask PostCardAsync(
+        ChannelKey key, BotTurn? turn, CardElement card, CancellationToken cancellationToken)
+    {
+        var (embed, actionRows) = new DiscordCardRenderer().Render(card);
+        await PostAsync(key, turn, new DiscordMessagePayload(
+            Content: TruncateContent(CardFallbackText.From(card)),
+            Embeds: [embed],
+            Components: actionRows.Length > 0 ? [.. actionRows] : null), cancellationToken);
+    }
+
+    /// <summary>Posts a request as text that says it cannot be answered from Discord.</summary>
+    [HpdPermissionHandler]
+    private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
+    {
+        var text = TruncateContent(BotChannelText.Request(request, Platform));
+        var handle = await PostAsync(request.Key, request.Turn, new DiscordMessagePayload(Content: text), cancellationToken);
+        _requestTexts[handle] = text;
+        return handle;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask CloseRequestAsync(BotRequestClosed closed, CancellationToken cancellationToken)
+    {
+        _requestTexts.TryRemove(closed.Handle, out var text);
+        if (closed.Handle.StartsWith(FollowupHandlePrefix, StringComparison.Ordinal))
+            return;
+        var conversation = DiscordConversation.Parse(closed.Key);
+        var status = BotChannelText.Closed(closed);
+        await Api.EditMessageAsync(
+            conversation.PostChannelId,
+            closed.Handle,
+            new DiscordMessagePayload(Content: TruncateContent(text is null ? status : $"{text}\n{status}")),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask AcknowledgeAsync(
+        BotInbound inbound, AgentAdmission admission, CancellationToken cancellationToken)
+    {
+        // Every interaction must be answered: a slash command gets a short reply instead of a reaction.
+        if (DiscordReplyTarget.Parse(inbound.ReplyTarget).InteractionToken is { } token)
+        {
+            await Api.EditInteractionResponseAsync(
+                _config.ApplicationId, token, new DiscordMessagePayload(Content: BotChannelText.Acknowledgement(admission)), cancellationToken);
+            return;
+        }
+
+        if (DiscordInputId.TryParseMessage(inbound.Input.ClientInputId, out var messageId))
+        {
+            var conversation = DiscordConversation.Parse(inbound.Key);
+            await Api.AddReactionAsync(conversation.PostChannelId, messageId, BotChannelText.AcknowledgeReaction, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask RenderRejectedAsync(
+        BotInbound inbound, AgentAdmission.Rejected rejected, CancellationToken cancellationToken)
+    {
+        var payload = new DiscordMessagePayload(Content: BotChannelText.Rejected);
+        if (DiscordReplyTarget.Parse(inbound.ReplyTarget).InteractionToken is { } token)
+        {
+            await Api.EditInteractionResponseAsync(_config.ApplicationId, token, payload, cancellationToken);
+            return;
+        }
+
+        var conversation = DiscordConversation.Parse(inbound.Key);
+        await Api.PostMessageAsync(conversation.PostChannelId, payload, cancellationToken);
+    }
+
+    private async Task ShowTextAsync(BotTurn turn, BotText text, bool completed, CancellationToken ct)
+    {
+        var chunks = SplitMessage(_formatter.ToDiscordMarkdown(text.Text));
+        if (chunks.Count == 0)
+            return;
+
+        text.Handle ??= turn.TakePlaceholder();
+        if (text.Handle is null)
+        {
+            // An interaction's later messages are follow-ups, which are posted once, complete.
+            if (!completed && DiscordReplyTarget.Parse(turn.ReplyTarget).InteractionToken is not null)
+                return;
+            text.Handle = await PostAsync(turn.Key, turn, new DiscordMessagePayload(Content: chunks[0]), ct);
+        }
+        else if (!text.Handle.StartsWith(FollowupHandlePrefix, StringComparison.Ordinal))
+        {
+            await EditAsync(turn, text.Handle, chunks[0], ct);
+        }
+        else
+        {
+            // A follow-up was posted complete and cannot be edited, such as by a later redaction.
+            return;
+        }
+
+        if (!completed)
+            return;
+        // Text longer than one message continues in new messages.
+        foreach (var rest in chunks.Skip(1))
+            await PostAsync(turn.Key, turn, new DiscordMessagePayload(Content: rest), ct);
+    }
+
+    // Edits a turn's message: the interaction's response, or a message in the conversation.
+    private async Task EditAsync(BotTurn turn, string handle, string content, CancellationToken ct)
+    {
+        var payload = new DiscordMessagePayload(Content: TruncateContent(content));
+        if (handle == InteractionResponseHandle)
+        {
+            if (DiscordReplyTarget.Parse(turn.ReplyTarget).InteractionToken is { } token)
+                await Api.EditInteractionResponseAsync(_config.ApplicationId, token, payload, ct);
+            return;
+        }
+
+        var conversation = DiscordConversation.Parse(turn.Key);
+        await Api.EditMessageAsync(conversation.PostChannelId, handle, payload, ct);
+    }
+
+    // Posts a new message where the turn replies: a follow-up of its interaction, or a message in the conversation.
+    private async Task<string> PostAsync(ChannelKey key, BotTurn? turn, DiscordMessagePayload payload, CancellationToken ct)
+    {
+        if (DiscordReplyTarget.Parse(turn?.ReplyTarget).InteractionToken is { } token)
+            return FollowupHandlePrefix + await Api.PostInteractionFollowupAsync(_config.ApplicationId, token, payload, ct);
+
+        var conversation = DiscordConversation.Parse(key);
+        return await Api.PostMessageAsync(conversation.PostChannelId, payload, ct);
+    }
+
+    // ── Inbound helpers ────────────────────────────────────────────────────────
+
     private bool IsMentioned(DiscordGatewayMessage data)
     {
         if (data.IsMention == true) return true;
@@ -262,29 +481,40 @@ public partial class DiscordBot(
             data.MentionRoles.Any(r => _config.MentionRoleIds.Contains(r));
     }
 
-    private static string ResolveThreadId(string? guildId, DiscordChannel? channel, string? channelId)
+    // The conversation of an interaction: its thread, or its channel (or direct message).
+    private static DiscordConversation ConversationOf(string? guildId, DiscordChannel? channel, string? channelId)
     {
-        var guild = guildId ?? "@me";
+        var guild = guildId ?? DiscordConversation.DirectMessages;
         var chId = channelId ?? "";
-        var isThread = channel?.Type is 11 or 12;
-        return isThread && channel?.ParentId is not null
-            ? DiscordThreadId.Format(guild, channel.ParentId, chId)
-            : DiscordThreadId.Format(guild, chId, "");
+        return channel?.Type is 11 or 12 && channel.ParentId is not null
+            ? new DiscordConversation(guild, channel.ParentId, chId)
+            : new DiscordConversation(guild, chId, "");
     }
 
-    private async Task<string> ResolveGatewayThreadIdAsync(string guildId, DiscordGatewayMessage data, CancellationToken ct)
+    // The conversation of a mention: its thread, its direct message, or for a top-level mention in a server channel the
+    // thread the bot starts from it, which has the message's ID.
+    private async Task<(DiscordConversation Conversation, string? ReplyTarget)> ResolveGatewayConversationAsync(
+        DiscordGatewayMessage data, CancellationToken ct)
     {
-        if (data.ChannelType is 11 or 12 && data.Thread is not null)
-            return DiscordThreadId.Format(guildId, data.Thread.ParentId, data.ChannelId);
-
         if (data.ChannelType is 11 or 12)
         {
-            var parentId = await FetchThreadParentIdAsync(data.ChannelId, ct);
-            if (!string.IsNullOrEmpty(parentId))
-                return DiscordThreadId.Format(guildId, parentId, data.ChannelId);
+            var guild = data.GuildId ?? DiscordConversation.DirectMessages;
+            var parentId = data.Thread?.ParentId ?? await FetchThreadParentIdAsync(data.ChannelId, ct);
+            return string.IsNullOrEmpty(parentId)
+                ? (new DiscordConversation(guild, data.ChannelId, ""), null)
+                : (new DiscordConversation(guild, parentId, data.ChannelId), null);
         }
 
-        return DiscordThreadId.Format(guildId, data.ChannelId, "");
+        if (data.GuildId is null)
+            return (new DiscordConversation(DiscordConversation.DirectMessages, data.ChannelId, ""), null);
+
+        return (new DiscordConversation(data.GuildId, data.ChannelId, data.Id), DiscordReplyTarget.ThreadFromMessage(data.Id));
+    }
+
+    private static string ResolveThreadId(string? guildId, DiscordChannel? channel, string? channelId)
+    {
+        var conversation = ConversationOf(guildId, channel, channelId);
+        return DiscordThreadId.Format(conversation.GuildId, conversation.ChannelId, conversation.ThreadId);
     }
 
     private async Task<string> ResolveGatewayReactionThreadIdAsync(string guildId, DiscordGatewayReaction data, CancellationToken ct)
@@ -307,10 +537,10 @@ public partial class DiscordBot(
             return cached.ParentId;
         }
 
-        if (api is null)
+        if (_api is null)
             return null;
 
-        var channel = await api.FetchChannelAsync(threadChannelId, ct);
+        var channel = await _api.FetchChannelAsync(threadChannelId, ct);
         if (string.IsNullOrEmpty(channel?.ParentId))
             return null;
 
@@ -323,194 +553,27 @@ public partial class DiscordBot(
     private static DiscordUser? GetUser(DiscordInteraction payload)
         => payload.Member?.User ?? payload.User;
 
-    private async Task StreamToDiscordAsync(
-        string sessionId,
-        string threadId,
-        AgentInput input,
-        string? interactionToken,
-        string? sourceMessageId,
-        CancellationToken ct)
+    private static ChannelInput BuildInteractionInput(DiscordInteraction payload, DiscordUser user)
     {
-        if (host is null || api is null)
-            return;
-
-        try
+        var (command, text) = ParseSlashCommand(payload.Data);
+        return new ChannelInput
         {
-            var context = new DiscordStreamContext(
-                SessionId: sessionId,
-                ThreadId: threadId,
-                Input: input,
-                InteractionToken: interactionToken,
-                SourceMessageId: sourceMessageId);
-
-            var runner = new BotStreamingRunner(host);
-            var streaming = ResolveStreamingOptions();
-            await runner.RunAsync(
-                new BotStreamingRequest<DiscordStreamContext>(
-                    AgentId: _config.ResolveAgentId(),
-                    SessionId: sessionId,
-                    ThreadId: threadId,
-                    Text: input.Text,
-                    Context: context,
-                    Strategy: streaming.Strategy,
-                    DebounceMs: streaming.DebounceMs),
-                new BotStreamingCallbacks<DiscordStreamContext>
-                {
-                    InitializeAsync = InitializeDiscordStreamAsync,
-                    UpdateTextAsync = UpdateDiscordTextAsync,
-                    CompleteTextAsync = UpdateDiscordTextAsync,
-                    CompleteCardAsync = CompleteDiscordCardAsync,
-                    HandlePermissionAsync = async (_, agent, req, token) =>
-                        await agent.RunAsync(new RespondInputEvent
-                        {
-                            Response = new PermissionResponseEvent(
-                                PermissionId: req.PermissionId,
-                                SourceName: req.SourceName,
-                                ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id)
-                        }, token),
-                },
-                ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Discord agent stream failed. SessionId={SessionId}, ThreadId={ThreadId}",
-                sessionId,
-                threadId);
-        }
-    }
-
-    private BotStreamingOptions ResolveStreamingOptions()
-    {
-        var defaults = streamingOptions?.Get("discord")
-            ?? new BotStreamingOptions { DebounceMs = 1000 };
-
-        return new BotStreamingOptions
-        {
-            Strategy = defaults.Strategy,
-            DebounceMs = _config.StreamingDebounceMs is > 0
-                ? _config.StreamingDebounceMs.Value
-                : defaults.DebounceMs,
+            Sender = new ChannelParticipant(user.Id, user.GlobalName ?? user.Username),
+            Text = $"{command} {text}".Trim(),
+            ClientInputId = DiscordInputId.ForInteraction(payload.Id),
         };
     }
 
-    private async Task InitializeDiscordStreamAsync(DiscordStreamContext context, CancellationToken ct)
+    private ChannelInput BuildGatewayInput(DiscordGatewayMessage data)
     {
-        var parsed = DiscordThreadId.Parse(context.ThreadId);
-        context.PostChannelId = parsed.PostChannelId;
-
-        if (context.InteractionToken is not null)
-            return;
-
-        if (context.SourceMessageId is not null)
+        var text = AppendAttachmentLinks(_formatter.ToPlainText(data.Content), data.Attachments);
+        return new ChannelInput
         {
-            var threadName = $"Reply to {context.Input.UserName}";
-            var newThreadId = await api!.CreateThreadAsync(
-                context.PostChannelId,
-                context.SourceMessageId,
-                threadName,
-                ct);
-            context.PostChannelId = newThreadId;
-
-            if (sessionMapper is not null)
-            {
-                await sessionMapper.BindThreadAsync(
-                    DiscordThreadId.Format(parsed.GuildId, parsed.ChannelId, newThreadId),
-                    context.SessionId,
-                    context.ThreadId,
-                    ct);
-            }
-        }
-
-        context.MessageId = await api!.PostMessageAsync(context.PostChannelId, "...", ct);
+            Sender = new ChannelParticipant(data.Author.Id, data.Author.GlobalName ?? data.Author.Username),
+            Text = text.Length == 0 ? null : text,
+            ClientInputId = DiscordInputId.ForMessage(data.Id),
+        };
     }
-
-    private async Task UpdateDiscordTextAsync(DiscordStreamContext context, string content, CancellationToken ct)
-    {
-        if (context.InteractionToken is not null)
-        {
-            await EditInteractionAsync(context.InteractionToken, content, ct);
-            return;
-        }
-
-        if (context.MessageId is null)
-            return;
-
-        await api!.EditMessageAsync(
-            context.PostChannelId,
-            context.MessageId,
-            new DiscordMessagePayload(
-                Content: TruncateContent(_formatter.ToDiscordMarkdown(content))),
-            ct);
-    }
-
-    private async Task CompleteDiscordCardAsync(DiscordStreamContext context, CardElement card, CancellationToken ct)
-    {
-        var (embed, actionRows) = new DiscordCardRenderer().Render(card);
-        var payload = new DiscordMessagePayload(
-            Content: TruncateContent(CardFallbackText.From(card)),
-            Embeds: [embed],
-            Components: actionRows.Length > 0 ? [.. actionRows] : null);
-
-        if (context.InteractionToken is not null)
-        {
-            await EditInteractionAsync(context.InteractionToken, payload, ct);
-            return;
-        }
-
-        if (context.MessageId is null)
-            return;
-
-        await api!.EditMessageAsync(context.PostChannelId, context.MessageId, payload, ct);
-    }
-
-    private async Task EditInteractionAsync(string interactionToken, string content, CancellationToken ct)
-    {
-        var payload = new DiscordMessagePayload(
-            Content: TruncateContent(_formatter.ToDiscordMarkdown(content)));
-
-        await EditInteractionAsync(interactionToken, payload, ct);
-    }
-
-    private async Task EditInteractionAsync(string interactionToken, DiscordMessagePayload payload, CancellationToken ct)
-    {
-        if (api is null) return;
-
-        await api.EditInteractionResponseAsync(
-            _config.ApplicationId,
-            interactionToken,
-            payload,
-            ct);
-    }
-
-    private static AgentInput BuildInteractionInput(DiscordInteraction payload, DiscordUser user)
-    {
-        var (command, text) = ParseSlashCommand(payload.Data);
-        return new AgentInput(
-            Text: $"{command} {text}".Trim(),
-            UserId: user.Id,
-            UserName: user.GlobalName ?? user.Username,
-            IsMention: true,
-            Extensions: new Dictionary<string, string>
-            {
-                ["discord:interactionToken"] = payload.Token,
-                ["discord:interactionId"] = payload.Id,
-            });
-    }
-
-    private AgentInput BuildGatewayInput(DiscordGatewayMessage data)
-        => new(
-            Text: AppendAttachmentLinks(
-                _formatter.ToPlainText(data.Content),
-                data.Attachments),
-            UserId: data.Author.Id,
-            UserName: data.Author.GlobalName ?? data.Author.Username,
-            IsMention: true,
-            Attachments: data.Attachments);
 
     private static (string Command, string Text) ParseSlashCommand(JsonElement? data)
     {
@@ -540,9 +603,6 @@ public partial class DiscordBot(
         }
     }
 
-    private static string StripMentions(string content)
-        => System.Text.RegularExpressions.Regex.Replace(content, @"<[@&#!]?\d+>", "").Trim();
-
     private static IReadOnlyDictionary<string, string> ExtractModalValues(JsonElement? data)
     {
         var result = new Dictionary<string, string>();
@@ -569,8 +629,35 @@ public partial class DiscordBot(
         FullName: user.GlobalName ?? user.Username,
         IsBot: user.Bot ?? false);
 
+    /// <summary>Splits text into Discord messages of at most 2000 characters, at a paragraph or line break when it can.</summary>
+    internal static IReadOnlyList<string> SplitMessage(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return [];
+        var chunks = new List<string>();
+        var remaining = text;
+        while (remaining.Length > MessageLimit)
+        {
+            var splitAt = remaining[..MessageLimit].LastIndexOf("\n\n", StringComparison.Ordinal);
+            if (splitAt <= 0)
+                splitAt = remaining[..MessageLimit].LastIndexOf('\n');
+            if (splitAt <= 0)
+                splitAt = char.IsHighSurrogate(remaining[MessageLimit - 1]) ? MessageLimit - 1 : MessageLimit;
+
+            chunks.Add(remaining[..splitAt].TrimEnd());
+            remaining = remaining[splitAt..].TrimStart();
+        }
+
+        if (!string.IsNullOrWhiteSpace(remaining))
+            chunks.Add(remaining);
+        return chunks;
+    }
+
     private static string TruncateContent(string content)
-        => content.Length <= 2000 ? content : content[..1997] + "...";
+        => content.Length <= MessageLimit ? content : content[..(MessageLimit - 3)] + "...";
+
+    private static string Truncate(string value, int maximumLength)
+        => value.Length <= maximumLength ? value : value[..(maximumLength - 1)] + "…";
 
     private static string AppendAttachmentLinks(string text, IReadOnlyList<DiscordAttachment> attachments)
     {
@@ -605,25 +692,6 @@ public partial class DiscordBot(
 
     private static BotAdapterResponse JsonResponse(DiscordInteractionResponse response)
         => BotAdapterResponse.Json(response, DiscordBotJsonContext.Default.DiscordInteractionResponse);
-
-    private record AgentInput(
-        string Text,
-        string UserId,
-        string UserName,
-        bool IsMention,
-        DiscordAttachment[]? Attachments = null,
-        IReadOnlyDictionary<string, string>? Extensions = null);
-
-    private sealed record DiscordStreamContext(
-        string SessionId,
-        string ThreadId,
-        AgentInput Input,
-        string? InteractionToken,
-        string? SourceMessageId)
-    {
-        public string PostChannelId { get; set; } = "";
-        public string? MessageId { get; set; }
-    }
 
     private sealed record DiscordThreadParentCacheEntry(
         string ParentId,

@@ -5,10 +5,9 @@ using System.Text.Json;
 using HPD.Agent;
 using HPD.Agent.Bots.Cards;
 using HPD.Agent.Bots.Contracts;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Streaming;
+using HPD.Agent.Channels;
 using HPD.Agent.Hosting.Lifecycle;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,38 +17,75 @@ using Microsoft.Extensions.Options;
 
 namespace HPD.Agent.Bots.WhatsApp;
 
+/// <summary>
+/// Connects HPD agents to WhatsApp through runtime channels: each chat with a WhatsApp user is one conversation, keyed
+/// <c>whatsapp</c> / <c>{phone_number_id}:{wa_id}</c>.
+/// </summary>
+/// <remarks>
+/// <para>Webhooks are acknowledged at once; each message is then marked read with a typing indicator, its media is
+/// downloaded into the input's contents, and it is sent with <c>ClientInputId</c> <c>whatsapp:{wamid}</c>, so a
+/// message Meta delivers again is answered once.</para>
+/// <para>WhatsApp cannot edit messages, so each assistant message is sent whole when it completes. A message that joins
+/// or queues behind the running turn gets a reaction. Requests are sent as text saying they cannot be answered from
+/// WhatsApp; cards are sent as interactive messages or text.</para>
+/// </remarks>
 [HpdBot("whatsapp")]
 [HpdHttpMethods("GET", "POST")]
-[HpdStreaming(StreamingStrategy.BufferAndPost, DebounceMs = 0)]
-public partial class WhatsAppBot
+[HpdStreaming(StreamingStrategy.BufferAndPost)]
+public partial class WhatsAppBot : IBotChannelRenderer, IAsyncDisposable
 {
+    private const string Platform = "WhatsApp";
     private const int MessageLimit = 4096;
     private readonly WhatsAppBotConfig _config;
-    private readonly HPDAgentHost? _host;
-    private readonly PlatformSessionMapper? _sessionMapper;
     private readonly WhatsAppApiClient? _api;
     private readonly WhatsAppFormatConverter _formatter;
     private readonly string _appSecret;
     private readonly string _verifyToken;
     private readonly string _phoneNumberId;
     private readonly ILogger _logger;
+    private readonly BotChannels _channels;
 
+    /// <summary>Creates the WhatsApp bot.</summary>
+    /// <param name="options">The bot's configuration.</param>
+    /// <param name="host">The hosted runtime whose channels the bot uses.</param>
+    /// <param name="api">The Cloud API client; required to answer, and registered by <c>AddWhatsappBot(..., registerInfrastructure: true)</c>.</param>
+    /// <param name="streamingOptions">The <c>whatsapp</c> streaming options; the generated registration sets them from <see cref="HpdStreamingAttribute"/>.</param>
+    /// <param name="logger">Logs WhatsApp and channel failures.</param>
     public WhatsAppBot(
         IOptions<WhatsAppBotConfig> options,
-        HPDAgentHost? host = null,
-        PlatformSessionMapper? sessionMapper = null,
+        HPDAgentHost host,
         WhatsAppApiClient? api = null,
+        IOptionsMonitor<BotStreamingOptions>? streamingOptions = null,
         ILogger<WhatsAppBot>? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _config = options.Value;
-        _host = host;
-        _sessionMapper = sessionMapper;
         _api = api;
         _formatter = new WhatsAppFormatConverter();
-        _logger = logger ?? NullLogger<WhatsAppBot>.Instance;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
         _appSecret = _config.ResolveAppSecret();
         _verifyToken = _config.ResolveVerifyToken();
         _phoneNumberId = _config.ResolvePhoneNumberId();
+        _channels = new BotChannels(
+            host,
+            WhatsAppConversation.Kind,
+            this,
+            _config,
+            streamingOptions?.Get(WhatsAppConversation.Kind) ?? new BotStreamingOptions { EditInterval = null },
+            _logger);
+    }
+
+    /// <summary>
+    /// The bot's conversations, for your own code: open one, send to it, or stop its turn. Keys are
+    /// <c>whatsapp</c> / <c>{phone_number_id}:{wa_id}</c>.
+    /// </summary>
+    public BotChannels Channels => _channels;
+
+    /// <summary>Stops reading the bot's conversations. Running turns go on and are shown when they are read again.</summary>
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return _channels.DisposeAsync();
     }
 
     public event Action<WhatsAppButtonClickEvent>? OnButtonClick;
@@ -118,22 +154,22 @@ public partial class WhatsAppBot
     [HpdBotEventHandler("video")]
     [HpdBotEventHandler("sticker")]
     [HpdBotEventHandler("location")]
-    private async Task<BotAdapterResponse> HandleMessageAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
-        => await ProcessWebhookMessagesAsync(ctx, payload);
+    private Task<BotAdapterResponse> HandleMessageAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
+        => ProcessWebhookMessages(payload);
 
     [HpdBotEventHandler("interactive")]
-    private async Task<BotAdapterResponse> HandleInteractiveAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
-        => await ProcessWebhookMessagesAsync(ctx, payload);
+    private Task<BotAdapterResponse> HandleInteractiveAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
+        => ProcessWebhookMessages(payload);
 
     [HpdBotEventHandler("button")]
-    private async Task<BotAdapterResponse> HandleButtonAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
-        => await ProcessWebhookMessagesAsync(ctx, payload);
+    private Task<BotAdapterResponse> HandleButtonAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
+        => ProcessWebhookMessages(payload);
 
     [HpdBotEventHandler("reaction")]
-    private async Task<BotAdapterResponse> HandleReactionAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
-        => await ProcessWebhookMessagesAsync(ctx, payload);
+    private Task<BotAdapterResponse> HandleReactionAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
+        => ProcessWebhookMessages(payload);
 
-    private async Task<BotAdapterResponse> ProcessWebhookMessagesAsync(BotRequestContext ctx, WhatsAppWebhookPayload payload)
+    private Task<BotAdapterResponse> ProcessWebhookMessages(WhatsAppWebhookPayload payload)
     {
         foreach (var (value, inbound) in EnumerateMessages(payload))
         {
@@ -147,7 +183,7 @@ public partial class WhatsAppBot
                 case "video":
                 case "sticker":
                 case "location":
-                    await ProcessInboundMessageAsync(ctx, value, inbound);
+                    AcceptMessage(value, inbound);
                     break;
                 case "interactive":
                     ProcessInteractiveMessage(value, inbound);
@@ -161,27 +197,52 @@ public partial class WhatsAppBot
             }
         }
 
-        return BotAdapterResponse.Ok();
+        return Task.FromResult(BotAdapterResponse.Ok());
     }
 
-    private async Task ProcessInboundMessageAsync(
-        BotRequestContext ctx,
-        WhatsAppWebhookValue value,
-        WhatsAppInboundMessage inbound)
+    // The webhook is answered at once; marking the message read, downloading its media and sending it to its
+    // conversation run after, in order with the conversation's other messages.
+    private void AcceptMessage(WhatsAppWebhookValue value, WhatsAppInboundMessage inbound)
     {
         var contact = value.Contacts?.FirstOrDefault(contact => contact.WaId == inbound.From)
             ?? value.Contacts?.FirstOrDefault();
-        var platformThreadId = WhatsAppThreadId.Format(value.Metadata.PhoneNumberId, inbound.From);
+        var conversation = new WhatsAppConversation(value.Metadata.PhoneNumberId, inbound.From);
         var parsed = ParseWhatsAppMessage(value.Metadata.PhoneNumberId, inbound, contact);
 
-        if (_api is not null)
-            await _api.MarkReadAsync(inbound.Id, showTypingIndicator: true, ctx.CancellationToken);
-
-        if (_sessionMapper is not null && _host is not null)
+        _channels.Enqueue(conversation.Key, async ct =>
         {
-            var (sessionId, threadId) = await _sessionMapper.ResolveAsync(platformThreadId, ctx.CancellationToken);
-            _ = StreamToWhatsAppAsync(sessionId, threadId, parsed, CancellationToken.None);
+            if (_api is not null)
+            {
+                try { await _api.MarkReadAsync(inbound.Id, showTypingIndicator: true, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogDebug(ex, "Marking a WhatsApp message read failed."); }
+            }
+
+            await _channels.SendAsync(conversation.Key, await BuildInputAsync(parsed, ct), cancellationToken: ct);
+        });
+    }
+
+    private async Task<ChannelInput> BuildInputAsync(WhatsAppParsedMessage message, CancellationToken ct)
+    {
+        var text = message.Text;
+        IReadOnlyList<AIContent> contents = [];
+        try
+        {
+            contents = await DownloadAttachmentsAsync(message.Attachments, ct);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Downloading the media of WhatsApp message {MessageId} failed.", message.Id);
+            var note = $"[Attached but not read: {string.Join(", ", message.Attachments.Select(attachment => attachment.FileName ?? attachment.Kind))}]";
+            text = text.Length == 0 ? note : $"{text}\n{note}";
+        }
+
+        return new ChannelInput
+        {
+            Sender = new ChannelParticipant(message.Author.UserId, message.Author.FullName),
+            Text = text.Length == 0 ? null : text,
+            Contents = contents,
+            ClientInputId = WhatsAppInputId.ForMessage(message.Id),
+        };
     }
 
     private void ProcessInteractiveMessage(WhatsAppWebhookValue value, WhatsAppInboundMessage inbound)
@@ -502,59 +563,71 @@ public partial class WhatsAppBot
     private static int LastIndexBefore(string value, string needle, int before)
         => value[..Math.Min(value.Length, before)].LastIndexOf(needle, StringComparison.Ordinal);
 
-    private async Task StreamToWhatsAppAsync(
-        string sessionId,
-        string threadId,
-        WhatsAppParsedMessage message,
-        CancellationToken ct)
-    {
-        if (_host is null)
-            return;
+    // ── IBotChannelRenderer: how a conversation's output looks in WhatsApp ─────
 
-        try
-        {
-            var runner = new BotStreamingRunner(_host);
-            var context = new WhatsAppStreamContext(message.ThreadId);
-            await runner.RunAsync(
-                new BotStreamingRequest<WhatsAppStreamContext>(
-                    AgentId: _config.ResolveAgentId(),
-                    SessionId: sessionId,
-                    ThreadId: threadId,
-                    Text: message.Text,
-                    Context: context,
-                    Strategy: StreamingStrategy.BufferAndPost,
-                    DebounceMs: 0,
-                    Attachments: await DownloadAttachmentsAsync(message.Attachments, ct)),
-                new BotStreamingCallbacks<WhatsAppStreamContext>
-                {
-                    InitializeAsync = (_, _) => Task.CompletedTask,
-                    UpdateTextAsync = (_, _, _) => Task.CompletedTask,
-                    CompleteTextAsync = async (stream, content, token) =>
-                        await PostMessageAsync(stream.ThreadId, content, ct: token),
-                    CompleteCardAsync = async (stream, card, token) =>
-                        await PostMessageAsync(stream.ThreadId, CardFallbackText.From(card), card, token),
-                    HandlePermissionAsync = async (_, agent, req, token) =>
-                        await agent.RunAsync(new RespondInputEvent
-                        {
-                            Response = new PermissionResponseEvent(
-                                PermissionId: req.PermissionId,
-                                SourceName: req.SourceName,
-                                ChoiceId: req.Choices.First(choice => choice.Kind == HPD.Agent.Permissions.PermissionDecisionKind.Deny).Id)
-                        }, token),
-                },
-                ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "WhatsApp agent stream failed. SessionId={SessionId}, ThreadId={ThreadId}",
-                sessionId,
-                threadId);
-        }
+    /// <inheritdoc />
+    /// <remarks>WhatsApp has no placeholder: the typing indicator shown when the message was marked read stands for it.</remarks>
+    public ValueTask StartTurnAsync(BotTurn turn, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    /// <remarks>WhatsApp cannot edit a message, so streamed text is not shown until the message completes.</remarks>
+    public ValueTask UpdateTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    public async ValueTask CompleteTextAsync(BotTurn turn, BotText text, CancellationToken cancellationToken)
+    {
+        // A message already sent cannot be changed, such as by a later redaction.
+        if (text.Handle is not null)
+            return;
+        var conversation = WhatsAppConversation.Parse(turn.Key);
+        text.Handle = await PostMessageAsync(conversation.ThreadId, text.Text, ct: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask FinishTurnAsync(BotTurn turn, BotTurnEnd end, CancellationToken cancellationToken)
+    {
+        if (BotChannelText.EndNote(end) is not { } note)
+            return;
+        var conversation = WhatsAppConversation.Parse(turn.Key);
+        await PostMessageAsync(conversation.ThreadId, note, ct: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask PostCardAsync(
+        ChannelKey key, BotTurn? turn, CardElement card, CancellationToken cancellationToken)
+    {
+        var conversation = WhatsAppConversation.Parse(key);
+        await PostMessageAsync(conversation.ThreadId, CardFallbackText.From(card), card, cancellationToken);
+    }
+
+    /// <summary>Sends a request as text that says it cannot be answered from WhatsApp.</summary>
+    [HpdPermissionHandler]
+    private async ValueTask<string?> RenderRequestCoreAsync(BotRequest request, CancellationToken cancellationToken)
+    {
+        var conversation = WhatsAppConversation.Parse(request.Key);
+        return await PostMessageAsync(conversation.ThreadId, BotChannelText.Request(request, Platform), ct: cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>A sent WhatsApp message cannot be edited, so a closed request is left as it is.</remarks>
+    public ValueTask CloseRequestAsync(BotRequestClosed closed, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    public async ValueTask AcknowledgeAsync(
+        BotInbound inbound, AgentAdmission admission, CancellationToken cancellationToken)
+    {
+        if (_api is null || !WhatsAppInputId.TryParse(inbound.Input.ClientInputId, out var wamid))
+            return;
+        var conversation = WhatsAppConversation.Parse(inbound.Key);
+        await _api.SendReactionAsync(conversation.WaId, wamid, BotChannelText.AcknowledgeReaction, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask RenderRejectedAsync(
+        BotInbound inbound, AgentAdmission.Rejected rejected, CancellationToken cancellationToken)
+    {
+        var conversation = WhatsAppConversation.Parse(inbound.Key);
+        await PostMessageAsync(conversation.ThreadId, BotChannelText.Rejected, ct: cancellationToken);
     }
 
     private static IEnumerable<(WhatsAppWebhookValue Value, WhatsAppInboundMessage Message)> EnumerateMessages(
@@ -614,6 +687,4 @@ public partial class WhatsAppBot
             return $"[{label}: {location.Address}]";
         return $"[{label}: {location.Latitude},{location.Longitude}]";
     }
-
-    private sealed record WhatsAppStreamContext(string ThreadId);
 }

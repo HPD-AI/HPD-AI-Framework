@@ -6,7 +6,12 @@ namespace HPD.Agent.Bots.Slack;
 /// Configuration for <see cref="SlackBot"/>.
 /// Bind via <c>builder.Services.Configure&lt;SlackBotConfig&gt;(config.GetSection("Slack"))</c>.
 /// </summary>
-public class SlackBotConfig
+/// <remarks>
+/// Who answers is set by the inherited <see cref="BotChannelConfig.Binding"/> (or
+/// <see cref="BotChannelConfig.Route"/>); with neither, the runtime's default agent answers. Each Slack thread is one
+/// conversation, keyed <c>slack</c> / <c>{team}:{channel}:{thread_ts}</c>.
+/// </remarks>
+public class SlackBotConfig : BotChannelConfig
 {
     /// <summary>
     /// Slack signing secret used to verify inbound webhook signatures.
@@ -40,31 +45,15 @@ public class SlackBotConfig
     public string? BotUserId { get; set; }
 
     /// <summary>
-    /// HPD agent ID to route inbound messages to.
+    /// The largest file shared in a message that is downloaded and given to the agent. A larger file is named in the
+    /// message's text instead. Default: 20 MB.
     /// </summary>
-    public string? AgentId { get; set; }
-
-    internal string ResolveAgentId()
-        => FirstNonWhiteSpace(AgentId)
-            ?? throw new InvalidOperationException("SlackBotConfig.AgentId is required.");
-
-    /// <summary>
-    /// Overrides the generated streaming debounce interval when set.
-    /// When <c>null</c>, the value from <see cref="HpdStreamingAttribute"/> is used.
-    /// </summary>
-    public int? StreamingDebounceMs { get; set; }
-
-    /// <summary>
-    /// Maximum time to wait for a user to click Approve/Deny on a permission request.
-    /// After this, the agent loop receives a denial and continues.
-    /// Default: 5 minutes.
-    /// </summary>
-    public TimeSpan PermissionTimeout { get; set; } = TimeSpan.FromMinutes(5);
+    public long MaxAttachmentBytes { get; set; } = 20 * 1024 * 1024;
 
     /// <summary>
     /// Use Slack's native <c>chat.startStream</c> / <c>chat.appendStream</c> / <c>chat.stopStream</c>
-    /// API when the request comes from an Assistants thread (recipientUserId is known).
-    /// Falls back to PostAndEdit for channel messages regardless of this setting.
+    /// API in assistant threads (a thread of a direct message with the app), streaming to the user whose message
+    /// started the turn. Other conversations post a placeholder and edit it, regardless of this setting.
     /// Requires the Assistants feature flag and <c>assistants:write</c> OAuth scope.
     /// Default: false — PostAndEdit works everywhere with no feature flag.
     /// </summary>
@@ -77,15 +66,4 @@ public class SlackBotConfig
     /// When null (default), HTTP Events API mode is used (<c>MapSlackWebhook()</c> required).
     /// </summary>
     public string? AppToken { get; set; }
-
-    private static string? FirstNonWhiteSpace(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-                return value.Trim();
-        }
-
-        return null;
-    }
 }

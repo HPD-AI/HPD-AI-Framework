@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Audio.TurnDetection</RootNamespace>
+    <AssemblyName>HPD.Audio.TurnDetection</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Audio.TurnDetection</PackageId>
+    <Description>The end-of-turn detector contract for HPD realtime media: IEndOfTurnDetector, EndOfTurnRequest (the last 8 s of 16 kHz audio, transcript, last assistant text, language) and EndOfTurnResult. No native dependencies.</Description>
+    <PackageTags>hpd;audio;turn-detection;end-of-turn;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+</Project>

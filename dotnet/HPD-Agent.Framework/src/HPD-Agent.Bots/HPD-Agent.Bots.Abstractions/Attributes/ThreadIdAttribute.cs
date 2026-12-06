@@ -7,7 +7,7 @@ namespace HPD.Agent.Bots;
 /// </summary>
 /// <param name="format">
 /// Format string using <c>{PropertyName}</c> slots that match record primary constructor
-/// parameters (case-insensitive). Example: <c>"slack:{Channel}:{ThreadTs}"</c>.
+/// parameters (case-insensitive). Example: <c>"whatsapp:{PhoneNumberId}:{UserWaId}"</c>.
 /// </param>
 /// <remarks>
 /// The generator emits diagnostic <c>HPD-A007</c> if a slot name has no matching
@@ -15,12 +15,12 @@ namespace HPD.Agent.Bots;
 /// </remarks>
 /// <example>
 /// <code>
-/// [ThreadId("slack:{Channel}:{ThreadTs}")]
-/// public partial record SlackThreadId(string Channel, string ThreadTs);
+/// [ThreadId("whatsapp:{PhoneNumberId}:{UserWaId}")]
+/// public partial record WhatsAppThreadId(string PhoneNumberId, string UserWaId);
 /// // Generator emits:
-/// //   public static string Format(string channel, string threadTs)
-/// //       => $"slack:{channel}:{threadTs}";
-/// //   public static SlackThreadId Parse(string value) { ... }
+/// //   public static string Format(string phoneNumberId, string userWaId)
+/// //       => $"whatsapp:{phoneNumberId}:{userWaId}";
+/// //   public static WhatsAppThreadId Parse(string value) { ... }
 /// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]

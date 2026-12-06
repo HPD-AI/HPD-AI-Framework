@@ -1,10 +1,13 @@
 # HPD Teams Bot
 
-Teams uses the Microsoft 365 Agents SDK for HTTP routing, JWT validation, activity deserialization, and proactive conversation endpoints. HPD owns the bot bridge after the SDK has produced an `ITurnContext`.
+Teams uses the Microsoft 365 Agents SDK for HTTP routing, JWT validation, activity deserialization, and proactive conversation endpoints. HPD owns the bot bridge after the SDK has produced an `ITurnContext`: each Teams conversation is one runtime channel, so its messages continue one HPD conversation, also after a restart.
 
 ## Program.cs
 
 ```csharp
+using HPD.Agent.Bots.Teams;
+using HPD.Agent.Channels;
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddTeamsBot(options =>
@@ -13,6 +16,7 @@ builder.AddTeamsBot(options =>
     options.AppPassword = builder.Configuration["Teams:AppPassword"];
     options.AppTenantId = builder.Configuration["Teams:TenantId"];
     options.AppType = "SingleTenant";
+    options.Binding = new ChannelBinding.Agent("support-agent");
 });
 
 var app = builder.Build();
@@ -21,6 +25,8 @@ app.MapTeamsBot();
 
 app.Run();
 ```
+
+Without `Binding`, the runtime's default agent answers. The answer streams natively within the Teams turn of the message that started it; a message sent while a turn runs joins it and is answered in that turn's stream. Tool permissions are Adaptive Cards whose buttons answer the request; other requests are sent as text. Output is shown only while the message's Teams turn is open: output after it ended, turns read back after a restart, and turns no Teams message started are not shown on Teams yet.
 
 `MapTeamsBot()` maps the standard Agents SDK endpoints and the proactive endpoints discovered from `[ContinueConversation]` handlers on `TeamsAgent`.
 
@@ -99,4 +105,4 @@ following HPD and Agents SDK settings:
 }
 ```
 
-Inbound turns persist compact Teams routing metadata such as `teams.conversationId`, `teams.serviceUrl`, `teams.tenantId`, and `teams.channelContext`. Live proactive DM and Graph history behavior still need validation against a real Microsoft 365 tenant.
+Inbound turns persist compact Teams routing metadata, such as `teams.conversationId`, `teams.serviceUrl`, `teams.tenantId`, and `teams.channelContext`, on the conversation's session. Live proactive DM and Graph history behavior still need validation against a real Microsoft 365 tenant.

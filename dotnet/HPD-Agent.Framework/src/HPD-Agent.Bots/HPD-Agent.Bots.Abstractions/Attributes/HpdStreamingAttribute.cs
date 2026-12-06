@@ -1,8 +1,10 @@
 namespace HPD.Agent.Bots;
 
 /// <summary>
-/// Declares the streaming strategy for an <see cref="HpdBotAttribute"/> adapter.
-/// Controls how agent response tokens are delivered to the platform.
+/// Declares how an <see cref="HpdBotAttribute"/> adapter shows streamed text. The generated <c>AddXxxBot</c>
+/// registers it as the adapter's <see cref="Streaming.BotStreamingOptions"/>, named by the adapter's name:
+/// <see cref="StreamingStrategy.BufferAndPost"/> sets no <see cref="Streaming.BotStreamingOptions.EditInterval"/>, and
+/// the other strategies set it to <see cref="EditIntervalMs"/>.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class HpdStreamingAttribute(StreamingStrategy strategy) : Attribute
@@ -11,9 +13,10 @@ public sealed class HpdStreamingAttribute(StreamingStrategy strategy) : Attribut
     public StreamingStrategy Strategy => strategy;
 
     /// <summary>
-    /// For <see cref="StreamingStrategy.PostAndEdit"/>: minimum milliseconds between
-    /// consecutive <c>chat.update</c> (or equivalent) API calls during streaming.
-    /// Prevents hitting platform rate limits. Default: 500ms.
+    /// For <see cref="StreamingStrategy.PostAndEdit"/> and <see cref="StreamingStrategy.Native"/>: the least
+    /// milliseconds between two edits of a streaming message (<c>chat.update</c> or its equivalent), so a stream stays
+    /// within the platform's rate limits. Edits are throttled, not debounced: a steady stream is shown at this
+    /// interval. Default: 500 ms.
     /// </summary>
-    public int DebounceMs { get; init; } = 500;
+    public int EditIntervalMs { get; init; } = 500;
 }

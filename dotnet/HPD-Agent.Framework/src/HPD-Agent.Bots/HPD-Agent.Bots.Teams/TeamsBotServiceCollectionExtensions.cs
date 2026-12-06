@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
-using HPD.Agent.Bots.Contracts;
 using HPD.Agent.Bots.AspNetCore;
-using HPD.Agent.Bots.Session;
 using HPD.Agent.Bots.Streaming;
 using Microsoft.Agents.Authentication;
 using Microsoft.Agents.Builder.App;
@@ -119,12 +117,8 @@ public static class TeamsBotServiceCollectionExtensions
         services.TryAddSingleton<TeamsModalConverter>();
         services.TryAddSingleton<ITeamsHistoryService, NoopTeamsHistoryService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBotRegistryProvider, TeamsBotRegistryProvider>());
-        services.TryAddPlatformSessionMapper();
-        services.Configure<BotStreamingOptions>("teams", options =>
-        {
-            options.Strategy = StreamingStrategy.Native;
-            options.DebounceMs = 0;
-        });
+        // Teams streams natively by appending chunks, so every delta is sent.
+        services.Configure<BotStreamingOptions>(TeamsConversation.Kind, options => options.EditInterval = TimeSpan.Zero);
 
         if (registerInfrastructure)
         {

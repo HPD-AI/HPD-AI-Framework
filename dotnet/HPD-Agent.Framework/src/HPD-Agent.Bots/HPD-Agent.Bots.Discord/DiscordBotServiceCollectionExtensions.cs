@@ -8,7 +8,7 @@ public static partial class DiscordBotServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the Discord bot plus its supporting services. Calls the generated
-    /// single-parameter overload for options, bot registration, and session mapping.
+    /// single-parameter overload for options, bot registration, and streaming options.
     /// </summary>
     public static IServiceCollection AddDiscordBot(
         this IServiceCollection services,

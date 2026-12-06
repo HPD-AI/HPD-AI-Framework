@@ -1,7 +1,7 @@
 using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.Bots.AspNetCore;
-using HPD.Agent.Bots.Session;
+using HPD.Agent.Channels;
 using HPD.Agent.Bots.Streaming;
 using HPD.Agent.Bots.Teams;
 using HPD.Agent.Bots.Tests.TestInfrastructure;
@@ -36,19 +36,12 @@ public class TeamsBotRegistrationTests
     }
 
     [Fact]
-    public void AddTeamsBot_RegistersTeamsBot()
+    public async Task AddTeamsBot_RegistersTeamsBot()
     {
-        using var sp = BuildProvider();
+        // The bot stops reading its conversations asynchronously, so the provider is disposed asynchronously.
+        await using var sp = BuildProvider();
 
         sp.GetService<HPD.Agent.Bots.Teams.TeamsBot>().Should().NotBeNull();
-    }
-
-    [Fact]
-    public void AddTeamsBot_RegistersPlatformSessionMapper()
-    {
-        using var sp = BuildProvider();
-
-        sp.GetService<PlatformSessionMapper>().Should().NotBeNull();
     }
 
     [Fact]
@@ -128,7 +121,7 @@ public class TeamsBotRegistrationTests
     }
 
     [Fact]
-    public void AddTeamsBot_AgentIdConfigApplied()
+    public void AddTeamsBot_BindingConfigApplied()
     {
         var services = new ServiceCollection();
         services.AddSingleton(TestHosts.Unstarted());
@@ -137,23 +130,22 @@ public class TeamsBotRegistrationTests
         {
             config.AppId = "app-id";
             config.AppPassword = "secret";
-            config.AgentId = "support";
+            config.Binding = new ChannelBinding.Agent("support");
         });
 
         using var sp = services.BuildServiceProvider();
 
-        sp.GetRequiredService<IOptions<TeamsBotConfig>>().Value.AgentId.Should().Be("support");
+        sp.GetRequiredService<IOptions<TeamsBotConfig>>().Value.Binding.Should().Be(new ChannelBinding.Agent("support"));
     }
 
     [Fact]
-    public void AddTeamsBot_RegistersNativeStreamingOptions()
+    public void AddTeamsBot_StreamsEveryDelta()
     {
         using var sp = BuildProvider();
 
         var options = sp.GetRequiredService<IOptionsMonitor<BotStreamingOptions>>().Get("teams");
 
-        options.Strategy.Should().Be(StreamingStrategy.Native);
-        options.DebounceMs.Should().Be(0);
+        options.EditInterval.Should().Be(TimeSpan.Zero);
     }
 
     [Fact]
